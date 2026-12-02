@@ -18,7 +18,7 @@ Asset status as of 2026-05-17 post-Beheld-Auramite + post-refinement-arc:
                            mid-high roughness). Same 1536×1024 resolution.
                            CONSUMED by the AGSL path since Beheld Auramite (708317df1).
 
-Derivation script: `derive_pbr_maps.py` at repo root. Re-run any time the albedo
+Derivation script: `scripts/derive_pbr_maps.py`, run from the repo root. Re-run any time the albedo
 is replaced — both maps re-derive automatically. The Sobel ×1.7 amplification is
 the current calibration; if it ever produces salt-and-pepper speckle on smooth-dark
 substrate regions on a future albedo source, dial the kernel weights back toward
