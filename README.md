@@ -285,10 +285,16 @@ Start with the charter; it is short.
 | [`diagnostic_surface_charter.md`](Doctrine/diagnostic_surface_charter.md) | What the Engine must show of itself, and how. |
 | [`audioflinger_surface_allowlist.md`](Doctrine/audioflinger_surface_allowlist.md) and [`bounded_egress_paths.md`](Doctrine/bounded_egress_paths.md) | Every place the code may touch the Android audio path, and every place it may touch the network. Nothing else may. |
 | [`test_attestation_charter.md`](Doctrine/test_attestation_charter.md) | What a test must prove before its word is taken. |
-| `Doctrine/patch_notes_*.md` | What changed, release by release. |
 
 Each law file states its tier under its title. `CONTRIBUTING.md` says what the
 tiers mean and how a change to the law is proposed.
+
+**The map** (`docs/`)
+
+| Read | For |
+|---|---|
+| [`ORIENTATION.md`](docs/ORIENTATION.md) | How the Engine is put together, in one page: a track's path from file to DAC, and where the code lives. |
+| [`patch_notes/`](docs/patch_notes/) | What changed, release by release. |
 
 **The code**
 
@@ -392,7 +398,7 @@ paragraph is not.
 - [voxmachina.audio](https://voxmachina.audio): the Engine, declared in full.
 - [Dossiers](https://voxmachina.audio/dossiers/): DACs the Engine has witnessed.
 - [Dispatches](https://voxmachina.audio/dispatches): what changed, release by
-  release. The same notes are in `Doctrine/patch_notes_*.md`.
+  release. The same notes are in [`docs/patch_notes/`](docs/patch_notes/).
 - [FAQ](https://voxmachina.audio/faq) and
   [Lexicon](https://voxmachina.audio/lexicon): questions answered, terms named.
 - [Discord](https://discord.gg/kRG9QtxJeW) and the

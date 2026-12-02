@@ -48,7 +48,7 @@ import java.io.File
  *     to its `helper`. Efficiency claims ("smallest cpu", "lowest cpu", "most efficient") are forbidden there and
  *     in every scoped text.
  *
- *  5. `Doctrine/patch_notes_*.md` (the I7 close extension) - in each patch-note file, every paragraph (blank-line separated) that
+ *  5. `docs/patch_notes/patch_notes_*.md` (the I7 close extension) - in each patch-note file, every paragraph (blank-line separated) that
  *     names decimation or the decimator. A paragraph that never says "decimat" is out of scope by design (a patch note's other
  *     sections may lawfully speak of audibility in another sense); the three notes carrying "decimat" that existed before this rite
  *     (2.0, 2.0.2, 2.0.6) were run through the scope at the close and carry no forbidden phrase, so nothing is exempted or loosened.
@@ -165,13 +165,13 @@ class DecimatorTruthPhraseScanTest {
 
     /** The patch notes' decimator paragraphs (one entry per file that has any) and, when present, the fragment's decimator entry. */
     private val patchNoteSurfaces: Map<String, String> by lazy {
-        val notes = File(projectRoot, "Doctrine").listFiles { f -> f.name.startsWith("patch_notes_") && f.name.endsWith(".md") }
+        val notes = File(projectRoot, "docs/patch_notes").listFiles { f -> f.name.startsWith("patch_notes_") && f.name.endsWith(".md") }
             ?.sortedBy { it.name }.orEmpty()
-        assertTrue("Doctrine/patch_notes_*.md found no files (the glob is vacuous)", notes.isNotEmpty())
+        assertTrue("docs/patch_notes/patch_notes_*.md found no files (the glob is vacuous)", notes.isNotEmpty())
         val out = linkedMapOf<String, String>()
         notes.forEach { f ->
             val paragraphs = decimatorParagraphs(f.readText())
-            if (paragraphs.isNotEmpty()) out["Doctrine/${f.name} decimation paragraphs"] = paragraphs
+            if (paragraphs.isNotEmpty()) out["docs/patch_notes/${f.name} decimation paragraphs"] = paragraphs
         }
         val fragment = File(projectRoot, "memory/proposed/patch_note_fragment_unfolded_descent.md")
         if (fragment.exists()) out["memory/proposed/${fragment.name} decimator entry"] = fragmentEntry(fragment.readText())
@@ -257,7 +257,7 @@ class DecimatorTruthPhraseScanTest {
         assertTrue("the preamble quote alone would have tripped a whole-file scan", "audib" in violations(fragment))
         assertTrue("a fragment without its heading is refused", runCatching { fragmentEntry("# Fragment without its heading") }.isFailure)
 
-        assertTrue("the real patch-note glob finds notes", patchNoteSurfaces.keys.any { it.startsWith("Doctrine/patch_notes_") })
+        assertTrue("the real patch-note glob finds notes", patchNoteSurfaces.keys.any { it.startsWith("docs/patch_notes/patch_notes_") })
         if (File(projectRoot, "memory/proposed/patch_note_fragment_unfolded_descent.md").exists()) {
             assertTrue("the real fragment is in the scan", patchNoteSurfaces.keys.any { it.contains("patch_note_fragment_unfolded_descent") })
         }
