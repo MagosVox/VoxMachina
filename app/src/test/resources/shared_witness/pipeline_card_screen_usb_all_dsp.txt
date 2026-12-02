@@ -1,0 +1,48 @@
+SOURCE → DECODE | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Format | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+FLAC · 16-bit · 44.1 kHz | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Decoder | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+libFLAC → float32 | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Transcoding | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Verified — no transcode evidence | #FFD4A04A | 500 | 11.0.sp | - | 0.5.sp
+RESAMPLE | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Convert | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+44.1 kHz → 192 kHz | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Filter | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Mathematical · cascade | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+PRE-GAIN | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Gain | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+-10.5 dB (pre -3.0 · hdr -3.0 · auto -4.5) | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+HEADROOM | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Attenuation | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+-2.0 dB | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+EQ | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Mode | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Parametric · 7/10 bands | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Peak | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
++4.5 dB @ 63 Hz | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+CROSSFEED | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Preset | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Natural | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+AUDITORY COMP | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Reference | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+83 dB SPL | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+CONVOLUTION | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+IR | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Reference Class Balanced Streaming DAC and Headphone Amplifier Mark IV Anniversary Edition | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Length | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+96000 taps · 24 partitions | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Peak gain | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
++3.5 dB | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+PACK | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Output | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+S24_3LE · 32-bit | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+DIGITAL VOLUME | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Level | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+-12.0 dB | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+DAC | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Device | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Reference Class Balanced Streaming DAC and Headphone Amplifier Mark IV Anniversary Edition · Alt 2 | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Rate | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+192 kHz | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+DSP ACTIVE | #FF42A5F5 | 600 | 11.0.sp | - | 1.2.sp

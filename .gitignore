@@ -1,0 +1,43 @@
+# Gradle
+.gradle/
+build/
+.kotlin/
+.gradle-user-home/
+
+# Local configuration (SDK path, signing)
+local.properties
+*.jks
+*.keystore
+google-services.json
+
+# Android Studio
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+
+# Build outputs
+*.apk
+*.aab
+*.hprof
+*.log
+/app/release/
+/output/
+
+# Large test media, never tracked
+*.dsf
+*.dff
+*.wv
+*.wvc
+*.mp4
+*.pdf
+!app/src/main/assets/ambient/**/*.mp4
+
+# FFmpeg loose header directories (reproducible by scripts/build_ffmpeg_android.sh)
+libswresample/
+libswscale/
+
+# Bench output
+/tools/tempered_bench/out/
+__pycache__/

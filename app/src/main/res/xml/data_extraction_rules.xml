@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    Backup & device transfer rules for API 31+.
+    Only DataStore files are included — user preferences, EQ config, EQ presets.
+    Room database (library cache) is NOT included — rebuilt from MediaStore on launch.
+
+    The Sanctum RECORD also lives in the Room database and is therefore NOT
+    backed up by Auto Backup. Auto Backup's last-writer-wins semantics cause silent
+    multi-device drift: two devices on the same Google account would each maintain
+    independent Sanctum state, with the cloud snapshot holding whichever device backed up
+    last, which would then overwrite the OTHER device on data-clear-and-restore.
+    Silent loss is the worst kind of bug in a record-keeping surface.
+
+    Manual SAF Export/Import is the sole persistence mechanism for Sanctum
+    record survival across uninstall: the listener consents via an explicit export gesture,
+    the archive is sealed with AES-256-GCM under the APK-embedded SANCTUM_SHARE_KEY_V*,
+    and the listener decides which snapshot is canonical.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="datastore/" />
+        <!-- library_sync_runtime holds device-specific MediaStore version tokens.
+             Restoring these across devices would suppress the mismatch-arm on first sync,
+             causing the MS-diff to run against an empty or stale cache with the wrong version
+             baseline. Excluded so arm (e) fires defensively on first post-restore sync. -->
+        <exclude domain="file" path="datastore/library_sync_runtime.preferences_pb" />
+        <!-- SAF tree-URI persistable grants are
+             device-local; restoring the upgrade-state sentinel cross-device would
+             skip the reconciler that re-prompts for grants on the new device. -->
+        <exclude domain="file" path="datastore/library_upgrade_state.preferences_pb" />
+        <!-- sanctum_unlocked DataStore is excluded from Auto Backup. The Sanctum
+             unlock is install-bound, not listener-bound — a backup-restored device
+             must perform the Veil-welding rite anew. -->
+        <exclude domain="file" path="datastore/sanctum_unlocked.preferences_pb" />
+        <!-- reliquarium_state DataStore is excluded from Auto Backup. The dot-discovery
+             bitmap is in-flight install-bound state. A restore taken mid-discovery correctly
+             resets the dots; the listener re-hunts, having not yet earned the chamber. The
+             trace-completion unlock is carried via a sanctum_events one-shot sentinel;
+             dots are not earned completion. API 31+ cloud-backup path. -->
+        <exclude domain="file" path="datastore/reliquarium_state.preferences_pb" />
+        <!-- silent_petition_prefs DataStore is excluded from Auto Backup. Install-scoped:
+             its baseline is a Sanctum sum, and the Sanctum (Room) does not travel, so a
+             restored baseline against an empty sum would swallow the petition. -->
+        <exclude domain="file" path="datastore/silent_petition_prefs.preferences_pb" />
+        <!-- Room database (voxmachina_library) is intentionally not in any
+             <include> above, so it is already out of backup scope. No explicit
+             <exclude domain="database"> is needed — lint rejects excluding from a
+             domain that was never included.
+             This exclusion covers the Sanctum Anamnesium spine — the `sanctum_events`
+             event-log table — which resides in the same database. Sanctum record
+             persistence is by manual SAF export, NOT Auto Backup. See header
+             comment for the multi-device-drift rationale. -->
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="datastore/" />
+        <!-- Same rationale as cloud-backup exclusion above. -->
+        <exclude domain="file" path="datastore/library_sync_runtime.preferences_pb" />
+        <exclude domain="file" path="datastore/library_upgrade_state.preferences_pb" />
+        <!-- sanctum_unlocked: install-bound sentinel; see cloud-backup note above. -->
+        <exclude domain="file" path="datastore/sanctum_unlocked.preferences_pb" />
+        <!-- reliquarium_state: install-bound dot-discovery state; see cloud-backup note. -->
+        <exclude domain="file" path="datastore/reliquarium_state.preferences_pb" />
+        <!-- silent_petition_prefs: install-scoped baseline; see cloud-backup note. -->
+        <exclude domain="file" path="datastore/silent_petition_prefs.preferences_pb" />
+        <!-- Room database intentionally out of scope; see cloud-backup note above. -->
+    </device-transfer>
+</data-extraction-rules>

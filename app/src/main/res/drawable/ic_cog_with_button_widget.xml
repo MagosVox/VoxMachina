@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    Cog ring + circular play button as one drawable.
+
+    Two paths in a single 48-unit viewport so both elements scale as ONE unit when the
+    ImageView renders at any size — eliminates the proportional-mismatch problem where
+    fixed-dp inner elements (play button, icon) drift relative to the cog ring as the
+    launcher cell allocation changes.
+
+    Path 1 — cog teeth ring:
+      Outer toothed silhouette (12-tooth, same path data as ic_cog_static)
+      Inner subtracted circle at radius 20. Ring thickness = 24-20 = 4 viewport units.
+      fillAlpha 0.12, fillType=evenOdd.
+
+    Path 2 — play button circle:
+      Centered at (24, 24), radius 18. Sits INSIDE the cog ring's 20-unit hole with a
+      2-unit visual gap.
+      fillAlpha 0.18 — slightly more visible than the cog ring so the button reads as
+      distinct from the surrounding teeth (in-app uses α 0.12; widget bumps for contrast
+      on the etched substrate).
+
+    ImageView tint applies WarmWhiteAccent RGB to both paths; per-path fillAlpha is
+    preserved (SRC_IN behavior).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Cog teeth ring (hollow). -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.12"
+        android:fillType="evenOdd"
+        android:pathData="M 44.766,20.151 L 47.855,21.366 L 47.855,26.634 L 44.766,27.849 L 43.909,31.050 L 45.976,33.647 L 43.342,38.208 L 40.060,37.716 L 37.716,40.060 L 38.208,43.342 L 33.647,45.976 L 31.050,43.909 L 27.849,44.766 L 26.634,47.855 L 21.366,47.855 L 20.151,44.766 L 16.950,43.909 L 14.353,45.976 L 9.792,43.342 L 10.284,40.060 L 7.940,37.716 L 4.658,38.208 L 2.024,33.647 L 4.091,31.050 L 3.234,27.849 L 0.145,26.634 L 0.145,21.366 L 3.234,20.151 L 4.091,16.950 L 2.024,14.353 L 4.658,9.792 L 7.940,10.284 L 10.284,7.940 L 9.792,4.658 L 14.353,2.024 L 16.950,4.091 L 20.151,3.234 L 21.366,0.145 L 26.634,0.145 L 27.849,3.234 L 31.050,4.091 L 33.647,2.024 L 38.208,4.658 L 37.716,7.940 L 40.060,10.284 L 43.342,9.792 L 45.976,14.353 L 43.909,16.950 Z M 24,4 A 20,20 0 1,0 24,44 A 20,20 0 1,0 24,4 Z" />
+    <!-- Play button circle (centered, radius 18). -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.18"
+        android:pathData="M 24,6 A 18,18 0 1,0 24,42 A 18,18 0 1,0 24,6 Z" />
+</vector>

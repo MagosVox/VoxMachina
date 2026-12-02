@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Play arrow centered in 48-viewport.
+
+    Standard Material play arrow path scaled 0.75× and translated to center within a
+    48-unit viewport (instead of the standard 24-unit viewport). Lets the ImageView use
+    match_parent + fitCenter to scale 1:1 with the cog composite, while the actual play
+    glyph occupies only ~38% of the rendered area — proportional with the cog ring's
+    interior space.
+
+    Standard ic_play_arrow path: M 8,5 V 19 L 19,12 Z (triangle vertices at (8,5), (8,19), (19,12))
+    Centered transform: (x - 12) × 0.75 + 24, (y - 12) × 0.75 + 24
+      (8, 5)  → (21, 18.75)
+      (8, 19) → (21, 29.25)
+      (19, 12) → (29.25, 24)
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 21,18.75 L 21,29.25 L 29.25,24 Z" />
+</vector>

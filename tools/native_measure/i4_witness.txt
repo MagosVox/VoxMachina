@@ -1,0 +1,24 @@
+# I4 witness of the native loudness meter's equality proof. Written only by tools/native_measure/run_g8.sh on an equality PASS; never edit by hand.
+device: LG G8
+model: LM-G820N
+date: 2026-12-02T12:31:01Z
+figures_sha256: 75366a3acd12b636d389e199960430b0d10f9c2128bd3cabfdcc34c57cb0ff61
+        "audio/assay/LoudnessAccumulator.kt" to "03e72d23eae82e51",
+        "audio/assay/LowBandScanSeries.kt" to "33dbcc17ab277983",
+        "audio/assay/AssayFilters.kt" to "d257f8bfcaa88db3",
+        "audio/tempered/SubOctaveSynthesiser.kt" to "57aec97b492011d5",
+        "audio/tempered/PunchFollower.kt" to "ed2571710de8694d",
+        "audio/tempered/TemperedConstants.kt" to "f7c07eed93d6fc2c",
+        "audio/assay/NativeLoudnessScanMeter.kt" to "f94d8bf08eaae8e3",
+        "src/main/cpp/loudness_scan_meter.h" to "e902dbdb9334eff0",
+        "src/main/cpp/loudness_scan_meter.cpp" to "9797977a10793e46",
+        "src/main/cpp/loudness_scan_meter_jni.cpp" to "bcb53d446547d2f9",
+        "src/main/cpp/deep_simd.h" to "6fb7c1b500616f97",
+        "src/androidTest/java/com/voxmachinaaudio/player/audio/assay/NativeMeasureDeviceHarness.kt" to "a775fa5be6ff9dfe",
+        "src/androidTest/java/com/voxmachinaaudio/player/audio/assay/NativeMeasureDeviceSignals.kt" to "bec98a18e5db0cbb",
+        "cmake:CMAKE_CXX_STANDARD" to "a84038750bcd944b",
+        "cmake:RESAMPLER_CASCADE_COMPILE_OPTIONS" to "81617826f3173d19",
+        "cmake:transport compile options" to "9e79a6901219f572",
+        "cmake:meter source properties #0" to "ca7edc70a686e0c4",
+        "gradle:ndkVersion" to "434f2de0e86324ff",
+        "tools/native_measure/run_g8.sh" to "22a390ae6d45bd6d",

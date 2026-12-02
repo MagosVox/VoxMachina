@@ -1,0 +1,3 @@
+# These headers are pinned by their bytes, so they check out with LF line endings on every platform.
+*.generated.h text eol=lf
+*.fixture.h text eol=lf

@@ -1,0 +1,1089 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 25,
+    "identityHash": "d8c05c1518d78a53bc9fbcfe84287e87",
+    "entities": [
+      {
+        "tableName": "songs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT NOT NULL, `albumId` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `uri` TEXT NOT NULL, `albumArtUri` TEXT, `embeddedArtPath` TEXT, `artResolved` INTEGER NOT NULL, `canonicalLocation` TEXT NOT NULL, `treeAuthority` TEXT, `parentDocId` TEXT, `dateAdded` INTEGER NOT NULL, `bitDepth` INTEGER, `sampleRate` INTEGER, `dateModified` INTEGER NOT NULL, `mimeType` TEXT, `trackNumber` INTEGER, `discNumber` INTEGER, `albumArtist` TEXT, `lastEnrichedDateModified` INTEGER, `mbid` TEXT, `fileName` TEXT NOT NULL, `sourceType` INTEGER NOT NULL DEFAULT 0, `fileSize` INTEGER, `apicOffset` INTEGER, `apicSize` INTEGER, `releaseYear` INTEGER, `compressionType` TEXT, `containerFormat` TEXT, `genre` TEXT, `composer` TEXT, `compilation` INTEGER, `bpm` INTEGER, `initialKey` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artist",
+            "columnName": "artist",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "album",
+            "columnName": "album",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albumId",
+            "columnName": "albumId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uri",
+            "columnName": "uri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albumArtUri",
+            "columnName": "albumArtUri",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "embeddedArtPath",
+            "columnName": "embeddedArtPath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artResolved",
+            "columnName": "artResolved",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalLocation",
+            "columnName": "canonicalLocation",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "treeAuthority",
+            "columnName": "treeAuthority",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "parentDocId",
+            "columnName": "parentDocId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "dateAdded",
+            "columnName": "dateAdded",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bitDepth",
+            "columnName": "bitDepth",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sampleRate",
+            "columnName": "sampleRate",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "dateModified",
+            "columnName": "dateModified",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mimeType",
+            "columnName": "mimeType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "trackNumber",
+            "columnName": "trackNumber",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "discNumber",
+            "columnName": "discNumber",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "albumArtist",
+            "columnName": "albumArtist",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastEnrichedDateModified",
+            "columnName": "lastEnrichedDateModified",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "mbid",
+            "columnName": "mbid",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fileName",
+            "columnName": "fileName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceType",
+            "columnName": "sourceType",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "fileSize",
+            "columnName": "fileSize",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "apicOffset",
+            "columnName": "apicOffset",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "apicSize",
+            "columnName": "apicSize",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "releaseYear",
+            "columnName": "releaseYear",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "compressionType",
+            "columnName": "compressionType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "containerFormat",
+            "columnName": "containerFormat",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "genre",
+            "columnName": "genre",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "composer",
+            "columnName": "composer",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "compilation",
+            "columnName": "compilation",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "bpm",
+            "columnName": "bpm",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "initialKey",
+            "columnName": "initialKey",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_songs_artist",
+            "unique": false,
+            "columnNames": [
+              "artist"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_artist` ON `${TABLE_NAME}` (`artist`)"
+          },
+          {
+            "name": "index_songs_albumId",
+            "unique": false,
+            "columnNames": [
+              "albumId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_albumId` ON `${TABLE_NAME}` (`albumId`)"
+          },
+          {
+            "name": "index_songs_artResolved",
+            "unique": false,
+            "columnNames": [
+              "artResolved"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_artResolved` ON `${TABLE_NAME}` (`artResolved`)"
+          },
+          {
+            "name": "index_songs_dateAdded",
+            "unique": false,
+            "columnNames": [
+              "dateAdded"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_dateAdded` ON `${TABLE_NAME}` (`dateAdded`)"
+          },
+          {
+            "name": "index_songs_mimeType",
+            "unique": false,
+            "columnNames": [
+              "mimeType"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_mimeType` ON `${TABLE_NAME}` (`mimeType`)"
+          },
+          {
+            "name": "index_songs_bitDepth",
+            "unique": false,
+            "columnNames": [
+              "bitDepth"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_bitDepth` ON `${TABLE_NAME}` (`bitDepth`)"
+          },
+          {
+            "name": "index_songs_sampleRate",
+            "unique": false,
+            "columnNames": [
+              "sampleRate"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_sampleRate` ON `${TABLE_NAME}` (`sampleRate`)"
+          },
+          {
+            "name": "index_songs_durationMs",
+            "unique": false,
+            "columnNames": [
+              "durationMs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_durationMs` ON `${TABLE_NAME}` (`durationMs`)"
+          },
+          {
+            "name": "index_songs_releaseYear",
+            "unique": false,
+            "columnNames": [
+              "releaseYear"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_releaseYear` ON `${TABLE_NAME}` (`releaseYear`)"
+          },
+          {
+            "name": "index_songs_canonicalLocation_fileName",
+            "unique": true,
+            "columnNames": [
+              "canonicalLocation",
+              "fileName"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_songs_canonicalLocation_fileName` ON `${TABLE_NAME}` (`canonicalLocation`, `fileName`)"
+          },
+          {
+            "name": "index_songs_treeAuthority_parentDocId",
+            "unique": false,
+            "columnNames": [
+              "treeAuthority",
+              "parentDocId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_treeAuthority_parentDocId` ON `${TABLE_NAME}` (`treeAuthority`, `parentDocId`)"
+          },
+          {
+            "name": "index_songs_genre",
+            "unique": false,
+            "columnNames": [
+              "genre"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_genre` ON `${TABLE_NAME}` (`genre`)"
+          },
+          {
+            "name": "index_songs_compilation",
+            "unique": false,
+            "columnNames": [
+              "compilation"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_compilation` ON `${TABLE_NAME}` (`compilation`)"
+          }
+        ]
+      },
+      {
+        "tableName": "filesystem_dir_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`treeAuthority` TEXT NOT NULL, `parentDocId` TEXT NOT NULL, `latestMtime` INTEGER NOT NULL, PRIMARY KEY(`treeAuthority`, `parentDocId`))",
+        "fields": [
+          {
+            "fieldPath": "treeAuthority",
+            "columnName": "treeAuthority",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parentDocId",
+            "columnName": "parentDocId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latestMtime",
+            "columnName": "latestMtime",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "treeAuthority",
+            "parentDocId"
+          ]
+        }
+      },
+      {
+        "tableName": "logical_song",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `fingerprint` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "song_logical_membership",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`songId` INTEGER NOT NULL, `logicalSongId` INTEGER NOT NULL, PRIMARY KEY(`songId`), FOREIGN KEY(`songId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`logicalSongId`) REFERENCES `logical_song`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "logicalSongId",
+            "columnName": "logicalSongId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "songId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_song_logical_membership_logicalSongId",
+            "unique": false,
+            "columnNames": [
+              "logicalSongId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_song_logical_membership_logicalSongId` ON `${TABLE_NAME}` (`logicalSongId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "songs",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "songId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "logical_song",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "logicalSongId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "song_split_override",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`songId` INTEGER NOT NULL, PRIMARY KEY(`songId`), FOREIGN KEY(`songId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "songId"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "songs",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "songId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "user_dedup_overrides",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fingerprint` TEXT NOT NULL, `canonicalSongId` INTEGER, PRIMARY KEY(`fingerprint`), FOREIGN KEY(`canonicalSongId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "fields": [
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalSongId",
+            "columnName": "canonicalSongId",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "fingerprint"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_user_dedup_overrides_canonicalSongId",
+            "unique": false,
+            "columnNames": [
+              "canonicalSongId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_user_dedup_overrides_canonicalSongId` ON `${TABLE_NAME}` (`canonicalSongId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "songs",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "canonicalSongId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "library_root",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `treeUri` TEXT NOT NULL, `displayName` TEXT NOT NULL, `authority` TEXT NOT NULL, `grantedAt` INTEGER NOT NULL, `lastScanAt` INTEGER, `volumeUuid` TEXT)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "treeUri",
+            "columnName": "treeUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "displayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "authority",
+            "columnName": "authority",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "grantedAt",
+            "columnName": "grantedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastScanAt",
+            "columnName": "lastScanAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "volumeUuid",
+            "columnName": "volumeUuid",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_library_root_treeUri",
+            "unique": true,
+            "columnNames": [
+              "treeUri"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_library_root_treeUri` ON `${TABLE_NAME}` (`treeUri`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sanctum_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startTs` INTEGER NOT NULL, `endTs` INTEGER NOT NULL, `dayKey` TEXT NOT NULL, `axis` TEXT NOT NULL, `value` TEXT NOT NULL, `intValue` INTEGER, `songId` INTEGER, `albumId` INTEGER, `artistId` TEXT, `deviceKey` TEXT, `localHour` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startTs",
+            "columnName": "startTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endTs",
+            "columnName": "endTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayKey",
+            "columnName": "dayKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "axis",
+            "columnName": "axis",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "intValue",
+            "columnName": "intValue",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "albumId",
+            "columnName": "albumId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "artistId",
+            "columnName": "artistId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "deviceKey",
+            "columnName": "deviceKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "localHour",
+            "columnName": "localHour",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_axis_value",
+            "unique": false,
+            "columnNames": [
+              "axis",
+              "value"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_axis_value` ON `${TABLE_NAME}` (`axis`, `value`)"
+          },
+          {
+            "name": "idx_dayKey",
+            "unique": false,
+            "columnNames": [
+              "dayKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_dayKey` ON `${TABLE_NAME}` (`dayKey`)"
+          },
+          {
+            "name": "idx_deviceKey",
+            "unique": false,
+            "columnNames": [
+              "deviceKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_deviceKey` ON `${TABLE_NAME}` (`deviceKey`)"
+          },
+          {
+            "name": "idx_songId",
+            "unique": false,
+            "columnNames": [
+              "songId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_songId` ON `${TABLE_NAME}` (`songId`)"
+          },
+          {
+            "name": "idx_session_start_ts",
+            "unique": false,
+            "columnNames": [
+              "axis",
+              "startTs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_session_start_ts` ON `${TABLE_NAME}` (`axis`, `startTs`)"
+          }
+        ]
+      },
+      {
+        "tableName": "shelf_materializations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `slug` TEXT NOT NULL, `dayKey` TEXT NOT NULL, `chunk` TEXT NOT NULL, `songIds` TEXT NOT NULL, `hidden` INTEGER NOT NULL, `hiddenReason` TEXT, `materializedAtMs` INTEGER NOT NULL, `wagerModeBySongId` TEXT, `firstRenderDayKey` TEXT, `matchedVibeSlug` TEXT, `composerForTitle` TEXT, `genreForTitle` TEXT, `anchorAlbumCount` INTEGER, `topFateCountAtMaterialization` INTEGER, `topAnchorDensityAtMaterialization` INTEGER, `composerPlays30d` INTEGER, `longestLapseDaysAtMaterialization` INTEGER, `genrePlays30d` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slug",
+            "columnName": "slug",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayKey",
+            "columnName": "dayKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chunk",
+            "columnName": "chunk",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "songIds",
+            "columnName": "songIds",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hidden",
+            "columnName": "hidden",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hiddenReason",
+            "columnName": "hiddenReason",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "materializedAtMs",
+            "columnName": "materializedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wagerModeBySongId",
+            "columnName": "wagerModeBySongId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "firstRenderDayKey",
+            "columnName": "firstRenderDayKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "matchedVibeSlug",
+            "columnName": "matchedVibeSlug",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "composerForTitle",
+            "columnName": "composerForTitle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "genreForTitle",
+            "columnName": "genreForTitle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "anchorAlbumCount",
+            "columnName": "anchorAlbumCount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "topFateCountAtMaterialization",
+            "columnName": "topFateCountAtMaterialization",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "topAnchorDensityAtMaterialization",
+            "columnName": "topAnchorDensityAtMaterialization",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "composerPlays30d",
+            "columnName": "composerPlays30d",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "longestLapseDaysAtMaterialization",
+            "columnName": "longestLapseDaysAtMaterialization",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "genrePlays30d",
+            "columnName": "genrePlays30d",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_shelf_materializations_slug_dayKey_chunk",
+            "unique": true,
+            "columnNames": [
+              "slug",
+              "dayKey",
+              "chunk"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_shelf_materializations_slug_dayKey_chunk` ON `${TABLE_NAME}` (`slug`, `dayKey`, `chunk`)"
+          }
+        ]
+      },
+      {
+        "tableName": "shelf_appearances",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `slug` TEXT NOT NULL, `songId` INTEGER NOT NULL, `dayKey` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slug",
+            "columnName": "slug",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayKey",
+            "columnName": "dayKey",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_shelf_appearances_slug_songId",
+            "unique": false,
+            "columnNames": [
+              "slug",
+              "songId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_shelf_appearances_slug_songId` ON `${TABLE_NAME}` (`slug`, `songId`)"
+          },
+          {
+            "name": "index_shelf_appearances_dayKey",
+            "unique": false,
+            "columnNames": [
+              "dayKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_shelf_appearances_dayKey` ON `${TABLE_NAME}` (`dayKey`)"
+          }
+        ]
+      },
+      {
+        "tableName": "shelf_materialization_trace",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `slug` TEXT NOT NULL, `dayKey` TEXT NOT NULL, `songId` INTEGER NOT NULL, `componentScores` TEXT NOT NULL, `fatigue` REAL NOT NULL, `finalScore` REAL NOT NULL, `dropReason` TEXT)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slug",
+            "columnName": "slug",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayKey",
+            "columnName": "dayKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "componentScores",
+            "columnName": "componentScores",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fatigue",
+            "columnName": "fatigue",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "finalScore",
+            "columnName": "finalScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dropReason",
+            "columnName": "dropReason",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_shelf_materialization_trace_slug_dayKey",
+            "unique": false,
+            "columnNames": [
+              "slug",
+              "dayKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_shelf_materialization_trace_slug_dayKey` ON `${TABLE_NAME}` (`slug`, `dayKey`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sanctum_relic_art",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`relicKey` TEXT NOT NULL, `songId` INTEGER, `thumbnailBlob` BLOB, `capturedTs` INTEGER NOT NULL, PRIMARY KEY(`relicKey`))",
+        "fields": [
+          {
+            "fieldPath": "relicKey",
+            "columnName": "relicKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "thumbnailBlob",
+            "columnName": "thumbnailBlob",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "capturedTs",
+            "columnName": "capturedTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "relicKey"
+          ]
+        }
+      },
+      {
+        "tableName": "sanctum_song_witness",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fingerprint` TEXT NOT NULL, `title` TEXT NOT NULL, `artist` TEXT, `lastWitnessTs` INTEGER NOT NULL, `lastWitnessedSongId` INTEGER NOT NULL, PRIMARY KEY(`fingerprint`))",
+        "fields": [
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artist",
+            "columnName": "artist",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastWitnessTs",
+            "columnName": "lastWitnessTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastWitnessedSongId",
+            "columnName": "lastWitnessedSongId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "fingerprint"
+          ]
+        }
+      },
+      {
+        "tableName": "sanctum_reconciler_memo",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fingerprint` TEXT NOT NULL, `firstMissingTs` INTEGER NOT NULL, `consecutiveMissingScans` INTEGER NOT NULL, `lastScanTs` INTEGER NOT NULL, PRIMARY KEY(`fingerprint`))",
+        "fields": [
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "firstMissingTs",
+            "columnName": "firstMissingTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consecutiveMissingScans",
+            "columnName": "consecutiveMissingScans",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastScanTs",
+            "columnName": "lastScanTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "fingerprint"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd8c05c1518d78a53bc9fbcfe84287e87')"
+    ]
+  }
+}

@@ -1,0 +1,227 @@
+{
+  "twin_map_schema": 1,
+  "invariant": "I12: mirror twins, diff and declare",
+  "read_this_first": "The cascade resampler (resampler_cascade.cpp) mirrors the DSD oversampler's polyphase shape (dsd_oversampler.cpp). This map lists each mirrored function pair and each declared divergence. Nothing here links to the DSD oversampler's files. `python tools/resampler_filter_design.py --check-twin` (1) verifies every cited file, line range and probe string below still agrees with the source (a drifted range fails), and (2) runs the value-level check of `value_check`. On any change to a mirrored algorithm in either file: diff, then port or declare a divergence row here.",
+  "files": {
+    "cascade": "app/src/main/cpp/resampler_cascade.cpp",
+    "cascade_header": "app/src/main/cpp/resampler_cascade.h",
+    "shaped_bit": "app/src/main/cpp/dsd_oversampler.cpp",
+    "shaped_bit_tables": "app/src/main/cpp/dsd_modulator_tables.h",
+    "shaped_bit_generator": "tools/dsd_filter_design.py",
+    "cascade_generator": "tools/resampler_filter_design.py",
+    "cascade_trig": "app/src/main/cpp/resampler_trig.cpp",
+    "cascade_minphase": "app/src/main/cpp/resampler_minphase.cpp",
+    "cascade_constants": "app/src/main/cpp/resampler_design_constants.generated.h",
+    "trig_design": "tools/resampler_trig_design.py"
+  },
+  "mirrored": [
+    {
+      "id": "M1-phase-accumulator",
+      "what": "integer phase accumulator of the rational p/q polyphase: `while (r < p) { emit; r += q; } r -= p` per input sample",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "PolyStage::process", "lines": [1058, 1140], "probe": "while (r < p)"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process (rational block)", "lines": [378, 415], "probe": "while (r < p)"}
+    },
+    {
+      "id": "M2-row-indexing",
+      "what": "prototype indexing: phase r, tap j oldest -> newest is h[(Lp - 1 - j) * P + r]; rows are applied to the window oldest -> newest",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "PolyStage::PolyStage (rows_)", "lines": [1021, 1045], "probe": "(lpe - 1 - jj)"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdInterpolationPlan::Create (rationalPhases_)", "lines": [232, 262], "probe": "lp - 1 - j"}
+    },
+    {
+      "id": "M3-history-memmove",
+      "what": "linear history buffer: new samples memcpy'd after the (Lp - 1) history, the tail memmove'd to the front after each call",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "PolyStage::process", "lines": [1058, 1140], "probe": "std::memmove(rb, rb + n"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process (rational block)", "lines": [378, 415], "probe": "std::memmove(rb, rb + n"}
+    },
+    {
+      "id": "M4-four-accumulators",
+      "what": "four fixed-order accumulators a0..a3 over j mod 4, the remainder taps into a0, summed (a0 + a1) + (a2 + a3)",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "PolyStage::process", "lines": [1058, 1140], "probe": "(a0 + a1) + (a2 + a3)"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process (rational block); GeneralFir2", "lines": [109, 139], "probe": "(a0 + a1) + (a2 + a3)"}
+    },
+    {
+      "id": "M5-double-accumulation",
+      "what": "all arithmetic in float64 (double accumulation), no float intermediate; -ffp-contract=off -fno-fast-math",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "PolyStage::process / symPairSum", "lines": [1058, 1181], "probe": "double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process", "lines": [378, 415], "probe": "double a0 = 0.0;"}
+    },
+    {
+      "id": "M6-halfband-structure",
+      "what": "linear-phase halfband x2: taps at odd offsets 1,3,..,2K+1, centre tap implicit (identity on the odd output), symmetric pre-add c[j] * (x[t-K-1-j] + x[t-K+j]), y[2t+1] = x[t-K]; in the cascade the older half x[t-K-1-j] is read forward from the mirrored plane (desc[j]; see D16) and the pre-add is desc[j] + asc[j], the same two operands in the same order",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "symPairSum / HalfbandStage::processUp", "lines": [1156, 1262], "probe": "desc[j] + asc[j]"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "HalfbandFixed / HalfbandGeneric", "lines": [77, 102], "probe": "c[j] * (lo[-j] + hi[j])"}
+    },
+    {
+      "id": "M7-halfband-coefficients",
+      "what": "halfband coefficient synthesis: sinc = (-1)^j / (pi i / 2), arg = i / (2K+1), Kaiser window I0(beta sqrt(1 - arg^2)) / I0(beta), normalised to sum 0.5",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "halfbandCoefficients", "lines": [914, 930], "probe": "0.5 / total"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdInterpolationPlan::Create (halfband rows)", "lines": [289, 310], "probe": "0.5 / total"}
+    },
+    {
+      "id": "M7b-halfband-coefficients-generator",
+      "what": "the generator side of the same synthesis: the cascade generator IMPORTS the DSD oversampler generator's halfband_taps (one function, not two)",
+      "cascade": {"file": "tools/resampler_filter_design.py", "symbol": "from dsd_filter_design import ... halfband_taps", "lines": [158, 158], "probe": "halfband_taps"},
+      "shaped_bit": {"file": "tools/dsd_filter_design.py", "symbol": "halfband_taps", "lines": [212, 226], "probe": "def halfband_taps"}
+    },
+    {
+      "id": "M8-bessel-i0-series",
+      "what": "modified Bessel I0 by its power series, terminated when term < 1e-17 * total (the C++ spelling in both cores)",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "besselI0", "lines": [873, 882], "probe": "term < 1e-17 * total"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdInterpolationPlan::BesselI0", "lines": [165, 174], "probe": "term < 1e-17 * total"}
+    },
+    {
+      "id": "M9-kaiser-sinc-prototype",
+      "what": "Kaiser-windowed sinc prototype: centre c = (n-1)/2, x = i - c, sinc arg pi * cut * x / over, window I0(beta sqrt(max(0, 1 - (x/c)^2))) / I0(beta), normalised to sum `gain` (= P)",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "kaiserSinc", "lines": [890, 911], "probe": "const double scale = gain / total"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdInterpolationPlan::Create (rational prototype)", "lines": [232, 262], "probe": "const double scale = static_cast<double>(p) / total"}
+    },
+    {
+      "id": "M9b-kaiser-sinc-generator",
+      "what": "the generators' prototype: resampler kaiser_sinc(n, cut, over, beta, gain) at over = P, gain = P, against dsd rational_prototype(lp, beta, cut): same formula, compared by value (`value_check.prototype`)",
+      "cascade": {"file": "tools/resampler_filter_design.py", "symbol": "kaiser_sinc", "lines": [1262, 1272], "probe": "def kaiser_sinc"},
+      "shaped_bit": {"file": "tools/dsd_filter_design.py", "symbol": "rational_prototype", "lines": [273, 289], "probe": "def rational_prototype"}
+    }
+  ],
+  "divergences": [
+    {
+      "id": "D1-i0-tolerance",
+      "what": "the I0 series stop. Both C++ cores stop at term < 1e-17 * total (cascade <= 499 terms, DSD oversampler <= 199: bit-identical for beta <= 26, where the series converges by about k = 60). The DSD oversampler's PYTHON generator (dsd_filter_design.bessel_i0) stops at term < 1e-12 * total, and numpy's np.i0 (the cascade generator's window) is a different evaluation again: the generators' windows are not bitwise equal to the C++ ones. Declared tolerance: `value_check.prototype.max_relative_difference` below.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "besselI0", "lines": [873, 882], "probe": "for (int k = 1; k < 500; ++k)"},
+      "shaped_bit": {"file": "tools/dsd_filter_design.py", "symbol": "bessel_i0", "lines": [35, 44], "probe": "1e-12 * total"}
+    },
+    {
+      "id": "D2-odd-prototype-length",
+      "what": "odd prototype length: an even Lp * P loses its last tap (a zero pad), so the centre is integral and an impulse at source n0 peaks at output n0 * P / Q exactly. The DSD oversampler's prototype is even (330 * 147 = 48,510).",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "protoLength (the design prototype of a poly stage)", "lines": [516, 519], "probe": "(s.taps & 1) ? s.taps : s.taps - 1"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdInterpolationPlan::Create", "lines": [232, 262], "probe": "const size_t n = static_cast<size_t>(lp) * p;"}
+    },
+    {
+      "id": "D3-deterministic-trig",
+      "reference": "table synthesis uses no platform libm",
+      "what": "sinc via resampler_trig::sin (deterministic, byte-pinned) in place of the DSD oversampler's std::sin (libm) and the generators' math.sin / np.sin; the centre sample is `i == c` here, `fabs(t) < 1e-12` there (equivalent: both give 1.0 only at the centre)",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "kaiserSinc", "lines": [890, 911], "probe": "resampler_trig::sin(arg) / arg"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdInterpolationPlan::Create (rational prototype)", "lines": [232, 262], "probe": "std::sin(kPi"}
+    },
+    {
+      "id": "D4-rows-padded-to-multiple-of-4",
+      "what": "the cascade's rows are zero-padded to a multiple of 4 taps (paddedLp) so the four accumulators and the two-lane loads run with no remainder; the added zero taps contribute exact +0 products. The DSD oversampler's rows are exactly Lp = 330 taps, remainder taps into a0.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "paddedLp", "lines": [505, 505], "probe": "(lp + 3) & ~3"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process (rational block)", "lines": [378, 415], "probe": "for (; j < lp; ++j) a0 += g[j] * win[j];"}
+    },
+    {
+      "id": "D5-two-lane-vector-path",
+      "what": "the accumulators a0..a3 are two float64x2 lanes (NEON on arm64, SSE2 / FMA3 on the host), each tap a lane-wise fused multiply-add (vfma) in the scalar order: bit-identical to the scalar spelling (std::fma per accumulator), which -DRESAMPLER_CASCADE_SCALAR forces. The DSD oversampler has no vector path.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "PolyStage::process / symPairSum", "lines": [1058, 1181], "probe": "RESAMPLER_CASCADE_SCALAR"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process (rational block)", "lines": [378, 415], "probe": "double a3 = 0.0;"}
+    },
+    {
+      "id": "D6-per-pair-design-rule",
+      "what": "placement: the cascade derives every stage (peel, order, cut, Kaiser length, block size) per pair by a closed-form rule, the polyphase flat to min(edge, kAudioEdge) x nl and its image placed 70 % into the dft stage's transition (kPolyImageIntoTransition). The DSD oversampler's polyphase is the single fixed design RATIONAL_SHAPED (lp 330, beta 21, cut 0.9594) for 147/80.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "dftUpNStage / polyStage / buildStages (each whole)", "lines": [258, 427], "probe": "polyEdgeFor(passEdge)"},
+      "shaped_bit": {"file": "tools/dsd_filter_design.py", "symbol": "RATIONAL_SHAPED", "lines": [167, 167], "probe": "RATIONAL_SHAPED = dict(lp=330"}
+    },
+    {
+      "id": "D7-halfband-accumulation-order",
+      "what": "halfband accumulation: the cascade's symPairSum uses four fixed-order accumulators (j mod 4) added (a0 + a1) + (a2 + a3), with a0 seeded by the decimator's centre term; the DSD oversampler's HalfbandFixed / HalfbandGeneric use ONE running sum `acc`. The summation orders differ, so the two halfbands are not bitwise twins; each is byte-pinned on its own side.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "symPairSum", "lines": [1156, 1181], "probe": "return (a0 + a1) + (a2 + a3);"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "HalfbandFixed", "lines": [77, 89], "probe": "double acc = 0.0;"}
+    },
+    {
+      "id": "D8-cascade-only-structure",
+      "what": "structure with no DSD oversampler counterpart: the FFT overlap-save stage (kDftLowpass / kDftUp2 / kDftUpN, L = 1, 2 and 2^k), the DECIMATING halfband (processDown), the pure-decimator poly (p == 1), the leading-delay trim (toDrop / r0_), the 128-frame call slicing, the output ring and the flush target. The DSD oversampler's chain interpolates only.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "DftStage (L = 1, 2, 2^k) / HalfbandStage::processDown / Resampler::Impl / the kDftUpN stage", "lines": [1264, 1292], "probe": "size_t processDown"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process", "lines": [372, 434], "probe": "size_t DsdOversampler::process"}
+    },
+    {
+      "id": "D9-minimum-phase-stages",
+      "what": "the minimum-phase modes (1, 2) are the cepstral twins of the cascade's stages: the design policy runs each prototype through resampler_minphase.cpp (the real cepstral method on resampler_fft::RealFft, the F_hi ENERGY floor read from the stage's own FFT -- F = 10^(-M/20) x the lowest stopband-window reference sqrt(mean |X|^2 + L^2), M = kMinPhaseFloorBelowStopbandDb = 23 dB, L the Engine's output arithmetic noise through the stage's DC gain -- the 50-Neper clamp, deterministic log / exp / sincos) at kMinPhaseNfftMultiple x its length (floor kMinPhaseNfftMin), delayIn = 0, gain restored; a minimum-phase halfband has no symmetry and runs on the dense polyphase engine. The DSD oversampler has no cepstral path.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "designStage (the minimum-phase policy)", "lines": [979, 994], "probe": "resampler_minphase::minimumPhase"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "(none)", "lines": [372, 434], "probe": "size_t DsdOversampler::process"}
+    },
+    {
+      "id": "D10-non-finite-guard",
+      "what": "table synthesis throws NonFiniteTable on a non-finite sum or scale (a typed create failure, Status::kNonFiniteTable); the DSD oversampler's synthesis has no such guard.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "kaiserSinc / halfbandCoefficients", "lines": [890, 930], "probe": "throw NonFiniteTable{}"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdInterpolationPlan::Create", "lines": [232, 262], "probe": "const double scale = static_cast<double>(p) / total"}
+    },
+    {
+      "id": "D11-deterministic-log-exp",
+      "what": "resampler_trig::log and ::exp (Cody-Waite reduction, fixed-order Horner, hex-float constants derived by tools/resampler_trig_design.py --check) serve the minimum-phase transform; the DSD oversampler has no logarithm or exponential in its synthesis.",
+      "cascade": {"file": "app/src/main/cpp/resampler_trig.cpp", "symbol": "log / exp", "lines": [197, 261], "probe": "std::uint64_t sb"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "(none)", "lines": [372, 434], "probe": "size_t DsdOversampler::process"}
+    },
+    {
+      "id": "D12-design-runtime-split",
+      "reference": "the DsdInterpolationPlan Inspect / Create precedent",
+      "what": "coefficient synthesis is a per-mode DESIGN POLICY producing a StageDesign{kind, engine, taps, delayIn, tableBytes, peakBuildBytes} that the engines consume (they read delayIn; none re-derives a symmetric centre); describe is the closed-form inspect half. The design is consumed into each handle: every create synthesises its own tables and keeps no shared immutable plan (the DSD oversampler's DsdInterpolationPlan is one, shared by its users); the DSD oversampler builds its plan in one Create.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "linearPrototype / designStage / centreFor", "lines": [979, 994], "probe": "StageDesign designStage"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "(none)", "lines": [372, 434], "probe": "size_t DsdOversampler::process"}
+    },
+    {
+      "id": "D13-dense-two-phase-pass",
+      "reference": "the minimum-phase halfband on the generic polyphase engine",
+      "what": "the p/q = 2/1 polyphase (the minimum-phase halfband up) runs both phases of an input in one pass over the window (vector build only): each row keeps the generic path's four accumulators and sum order, so it is bit-identical to the generic loop. The DSD oversampler's polyphase is one fixed 147/80 design.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "PolyStage::process (shared2_)", "lines": [1082, 1104], "probe": "if (shared2_)"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process (rational block)", "lines": [378, 415], "probe": "double a3 = 0.0;"}
+    },
+    {
+      "id": "D14-overlap-save-replicated-spectrum",
+      "what": "the overlap-save stage reads the Ni-point input spectrum as the zero-stuffed block's N = L Ni spectrum replicated L times, for L = 1, 2 and 2^k (each bin the same elementwise expression whatever the replica, so the generalisation to 2^k moves no bit at L = 2). The DSD oversampler has no FFT stage.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "DftStage::block (replicas)", "lines": [1386, 1404], "probe": "for (int base = 0; base < N_ / 2; base += Ni_)"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "(none)", "lines": [372, 434], "probe": "size_t DsdOversampler::process"}
+    },
+    {
+      "id": "D15-eq-cepstral-transform-not-rebased",
+      "reference": "the EQ's cepstral transform is a second spelling of the same method",
+      "what": "fir_synthesis.cpp (the EQ's FIR synthesis) carries its OWN real-cepstrum minimum-phase transform. It stands on the resampler's parts: it computes in double on resampler_fft::RealFft (split re/im half spectra) and resampler_trig (log / exp / sincos / cos, no platform libm), under the same numeric flags (-ffp-contract=off -fno-fast-math, #error under fast-math), and gives double taps -- but it is STILL not resampler_minphase.cpp, which is the CANONICAL deterministic cepstral transform (the F_hi ENERGY floor taken from the stage's own stopband-window energy of its own FFT, byte-pinned). The floor is the divergence, declared, NOT ported: fir_synthesis.cpp KEEPS its own absolute 1e-6 (-120 dBFS numerical-guard) magnitude floor, a double literal (the EQ is not held to a designed stopband nor to the Engine's output-noise term; calling resampler_minphase would replace that floor and change the taps). The method (real-cepstrum causal lifter, exp of the complex log spectrum, the 50-neper clamp) is unchanged and is diffed against resampler_minphase.cpp: a change to the method in either file is ported or re-declared. The cascade side cites the canonical transform, the eq_synthesis side the EQ's (the shaped_bit side is the standing '(none)' stub: the DSD oversampler has no cepstral path).",
+      "cascade": {"file": "app/src/main/cpp/resampler_minphase.cpp", "symbol": "minimumPhase", "lines": [45, 146], "probe": "bool minimumPhase("},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "(none)", "lines": [372, 434], "probe": "size_t DsdOversampler::process"},
+      "eq_synthesis": {"file": "app/src/main/cpp/fir_synthesis.cpp", "symbol": "synthesize_graphic_fir (steps 7a-7e: the cepstral min-phase conversion, float64 on RealFft + resampler_trig)", "lines": [578, 643], "probe": "cep_buf[n] *= 2.0;"}
+    },
+    {
+      "id": "D16-fused-accumulate",
+      "reference": "the byte-pin stands as host == device == scalar == vector; fma is spelled explicitly, never contracted",
+      "what": "the cascade FUSES each tap into its accumulator, spelled std::fma (scalar) / vfma (two-lane, __builtin_elementwise_fma), one rounding per tap, in the same four-accumulator order: the dense poly row and its two-phase 2/1 pass (PolyStage::process), the halfband pair term (symPairSum), the overlap-save cmul (cmulRe / cmulIm) and the radix-4 butterflies (resampler_fft.cpp); -ffp-contract=off still forbids any contraction the source does not spell. The DSD oversampler keeps the separate multiply then add (a3 += g[j + 3] * win[j + 3]), byte-pinned on its own side.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "PolyStage::process", "lines": [1058, 1140], "probe": "a3 = std::fma(g[j + 3], win[j + 3], a3)"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "DsdOversampler::process (rational block)", "lines": [382, 413], "probe": "a3 += g[j + 3] * win[j + 3]"}
+    },
+    {
+      "id": "D17-halfband-mirrored-history-plane",
+      "what": "the cascade's halfband keeps its history (Up) / odd plane (Down) a SECOND time in reverse order (the mirrored plane, mirrorPush at lines 1086-1089, used by processUp / processDown at 1142-1193), linear plus memmove like the first, so both halves of the pair term are forward loads; the operands and their order are unchanged, no output bit moves, and the plane is counted in the working set. The DSD oversampler's HalfbandFixed / HalfbandGeneric read the older half backward (lo[-j]) from one history.",
+      "cascade": {"file": "app/src/main/cpp/resampler_cascade.cpp", "symbol": "mirrorPush / HalfbandStage::processUp / processDown", "lines": [1185, 1292], "probe": "mirrorPush(m, in, n, H)"},
+      "shaped_bit": {"file": "app/src/main/cpp/dsd_oversampler.cpp", "symbol": "HalfbandFixed / HalfbandGeneric", "lines": [77, 102], "probe": "c[j] * (lo[-j] + hi[j])"}
+    },
+    {
+      "id": "D18-thdn24-signed-band",
+      "what": "THE THDN24 TIE RULE of the strict gate has two judgement twins that must agree and are not mirrored algorithms of the DSD oversampler: tools/resampler_bench/paired.py (classify, phase_class, thdn24_band, pbar_of, thdn24_beta; classify_selfcheck) and app/src/main/cpp/test/resampler_tests.cpp (JudgeSignal, StrictBandStats, Thdn24Band, MeanFlipRate, PairedExcess; RuleAndClaimsMatchHandFigures). RULE: THDN24's e_k is the SIGNED paired difference X_E,k - X_Y,k, judged per stimulus phase, on phases A and B ONLY (the other six of the eight phases are carried as data and never change its class), against the derived band b = z C(N, beta) sqrt((pbar_E + pbar_Y) / K), z = 3.21 (Sidak over the two phases), C = (40/ln 10) sqrt((1 - beta/3) / (beta N4)), N4 = (sum w^2)^2 / sum w^4 of the Kaiser(30) window, beta = 2 B / N (B the THD+N numerator's bins), K = 32, pbar_c the contestant's MEASURED mean flip rate (the w^4-weighted mean of |y - IDEAL| / LSB over each segment, then over the K segments); the Engine's own scatter does not widen the band; the cross-phase rule over A and B is unchanged (any WORSE gives WORSE, all CLOSER gives CLOSER, else TIE); a NaN pbar fails closed. The other four signal cells (THDN64, LINE, FLOOR, LOW90) are judged on the same SIGNED difference (D19), POOLED over the eight phases (D20), against the yardstick-capped scatter floor plus the float64-floor regime slack. The C++ side judges A and B through kThdn24JudgedPhases; paired.THDN24_PHASES is its twin. The C++ side is cited here (the other side is the Python twin named above); the I1-P carrier (strict_iplusp.py) takes each THDN24 cell's own b as its slack.",
+      "cascade": {"file": "app/src/main/cpp/test/resampler_tests.cpp", "symbol": "StrictBandStats (the band as the floor; the mean from StrictPairedStats)", "lines": [4973, 4977], "probe": "s.floor = std::isnan(band) ? kNaN : band;"}
+    },
+    {
+      "id": "D19-signed-regime-slack",
+      "what": "THE TIE RULE OF THDN64, LINE, FLOOR AND LOW90 in the strict gate has two judgement twins that must agree and are not mirrored algorithms of the DSD oversampler: tools/resampler_bench/paired.py (classify, regime_slack, REGIME_MEAN_DEV_DB, REGIME_SLACK_DB; classify_selfcheck) and app/src/main/cpp/test/resampler_tests.cpp (JudgeSignal, StrictPairedStatsN, RegimeSlack, PairedExcess; RuleAndClaimsMatchHandFigures). RULE (D20 pools it over the eight phases): e_k is the SIGNED paired difference X_E,k - X_Y,k (no |.| fold; X = the cell less its own IDEAL's); the floor is min(max(e) - min(e), floor_y) (the Engine's scatter never widens the tie; a NaN floor_y fails closed); in the FLOAT64-FLOOR REGIME - the yardstick's record mean_dev of the cell <= 1e-2 dB at EVERY phase (the LARGEST of the eight decides; exactly 1e-2 is IN; a NaN mean_dev fails closed) - the slack is s = floor + A, A = 2.028e-4 (THDN64), 2.488e-4 (LINE), 1.640e-4 (FLOOR), 1.027e-4 dB (LOW90), the cloud-measured two-reader resolution inside the regime, never chosen from outcomes; outside it s = floor. CLOSER iff mean_e < -s, TIE iff mean_e <= s, else WORSE, on the ONE pooled (mean, s) of D20 (no per-phase class); margin = s - mean_e. A TIE in the regime reads 'not resolved at this reading', never 'better'. THDN24 keeps its own band (D18); the filter cells are untouched. The constants ride record -> strict_emit.py -> resampler_strict.generated.h (kRegimeMeanDevDb, kRegimeSlackDb; meanDev already in kPairs). The C++ side is cited here (the other side is the Python twin named above); the I1-P carrier (strict_iplusp.py) carries each judged cell as [class, margin, s, A, regime] and refuses an older 2-element fragment by name; RESOLUTION_DB still binds a listed margin_now.",
+      "cascade": {"file": "app/src/main/cpp/test/resampler_tests.cpp", "symbol": "RegimeSlack (the regime predicate and A; the floor is StrictPairedStatsN over the pooled e)", "lines": [4983, 4993], "probe": "return in ? rst::kRegimeSlackDb[sig] : 0.0;"}
+    },
+    {
+      "id": "D20-pooled-eight-phase-rule",
+      "what": "THE CROSS-PHASE RULE of THDN64, LINE, FLOOR and LOW90 has two judgement twins that must agree and are not mirrored algorithms of the DSD oversampler: tools/resampler_bench/paired.py (PHASES, THDN24_PHASES, pooled_floor_y, pooled_stats, classify, regime_slack; classify_selfcheck) and app/src/main/cpp/test/resampler_tests.cpp (JudgeSignal, PooledFloorY, StrictPooledStats, StrictPairedStatsN, RegimeSlack; RuleAndClaimsMatchHandFigures). RULE: PHASES theta_j = (j * golden angle) mod 2 pi, j = 0..7, as the literal doubles of the derivation (A = 0.0 and B = 2.399963229728653 bit for bit; the C++ reads them from the emitted header and never recomputes them). Per cell ONE judgement on the 256 signed e (phase-major, flat index p * 32 + k): mean = ONE plain sequential sum over the flat order / 256 (no pairwise or numpy sum); s = min(max(e) - min(e) over all 256, max over the eight phases of floor_y_p) + slack, the cap an explicit NaN-failing maximum (a NaN floor_y at ANY position fails closed; never std::max / fmax / max() over a list holding a NaN); slack = A[cell] iff the LARGEST of the eight mean_dev <= 1e-2 dB (exactly 1e-2 IN, one phase above it OUT, NaN fails closed), else 0; CLOSER iff mean < -s, TIE iff mean <= s, else WORSE: ONE class per cell, no per-phase class; margin = s - mean; the record fragment stays [class, margin, s, A, regime]. NAMED LOSS: a defect at one phase only can cancel in the pooled mean; the per-phase means, floor_y_p and mean_dev_p are diagnostics and data. THDN24 is judged on phases A and B only (D18); its other six phases' values (pbar, z) are carried as data. A yardstick R1-refused at ANY of the eight phases is ABSENT for its signal cells at the pair; a non-admissible Engine fit at ANY phase makes the Engine's cell SHAPE. The pooled-rule constants ride record -> strict_emit.py -> resampler_strict.generated.h (kPhaseCount = 8, kPhaseId, kPhaseRadians, kPairs floorY / meanDev / pbar per phase); the I1-P carrier (strict_iplusp.py) refuses a THDN24 fragment whose p-bar / z lists do not carry all eight phases.",
+      "cascade": {"file": "app/src/main/cpp/test/resampler_tests.cpp", "symbol": "PooledFloorY / StrictPooledStats (the pooled cap and the one kernel over the 256 values)", "lines": [4952, 4969], "probe": "if (i == 0 || floorY[i] > best) best = floorY[i];"}
+    }
+  ],
+  "value_check": {
+    "command": "python tools/resampler_filter_design.py --check-twin",
+    "reads": "app/src/main/cpp/dsd_modulator_tables.h (kRationalTapsPerPhase / kRationalBeta / kRationalCut / kRationalP and the kHalfband44 / kHalfband48 rows), read-only",
+    "prototype": {
+      "what": "the resampler generator's kaiser_sinc at the DSD oversampler's documented rational prototype (n = Lp * P, over = P, gain = P, cut, beta from the tables header) against dsd_filter_design.rational_prototype for the same parameters",
+      "max_relative_difference": 1e-13,
+      "measured_at_act_3": 1.2e-15,
+      "relative_to": "max |h| of the DSD oversampler's prototype",
+      "why_not_bitwise": "D1 and D3: the generators evaluate I0 and sin differently (np.i0 against a 1e-12 series; numpy sin against math.sin)"
+    },
+    "halfband": {
+      "what": "for every (K, beta) row of the DSD oversampler's tables header: the generator's halfband_taps IS dsd_filter_design.halfband_taps (identity, bit-identical by construction), and a transcription of the C++ synthesis (resampler_cascade.cpp halfbandCoefficients: I0 series at 1e-17, cascade operation order) agrees with it to the stated tolerance",
+      "max_relative_difference": 1e-11,
+      "measured_at_act_3": 1.2e-13,
+      "relative_to": "per-tap, against the tap's own magnitude (the largest taps decide)"
+    }
+  }
+}

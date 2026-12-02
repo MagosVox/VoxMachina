@@ -1,0 +1,29 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+How to use this header (this note is not part of it):
+
+- Every source file of Vox Machina's own code carries the header above. Its
+  copyright line gives the year the file was first written and the person or
+  organization that holds its copyright. A file MagosVox writes in a later
+  year uses that year; a file a contributor writes names that contributor or
+  the organization that holds its rights. Everything else stays the same.
+  Third-party files keep their own headers.
+- Someone who makes substantial changes to an existing file may add their
+  own copyright line below the existing one.
+- In a file that does not use /* */ comments (XML, Python, shell, CMake and
+  the like), the same text goes in that language's comment form.

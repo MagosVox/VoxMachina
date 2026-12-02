@@ -1,0 +1,8 @@
+# resampler_bench dev dependencies. Versions as run for the committed baseline.
+# `soxr` is python-soxr on PyPI (wraps libsoxr 0.1.3, the VHQ peer).
+soxr==1.1.0
+scipy==1.18.1
+numpy==2.5.4
+# scipy and numpy are ALSO pinned for the Sovereign Decimator's plan REDESIGN only (tools/dsd_filter_design.py --redesign-decimator-plans refuses, exit 2, on any
+# other version). --emit-decimator-plans and --check-decimator-plans read the frozen record (tools/dsd_decimator_plan_record.json) and need neither; the check
+# exits 1 on a difference. Change the pins here and in that file together.

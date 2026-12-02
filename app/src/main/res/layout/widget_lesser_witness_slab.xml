@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    Font scale is PINNED (Geometric Canon Amendment V; registry.L8). This layout inflates in the
+    LAUNCHER's process as RemoteViews, beyond the reach of the Engine's Activity context,
+    so its text sizes are declared in dp — the one unit the OS "Font size" setting cannot
+    scale. `tools:ignore="SpUsage"` marks each site deliberate. Pinned by
+    LesserWitnessWidgetTextSizePinTest (JVM source pin over these three layouts).
+-->
+<!--
+    SLAB bucket layout (4×2, default).
+
+    SizeF key: SizeF(270f, 130f). Min allocation: 4 cells wide × 2 cells tall.
+    Height floor: 130dp = SLAB_HEIGHT_FLOOR_DP (key height == floor).
+
+    Content-floor math (registry.S1/S2 dp-literal exemption):
+      Outer FrameLayout: match_parent. Inner content FrameLayout: layout_margin="4dp" → 8dp lost.
+      Effective inner height at 130dp allocation: 130 - 8 = 122dp.
+        LinearLayout paddingTop=8dp + paddingBottom=6dp = 14dp.
+        Lux underline: 1dp height + 4dp marginVertical × 2 = 9dp total.
+        Transport row: fixed 72dp.
+      Fixed chrome: 14 + 9 + 72 = 95dp. Top zone (weight=1): 122 - 95 = 27dp.
+      Metadata stack: title 20dp + artist 16dp + 3dp gap + badge 12dp + 5dp gap = 56dp of text
+      boxes at the design size (the only size — text is dp, the OS setting cannot reach it).
+      Top zone gravity=bottom|center_horizontal: metadata block pins against lux separator,
+      empty air rises above title — intentional art-impression composition.
+      The top zone's layout_weight=1 takes whatever the allocation leaves; the stack never grows.
+      OPEN: at the 130dp floor the top zone is 27dp against a 56dp stack — the no-clipping
+      invariant below is unproven at the floor and is owed a device witness on a real launcher
+      grant near 130dp. Orthogonal to font scale.
+      Note: fine-grid (Samsung ~56dp/cell) 2-cell = 112dp < 130dp → launcher correctly
+      selects STRIP instead (slab content stack would clip at 112dp). Intended behaviour.
+
+    Z-order (back→front):
+      1. ImageView — blurred art background (fitXY; widget-shaped bitmap with baked rounded corners)
+      2. ImageView — auramite hairline ring
+      3. FrameLayout (content inset 4dp) — metadata top + lux + transport
+
+    Badge legibility (text-shadow approach):
+      Badge legibility is handled by TEXT SHADOW (#CC000000, dy=1, radius=3) matching title/artist.
+      DARKEN_FACTOR (0.468) + shadow are the sole contrast mechanisms (the darkening is folded
+      into the bitmap; there is no scrim wash). On-glass trade-off: WCAG AA 4.5:1 is NOT
+      guaranteed at a worst-case bright/white cover (badge legibility rests on the text shadow +
+      DARKEN_FACTOR). An opaque dark rounded-rect badge pill was rejected: the hard dark
+      rectangle read as a clumsy box. If a bright cover ever makes the badge marginal,
+      revisit with a SUBTLE fully-rounded lozenge, not a hard rectangle.
+
+    Rounded corners:
+      bg bitmap is widget-shaped (aspect-cropped to 270×130 in WidgetBlurHelper.prepare) and
+      displayed fitXY so the baked rounded corners (elliptical ring-fraction radii rx=22/400×w,
+      ry=22/300×h; pixel-alpha mask, not PorterDuff) land exactly on the widget boundary on ALL
+      API levels — including pre-31 where no system clip exists. There is no scrim wash layer;
+      the baked bitmap is the sole rounded surface under the ring.
+      On API 31+ the system clip provides additional rounding (harmless duplicate).
+
+    No clipping: rendered at ≥270×130dp without clipping. (UNPROVEN at the 130dp floor — see the
+            OPEN note in the content-floor math above.)
+    Touch target: transport row fixed 72dp height — ≥48dp floor, all 5 buttons share width/5.5.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- Layer 1: blurred art background (fitXY — widget-shaped bitmap with baked elliptical corners).
+         android:src="@null": the controller always injects a corner-masked bitmap (art bg or
+         rounded substrate bg) via setImageViewBitmap. The raw substrate drawable must NOT
+         show here — it has sharp corners. PREF_KEY_BG_ART_PATH_SLAB always points at either
+         the art bg or the rounded substrate bg baked by LesserWitnessController.ensureSubstrateBgs. -->
+    <ImageView
+        android:id="@+id/widget_slab_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="@null"
+        android:src="@null" />
+
+    <!-- Layer 2: no scrim wash — darkening is folded into the baked bitmap
+         (WidgetBlurHelper.DARKEN_FACTOR = 0.468). A separate shape drawable would add a second
+         independently-rounded surface that could misalign with the ring.
+         Badge legibility is handled by text shadow (see the header note above). -->
+
+    <!-- Layer 3: auramite hairline ring. -->
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="@null"
+        android:src="@drawable/widget_border_auramite_vector" />
+
+    <!-- Content container — 4dp inset from auramite perimeter. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_margin="4dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingHorizontal="8dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="6dp">
+
+            <!-- Top zone: metadata anchored to bottom, against lux separator. weight=1 absorbs slack above.
+                 gravity=bottom|center_horizontal: metadata rides the separator; art impression fills above.
+                 Empty state aphorism remains centered (its own FrameLayout with layout_gravity=center). -->
+            <LinearLayout
+                android:id="@+id/widget_slab_top_zone"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="bottom|center_horizontal">
+
+                <!-- Filled state: title / artist / badge centered. Visibility toggled at runtime. -->
+                <LinearLayout
+                    android:id="@+id/widget_slab_filled_top"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:gravity="center"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/widget_slab_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textSize="20dp"
+                        tools:ignore="SpUsage"
+                        android:textColor="#FFF2E8D8"
+                        android:singleLine="true"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:fontFamily="@font/outfit_family"
+                        android:shadowColor="#CC000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3" />
+
+                    <TextView
+                        android:id="@+id/widget_slab_artist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textSize="16dp"
+                        tools:ignore="SpUsage"
+                        android:textColor="#FFC0C0C0"
+                        android:singleLine="true"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:layout_marginTop="3dp"
+                        android:fontFamily="@font/outfit_family"
+                        android:shadowColor="#CC000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3" />
+
+                    <!-- Badge: legibility via text shadow (global darken + shadow).
+                         No pill background: the hard dark rectangle read as a clumsy box.
+                         If a bright cover ever makes the badge marginal, revisit with a
+                         SUBTLE fully-rounded lozenge, not a hard rectangle. -->
+                    <TextView
+                        android:id="@+id/widget_slab_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="12dp"
+                        tools:ignore="SpUsage"
+                        android:textColor="#FFFFA000"
+                        android:singleLine="true"
+                        android:ellipsize="end"
+                        android:layout_marginTop="5dp"
+                        android:fontFamily="@font/outfit_family"
+                        android:shadowColor="#CC000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3" />
+                </LinearLayout>
+
+                <!-- Empty state: aphorism centered. Visible by default (widget picker preview). -->
+                <FrameLayout
+                    android:id="@+id/widget_slab_empty_top"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="visible">
+
+                    <TextView
+                        android:id="@+id/widget_slab_aphorism"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:text="+ +  waiting without impatience  + +"
+                        android:textSize="14dp"
+                        tools:ignore="SpUsage"
+                        android:textColor="#A6C0C0C0"
+                        android:gravity="center"
+                        android:fontFamily="@font/outfit_family"
+                        android:textFontWeight="500"
+                        android:shadowColor="#CC000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3" />
+                </FrameLayout>
+
+            </LinearLayout>
+
+            <!-- Lux underline — canonical Vox separator. -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginVertical="4dp"
+                android:background="@drawable/widget_lux_underline" />
+
+            <!-- Transport row — 72dp fixed. 5 controls, weight-distributed.
+                 Raised from 64dp: larger visible icons (34dp) within 48dp+ touch floors. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:orientation="horizontal"
+                android:weightSum="5.5">
+
+                <!-- Shuffle -->
+                <FrameLayout
+                    android:id="@+id/widget_slab_btn_shuffle"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/lesser_witness_shuffle_desc">
+
+                    <ImageView
+                        android:id="@+id/widget_slab_icon_shuffle"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_shuffle"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
+                <!-- Previous -->
+                <FrameLayout
+                    android:id="@+id/widget_slab_btn_prev"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/lesser_witness_prev_desc">
+
+                    <ImageView
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_skip_previous"
+                        android:tint="#FFF5F5F5"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
+                <!-- Play/Pause + Kindled Cog -->
+                <FrameLayout
+                    android:id="@+id/widget_slab_btn_play_pause"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1.5"
+                    android:contentDescription="@string/lesser_witness_play_desc">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="center"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_cog_with_button_widget"
+                        android:tint="#FFF2E8D8"
+                        android:contentDescription="@null" />
+
+                    <ImageView
+                        android:id="@+id/widget_slab_icon_play_pause"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="center"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_play_arrow_widget_centered"
+                        android:tint="#FFF2E8D8"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
+                <!-- Next -->
+                <FrameLayout
+                    android:id="@+id/widget_slab_btn_next"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/lesser_witness_next_desc">
+
+                    <ImageView
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_skip_next"
+                        android:tint="#FFF5F5F5"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
+                <!-- Repeat -->
+                <FrameLayout
+                    android:id="@+id/widget_slab_btn_repeat"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/lesser_witness_repeat_desc">
+
+                    <ImageView
+                        android:id="@+id/widget_slab_icon_repeat"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_repeat"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

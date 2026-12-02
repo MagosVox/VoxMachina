@@ -1,0 +1,42 @@
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Waveform bars — 5 vertical bars tapering from center, matching logo motif -->
+    <!-- Center bar (tallest) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11,4 L13,4 L13,20 L11,20 Z" />
+    <!-- Inner bars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,7 L10,7 L10,17 L8,17 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14,7 L16,7 L16,17 L14,17 Z" />
+    <!-- Outer bars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M5,9.5 L7,9.5 L7,14.5 L5,14.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M17,9.5 L19,9.5 L19,14.5 L17,14.5 Z" />
+</vector>

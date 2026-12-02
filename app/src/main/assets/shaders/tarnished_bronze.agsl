@@ -1,0 +1,142 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/*
+ * tarnished_bronze.agsl
+ *
+ * Identity: slow-rotating directional sun across a tarnished bronze plate. Mirrors the
+ * Auramite "ambient sun" register (slowly-rotating Lissajous-driven sunDir → screen-space
+ * half-plane brightness gradient). No point light, no spotlight — the whole substrate
+ * carries a coherent directional brightness slope that drifts as sunDir rotates.
+ *
+ * The sun's color cycles slowly between warm gold and ember; intensity breathes gently.
+ * No album-palette coupling (palette × warm-bronze is doctrinally incompatible:
+ * cool × warm-bronze reads muddy).
+ *
+ * Two enrichment registers atop the directional sun:
+ *   1. Normal-modulated specular — the bound normal map drives a sun-aligned Lambertian-
+ *      power term so burnished sweeps and patina micro-relief catch directional glints
+ *      on the lit half-screen as the sun rotates.
+ *   2. Patina breathing — a slow 2D regional warmth/luminance drift across substrate-UV
+ *      space gives different bronze zones their own rhythm independent of the sun sweep.
+ *      Warm-spectrum only (no cool excursion); bounded amplitude.
+ *
+ * ── Convention #11 ────────────────────────────────────────────────────────────────────────────
+ *   AGSL Convention #11: Paint.shader + nativeCanvas.drawRect. DO NOT bind via
+ *   RenderEffect.createRuntimeShaderEffect / graphicsLayer { renderEffect = ... }.
+ *   That wiring triggers the Adreno offscreen race vector, which
+ *   is forbidden.
+ */
+
+uniform shader substrate;
+uniform shader normalMap;       // micro-relief; sun-aligned Lambertian-power specular term
+uniform shader roughnessMap;    // attenuates both diffuse wash and normal-modulated glint
+
+uniform float2 viewport;
+uniform float2 textureSize;
+
+uniform float2 sunDir;          // unit-length 2D direction; angle-parametrized with irrational wander
+uniform float3 sunColor;        // warm-shade-cycling rgb
+uniform float  sunStrength;     // breathing pulse * base weight
+uniform float  timeSeconds;     // drives patina-breathing regional warmth/luminance drift
+
+half4 main(float2 fragCoord) {
+    // Crop+Center UV transform (Auramite precedent).
+    float scale         = max(viewport.x / textureSize.x, viewport.y / textureSize.y);
+    float2 renderedSize = textureSize * scale;
+    float2 offset       = (renderedSize - viewport) * 0.5;
+    float2 texCoord     = (fragCoord + offset) / scale;
+
+    half4 base      = substrate.eval(texCoord);
+    float roughness = roughnessMap.eval(texCoord).r;
+    // Decode normal map: RGB [0,1] → direction vector [-1,1], normalized. Sobel-derived;
+    // Z-dominant on uniform regions, XY-active on bevels/chevron rims/patina pits.
+    //
+    // NaN guard: a pure (0.5, 0.5, 0.5) texel
+    // decodes to (0,0,0) and `normalize((0,0,0))` is undefined (NaN-vec on conformant
+    // drivers). The NaN would then flow through `dot(normal, sunDir3D)` → NaN, then
+    // `max(NaN, 0.0)` — which is the LIKELY scrub site on Adreno (returns 0.0 per
+    // IEEE-754 maxNum semantics), but is driver-contingent per GLSL ES spec (some Mali
+    // revisions propagate NaN through `max`). If `max` does not scrub, NaN reaches
+    // `pow(NaN, specPower)` (NaN/Inf) and through to `clamp(lit + sunGlint, 0, 1)`
+    // (clamp is NOT a NaN scrubber). The bias eliminates the failure mode at the source
+    // for ALL drivers, regardless of `max` semantics.
+    //
+    // The bias is 0.0001 on Z only — at half-precision near Z=0 the bias is fully
+    // representable (FP16 min normal ≈ 6.1e-5); at Z near 1 the bias is below FP16's
+    // 9.77e-4 ULP and rounds away — a true no-op on flat texels, the only flat-region
+    // failure is killed.
+    half3 normalRaw = normalMap.eval(texCoord).rgb * 2.0 - 1.0 + half3(0.0, 0.0, 0.0001);
+    half3 normal    = normalize(normalRaw);
+
+    // ── Patina breathing — regional substrate variation (warm-spectrum only) ──────────────────
+    // Slow 2D drift across substrate-UV space modulates substrate luminance AND a small
+    // warmth tilt: high-patina regions read as ember-deeper bronze, low-patina regions as
+    // freshly-burnished gold. Independent of the directional sun sweep — different bronze
+    // zones now drift on their own slow regional rhythm. Stays entirely within warm spectrum
+    // (cool × warm-bronze = muddy). Frequencies on irrational
+    // ratios so the wave never perfectly retraces.
+    float2 patinaUv  = texCoord / textureSize;
+    float patinaWave = sin(patinaUv.x * 4.5 + timeSeconds * 0.18) *
+                       cos(patinaUv.y * 3.3 + timeSeconds * 0.14);
+    float patinaLum  = 1.0 + patinaWave * 0.08;             // ±8% regional brightness drift
+    float patinaPos  = max(0.0, patinaWave);                // ember tilt fires on positive half only
+    half3 patinaWarmth = half3(1.0,
+                                1.0 - patinaPos * 0.05,
+                                1.0 - patinaPos * 0.10);
+    half3 baseShifted = clamp(half3(base.rgb) * half(patinaLum) * patinaWarmth,
+                              half3(0.0), half3(1.0));
+
+    // ── Screen-space directional gradient (Auramite ambient-sun precedent) ────────────────────
+    // Map fragCoord into [-1, +1] centered on the viewport. Dot against sunDir → half-screen
+    // gradient. As sunDir rotates via Lissajous, the gradient sweeps coherently across the
+    // entire substrate.
+    half2 fragNorm = half2(
+        (fragCoord.x / viewport.x) * 2.0 - 1.0,
+        (fragCoord.y / viewport.y) * 2.0 - 1.0
+    );
+    half screenLit = clamp(dot(fragNorm, half2(sunDir.x, sunDir.y)) * 0.85 + 0.5, 0.0, 1.0);
+
+    // Substrate luminance grounding: brighter bronze regions catch more sun, deeper patina
+    // pits stay duskier. Roughness term subtly dims rough zones.
+    float baseLum       = dot(half3(baseShifted), half3(0.299, 0.587, 0.114));
+    float surfaceFactor = (1.0 - roughness * 0.25) * (0.55 + 0.45 * baseLum);
+
+    // Ambient directional wash — whole-substrate gradient.
+    half3 sun = half3(sunColor) * screenLit * sunStrength * surfaceFactor;
+
+    // ── Normal-modulated specular (woken normal map) ──────────────────────────────────────────
+    // 3D sun direction: 2D screen-space sunDir lifted by Z-height (0.6 → broad lobe, mirrors
+    // Auramite's lower-Z catchlights). Lambertian-power specular catches burnished sweeps
+    // and chevron/patina micro-relief as the sun rotates. Gated by screenLit so glints
+    // fire only on the lit half of the screen and roll off smoothly on the dim half.
+    // Bounds mix(18, 3) — slightly tighter than Auramite's mix(24, 2) since Bronze has no
+    // per-light catchlights stacking on top, so we want crisper micro-glints to compensate.
+    half3 sunDir3D  = normalize(half3(sunDir.x, sunDir.y, 0.6));
+    float NdotL     = max(dot(normal, sunDir3D), 0.0);
+    float specPower = mix(18.0, 3.0, roughness);
+    float spec      = pow(NdotL, specPower) * float(screenLit) * (1.0 - roughness * 0.5);
+    half3 sunGlint  = half3(sunColor) * half(spec) * sunStrength * 0.6;
+
+    // ── Composite ────────────────────────────────────────────────────────────────────────────
+    // Screen-blend the directional wash over the patina-shifted substrate; additive glint
+    // layered on top so peak-aligned micro-relief reads as bronze catching the sun directly.
+    // Hard clamp for framebuffer safety.
+    half3 lit       = half3(1.0) - (half3(1.0) - baseShifted) * (half3(1.0) - sun);
+    half3 composite = clamp(lit + sunGlint, half3(0.0), half3(1.0));
+    return half4(composite, base.a);
+}

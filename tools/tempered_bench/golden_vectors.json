@@ -1,0 +1,61 @@
+{
+ "what": "Tempered Foundation control 1 golden vectors: the Engine's LoudnessAccumulator (JVM, production class) over the libsndfile float32 decode of five D:\\Music FLACs; the later Kotlin scan must reproduce these to +-0.05.",
+ "decoder": "libsndfile 1.2.2 via soundfile 0.14.0, float32",
+ "vectors": [
+  {
+   "source": "House\\08 In Your Eyes.flac",
+   "fs": 192000,
+   "channels": 2,
+   "subtype": "PCM_24",
+   "frames": 38557878,
+   "integrated_lufs": -16.01456542220543,
+   "true_peak_dbtp": -3.8290435917299663,
+   "harness_integrated_lufs": -16.014565422205415,
+   "harness_true_peak_dbtp": -3.8290435917299663
+  },
+  {
+   "source": "Roadtrip (Departing)\\04 - Island in the Sun.flac",
+   "fs": 96000,
+   "channels": 2,
+   "subtype": "PCM_24",
+   "frames": 19184306,
+   "integrated_lufs": -13.97150733250283,
+   "true_peak_dbtp": -1.5268667246497376,
+   "harness_integrated_lufs": -13.971507332502837,
+   "harness_true_peak_dbtp": -1.5268667246497376
+  },
+  {
+   "source": "Praise\\Adeptus Sanctum - Ordo Malleus (Warhammer 40k Inspired).flac",
+   "fs": 48000,
+   "channels": 2,
+   "subtype": "PCM_24",
+   "frames": 8677385,
+   "integrated_lufs": -11.638715699578961,
+   "true_peak_dbtp": -0.08222768332854548,
+   "harness_integrated_lufs": -11.638715699578947,
+   "harness_true_peak_dbtp": -0.08222768332854548
+  },
+  {
+   "source": "Resonant\\Red Room Heartbreak - Moonmood\\04 - Moonmood - Soft Tears Under Crimson.flac",
+   "fs": 48000,
+   "channels": 2,
+   "subtype": "PCM_16",
+   "frames": 15558072,
+   "integrated_lufs": -13.489280720858893,
+   "true_peak_dbtp": -2.1635522466055828,
+   "harness_integrated_lufs": -13.489280720858892,
+   "harness_true_peak_dbtp": -2.1635522466055828
+  },
+  {
+   "source": "Resonant\\03 - Smoke And Memories.flac",
+   "fs": 44100,
+   "channels": 2,
+   "subtype": "PCM_16",
+   "frames": 8567471,
+   "integrated_lufs": -11.149648383587179,
+   "true_peak_dbtp": 0.32318528586566136,
+   "harness_integrated_lufs": -11.149648383587174,
+   "harness_true_peak_dbtp": 0.32318528586566136
+  }
+ ]
+}

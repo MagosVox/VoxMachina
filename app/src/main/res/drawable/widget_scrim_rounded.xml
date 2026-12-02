@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    Substrate scrim with rounded corners.
+
+    20% black overlay (#33000000) applied as a rounded shape so the scrim aligns with
+    the rounded substrate edge instead of exposing square corners outside the substrate
+    rounded mask. Corner radius matches the auramite vector outer-edge curve so scrim,
+    substrate, and auramite share the same perimeter geometry.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="22dp" />
+    <solid android:color="#33000000" />
+</shape>

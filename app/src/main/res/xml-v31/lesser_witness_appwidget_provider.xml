@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    AppWidget provider declaration (API 31+).
+
+    targetCellWidth=4, targetCellHeight=2: default 4×2 slab placement.
+
+    minWidth=296dp: 4-cell width floor.
+    minHeight=130dp: art sits in a blurred background, so there is no inline-art height
+    requirement. Floor: transport + chrome only: 64dp transport + 9dp lux + 16dp padding = 89dp,
+    rounded to 130dp for the 4×2 slab default (Samsung 2 cells = 112dp; 130dp safely
+    clears fine-grid 74dp/cell × 2 = 148dp). Strip allocation (4×1 ~56dp) is below
+    minHeight=130dp on most launchers — pre-31 fallback is the slab layout; strip is
+    API-31+-only via the SizeF map. registry.S1/S2 dp-literal exemption.
+
+    maxResizeHeight=400dp, maxResizeWidth=500dp: generous resize bounds.
+
+    resizeMode="horizontal|vertical": freely resizable.
+
+    widgetCategory="home_screen".
+    previewLayout: slab layout (the default visual). Picker live-renders the empty state.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="296dp"
+    android:minHeight="130dp"
+    android:maxResizeHeight="400dp"
+    android:maxResizeWidth="500dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:resizeMode="horizontal|vertical"
+    android:previewLayout="@layout/widget_lesser_witness_slab"
+    android:widgetCategory="home_screen" />

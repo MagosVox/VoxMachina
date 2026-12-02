@@ -1,0 +1,372 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.voxmachinaaudio.player.data.enrichment
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import com.voxmachinaaudio.player.data.FilesystemScanPolicy
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * DAO over `enrichment_records`.
+ *
+ * Minimal CRUD + the re-anchor primitive the two-phase rebind (anchor-CURRENT,
+ * then REBIND-TO-OBSERVED) calls. Query/upsert shape mirrors
+ * [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao].
+ */
+@Dao
+interface EnrichmentDao {
+
+    /** Point lookup by the live `songId` — the hot path for "does this song
+         *  already have an applied overlay / backup" checks (disambiguation,
+         *  revert, review-state presentation). */
+    @Query("SELECT * FROM enrichment_records WHERE songId = :songId")
+    suspend fun findBySongId(songId: Long): EnrichmentEntity?
+
+    /** Insert-or-replace, keyed on `songId` PK. The row's FIRST insert is
+         *  always the backup-commit step (main durably commits that
+         *  backup to Room BEFORE the write dispatches); a
+         *  subsequent call with [EnrichmentEntity.appliedFieldsJson] /
+         *  [EnrichmentEntity.appliedProvenanceJson] / [EnrichmentEntity.appliedAtMs]
+         *  populated is the post-write update recording what actually landed. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: EnrichmentEntity)
+
+    /**
+         * Re-key a stored row from [oldSongId] to [newSongId] in place — the
+         * bare re-anchor primitive for the two-leg rebind:
+         *  1. **anchor-CURRENT** — called with `oldSongId == newSongId` is
+         *     never needed for this leg; the row is simply inserted/updated
+         *     already keyed at the pre-write `songId` via [upsert].
+         *  2. **rebind-to-OBSERVED** — called post-swap/post-re-read with
+         *     `oldSongId` = the pre-write id, `newSongId` = the actual observed
+         *     post-re-read id main holds directly (never a fingerprint-match
+         *     guess — see [EnrichmentEntity] class KDoc contrasting
+         *     [com.voxmachinaaudio.player.data.loudness.LoudnessAnchor]'s
+         *     defeated cascade).
+         *
+         * A bare `UPDATE`, not an upsert/REPLACE — if [newSongId] already names
+         * an existing row this throws `SQLiteConstraintException` rather than
+         * silently overwriting it (same posture as
+         * [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.reKeyWithFileSizeRefresh]'s
+         * own KDoc). This method does not guard the collision — the caller owns
+         * that check (see [reanchorGuarded]), mirroring
+         * [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.remapOne]'s
+         * destination-existence guard.
+         */
+    @Query("UPDATE enrichment_records SET songId = :newSongId WHERE songId = :oldSongId")
+    suspend fun reanchorSongId(oldSongId: Long, newSongId: Long)
+
+    /**
+         * Guarded re-anchor (rebind-to-OBSERVED leg).
+         * [reanchorSongId] alone is a bare `UPDATE` that THROWS on a
+         * `songId` PK collision (see its own KDoc); this wraps it in a
+         * `@Transaction` with a SAME-transaction destination-existence
+         * re-check, mirroring
+         * [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.remapOne]'s
+         * exact guard posture (destination-existence check + conditional write,
+         * atomic with respect to each other — never a stale read from before
+         * the transaction opened). [TagWriteBackOrchestrator] is the intended
+         * caller; it never calls bare [reanchorSongId] directly for this leg,
+         * closing the TOCTOU window a caller-side (non-transactional) check
+         * would otherwise leave open.
+         *
+         * `oldSongId == newSongId` is never a collision (mirrors [LoudnessMeasurementDao.remapOne]'s
+         * identical carve-out) — [findBySongId] would trivially find the row's
+         * own current self at the destination in that case.
+         *
+         * **Two production callers.** [TagWriteBackOrchestrator] and
+         * [EnrichmentAnchorReconciler]; the latter calls this on its own
+         * scan-completion-triggered pass, to remap a row whose live song was
+         * re-keyed by some OTHER path (a library rebuild, not this row's own
+         * write). The two callers can race — a `writeBack` re-key and a
+         * reconcile pass both observing the same stale `oldSongId` around the
+         * same scan-completion event. Self-healing: this
+         * method's own destination-existence guard means at most ONE of the two
+         * concurrent calls actually applies (the other sees a non-null
+         * `findBySongId(newSongId)` and returns `false`, per this KDoc's own
+         * `@return` contract below) — no double-write, no thrown collision. If
+         * the LOSING call was the "correct" one from a caller's momentary point
+         * of view, the row simply stays at its pre-call id; the
+         * post-write fingerprint stamp lets a LATER reconcile pass re-match and
+         * re-anchor it then — no data loss, just a deferred re-anchor. This is an
+         * accepted seam, not a defect.
+         *
+         * @param refreshFileSize Non-null only for a tier-2 (metadata-only
+         *   retag) accepted match — the live song's current `fileSize` to write
+         *   in place of the stale stored anchor value, mirroring
+         *   [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.remapOne]'s
+         *   own `refreshFileSize` parameter so a tier-2-matched row can return
+         *   to STRICT-tier matching on a later pass instead of being stuck at
+         *   tier-2 forever. Null (the default) for the common STRICT-tier case
+         *   and for [TagWriteBackOrchestrator]'s own call, which never resolves
+         *   through the tiered anchor cascade at all — leaves `fileSize`
+         *   untouched.
+         * @return `true` if the reanchor applied; `false` if skipped because
+         *   [newSongId] already names a DIFFERENT existing row — a concurrent
+         *   writer's fresh row outranks the remapped stale one, same precedence
+         *   law as [LoudnessMeasurementDao.remapOne]. Never throws.
+         */
+    @Transaction
+    suspend fun reanchorGuarded(oldSongId: Long, newSongId: Long, refreshFileSize: Long? = null): Boolean {
+        if (oldSongId != newSongId) {
+            val destinationExisting = findBySongId(newSongId)
+            if (destinationExisting != null) return false
+        }
+        if (refreshFileSize != null) {
+            reanchorSongIdWithFileSizeRefresh(oldSongId, newSongId, refreshFileSize)
+        } else {
+            reanchorSongId(oldSongId, newSongId)
+        }
+        return true
+    }
+
+    /** [reanchorSongId] sibling that ALSO refreshes the row's stored
+     *  [EnrichmentEntity.fileSize] to [newFileSize] in the same statement —
+     *  the tier-2 (METADATA_RETAG) match path's primitive, called only from
+     *  [reanchorGuarded] (never call directly — same collision-guard
+     *  reasoning as [reanchorSongId]'s own KDoc). Mirrors
+     *  [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.reKeyWithFileSizeRefresh]. */
+    @Query("UPDATE enrichment_records SET songId = :newSongId, fileSize = :newFileSize WHERE songId = :oldSongId")
+    suspend fun reanchorSongIdWithFileSizeRefresh(oldSongId: Long, newSongId: Long, newFileSize: Long?)
+
+    /** Explicit delete by `songId` — revert-to-"never enriched" scope
+         *  (removing the row entirely, distinct from
+         *  [EnrichmentEntity.lastRevertedAtMs] which records a partial-field
+         *  restore that keeps the row). */
+    @Query("DELETE FROM enrichment_records WHERE songId = :songId")
+    suspend fun deleteBySongId(songId: Long)
+
+    /** Total row count — feeds an Applied-history / Library
+         *  Management surface count. */
+    @Query("SELECT COUNT(*) FROM enrichment_records")
+    suspend fun count(): Int
+
+
+    /**
+         * Every row sharing [batchId] — the STRONG-FORM batch-undo group key
+         * (see class KDoc [EnrichmentEntity.batchId]). The sole lookup
+         * [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator.revertBatch]
+         * needs to enumerate a scope's target rows before reverting each via the
+         * single-row path.
+         */
+    @Query("SELECT * FROM enrichment_records WHERE batchId = :batchId")
+    suspend fun findByBatchId(batchId: String): List<EnrichmentEntity>
+
+    /**
+         * Batched point lookup by `songId` — the primitive
+         * [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator.revertAlbum]
+         * uses after resolving an album's member `songId`s via
+         * [com.voxmachinaaudio.player.data.db.SongDao.songIdsByAlbum] (no new
+         * album-key derivation here; see that DAO method's
+         * own precedent). Chunked internally to at most
+         * [FilesystemScanPolicy.SQLITE_MAX_BIND_PARAMS] `IN (...)` bind parameters
+         * per statement — same bounded-`IN`-list discipline as
+         * [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.deleteByIds],
+         * never a raw unbounded bind list.
+         */
+    suspend fun findBySongIds(songIds: List<Long>): List<EnrichmentEntity> {
+        if (songIds.isEmpty()) return emptyList()
+        return songIds.chunked(FilesystemScanPolicy.SQLITE_MAX_BIND_PARAMS)
+            .flatMap { chunk -> findBySongIdsChunk(chunk) }
+    }
+
+    /** Raw `IN (:songIds)` lookup for one bounded chunk — never call directly
+     *  with an unbounded list; see [findBySongIds] for the mandatory chunking
+     *  this bypasses. */
+    @Query("SELECT * FROM enrichment_records WHERE songId IN (:songIds)")
+    suspend fun findBySongIdsChunk(songIds: List<Long>): List<EnrichmentEntity>
+
+    /**
+         * Applied-history stream — every row with a non-null [EnrichmentEntity.appliedFieldsJson]
+         * (something is CURRENTLY applied), newest-`appliedAtMs`-first. `Flow`,
+         * mirroring [com.voxmachinaaudio.player.data.db.SongDao.allSongs]'s
+         * own live-query idiom — Room re-emits on every `enrichment_records`
+         * write. Data-layer only; feeds the Applied-history UI.
+         *
+         * **Discriminator.** The discriminator is [EnrichmentEntity.appliedFieldsJson],
+         * NOT [EnrichmentEntity.appliedAtMs] — [appliedAtMs] means "a write
+         * landed at this time" and is re-stamped on EVERY successful
+         * [com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator.writeBack]
+         * call INCLUDING a revert (`writeBack` cannot distinguish "forward
+         * apply" from "restore" — both are ordinary writes to it). Only
+         * [appliedFieldsJson] is actually cleared to null by
+         * [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator]'s
+         * revert-marking choice (see that class's KDoc) — using [appliedAtMs] as
+         * the "currently applied" test would leave a just-reverted row still
+         * matching every query here, making it silently RE-ELIGIBLE for
+         * `revertAll`/the manifest (a second write would run under an approval
+         * given for "revert," never "re-apply"). Every site that tests this
+         * predicate uses [appliedFieldsJson].
+         */
+    @Query("SELECT * FROM enrichment_records WHERE appliedFieldsJson IS NOT NULL ORDER BY appliedAtMs DESC")
+    fun appliedHistory(): Flow<List<EnrichmentEntity>>
+
+    /** Suspend one-shot sibling of [appliedHistory] — every currently-applied
+         *  row (see [appliedHistory] KDoc for why [EnrichmentEntity.appliedFieldsJson],
+         *  not [EnrichmentEntity.appliedAtMs], is the discriminator), unordered.
+         *  [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator.revertAll]'s
+         *  target-enumeration query; a `Flow` collect for a single-shot batch
+         *  action would be the wrong shape (no live-recompute needed mid-batch). */
+    @Query("SELECT * FROM enrichment_records WHERE appliedFieldsJson IS NOT NULL")
+    suspend fun allApplied(): List<EnrichmentEntity>
+
+    /**
+         * Revert-marking stamp — sets ONLY [EnrichmentEntity.lastRevertedAtMs];
+         * does not touch any other column. [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator]
+         * calls this AFTER [com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator.writeBack]
+         * (the restore-motion) itself already reported [com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackOutcome.Success] —
+         * `writeBack`'s own `rebind()` step has, by that point, already cleared
+         * `appliedFieldsJson`/`appliedProvenanceJson` to null and re-stamped
+         * `appliedAtMs` to the restore's OWN landing time (the revert-marking
+         * choice); this bare `UPDATE` adds the ONE
+         * fact `writeBack` cannot know about itself — that this particular write
+         * WAS a revert, not a forward apply.
+         */
+    @Query("UPDATE enrichment_records SET lastRevertedAtMs = :atMs WHERE songId = :songId")
+    suspend fun stampReverted(songId: Long, atMs: Long)
+
+    // Discriminator is `appliedFieldsJson IS NOT NULL`, NOT `appliedAtMs` —
+    // see [appliedHistory] KDoc for the full rationale.
+
+    /** Count of currently-applied rows — the `revertAll` scope's manifest count. */
+    @Query("SELECT COUNT(*) FROM enrichment_records WHERE appliedFieldsJson IS NOT NULL")
+    suspend fun countApplied(): Int
+
+    /** Count of currently-applied rows sharing [batchId] — the `revertBatch`
+     *  scope's manifest count. */
+    @Query("SELECT COUNT(*) FROM enrichment_records WHERE batchId = :batchId AND appliedFieldsJson IS NOT NULL")
+    suspend fun countAppliedByBatch(batchId: String): Int
+
+    /**
+     * Count of currently-applied rows for songs in album [albumId] — the
+     * `revertAlbum` scope's manifest count. A direct SQL join against
+     * `songs` (same database, Room permits cross-table `@Query`s freely) —
+     * more efficient than resolving [com.voxmachinaaudio.player.data.db.SongDao.songIdsByAlbum]
+     * then chunked-`IN`-ing through [findBySongIds] just to count, though
+     * [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator.revertAlbum]
+     * itself DOES use that Kotlin-side path (it needs the actual rows to
+     * revert, not just a count).
+     */
+    @Query(
+        "SELECT COUNT(*) FROM enrichment_records er " +
+            "INNER JOIN songs s ON s.id = er.songId " +
+            "WHERE s.albumId = :albumId AND er.appliedFieldsJson IS NOT NULL"
+    )
+    suspend fun countAppliedByAlbum(albumId: Long): Int
+
+    // [EnrichmentAnchorReconciler]'s own primitives. Mirror [reanchorGuarded]'s
+    // existing reuse posture; the reconciler is the sole production caller.
+
+    /** Whole-store read for the reconciler's orphan sweep — bounded by the
+     *  number of enriched rows (small). Mirrors
+     *  [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.allRowsForExport]. */
+    @Query("SELECT * FROM enrichment_records")
+    suspend fun allRows(): List<EnrichmentEntity>
+
+    /** Stamp the orphan-onset clock — ONLY if not already set (preserve the
+         *  original onset across passes, never restart the 5-day window on a
+         *  row that is STILL orphaned on a later pass). */
+    @Query("UPDATE enrichment_records SET orphanedSinceMs = :atMs WHERE songId = :songId AND orphanedSinceMs IS NULL")
+    suspend fun setOrphanedSince(songId: Long, atMs: Long)
+
+    /** Clear the orphan clock — called when a row is re-anchored to a live
+     *  song (a fresh 5-day window starts if it is ever re-orphaned later). */
+    @Query("UPDATE enrichment_records SET orphanedSinceMs = NULL WHERE songId = :songId")
+    suspend fun clearOrphanedSince(songId: Long)
+
+    /**
+         * Clear the orphan clock on EVERY currently-live row.
+         * [clearOrphanedSince] alone only fires from THIS reconciler's
+         * own remap step (a row this pass just resolved from orphan candidate to
+         * a live id) — it is never called when a row rejoins the live set by any
+         * OTHER path: [com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator.rebind]'s
+         * own re-key, or a same-`songId` resurrection (a row whose `songId` was
+         * never orphan-swept at all because it stayed in the live set the whole
+         * time, so [setOrphanedSince]/[clearOrphanedSince] never touched its
+         * clock either way).
+         *
+         * **The defect this closes.** A row transiently orphaned (clocked at
+         * `T0`) that later rejoins the live set via one of those OTHER paths
+         * carries the stale `T0` clock into its live identity — untouched,
+         * because nothing ever cleared it. If that same row is genuinely
+         * re-orphaned later, [setOrphanedSince]'s `WHERE orphanedSinceMs IS
+         * NULL` guard no-ops against the already-non-null stale value (it exists
+         * precisely to preserve an ALREADY-orphaned row's original onset — it
+         * cannot distinguish "still orphaned since T0" from "was live, now
+         * orphaned again, clock never cleared"), and the very next
+         * [evictAgedOrphans] pass deletes the row with ZERO grace against the
+         * ancient clock — destroying [EnrichmentEntity.backupTagBlob], the
+         * irreplaceable pre-write tag backup this whole grace window exists to
+         * protect.
+         *
+         * **The cure — enforce the invariant directly: "a live row carries no
+         * clock."** Rather than chase every current and future re-attach call
+         * site to remember to also call [clearOrphanedSince], this is called
+         * once per [EnrichmentAnchorReconciler.runReconcile] pass, unconditionally,
+         * against the WHOLE live set — clearing a stale clock left by ANY
+         * re-attach path (this reconciler's own remap, `rebind`'s re-key, or a
+         * same-`songId` resurrection), not just the ones this reconciler itself
+         * performed.
+         *
+         * Correlated subquery (`songId IN (SELECT id FROM songs)`), not a
+         * materialized id list — no bind-param limit regardless of live library
+         * size, and the `orphanedSinceMs IS NOT NULL` leading predicate means
+         * this only ever touches rows that actually carry a clock to clear (the
+         * overwhelmingly common case — a healthy library with zero stale clocks
+         * — is a fast no-op scan, not a whole-table write).
+         */
+    @Query(
+        "UPDATE enrichment_records SET orphanedSinceMs = NULL " +
+            "WHERE orphanedSinceMs IS NOT NULL AND songId IN (SELECT id FROM songs)"
+    )
+    suspend fun clearOrphanedSinceForLiveRows()
+
+    /**
+         * Evict orphans whose onset is older than [cutoffMs] AND that are STILL
+         * not live (the correlated subquery guards against a resurrected-but-
+         * stale-clock row being evicted out from under itself — and avoids any
+         * bind-param limit an `IN (:ids)` form would carry).
+         *
+         * **Accepted wall-clock risk.** [EnrichmentAnchorReconciler]
+         * drives [cutoffMs] off wall-clock `now()`, deliberately (that class's
+         * own KDoc: [orphanedSinceMs] is PERSISTED and must survive a reboot,
+         * which [android.os.SystemClock.elapsedRealtime] does not). This method
+         * has no `sanityFloorMs` bound against a forward-jumped RTC (bad NTP
+         * correction, manual clock set years into the future) inflating
+         * [cutoffMs] and evicting every orphan regardless of TRUE age: such a
+         * floor would only catch an apparent age beyond its own ~400-day
+         * plausibility ceiling; a MODERATE forward jump (a mis-set month, a
+         * "days" field fat-fingered as "months") would still clear the floor
+         * and evict an honest, still-inside-its-grace-window backup, so the floor
+         * is ineffective. The plain wall-clock risk is accepted — wall-clock
+         * eviction cannot distinguish genuine 5-day age from a forward clock
+         * jump of any magnitude; the clock-immune alternative (evicting by
+         * rescan-count rather than elapsed wall-clock time) was weighed and
+         * declined in favor of this simpler form. A moderate forward jump on an
+         * orphaned row remains a real, accepted risk — documented, not hidden.
+         */
+    @Query(
+        "DELETE FROM enrichment_records WHERE orphanedSinceMs IS NOT NULL AND orphanedSinceMs < :cutoffMs " +
+            "AND songId NOT IN (SELECT id FROM songs)"
+    )
+    suspend fun evictAgedOrphans(cutoffMs: Long)
+}

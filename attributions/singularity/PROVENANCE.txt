@@ -1,0 +1,24 @@
+Singularity ambient — asset provenance
+========================================
+
+Source platform : Pixabay (https://pixabay.com/)
+Uploader        : u_l0oiolyzfi
+Uploader URL    : https://pixabay.com/users/u_l0oiolyzfi-46727768/
+Asset URL       : https://pixabay.com/videos/black-hole-space-universe-galaxy-238264/
+
+Download date   : 2026-05-19
+Shipped path    : app/src/main/assets/ambient/singularity/singularity_compound.mp4
+Shipped SHA-256 : d5ebea2233df4f237bdb12b53946d39d9846deb8e2438725ca04d5868833fdf4
+
+Format          : H.264 High profile, 3840x2160, 60 fps, ~16.68 s, ~25.7 MB
+Modifications   : none (ship-as-is — no re-encode; rely on MediaPlayer
+                  setLooping for loop seam).
+
+License         : Pixabay Content License (post-2019-01-09). Commercial use
+                  permitted, modification permitted, embedding in published
+                  applications permitted. Attribution legally optional;
+                  doctrinally required per the Singularity campaign.
+
+Verification    : SHA-256 of the working asset (ambients/238264.mp4 at repo
+                  root, gitignored) matches the shipped file above —
+                  byte-identical copy.

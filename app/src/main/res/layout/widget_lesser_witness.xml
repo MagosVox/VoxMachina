@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    Font scale is PINNED (Geometric Canon Amendment V; registry.L8). This layout inflates in the
+    LAUNCHER's process as RemoteViews, beyond the reach of the Engine's Activity context,
+    so its text sizes are declared in dp — the one unit the OS "Font size" setting cannot
+    scale. `tools:ignore="SpUsage"` marks each site deliberate. Pinned by
+    LesserWitnessWidgetTextSizePinTest (JVM source pin over these three layouts).
+-->
+<!--
+    RemoteViews layout.
+
+    Direct RemoteViews surface. Glance's leaky-abstraction
+    surface fought drawable styling, alpha compositing,
+    and conditional PendingIntents — exactly the things this widget needs. Direct
+    RemoteViews gives one stable API surface for all of them.
+
+    Structure (z-order back→front; substrate and auramite curves share a corner origin):
+      FrameLayout (root) — layered composition, edge-to-edge
+        ImageView (etched cogitator substrate PNG) — full widget, fitXY, rounded alpha baked
+        FrameLayout (scrim, 20% black via rounded shape drawable) — full widget
+        ImageView (auramite border vector, burnished sweep) — full widget, fitXY, drawn ON TOP
+        FrameLayout (content container, 4dp inset from auramite ring)
+          LinearLayout (content, vertical, 8dp padding)
+            LinearLayout (filled_top, horizontal) — visibility-toggled
+              ImageView (album art)
+              LinearLayout (title/artist/badge column)
+            FrameLayout (empty_top) — visibility-toggled
+              TextView (aphorism)
+            FrameLayout (lux underline, 1dp tall) — Vox canon separator
+            LinearLayout (transport row, 64dp tall)
+              shuffle / prev / play_pause(cog+icon) / next / repeat
+
+    Filled vs empty state is toggled via setViewVisibility at update time.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- Layer 1: etched cogitator substrate PNG — edge-to-edge with rounded-corner alpha
+         baked into the PNG. Substrate occupies the same rectangle as the auramite vector
+         so their rounded curves share an origin. (Inside a 4dp-inset container the substrate's
+         corner origin would sit at (4,4) while auramite's is at (0,0), so the two rounded curves
+         could never align and a wallpaper gap would show.) -->
+    <ImageView
+        android:id="@+id/widget_substrate"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="@null"
+        android:src="@drawable/widget_substrate_etched_cogitator" />
+
+    <!-- Layer 2: 20% black scrim — rounded shape drawable so the scrim mask matches the
+         substrate's rounded perimeter (otherwise scrim corners would extend past substrate
+         alpha-transparent zone and either appear as rectangular black or expose wallpaper). -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_scrim_rounded" />
+
+    <!-- Layer 3: auramite border ring (vector — rounded-rect stroke). Drawn ON TOP of
+         substrate + scrim so the gold ring is unobscured. -->
+    <ImageView
+        android:id="@+id/widget_auramite_border"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="@null"
+        android:src="@drawable/widget_border_auramite_vector" />
+
+    <!-- Content container — 4dp inset from auramite ring perimeter so content doesn't
+         touch the gold edge. 8dp inner padding for breathing room. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_margin="4dp">
+
+        <!-- Content — vertical column with 8dp padding. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="8dp">
+
+            <!-- Filled state top zone. Visibility set at runtime. -->
+            <LinearLayout
+                android:id="@+id/widget_filled_top"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:visibility="gone">
+
+                <!-- Album art — capped, shrink-only square. adjustViewBounds + a 110dp max keeps
+                     the art at its natural size on normal/large placements (text column gets the
+                     rest of the width) but lets it SHRINK to fit a true 4×2 where the filled_top
+                     zone is short — instead of either floating pinned in a dead band or ballooning
+                     to fill the whole height and crowding out the track data.
+                     Tap → NowPlaying. -->
+                <ImageView
+                    android:id="@+id/widget_album_art"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:maxWidth="110dp"
+                    android:maxHeight="110dp"
+                    android:adjustViewBounds="true"
+                    android:scaleType="fitCenter"
+                    android:background="#FF1A1A1A"
+                    android:contentDescription="@string/lesser_witness_album_art_desc" />
+
+                <FrameLayout
+                    android:layout_width="8dp"
+                    android:layout_height="match_parent" />
+
+                <!-- Title / artist / badge column. -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/widget_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textSize="16dp"
+                        tools:ignore="SpUsage"
+                        android:textColor="#FFF2E8D8"
+                        android:singleLine="true"
+                        android:ellipsize="end"
+                        android:fontFamily="@font/outfit_family" />
+
+                    <TextView
+                        android:id="@+id/widget_artist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textSize="13dp"
+                        tools:ignore="SpUsage"
+                        android:textColor="#FFC0C0C0"
+                        android:singleLine="true"
+                        android:ellipsize="end"
+                        android:fontFamily="@font/outfit_family" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="4dp" />
+
+                    <TextView
+                        android:id="@+id/widget_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="11dp"
+                        tools:ignore="SpUsage"
+                        android:textColor="#FFFFA000"
+                        android:singleLine="true"
+                        android:ellipsize="end"
+                        android:fontFamily="@font/outfit_family" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Empty state top zone (aphorism). Default visibility VISIBLE so the widget
+                 picker (which renders the layout XML directly without running the builder)
+                 has something to show. Builder calls setViewVisibility(GONE) on this when
+                 session is active. Sample aphorism text gives the picker a representative
+                 preview line; runtime aphorism comes from LesserWitnessAphorismPool. -->
+            <FrameLayout
+                android:id="@+id/widget_empty_top"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:visibility="visible">
+
+                <TextView
+                    android:id="@+id/widget_aphorism"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:text="+ +  waiting without impatience  + +"
+                    android:textSize="14dp"
+                    tools:ignore="SpUsage"
+                    android:textColor="#A6C0C0C0"
+                    android:gravity="center"
+                    android:fontFamily="@font/outfit_family"
+                    android:textFontWeight="500" />
+            </FrameLayout>
+
+            <!-- Lux underline — canonical Vox separator (Geometric Canon: header + lux underline).
+                 Horizontal auramite gradient transparent→solid→transparent, 1dp tall, marks
+                 the boundary between metadata/aphorism zone above and transport row below.
+                 Horizontal margins keep the lux from touching the auramite ring at the sides. -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginVertical="4dp"
+                android:background="@drawable/widget_lux_underline" />
+
+            <!-- Transport row — 64dp tall. Each control FrameLayout fills 1/5 of row width via
+                 layout_weight, giving the largest possible hit zone per button. Visible icons
+                 (24dp skips, 36dp play, 64dp cog) stay centered within. No spacers — touch
+                 zones are spatially adjacent, but each is wide enough that adjacent-control
+                 mis-taps are unlikely. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:orientation="horizontal"
+                android:weightSum="5.5">
+
+                <!-- Shuffle. -->
+                <FrameLayout
+                    android:id="@+id/widget_btn_shuffle"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/lesser_witness_shuffle_desc">
+
+                    <ImageView
+                        android:id="@+id/widget_icon_shuffle"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_shuffle"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
+                <!-- Previous. -->
+                <FrameLayout
+                    android:id="@+id/widget_btn_prev"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/lesser_witness_prev_desc">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_skip_previous"
+                        android:tint="#FFF5F5F5"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
+                <!-- Play/Pause + Kindled Cog composite — TWO layers, both 48-viewport vectors
+                     rendered match_parent + fitCenter so they scale together as the launcher
+                     cell allocation varies. Layer 1 bakes cog ring + play button circle into
+                     one drawable; Layer 2 is the swappable play/pause icon (also 48-viewport
+                     with the glyph at ~38% of viewport so it lands proportionally inside the
+                     circle regardless of render size). -->
+                <FrameLayout
+                    android:id="@+id/widget_btn_play_pause"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1.5"
+                    android:contentDescription="@string/lesser_witness_play_desc">
+
+                    <!-- Layer 1: cog teeth ring + play button circle baked together. -->
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="center"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_cog_with_button_widget"
+                        android:tint="#FFF2E8D8"
+                        android:contentDescription="@null" />
+
+                    <!-- Layer 2: play/pause icon centered in viewport, scales together with Layer 1. -->
+                    <ImageView
+                        android:id="@+id/widget_icon_play_pause"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="center"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_play_arrow_widget_centered"
+                        android:tint="#FFF2E8D8"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
+                <!-- Next. -->
+                <FrameLayout
+                    android:id="@+id/widget_btn_next"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/lesser_witness_next_desc">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_skip_next"
+                        android:tint="#FFF5F5F5"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
+                <!-- Repeat. -->
+                <FrameLayout
+                    android:id="@+id/widget_btn_repeat"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/lesser_witness_repeat_desc">
+
+                    <ImageView
+                        android:id="@+id/widget_icon_repeat"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_repeat"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

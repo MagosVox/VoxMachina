@@ -1,0 +1,14 @@
+# AutoEQ bundle lockfile
+#
+# Governs: scripts/bundle_autoeq.py
+# Assets : app/src/main/assets/autoeq_index.bin
+#          app/src/main/assets/autoeq_profiles.bin
+#
+# Update procedure (before each Vox release):
+#   1. Find the latest ThePBone/AutoEqPackages release tag at
+#      https://github.com/timschneeb/AutoEqPackages/releases
+#   2. Run: python scripts/bundle_autoeq.py --init --tag <new-tag>
+#   3. Commit the updated lockfile + regenerated assets
+#
+tag=autoeq-2026-04-10
+sha256=270c60208519059fd7c1ffb98a10442652fb9af39ae27d711e0e5119f1be671f

@@ -1,0 +1,122 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/*
+ * stained_glass_cell.agsl
+ *
+ * AGSL/SKSL fragment shader for the Beheld Chapel ambient. API 33+ (Tiramisu).
+ * Loaded as plain-text asset; compiled once via android.graphics.RuntimeShader at
+ * composable entry; applied via Paint.shader + Canvas.nativeCanvas.drawRect() per frame.
+ *
+ * ── Convention #11 ────────────────────────────────────────────────────────────
+ *   Paint.shader + nativeCanvas.drawRect. DO NOT bind via
+ *   RenderEffect.createRuntimeShaderEffect / graphicsLayer { renderEffect = ... }.
+ *   That wiring triggers the Adreno offscreen race vector, which
+ *   is forbidden.
+ *   (For the cell shader: per-cell rendering uses clipPath + drawRect — Skia
+ *   provides polygon-correct GPU stencil clip. This replaced
+ *   a clipRect + in-shader circle-SDF guard, which clipped each cell to
+ *   its circumscribed disc and produced inter-cell color bleed.)
+ *
+ * ── Input shaders ─────────────────────────────────────────────────────────────
+ *   cellNormal    — BitmapShader(stained_glass_cell_normal.png, CLAMP, CLAMP),
+ *                   tileable 512×512 cathedral-glass normals.
+ *   cellRoughness — BitmapShader(stained_glass_cell_roughness.png, CLAMP, CLAMP),
+ *                   tileable 512×512 roughness in .r channel.
+ *
+ * ── Uniforms ──────────────────────────────────────────────────────────────────
+ *   viewport       float2  destination canvas size in px (w, effectiveH).
+ *   tilePx         float   dp-anchored tile period in px (120dp * density).
+ *   lightPositions float4[3]  (x, y, alpha, radiusScale) per source in screen px.
+ *   lightTints     float4[3]  (r, g, b, zHeight) per source.
+ *   cellTint       float4  current cell palette tint (rgba in [0,1]) — transmission filter.
+ *   alphaShift     float   global attenuation scalar (reserved for future modulation).
+ *
+ * There is no `cellSdfParams`. clipPath on the Kotlin side
+ * is now the single source of polygon truth — the in-shader SDF circle guard
+ * was clipping each cell to its circumscribed disc and producing inter-cell
+ * color bleed.
+ */
+
+uniform shader cellNormal;
+uniform shader cellRoughness;
+
+uniform float2 viewport;
+uniform float  tilePx;
+uniform float4 lightPositions[3];
+uniform float4 lightTints[3];
+uniform float4 cellTint;
+uniform float  alphaShift;
+
+half4 main(float2 fragCoord) {
+    // dp-anchored tile period — bubble physical size is constant across screen classes.
+    float2 texCoord = fract(fragCoord / tilePx) * 512.0;
+
+    half3 normal    = normalize(cellNormal.eval(texCoord).rgb * 2.0 - 1.0);
+    float roughness = cellRoughness.eval(texCoord).r;
+
+    // Lambertian-power approximation (mirror Auramite Shimmer): low roughness →
+    // concentrated glint; high roughness → broad diffuse scatter.
+    float specPower = mix(24.0, 2.0, roughness);
+
+    half3 whiteLight = half3(0.0);
+    for (int i = 0; i < 3; i++) {
+        float2 lp           = lightPositions[i].xy;
+        float  lightAlpha   = lightPositions[i].z;
+        float  lightRadius  = lightPositions[i].w;
+        half3  lightTint    = half3(lightTints[i].rgb);
+        float  lightZ       = lightTints[i].w;
+
+        float2 toLight2 = lp - fragCoord;
+        float  d        = length(toLight2) + 1.0;
+        half3  lightDir = normalize(half3(toLight2.x / d, toLight2.y / d, lightZ));
+
+        float NdotL   = max(dot(normal, lightDir), 0.0);
+        float spec    = pow(NdotL, specPower);
+        // Diffuse 0.45 (was 0.30), for brighter lights.
+        // Broader off-axis brightening on
+        // tinted-pigment cells which cap perceptual brightness at palette ×
+        // whiteLight (deep-blue tint ~(0.1, 0.2, 0.5) caps at those values
+        // without aggressive whiteLight saturation).
+        float diffuse = NdotL * 0.45;
+
+        float maxDist = min(viewport.x, viewport.y) * 0.30 * lightRadius;
+        float falloff = 1.0 - smoothstep(0.0, maxDist, d);
+        // Intensity multiplier 3.5 (was 2.0). whiteLight now accumulates
+        // past 1.0 (typical peak ~3.0-4.0 under 3-source convergence) so that
+        // `transmitted = whiteLight * cellTint` saturates the tinted channels
+        // toward 1.0 in lit centers — real stained-glass "bright sun overpowers
+        // pigment" semantic. min(...,1.0) composite cap prevents over-bleach.
+        float intensity = (spec + diffuse) * falloff * (1.0 - roughness * 0.5) * 3.5;
+
+        // Accumulate as untinted "white light" first; tint is applied as the
+        // transmission filter against cellTint AFTER the accumulation. The per-
+        // source lightTint contributes the source's warm/cool register.
+        whiteLight += lightTint * intensity * lightAlpha;
+    }
+
+    // Cell tint as transmission filter — white light × pigment = filtered light.
+    half3 transmitted = whiteLight * half3(cellTint.rgb);
+    // Composite over a dim base so unlit cells stay leaded but visible. Hard-cap
+    // additive against the cell's own deep-tint base preserves "deep glass."
+    // Base floor 0.45 (was 0.35), a brightness lift
+    // for brighter lights. Unlit
+    // tinted-floor reads as recognizable glass color instead of murk.
+    half3 base = half3(cellTint.rgb) * 0.45;
+    half3 composite = min(base + transmitted, half3(1.0));
+    return half4(composite, 1.0);
+}

@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <!-- INTERNET is declared directly here; do not rely on it being merged in transitively from network dependencies. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- SSDP multicast discovery of LAN media servers. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- dataSync leg of PlaybackService's foreground
+         type covers network fetch/download work alongside playback. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- The Heretika frontispiece summons (narrated-modality
+         toast + haptic rumble beat, CodexScreen §A1.5.3) is the sole code path that calls
+         Vibrator.vibrate() directly. Without this declaration that call throws SecurityException
+         on every device, crashing the frontispiece unlock. Compose/View performHapticFeedback
+         elsewhere needs no permission; only the direct Vibrator API does. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Heretical BT codec witness — required for BtRouteRepository to enumerate
+         connected devices and query A2DP codec status.
+         BLUETOOTH_CONNECT is the API 31+ runtime permission (Android 12+); the legacy
+         BLUETOOTH covers API ≤30 (Android 11 and below) and is install-time only.
+         Without these declarations the system silently denies the permission at install
+         time regardless of whether the runtime request is made. -->
+    <uses-permission android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"
+        android:minSdkVersion="31" />
+
+    <application
+        android:name=".VoxMachinaApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.VoxMachinaSecundus"
+        android:networkSecurityConfig="@xml/network_security_config">
+        <activity
+            android:name=".MainActivity"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.VoxMachina.Splash">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <!-- Last.fm OAuth callback -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${lastfmCallbackScheme}" android:host="${lastfmCallbackHost}" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
+        </activity>
+        <!-- The launcher entry, under the earlier class name so icons already placed on a home screen keep working. -->
+        <activity-alias
+            android:name="com.example.voxmachinasecundus.MainActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+        <service
+            android:name=".service.PlaybackService"
+            android:foregroundServiceType="mediaPlayback|dataSync"
+            android:exported="false" />
+
+        <!--
+            The Engine's separate process. Isolates the vendored taglib native parse:
+            a SIGSEGV/heap-corruption in `:tagworker` crashes ONLY this process, never
+            main playback. Not exported — only this app's own IPC targets
+            it (see TagWorkerClient.kt).
+        -->
+        <service
+            android:name=".audio.tagworker.TagWorkerService"
+            android:process=":tagworker"
+            android:exported="false" />
+
+        <!--
+            Home-screen widget receiver.
+            BOOT_COMPLETED filter omitted: compliant launchers
+            fire APPWIDGET_UPDATE at boot; OEM autostart-suppression made BOOT_COMPLETED
+            lossy. No BOOT_COMPLETED permission declared.
+        -->
+        <receiver
+            android:name=".widget.LesserWitnessWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lesser_witness_appwidget_provider" />
+        </receiver>
+
+        <!--
+            FGS-safe action dispatcher.
+            Widget transport taps target this receiver; it forwards to PlaybackService via
+            startForegroundService and falls back to MainActivity if the platform refuses
+            (ForegroundServiceStartNotAllowedException on API 31+ when service is dead).
+            Not exported — only the app's own PendingIntents (held by the launcher) target it.
+        -->
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false" />
+    </application>
+
+</manifest>

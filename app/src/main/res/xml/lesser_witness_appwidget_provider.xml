@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    AppWidget provider declaration (pre-API 31).
+
+    minWidth=296dp: 4-cell width floor.
+    minHeight=130dp: strip/slab floor. The strip bucket (4×1) needs only ~56dp; slab (4×2)
+    needs ~130dp. 130dp permits placement as 4×2 on standard launchers while allowing the
+    strip allocation on fine-grid launchers (2×56dp=112dp). Art sits in the background, so the
+    floor is purely transport + chrome: 64dp transport + 9dp lux + 16dp padding = 89dp,
+    rounded up to 130dp for the 2-cell slab default. Analytic; registry.S1/S2 exemption.
+
+    resizeMode="horizontal|vertical": freely resizable.
+
+    widgetCategory="home_screen": home-screen-only widget.
+    targetCellWidth/targetCellHeight: not present in pre-31 — see xml-v31/ for API 31+ default.
+    previewImage is omitted until lesser_witness_preview.png is delivered.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="296dp"
+    android:minHeight="130dp"
+    android:updatePeriodMillis="0"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

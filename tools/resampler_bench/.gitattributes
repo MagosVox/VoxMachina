@@ -1,0 +1,6 @@
+# The bench compares its baselines byte for byte and pins its two frozen snapshots by SHA-256.
+# The baselines check out with LF on every platform (the root file sets `* text=auto`).
+baseline/* text eol=lf
+# The frozen snapshots are pinned over their raw bytes: git converts nothing in them.
+baseline/frozen_cost_device.json -text
+baseline/frozen_quality.json -text

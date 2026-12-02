@@ -1,0 +1,36 @@
+SOURCE → DECODE | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Format | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+FLAC · — kbps · 48 kHz | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Decoder | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+FFmpeg → int24 | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+CHANNEL CONFORM | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Downmix | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+5.1 to stereo, LFE dropped; centre and surrounds folded at -3 dB | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Order | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Assumed (channel count only) | #FFC0C0C0 | 500 | 11.0.sp | - | 0.5.sp
+DSP | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Convolver | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Reference Class Balanced Streaming DAC and Headphone Amplifier Mark IV Anniversary Edition | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+STREAM CHARACTERISTICS | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Sharing | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Shared (mixer in path) | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+INFERRED | #FFC0C0C0 | 400 | 9.0.sp | - | 0.5.sp
+Transport | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Fast path (small burst) | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+PROBABLE | #FFC0C0C0 | 400 | 9.0.sp | - | 0.5.sp
+Mixer | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+In path (shared stream) | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+INFERRED | #FFC0C0C0 | 400 | 9.0.sp | - | 0.5.sp
+Device | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Reference Class Balanced Streaming DAC and Headphone Amplifier Mark IV Anniversary Edition | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Rate | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+48 kHz · 24-bit int | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Burst | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+192 frames | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+OPACITY | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Past the handoff — read from indirect evidence | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+DSP WARNINGS | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+W1 | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Reference Class Balanced Streaming DAC and Headphone Amplifier Mark IV Anniversary Edition | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Altered by the system · INFERRED | #EBC0473A | 400 | 11.5.sp | - | 0.5.sp
+PENITENT · NATIVE | #FFC0473A | 600 | 11.0.sp | - | 1.2.sp

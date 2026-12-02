@@ -1,0 +1,270 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/*
+ * auramite_shimmer.agsl
+ *
+ * AGSL/SKSL fragment shader for the Auramite Shimmer ambient. API 33+ (Android 13 / Tiramisu).
+ * Loaded as a plain-text asset; compiled once via android.graphics.RuntimeShader at composable
+ * entry; applied via Paint.shader + Canvas.nativeCanvas.drawRect() per frame.
+ *
+ * ── Input shaders (setInputShader) ────────────────────────────────────────────────────────────
+ *   substrate    — BitmapShader(auramite_albedo.png,  CLAMP, CLAMP)  base gold plate texture
+ *   normalMap    — BitmapShader(auramite_normal.png,  CLAMP, CLAMP)  Sobel-derived surface normals
+ *   roughnessMap — BitmapShader(auramite_roughness.png, CLAMP, CLAMP) roughness in .r channel
+ *
+ * ── Uniforms ──────────────────────────────────────────────────────────────────────────────────
+ *   viewport      float2  viewport size in px (DrawScope size.width, size.height); updated every frame
+ *   textureSize   float2  source bitmap dimensions in px (normalBmp.width, normalBmp.height);
+ *                         populated at runtime, NOT hardcoded — required for correct Crop+Center UV
+ *                         when BitmapFactory.Options.inSampleSize > 1 downsamples the bitmap
+ *   lightPositions float4[5]  per-light packed: xy = screen-space position in px,
+ *                              z = alphaScale (Kotlin alphaShift × node.alphaScale),
+ *                              w = radiusScale (node.radiusScale)
+ *                         unused slots padded to float4(0,0,0,0) — zero alpha → zero contribution
+ *                         packing order: [x0,y0,alpha0,radius0, x1,y1,alpha1,radius1, ...]
+ *   lightTints    float4[5]  per-light packed: xyz = per-light rgb tint (base specularTint
+ *                              hue-rotated by node.tintHueOffset degrees, then lerped toward
+ *                              palette accent in Kotlin), w = per-light Z-height for lightDir
+ *                              (0.6 = broad/close lobe, 0.85 = tight/far spotlight).
+ *                         Replaces the prior single specularTint uniform with per-light
+ *                         decorrelation: subtle warm/cool hue offsets per node mimic
+ *                         multi-source environment lighting; varied Z-heights layer the
+ *                         5-light field with depth perception. Packing order:
+ *                         [r0,g0,b0,zh0, r1,g1,b1,zh1, ...]
+ *   sunDir        float2  normalized 2D sun direction; follows a randomized Lissajous
+ *                         (irrational √2/√3 frequency ratio so the path never retraces).
+ *                         X-period ≈ 32s, Y-period ≈ 26s. Kotlin-side normalization
+ *                         keeps this unit-length; only the DIRECTION wanders, not the
+ *                         intensity. Used by the shader's screen-space sun-gradient term.
+ *   sunTint       float4  rgb = ambient sun tint (base specularTint, no per-light hue
+ *                         decorrelation), a = sun intensity weight (~0.25). The sun term
+ *                         produces a screen-space directional gradient (NOT normal-modulated):
+ *                         each pixel's contribution = sunTint.rgb * screenLit * sunTint.a,
+ *                         where screenLit derives from (fragCoord/viewport) dotted against
+ *                         sunDir. Whole-substrate brightness gradient sweeps as sunDir
+ *                         rotates; lights atop it become catchlight accents rather than
+ *                         the sole illumination source. Screen-space approach (rather than
+ *                         per-pixel normal-modulated lighting) was chosen because the
+ *                         Sobel-derived normal map is Z-dominant on ~90% of pixels — a
+ *                         normal-modulated sun term gave directional signal on only a
+ *                         small minority of edge pixels and was perceptually camouflaged.
+ *   alphaShift    float   scalar attenuation computed in Kotlin:
+ *                         0.60 at bE=0 (controls visible, lights clustered) →
+ *                         1.0 at bE=1 (controls collapsed, lights spread)
+ *                         Note: per-light alpha already incorporates this via lightPositions.z;
+ *                         this uniform is retained for any future per-frame global modulation.
+ *                         Floor evolved 0.35 (additive-era convergence protection) →
+ *                         0.85 (screen-blend-compensation against bright-base delta
+ *                         compression) → 0.60 (current; hard-cap additive + lobe tightening).
+ *
+ * ── Coord-space convention ────────────────────────────────────────────────────────────────────
+ *   fragCoord is in destination canvas pixels (0,0) = top-left.
+ *   Crop+Center UV transform maps fragCoord → source bitmap pixel coords:
+ *     scale      = max(viewport.x / textureSize.x, viewport.y / textureSize.y)
+ *     offset     = (textureSize * scale - viewport) * 0.5
+ *     texCoord   = (fragCoord + offset) / scale
+ *   All three input shaders (substrate, normalMap, roughnessMap) are sampled at the SAME
+ *   texCoord, guaranteeing pixel-for-pixel alignment across the three maps.
+ *
+ * ── Specular model ────────────────────────────────────────────────────────────────────────────
+ *   Lambertian-power approximation (NOT standard Phong; no view direction / reflection vector).
+ *   For a flat 2D substrate the viewer is implicitly above the screen; true view-dependent
+ *   Phong reserved for follow-up work if TC44Grip identifies glint physicality weakness.
+ *   specPower = mix(24.0, 2.0, roughness): low roughness → moderately concentrated glint;
+ *   high → broad diffuse scatter. Bounds rebalanced from earlier mix(64.0, 4.0) so glints
+ *   register across the substrate face rather than only at brightness-transition edges
+ *   (see the inline comment at the specPower line for detail).
+ *
+ * ── Convention reference ──────────────────────────────────────────────────────────────────────
+ *   AGSL Convention #11: Paint.shader + nativeCanvas.drawRect. DO NOT bind via
+ *   RenderEffect.createRuntimeShaderEffect / graphicsLayer { renderEffect = ... }.
+ *   That wiring triggers the Adreno offscreen race vector, which
+ *   is forbidden.
+ */
+
+// ── Input shaders (explicit setInputShader; no "content" auto-bind) ───────────────────────────
+uniform shader substrate;
+uniform shader normalMap;
+uniform shader roughnessMap;
+
+// ── Uniforms ──────────────────────────────────────────────────────────────────────────────────
+uniform float2 viewport;          // destination canvas size in px
+uniform float2 textureSize;       // source bitmap size in px (runtime bitmap.width/height)
+uniform float4 lightPositions[5]; // packed (x, y, alphaScale, radiusScale) per light
+uniform float4 lightTints[5];     // packed (r, g, b, zHeight) per light — replaces single specularTint
+uniform float  alphaShift;        // global attenuation scalar (0.60 at bE=0, 1.0 at bE=1)
+uniform float2 sunDir;            // normalized 2D sun direction; Lissajous (X≈32s, Y≈26s)
+uniform float4 sunTint;           // rgb = ambient sun tint, a = sun intensity weight (0.25)
+
+half4 main(float2 fragCoord) {
+    // ── Crop+Center UV transform ───────────────────────────────────────────────────────────────
+    // Map destination pixel coord → source bitmap pixel coord under ContentScale.Crop +
+    // Alignment.Center: scale by max(viewport/tex) so the smaller dimension fills exactly,
+    // then center-anchor. The offset is how many source pixels overflow on each side.
+    float scale         = max(viewport.x / textureSize.x, viewport.y / textureSize.y);
+    float2 renderedSize = textureSize * scale;
+    float2 offset       = (renderedSize - viewport) * 0.5;
+    float2 texCoord     = (fragCoord + offset) / scale;
+
+    // ── Sample all three maps at the aligned texCoord ─────────────────────────────────────────
+    half4 base      = substrate.eval(texCoord);
+    // Normal: decode from [0,1] RGB to [-1,1] direction vector, then normalize.
+    half3 normal    = normalize(normalMap.eval(texCoord).rgb * 2.0 - 1.0);
+    // Roughness: scalar in .r channel. 0 = mirror-smooth; 1 = fully diffuse.
+    float roughness = roughnessMap.eval(texCoord).r;
+
+    // ── Specular power (Lambertian-power approximation) ───────────────────────────────────────
+    // low roughness → high specPower (24) → moderately concentrated glint
+    // high roughness → low specPower (2)  → very broad diffuse scatter
+    //
+    // Bounds: the earlier mix(64, 4) range
+    // produced glints that fired ONLY at brightness-transition edges (where Sobel normals
+    // are steep). Wider lobes via mix(24, 2) catch the flatter Z-dominant normals of
+    // uniform-tone regions, so shimmer registers across the whole substrate face — not
+    // just at chevron rims and bevel edges.
+    //
+    // TC44Grip: verify cumulative scatter on smooth-dark regions where 5 lights can stack.
+    // If the broader lobes breach the "no oversized circular radiance" rule,
+    // raise the lower bound (e.g., mix(24.0, 4.0, …)).
+    float specPower = mix(24.0, 2.0, roughness);
+
+    // ── Ambient sun directional wash ("rays of sunlight" register) ──────
+    // Slowly-rotating coherent directional brightness gradient across the substrate.
+    // Uses SCREEN-SPACE dot product (fragNorm against sunDir) rather than normal-modulated
+    // dot product — the Sobel-derived normal map is too uniform (Z-dominant on ~90% of
+    // pixels, sharp XY variation only at brightness-transition edges), so a normal-
+    // modulated sun term gave directional signal on only a small minority of pixels and
+    // perceptually camouflaged against the uniformly-tinted flat field.
+    //
+    // Screen-space approach: every pixel gets a directional contribution based on its
+    // VIEWPORT POSITION dotted against the sun direction. Whole substrate now shows a
+    // coherent half-screen brightness gradient — the bright side of the screen reads
+    // brighter than the dim side regardless of substrate detail. As sunDir rotates,
+    // the gradient sweeps across the viewport.
+    //
+    // fragNorm: viewport coords mapped to [-1, +1] centered on viewport center.
+    // screenLit = (fragNorm · sunDir) * 0.5 + 0.5 puts the dot product into [0, 1]:
+    //   fragNorm aligned with sunDir → screenLit = 1.0 (fully lit)
+    //   fragNorm opposite sunDir     → screenLit = 0.0 (fully unlit)
+    //   center of screen             → screenLit = 0.5 (mid)
+    // sunDir is already 2D unit-length from Kotlin (double-sin Lissajous, normalized).
+    //
+    // Less physically accurate than normal-modulated lighting, but the perceptual
+    // register for "sunlight" is driven by whole-surface directional gradient — exactly
+    // what this produces. Future iteration could add a secondary normal-modulated term
+    // for edge pop on the lit side; for now, screen-space alone establishes the register.
+    half2 fragNorm = half2((fragCoord.x / viewport.x) * 2.0 - 1.0,
+                           (fragCoord.y / viewport.y) * 2.0 - 1.0);
+    half screenLit = clamp(dot(fragNorm, half2(sunDir.x, sunDir.y)) * 0.5 + 0.5, 0.0, 1.0);
+    half3 ambientSun = half3(sunTint.rgb) * screenLit * sunTint.a;
+
+    // ── Per-light accumulation (ambient sun seeds the highlight accumulator) ──────────────────
+    half3 highlight = ambientSun;
+    for (int i = 0; i < 5; i++) {
+        float2 lp             = lightPositions[i].xy;
+        float  lightAlpha     = lightPositions[i].z;   // already incorporates alphaShift from Kotlin
+        float  lightRadiusSc  = lightPositions[i].w;
+        half3  lightTint      = half3(lightTints[i].rgb);  // per-light decorrelated tint
+        float  lightZHeight   = lightTints[i].w;            // per-light depth (0.6 broad → 0.85 tight)
+
+        // Zero-alpha slots (padded unused lights) contribute nothing — early escape on alpha.
+        // lightAlpha == 0 → intensity == 0, so accumulation is zero; branch elided by compiler.
+
+        // Light direction: 2D screen-space vector to light position, with per-light +Z
+        // component simulating depth-layered light sources above the screen plane.
+        // Lower Z (~0.6) → broader gradient, simulates closer/skimming light.
+        // Higher Z (~0.85) → tighter spotlight, simulates distant/focused source.
+        // (+1.0 in dist): stability term — prevents toLight2/dist div-by-zero at fragCoord == lp;
+        // at exact light position lightDir collapses to (0,0,zHeight) normalized → well-defined.
+        float2 toLight2  = lp - fragCoord;
+        float  dist      = length(toLight2) + 1.0;
+        half3  lightDir  = normalize(half3(toLight2.x / dist, toLight2.y / dist, lightZHeight));
+
+        // Lambertian-power term: NdotL raised to specPower concentrates specular response
+        // around surface normals that align with the light direction.
+        //
+        // TC44Grip: verify glint locus tracks burnished edges of chevron and grain features,
+        // NOT catchlight centers. The Sobel-derived normal map produces FLAT normals at
+        // uniformly-bright catchlight pixels (low luminance gradient → high Z, near-zero XY),
+        // and STEEP normals at brightness transition edges (high Sobel gradient → high XY).
+        // So sharp NdotL response fires at transition edges, not at bright-pixel centers —
+        // see spec §Visual register goal caveats. If aesthetically unacceptable post-bake,
+        // the `derive_pbr_maps.py` derivation needs a rethink (e.g., metallic-vs-roughness
+        // segmentation rather than luminance-inverse roughness).
+        float NdotL = max(dot(normal, lightDir), 0.0);
+        float spec  = pow(NdotL, specPower);
+
+        // Diffuse term: linear NdotL gives
+        // every surface point — even flat Z-dominant regions where pow(NdotL, specPower)
+        // dies to zero — a brightness gradient as the light passes. Produces a FIELD of
+        // shimmer across the substrate face rather than point glints isolated to bevel
+        // edges. Weighted at 0.20 (lowered from 0.35) — prior weight was overdriving the
+        // light-position centers into bleached white dots; diffuse contribution is now
+        // softer and floor-only.
+        float diffuse = NdotL * 0.20;
+
+        // Distance falloff: each light has a localized lobe (preserves 5-roaming-lights
+        // visual). maxDist scales with the smaller viewport dimension × per-node radiusScale.
+        // Coefficient 0.15, not 0.40:
+        // prior 0.40 produced lobes ~172dp across on a 430dp viewport — the smoothstep
+        // falloff's inflection at ~86dp read perceptually as a soft refractive ring around
+        // each light. 0.15 shrinks lobes to ~65dp; lights now read as localized accents
+        // ON the substrate rather than gradient washes ACROSS it. 5-light convergence
+        // also becomes geometrically rarer at this lobe size, opening headroom for the
+        // hard-cap additive composite below.
+        float maxDist = min(viewport.x, viewport.y) * 0.15 * lightRadiusSc;
+        float falloff = 1.0 - smoothstep(0.0, maxDist, dist);
+
+        // Roughness-modulated intensity: smoother surfaces reflect more strongly.
+        // Multiplier 1.4 (1.6 and 1.2 were tried). 1.6 left
+        // no headroom for 5-light convergence in the additive era. 1.2 dampened too far
+        // once the screen-blend tonemap was in place — screen-blend perceptually compresses
+        // delta on bright bases (gold albedo ~0.8: additive +0.2 → screen-blend ~+0.06).
+        // 1.4 restores headroom for bright-base perceptibility; screen-blend at the
+        // composite stage still bounds convergence cleanly.
+        float intensity = (spec + diffuse) * falloff * (1.0 - roughness * 0.5) * 1.4;
+
+        // Specular peak desaturation toward white:
+        // real metallic reflection bleaches toward white at high intensity — the visual
+        // signature distinguishing actual gold-catching-light from painted-gold-prop.
+        // Curve softened (rate 0.3 → 0.15) and capped at 70% desat — prior full-100% desat
+        // produced abrupt white cores ringed by warm tint, perceptually reading as
+        // gravitational-lensing halos. Capped desat keeps even brightest peaks slightly
+        // warm-tinted; transition gradient is now smooth rather than ringed.
+        half3 peakColor = mix(lightTint, half3(1.0), saturate(intensity * 0.15) * 0.7);
+
+        highlight += peakColor * intensity * lightAlpha;
+    }
+
+    // ── Hard-cap additive composite ─────────────────
+    // Replaces the prior screen-blend `1 - (1-base)*(1-hl)`. Screen-blend was structurally
+    // bounding cumulative highlight at 1.0, but on a bright gold base (~0.8 albedo) it
+    // perceptually compressed delta hard: additive `+0.2` became screen `+0.06`. The
+    // composite read as flat — bright everywhere but with shallow dynamic range, and
+    // forced the alphaShift floor up to 0.85 to claw back bE=0 perceptibility.
+    //
+    // Hard-cap additive: `min(base + highlight, 1.0)`. Bright pop restored per unit
+    // highlight; framebuffer clamp at 1.0 still bounds convergence. The lobe tightening
+    // above (0.40 → 0.15) makes 5-light geometric convergence geometrically rarer, so the
+    // additive-blowout risk that screen-blend was protecting against is now mostly
+    // mitigated upstream rather than downstream. alphaShift floor can also drop from
+    // 0.85 → 0.60 (less compensation needed since additive blend is naturally brighter
+    // per unit alpha than screen-blend was).
+    half3 composite = min(base.rgb + highlight, half3(1.0));
+    return half4(composite, base.a);
+}

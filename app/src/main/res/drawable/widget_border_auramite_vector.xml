@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    Auramite border, burnished sweep.
+
+    A sweep-gradient fillColor on an annular ring path. Mirrors the in-app
+    auramiteBorder modifier (VoxDialogBorder.kt:34) — same 8-stop sweep, same Auramite /
+    AuramiteDim values, same alpha curve. Gives the widget perimeter the "battle-worn
+    non-uniform golden sweep" character of the dialog instead of reading as a flat ring.
+
+    Implementation notes:
+      • Vector drawable can carry gradient fills via the embedded <aapt:attr> tag (API 24+,
+        comfortably under our minSdk floor). Solid strokeColor cannot carry gradients
+        natively — the only way to get a gradient ring in a vector is to FILL an annular
+        path rather than STROKE a single path.
+      • Annular path = outer rounded rect (R=22) + inner rounded rect (R=18, inset 4 units),
+        fillType="evenOdd". The two subpaths combine to fill the perimeter band only —
+        inner area transparent (substrate shows through).
+      • Viewport 400×300 = 4:3 matches widget targetCellWidth/Height. FillBounds rendering
+        scales uniformly when the widget area is allocated at the declared aspect.
+      • Sweep center at (200, 150) — viewport center. Sweep rotation produces the angular
+        variation that reads as burnishing.
+
+    8-stop sweep colors (from VoxDialogBorder.kt:34-47, ARGB):
+      0.00  Auramite    α 0.85  → #D9D4A544
+      0.12  AuramiteDim α 0.35  → #59B8860B
+      0.30  Auramite    α 0.15  → #26D4A544
+      0.45  AuramiteDim α 0.30  → #4DB8860B
+      0.55  Auramite    α 0.10  → #1AD4A544
+      0.70  AuramiteDim α 0.25  → #40B8860B
+      0.85  Auramite    α 0.50  → #80D4A544
+      1.00  Auramite    α 0.85  → #D9D4A544  (wraps to start)
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="400dp"
+    android:height="300dp"
+    android:viewportWidth="400"
+    android:viewportHeight="300">
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M 22,0 L 378,0 A 22,22 0 0 1 400,22 L 400,278 A 22,22 0 0 1 378,300 L 22,300 A 22,22 0 0 1 0,278 L 0,22 A 22,22 0 0 1 22,0 Z M 22,4 L 378,4 A 18,18 0 0 1 396,22 L 396,278 A 18,18 0 0 1 378,296 L 22,296 A 18,18 0 0 1 4,278 L 4,22 A 18,18 0 0 1 22,4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="sweep"
+                android:centerX="200"
+                android:centerY="150">
+                <item android:offset="0.00" android:color="#D9D4A544" />
+                <item android:offset="0.12" android:color="#59B8860B" />
+                <item android:offset="0.30" android:color="#26D4A544" />
+                <item android:offset="0.45" android:color="#4DB8860B" />
+                <item android:offset="0.55" android:color="#1AD4A544" />
+                <item android:offset="0.70" android:color="#40B8860B" />
+                <item android:offset="0.85" android:color="#80D4A544" />
+                <item android:offset="1.00" android:color="#D9D4A544" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

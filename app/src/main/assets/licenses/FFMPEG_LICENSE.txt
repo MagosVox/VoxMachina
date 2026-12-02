@@ -1,0 +1,35 @@
+FFmpeg License Notice — Vox Machina Secundus
+=============================================
+
+This application uses FFmpeg (https://ffmpeg.org) for audio decoding.
+
+FFmpeg is licensed under the GNU Lesser General Public License (LGPL)
+version 2.1 or later. This application links to FFmpeg dynamically
+via shared libraries (.so), in compliance with LGPL 2.1 Section 6(b).
+
+Libraries used:
+  - libavformat  (container demuxing)
+  - libavcodec   (audio decoding)
+  - libswresample (sample format conversion)
+  - libavutil    (shared utilities)
+
+FFmpeg version: 7.1
+Build configuration: decode-only, LGPL-clean
+  --disable-gpl --disable-nonfree --disable-programs --disable-doc
+  --disable-encoders --disable-muxers --disable-devices --disable-avdevice
+  --disable-avfilter --disable-postproc --disable-bsfs --disable-autodetect
+  --enable-shared --disable-static --enable-small
+
+Source code:
+  FFmpeg source is available at https://ffmpeg.org/download.html
+  The build script used to compile these libraries is published at:
+  https://github.com/nineshort/voxmachinapublic/blob/main/build_ffmpeg_android.sh
+
+Relinking:
+  Users may relink against a modified or updated FFmpeg by:
+  1. Obtaining FFmpeg source from https://ffmpeg.org
+  2. Downloading the build script from the repository above
+  3. Running build_ffmpeg_android.sh with an Android NDK
+  4. Replacing the .so files in the application's native library directory
+
+Full LGPL 2.1 text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html

@@ -1,0 +1,68 @@
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Outer circle ring -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,1.5 C17.799,1.5 22.5,6.201 22.5,12 C22.5,17.799 17.799,22.5 12,22.5 C6.201,22.5 1.5,17.799 1.5,12 C1.5,6.201 6.201,1.5 12,1.5 Z M12,3 C7.029,3 3,7.029 3,12 C3,16.971 7.029,21 12,21 C16.971,21 21,16.971 21,12 C21,7.029 16.971,3 12,3 Z" />
+
+    <!-- Horizontal axis line -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M4.5,11.5 L8,11.5 L8,12.5 L4.5,12.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16,11.5 L19.5,11.5 L19.5,12.5 L16,12.5 Z" />
+
+    <!-- Left diamond node -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M4.5,12 L5.5,11 L6.5,12 L5.5,13 Z" />
+
+    <!-- Right diamond node -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M17.5,12 L18.5,11 L19.5,12 L18.5,13 Z" />
+
+    <!-- Center bar (tallest) — pointed tips -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11.25,5.5 L12,4.5 L12.75,5.5 L12.75,18.5 L12,19.5 L11.25,18.5 Z" />
+
+    <!-- Inner bars — pointed tips -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9.25,7.5 L10,6.8 L10.75,7.5 L10.75,16.5 L10,17.2 L9.25,16.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M13.25,7.5 L14,6.8 L14.75,7.5 L14.75,16.5 L14,17.2 L13.25,16.5 Z" />
+
+    <!-- Outer bars — pointed tips -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M7.25,9.5 L8,9 L8.75,9.5 L8.75,14.5 L8,15 L7.25,14.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M15.25,9.5 L16,9 L16.75,9.5 L16.75,14.5 L16,15 L15.25,14.5 Z" />
+
+</vector>

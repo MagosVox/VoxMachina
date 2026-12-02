@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    STRIP bucket layout (4×1 transport-only).
+
+    SizeF key: SizeF(270f, 56f). Min allocation: 4 cells wide × 1 cell tall.
+
+    Content-floor math (registry.S1/S2 dp-literal exemption):
+      Samsung One UI 1-cell row = 56dp. Chrome (launcher framing) ~0dp on Samsung home.
+      Available height ≈ 56dp. Transport row height = 56dp fill — all 5 buttons share
+      this full height via layout_weight, giving each button 56dp hit zone (≥48dp floor).
+      No metadata zone: 5 controls + metadata CANNOT meet 48dp on a 1-cell Samsung allocation.
+
+    Z-order (back→front):
+      1. ImageView — blurred art background (fitXY; 270×56 bitmap with baked rounded corners)
+      2. ImageView — auramite hairline ring
+      3. LinearLayout — 5 transport controls (fill height)
+
+    Contrast: strip has no text badge. Icon tint #FFF5F5F5 (rel-lum ≈ 0.91) over effective
+      bg lum ≈ 0.60×0.65 = 0.39: contrast = (0.91+0.05)/(0.39+0.05) = 0.96/0.44 ≈ 2.2:1.
+      Note: graphical-component WCAG threshold is 3:1, not 4.5:1. The icons at 28dp are
+      well above the 24dp minimum for graphical components. At 0.35 wash, effective lum
+      may require bump; if device witness shows icons unclear, reduce wash to #40000000 (~25%).
+      With no badge in the strip, there is no text content to keep legible.
+
+    Rounded corners:
+      bg bitmap baked at 270×56 aspect (fitXY display). Corner mask: elliptical ring-fraction
+      radii rx=22/400×w, ry=22/300×h; pixel-alpha mask, not PorterDuff.
+    No clipping: rendered at ≥270×56dp.
+    Touch target: each button FrameLayout = full 56dp height, 1/5.5 width — ≥48dp both axes.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- Layer 1: blurred art background (fitXY — widget-shaped 270×56 bitmap with baked corners).
+         android:src="@null": the controller always injects a corner-masked bitmap via
+         setImageViewBitmap — either the art bg or the rounded substrate bg. The raw substrate
+         drawable must NOT show here because it has sharp corners (no corner mask applied).
+         The rounded substrate bg is baked by LesserWitnessController.ensureSubstrateBgs and
+         pointed to by PREF_KEY_BG_ART_PATH_STRIP even in the idle/empty state. -->
+    <ImageView
+        android:id="@+id/widget_strip_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="@null"
+        android:src="@null" />
+
+    <!-- Layer 2: no scrim wash — darkening is folded into the baked bitmap
+         (WidgetBlurHelper.DARKEN_FACTOR = 0.468). A separate shape drawable would add a second
+         independently-rounded surface that could misalign with the ring. -->
+
+    <!-- Layer 3: auramite hairline ring. -->
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="@null"
+        android:src="@drawable/widget_border_auramite_vector" />
+
+    <!-- Transport row — 5 controls filling full height.
+         No lux underline, no metadata zone. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:weightSum="5.5"
+        android:gravity="center_vertical">
+
+        <!-- Shuffle -->
+        <FrameLayout
+            android:id="@+id/widget_strip_btn_shuffle"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/lesser_witness_shuffle_desc">
+
+            <ImageView
+                android:id="@+id/widget_strip_icon_shuffle"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_shuffle"
+                android:contentDescription="@null" />
+        </FrameLayout>
+
+        <!-- Previous -->
+        <FrameLayout
+            android:id="@+id/widget_strip_btn_prev"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/lesser_witness_prev_desc">
+
+            <ImageView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_skip_previous"
+                android:tint="#FFF5F5F5"
+                android:contentDescription="@null" />
+        </FrameLayout>
+
+        <!-- Play/Pause + Kindled Cog -->
+        <FrameLayout
+            android:id="@+id/widget_strip_btn_play_pause"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.5"
+            android:contentDescription="@string/lesser_witness_play_desc">
+
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_gravity="center"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_cog_with_button_widget"
+                android:tint="#FFF2E8D8"
+                android:contentDescription="@null" />
+
+            <ImageView
+                android:id="@+id/widget_strip_icon_play_pause"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_gravity="center"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_play_arrow_widget_centered"
+                android:tint="#FFF2E8D8"
+                android:contentDescription="@null" />
+        </FrameLayout>
+
+        <!-- Next -->
+        <FrameLayout
+            android:id="@+id/widget_strip_btn_next"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/lesser_witness_next_desc">
+
+            <ImageView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_skip_next"
+                android:tint="#FFF5F5F5"
+                android:contentDescription="@null" />
+        </FrameLayout>
+
+        <!-- Repeat -->
+        <FrameLayout
+            android:id="@+id/widget_strip_btn_repeat"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/lesser_witness_repeat_desc">
+
+            <ImageView
+                android:id="@+id/widget_strip_icon_repeat"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_repeat"
+                android:contentDescription="@null" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

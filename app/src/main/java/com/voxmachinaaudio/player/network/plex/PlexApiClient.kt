@@ -1,0 +1,656 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.voxmachinaaudio.player.network.plex
+
+import android.util.Log
+import com.voxmachinaaudio.player.network.VoxNetworkModule
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.net.URLEncoder
+
+/**
+ * One page of a `/library/...` MediaContainer response — Plex's own wire
+ * shape mixes `Directory` (artist/album, container-yielding) and `Track`
+ * (leaf) rows inside the SAME `Metadata` array depending on which level of
+ * the ID3-style tree the request targeted; [PlexLibrarySource] knows which
+ * shape to expect from its own containerId branch (mirrors
+ * [com.voxmachinaaudio.player.network.jellyfin.JellyfinItemsPage]'s own
+ * single-list-plus-type-filter shape, adapted to Plex's two ROW shapes
+ * rather than Jellyfin's one).
+ */
+data class PlexItemsPage(
+    val directories: List<PlexDirectoryRef>,
+    val tracks: List<PlexTrack>,
+    val totalSize: Int?,
+)
+
+/** One page of a `/playlists` response.
+ *  A dedicated shape rather than reusing [PlexItemsPage] because a playlist
+ *  row is neither a [PlexDirectoryRef] nor a [PlexTrack] — see [PlexPlaylistRef]'s
+ *  own KDoc for the field-name divergence (`leafCount`, not `childCount`). */
+data class PlexPlaylistsPage(
+    val playlists: List<PlexPlaylistRef>,
+    val totalSize: Int?,
+)
+
+/**
+ * `GET /identity`'s parsed shape — real Plex API's own UNAUTHENTICATED
+ * liveness/identity probe (works with zero `X-Plex-Token`).
+ * [machineIdentifier] is the fingerprint this lane
+ * persists as [com.voxmachinaaudio.player.data.db.ServerEnrollmentEntity.serverFingerprint]
+ * (this value CAN change on server restore/reinstall/manual
+ * identity reset; a quaked fingerprint fails exact-match corroboration by
+ * design).
+ */
+data class PlexIdentity(val machineIdentifier: String?, val version: String?)
+
+/**
+ * Thin HTTP client for a RESOLVED Plex Media Server.
+ * Idiom mirrors [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient]
+ * — a thin class over an injected
+ * [OkHttpClient], suspend methods, `MediaContainer`-envelope parsing via the
+ * shared [PlexHttpChokePoint], typed [PlexApiException] errors, `opt*`
+ * lenient JSON parsing throughout (Plex's own field-presence drift across
+ * server versions is at least as wide as Jellyfin's — no field this class
+ * reads is treated as load-bearing-required except where noted).
+ *
+ * **[hostAuthority] — literal-string-prefix discipline, identical obligation
+ * to every sibling lane client's own KDoc.** Unlike Subsonic/Jellyfin (a
+ * fixed, operator-configured single host), THIS class's [hostAuthority] is
+ * the winning candidate URI [PlexAccountApiClient.getResources] resolved —
+ * itself already a canonical, scheme+host+port string (Plex `connections[].uri`
+ * is already fully-formed) — never decomposed/reassembled here either.
+ *
+ * **Credential carriage — HEADER ONLY (`X-Plex-Token`), never a URL
+ * query parameter.** Every method below takes an already-composed [headers]
+ * map (the caller's [PlexCredentialProvider.currentHeaders] — X-Plex-*
+ * identity set PLUS `X-Plex-Token`) — mirrors
+ * [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient]'s own
+ * "consult the credential surface, don't own it" posture exactly. Real Plex
+ * Media Server ALSO accepts `X-Plex-Token` as a query parameter (and even
+ * proxy-logs it there in practice) — this class deliberately never uses that
+ * form; the no-credentials-in-URLs law outranks Plex's own convention.
+ *
+ * **[client] defaults to [VoxNetworkModule.httpClient]**, never a bare
+ * argument-less [OkHttpClient] — mirrors
+ * [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient]'s own
+ * discipline (this lane's own dormancy/egress-wall source-grep test is
+ * an obligation, mirroring
+ * [com.voxmachinaaudio.player.network.jellyfin.JellyfinEgressWallSourceGrepTest]).
+ *
+ * **Byte honesty.** [Advertised.SourceFile]
+ * population happens at [PlexLibrarySource]'s own mapping site, sourced from
+ * [PlexTrack.media]'s `Part.container`/`bitDepth`/`samplingRate` — SOURCE-FILE
+ * catalog truth read from THIS class's browse/search responses, never from
+ * [buildStreamUrl]'s own negotiated response. This class's job is only to
+ * carry that catalog truth through; the byte-witness at stream open remains
+ * the actual guarantee, per every sibling lane's own posture.
+ */
+class PlexApiClient(
+    private val hostAuthority: String,
+    private val client: OkHttpClient = VoxNetworkModule.httpClient,
+) {
+
+    companion object {
+        /** Client-side page-size ceiling — mirrors
+         *  [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient.MAX_ITEMS_PAGE_SIZE]'s
+         *  own "clamp before the request leaves the client" discipline. */
+        const val MAX_PAGE_SIZE: Int = 500
+
+        /** See [MAX_PAGE_SIZE]. Exposed so [PlexLibrarySource]'s paging loop
+         *  compares a page's length against what the server actually saw. */
+        fun clampPageSize(size: Int): Int = size.coerceIn(1, MAX_PAGE_SIZE)
+
+        /** Plex Directory `type` VALUES (query-param, numeric-string codes)
+         *  naming the two ID3-tree container levels this lane browses —
+         *  real Plex music-library vocabulary. Distinct from [ROW_TYPE_TRACK]
+         *  (a response-row's own `type` FIELD, a different string
+         *  vocabulary — see [fetchPage]'s own KDoc). */
+        internal const val TYPE_ARTIST = "8"
+        internal const val TYPE_ALBUM = "9"
+        internal const val TYPE_TRACK = "10"
+
+        /** A `Metadata[]` response row's own `type` field value naming a
+         *  leaf track row — the string vocabulary Plex responses
+         *  actually carry per-row, NOT [TYPE_TRACK]'s numeric REQUEST-param
+         *  code. Every other row `type` value (`"artist"`, `"album"`, and
+         *  any future container-shaped type this lane has not yet
+         *  encountered) is treated as directory-shaped by [fetchPage]. */
+        internal const val ROW_TYPE_TRACK = "track"
+
+        /** [com.voxmachinaaudio.player.data.db.ServerEndpointDossierDao.recordWitness]'s
+         *  own `endpointClass` string for the enroll-time [getIdentity] probe
+         *  — mirrors [com.voxmachinaaudio.player.network.jellyfin.JellyfinAuthNegotiator.ENDPOINT_CLASS_AUTH]'s
+         *  naming convention, one per lane's own confirm/negotiate call. */
+        const val ENDPOINT_CLASS_IDENTITY: String = "plex-identity"
+
+        /** The `endpointClass` string for the
+         *  plex.direct fallback ladder's own outcome row (dossier's
+         *  `negotiatedScheme`-idiom precedent, per
+         *  [com.voxmachinaaudio.player.data.db.ServerEndpointDossierEntity]'s
+         *  own KDoc — no schema participation, an open-vocabulary column
+         *  reused for a second lane concern). [PLEX_LADDER_RUNG_PLEX_DIRECT_HTTPS]/
+         *  [PLEX_LADDER_RUNG_RAW_IP_HTTP]/[PLEX_LADDER_RUNG_DIRECT] are the three
+         *  `negotiatedScheme` values ever written on this row. */
+        const val ENDPOINT_CLASS_ADDRESS_LADDER: String = "plex-address-ladder"
+
+        /** The submitted authority was `*.plex.direct` and the direct HTTPS
+         *  confirm succeeded — the ladder's first rung, no fallback needed. */
+        const val PLEX_LADDER_RUNG_PLEX_DIRECT_HTTPS: String = "PLEX_DIRECT_HTTPS"
+
+        /** The direct rung failed on connectivity and a private-space raw-IP
+         *  fallback candidate confirmed instead — the ladder's second rung. */
+        const val PLEX_LADDER_RUNG_RAW_IP_HTTP: String = "RAW_IP_HTTP"
+
+        /** The submitted authority was never `*.plex.direct` at all (an
+         *  ordinary hostname, LAN mDNS name, or already a raw-IP address) —
+         *  the ladder was never engaged; recorded for symmetry so every
+         *  enrolled Plex row carries a ladder-outcome witness, not just the
+         *  ones that needed the ladder. */
+        const val PLEX_LADDER_RUNG_DIRECT: String = "DIRECT"
+
+        private const val TAG = "PlexApiClient"
+    }
+
+    /**
+     * `GET /identity` — UNAUTHENTICATED by real Plex API convention (works
+     * pre-token).
+     * [headers] carries only the X-Plex-*
+     * IDENTITY set ([PlexIdentityHeaders.build], no `X-Plex-Token`) — mirrors
+     * [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient.getSystemInfoPublic]'s
+     * own pre-enroll-confirm/liveness-probe shape exactly. Used both as the
+     * enroll-time confirm-before-persist probe (this call's own
+     * [PlexIdentity.machineIdentifier] becomes the fingerprint) and as
+     * [com.voxmachinaaudio.player.network.library.NetworkSourceCoordinator]'s
+     * per-server liveness probe — never unenrolls on failure, availability
+     * only.
+     */
+    suspend fun getIdentity(headers: Map<String, String>): PlexIdentity = withContext(Dispatchers.IO) {
+        val container = PlexHttpChokePoint.parseMediaContainer(
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, "/identity")),
+        )
+        PlexIdentity(
+            machineIdentifier = container.optString("machineIdentifier").takeIf { it.isNotEmpty() },
+            version = container.optString("version").takeIf { it.isNotEmpty() },
+        )
+    }
+
+    /** `GET /library/sections` — every library section this server exposes,
+     *  filtered by the caller to `type == "artist"` (music libraries) —
+     *  this method itself performs no filtering, it surfaces every section
+     *  verbatim, mirroring every other lane's own "browse returns what the
+     *  server says, filtering is the caller's job" posture. */
+    suspend fun getSections(headers: Map<String, String>): List<PlexSection> = withContext(Dispatchers.IO) {
+        val container = PlexHttpChokePoint.parseMediaContainer(
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, "/library/sections")),
+        )
+        val array = container.optJSONArray("Directory") ?: org.json.JSONArray()
+        (0 until array.length()).mapNotNull { i ->
+            val obj = array.optJSONObject(i) ?: return@mapNotNull null
+            val key = obj.optString("key").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            PlexSection(key = key, title = obj.optString("title"), type = obj.optString("type").takeIf { it.isNotEmpty() })
+        }
+    }
+
+    /** `GET /library/sections/{sectionKey}/all?type=8` — the artist index
+     *  for one music section. */
+    suspend fun getArtists(
+        headers: Map<String, String>,
+        sectionKey: String,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+        /** Plex's own `sort=` query param,
+         *  threaded from [PlexLibrarySource]'s own [BrowseSort] mapper. `null`
+         *  (default) omits it — Plex's own server-side default governs,
+         *  byte-identical to a request without it. */
+        sort: String? = null,
+    ): PlexItemsPage = fetchPage(
+        headers,
+        "/library/sections/$sectionKey/all",
+        if (sort != null) mapOf("type" to TYPE_ARTIST, "sort" to sort) else mapOf("type" to TYPE_ARTIST),
+        start,
+        limit,
+    )
+
+    /**
+     * `GET /library/metadata/{ratingKey}/children` — Plex's OWN generic
+     * parent→children traversal (real Plex API convention — the SAME
+     * endpoint shape returns an artist's albums OR an album's tracks,
+     * depending purely on what [ratingKey] identifies; this client makes no
+     * type assumption of its own). [PlexLibrarySource] is the caller that
+     * knows, from its own containerId branch, which row shape ([PlexItemsPage.directories]
+     * vs [PlexItemsPage.tracks]) to expect back.
+     *
+     * **`includeGuids=1` (witness stamping) —
+     * scope UNCONFIRMED against a live server.**
+     * Requested unconditionally on every call, on the assumption it mirrors
+     * Jellyfin's `Fields=` opt-in discipline (`Guid[]` absent from the
+     * response entirely without it). Community documentation
+     * scopes `includeGuids` to `/library/sections/{id}/all`
+     * specifically, NOT `/library/metadata/{id}/children` — whether this
+     * endpoint honors, ignores, or errors on the param when [ratingKey]
+     * identifies an album (yielding tracks) is therefore UNVERIFIED. The
+     * parse itself is already null-tolerant either way ([PlexTrack.mbidGuid]
+     * stays `null` if `Guid[]` never arrives — a SERVER_METADATA/LOCATOR_ONLY
+     * tier stamp rather than a crash), so no code change accompanies this
+     * note. **Live-server confirmation of `includeGuids`'s actual scope on
+     * this endpoint is outstanding**, as is
+     * [search]'s `Hub` JSON shape below.
+     */
+    suspend fun getChildren(
+        headers: Map<String, String>,
+        ratingKey: String,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+    ): PlexItemsPage = fetchPage(
+        headers,
+        "/library/metadata/$ratingKey/children",
+        mapOf("includeGuids" to "1"),
+        start,
+        limit,
+    )
+
+    /**
+     * `GET /playlists?playlistType=audio` — the server-wide audio-playlist
+     * index. A
+     * SEPARATE parse path from [fetchPage] (`Metadata[]` PARSED AS
+     * [PlexPlaylistRef], never [PlexDirectoryRef] — see that type's own KDoc
+     * for why: a playlist row's song count rides `leafCount`, a field
+     * [PlexDirectoryRef] does not carry). Same `X-Plex-Container-Start`/
+     * `X-Plex-Container-Size` paging convention as [fetchPage].
+     *
+     * **`includeGuids` scope UNCONFIRMED here either (mirrors [getChildren]'s
+     * own caveat) — this method does not send it at all.** Unlike
+     * [getChildren]/[search], a playlist-index row carries no track-level
+     * MBID-anchoring `Guid[]` to request in the first place (a playlist is a
+     * container, not a recording) — `includeGuids` is genuinely inapplicable
+     * here, not merely omitted.
+     */
+    suspend fun getPlaylists(
+        headers: Map<String, String>,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+    ): PlexPlaylistsPage = withContext(Dispatchers.IO) {
+        val clamped = clampPageSize(limit)
+        val params = mapOf(
+            "playlistType" to "audio",
+            "X-Plex-Container-Start" to start.coerceAtLeast(0).toString(),
+            "X-Plex-Container-Size" to clamped.toString(),
+        )
+        val container = PlexHttpChokePoint.parseMediaContainer(
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, "/playlists", params)),
+        )
+        val totalSize = if (container.has("totalSize")) container.optInt("totalSize") else null
+        val metadataArray = container.optJSONArray("Metadata") ?: org.json.JSONArray()
+        val playlists = (0 until metadataArray.length()).mapNotNull { i ->
+            metadataArray.optJSONObject(i)?.let(::parsePlaylistRef)
+        }
+        PlexPlaylistsPage(playlists = playlists, totalSize = totalSize)
+    }
+
+    /**
+     * `GET /playlists/{ratingKey}/items` — one playlist's own track listing,
+     * in SERVER ENTRY ORDER.
+     * Same `Metadata`-array response shape [fetchPage] already
+     * parses for [getChildren]/[getArtists] — this method routes each row
+     * through [parseTrack] (the SAME mapper every other track-yielding branch
+     * uses), but first reads and DISCARDS `playlistItemID` — see
+     * [readAndDiscardPlaylistItemId]'s own KDoc for why this is a dedicated,
+     * named, one-line step rather than silently absent from this method.
+     *
+     * **`includeGuids=1`** — same rationale as [getChildren]/[search];
+     * this endpoint yields ordinary track rows, so the same MBID-anchoring
+     * `Guid[]` opt-in applies.
+     */
+    suspend fun getPlaylistItems(
+        headers: Map<String, String>,
+        ratingKey: String,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+    ): PlexItemsPage = withContext(Dispatchers.IO) {
+        val clamped = clampPageSize(limit)
+        val params = mapOf(
+            "includeGuids" to "1",
+            "X-Plex-Container-Start" to start.coerceAtLeast(0).toString(),
+            "X-Plex-Container-Size" to clamped.toString(),
+        )
+        val container = PlexHttpChokePoint.parseMediaContainer(
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, "/playlists/$ratingKey/items", params)),
+        )
+        val totalSize = if (container.has("totalSize")) container.optInt("totalSize") else null
+        val metadataArray = container.optJSONArray("Metadata") ?: org.json.JSONArray()
+        val tracks = (0 until metadataArray.length()).mapNotNull { i ->
+            metadataArray.optJSONObject(i)?.let { obj ->
+                readAndDiscardPlaylistItemId(obj)
+                parseTrack(obj)
+            }
+        }
+        PlexItemsPage(directories = emptyList(), tracks = tracks, totalSize = totalSize)
+    }
+
+    /**
+     * Real Plex API's
+     * `/playlists/{id}/items` rows carry BOTH `ratingKey` (the track — parsed
+     * by [parseTrack], unchanged) and `playlistItemID` (the PLAYLIST-MEMBERSHIP
+     * row's own id — a DIFFERENT identity, never the track's own). This is
+     * the ONE, sole read site of `playlistItemID` anywhere in this codebase:
+     * the value is read via [org.json.JSONObject.optString] and immediately
+     * discarded — never assigned to a local that reaches [PlexTrack]'s own
+     * `ratingKey` constructor parameter or any [com.voxmachinaaudio.player.network.library.NetworkTrack.id]-shaped
+     * field. [PlexTrack] itself carries no `playlistItemID` property at all
+     * (never added to PlexTrack's own data
+     * class) — the simplest, most auditable shape: nowhere to accidentally
+     * assign it even by a future careless edit. Pinned by
+     * `ServerPlaylistsSourceGrepTest`.
+     */
+    private fun readAndDiscardPlaylistItemId(obj: JSONObject) {
+        obj.optString("playlistItemID")
+    }
+
+    private fun parsePlaylistRef(obj: JSONObject): PlexPlaylistRef? {
+        val ratingKey = obj.optString("ratingKey").takeIf { it.isNotEmpty() } ?: return null
+        return PlexPlaylistRef(
+            ratingKey = ratingKey,
+            title = obj.optString("title"),
+            leafCount = if (obj.has("leafCount")) obj.optInt("leafCount") else null,
+            addedAt = parsePlexAddedAt(obj),
+        )
+    }
+
+    /**
+     * `GET /hubs/search?query=&includeGuids=1` — Plex's cross-library search
+     * (mirrors Subsonic `search3.view`/Jellyfin `/Items?searchTerm=`). Real
+     * Plex `/hubs/search` groups results into `Hub[]` buckets by type
+     * (`artist`/`album`/`track`/...); this method extracts ONLY the
+     * `type == "track"` hub's own `Metadata[]` — the ONE hub shape this
+     * lane's [PlexLibrarySource.SEARCH_PREFIX] entry point yields
+     * [com.voxmachinaaudio.player.network.library.NetworkTrack]s from,
+     * mirroring every sibling lane's own "search yields tracks directly"
+     * contract. `includeGuids=1` — same rationale as [getChildren].
+     *
+     * **Live-server confirmation of the exact `Hub` JSON shape is outstanding**
+     * mirroring
+     * [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient.getAlbumsByArtist]'s
+     * own `AlbumArtistIds=`-vs-`ArtistIds=` precedent — this method's parse
+     * ([parseHubTrackMetadata]) is the best-documented
+     * understanding of the wire shape, not yet device-witnessed.
+     */
+    suspend fun search(
+        headers: Map<String, String>,
+        query: String,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+    ): PlexItemsPage = withContext(Dispatchers.IO) {
+        val clamped = clampPageSize(limit)
+        val request = buildRequest(
+            headers,
+            "/hubs/search",
+            mapOf(
+                "query" to query,
+                "includeGuids" to "1",
+                "X-Plex-Container-Start" to start.coerceAtLeast(0).toString(),
+                "X-Plex-Container-Size" to clamped.toString(),
+            ),
+        )
+        val container = PlexHttpChokePoint.parseMediaContainer(PlexHttpChokePoint.executeAndReadBody(client, request))
+        val hubs = container.optJSONArray("Hub") ?: org.json.JSONArray()
+        val trackHub = (0 until hubs.length())
+            .mapNotNull { i -> hubs.optJSONObject(i) }
+            .firstOrNull { it.optString("type") == "track" }
+        val metadata = trackHub?.optJSONArray("Metadata") ?: org.json.JSONArray()
+        val tracks = (0 until metadata.length()).mapNotNull { i -> metadata.optJSONObject(i)?.let(::parseTrack) }
+        PlexItemsPage(directories = emptyList(), tracks = tracks, totalSize = null)
+    }
+
+    /**
+     * Shared page-fetch core for [getArtists]/[getChildren] — same
+     * `X-Plex-Container-Start`/`X-Plex-Container-Size` paging convention
+     * (real Plex API) for both.
+     *
+     * **`Metadata` as PRIMARY, `Directory`/`Track` as legacy fallback.**
+     * Modern PMS (v1.3+ "prettified" JSON,
+     * confirmed by [search]'s own `Hub[].Metadata[]` shape already reading
+     * this key correctly) returns a UNIFORM `Metadata[]` array for
+     * `/library/sections/{id}/all` and `/library/metadata/{id}/children`
+     * alike — reading only the legacy
+     * `Directory`/`Track` keys, which a modern server never populates,
+     * silently yielding an EMPTY page against any live PMS. Each `Metadata`
+     * element carries its OWN `type` field (`"artist"`/`"album"`/`"track"`)
+     * regardless of which endpoint produced it — [ROW_TYPE_TRACK] routes an
+     * element to [PlexItemsPage.tracks]; every other type (an artist or
+     * album row, both container-shaped) routes to [PlexItemsPage.directories].
+     * The legacy `Directory`/`Track` KEY split (rather than a per-row `type`
+     * field) is preserved as a fallback ONLY when `Metadata` is entirely
+     * absent from the response — an old-PMS tolerance, not a shape
+     * that has been device-witnessed, named so a future reader does not mistake
+     * silence for confirmation.
+     */
+    private suspend fun fetchPage(
+        headers: Map<String, String>,
+        path: String,
+        extraParams: Map<String, String>,
+        start: Int,
+        limit: Int,
+    ): PlexItemsPage = withContext(Dispatchers.IO) {
+        val clamped = clampPageSize(limit)
+        val params = extraParams + mapOf(
+            "X-Plex-Container-Start" to start.coerceAtLeast(0).toString(),
+            "X-Plex-Container-Size" to clamped.toString(),
+        )
+        val container = PlexHttpChokePoint.parseMediaContainer(
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, path, params)),
+        )
+        val totalSize = if (container.has("totalSize")) container.optInt("totalSize") else null
+
+        val metadataArray = container.optJSONArray("Metadata")
+        val (directories, tracks) = if (metadataArray != null) {
+            Log.d(TAG, "fetchPage: Metadata shape matched ($path)")
+            val dirs = mutableListOf<PlexDirectoryRef>()
+            val trks = mutableListOf<PlexTrack>()
+            for (i in 0 until metadataArray.length()) {
+                val obj = metadataArray.optJSONObject(i) ?: continue
+                if (obj.optString("type") == ROW_TYPE_TRACK) {
+                    parseTrack(obj)?.let { trks.add(it) }
+                } else {
+                    parseDirectory(obj)?.let { dirs.add(it) }
+                }
+            }
+            dirs to trks
+        } else {
+            Log.d(TAG, "fetchPage: legacy Directory/Track shape matched ($path)")
+            val dirs = (container.optJSONArray("Directory") ?: org.json.JSONArray()).let { arr ->
+                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::parseDirectory) }
+            }
+            val trks = (container.optJSONArray("Track") ?: org.json.JSONArray()).let { arr ->
+                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::parseTrack) }
+            }
+            dirs to trks
+        }
+        PlexItemsPage(directories = directories, tracks = tracks, totalSize = totalSize)
+    }
+
+    private fun parseDirectory(obj: JSONObject): PlexDirectoryRef? {
+        val ratingKey = obj.optString("ratingKey").takeIf { it.isNotEmpty() } ?: return null
+        return PlexDirectoryRef(
+            ratingKey = ratingKey,
+            title = obj.optString("title"),
+            childCount = if (obj.has("childCount")) obj.optInt("childCount") else null,
+            // Album-container
+            // enrichment: for an ALBUM Directory row,
+            // Plex's own hierarchy makes the row's PARENT the artist, so
+            // `parentTitle` (not `grandparentTitle`, which is track-level)
+            // carries the album-credited artist name. For a top-level
+            // artist row (no parent of its own), `parentTitle` is genuinely
+            // absent -- honest null, never fabricated. Verified against the
+            // sibling PlexTrack.parseTrack shape (track parentTitle=album,
+            // grandparentTitle=artist; one hierarchy level up for an album
+            // row shifts parentTitle to artist).
+            albumArtist = obj.optString("parentTitle").takeIf { it.isNotEmpty() },
+            addedAt = parsePlexAddedAt(obj),
+        )
+    }
+
+    private fun parseTrack(obj: JSONObject): PlexTrack? {
+        val ratingKey = obj.optString("ratingKey").takeIf { it.isNotEmpty() } ?: return null
+        val mediaArray = obj.optJSONArray("Media")
+        val media = mediaArray?.optJSONObject(0)?.let(::parseMedia)
+        // Witness stamping: Guid[]
+        // (array shape, requires includeGuids=1) is the MBID-anchoring
+        // carrier -- an entry shaped "mbid://<recording-id>". The scalar
+        // top-level "guid" field (plex://... / local://...) is a DIFFERENT,
+        // locator-only field -- never conflated with the array.
+        val guidArray = obj.optJSONArray("Guid")
+        val mbidGuid = if (guidArray != null) {
+            (0 until guidArray.length())
+                .mapNotNull { i -> guidArray.optJSONObject(i)?.optString("id") }
+                .firstOrNull { it.startsWith("mbid://") }
+                ?.removePrefix("mbid://")
+        } else {
+            null
+        }
+        val locatorGuid = obj.optString("guid").takeIf { it.isNotEmpty() }
+        // Truthful re-split:
+        // a grandparentTitle-first
+        // artist read collapses a compilation track's TRUE performer into
+        // its ALBUM artist. originalTitle is Plex's own track-performer
+        // OVERRIDE, populated only where it differs from the album artist —
+        // so artist = originalTitle ?: grandparentTitle changes ONLY
+        // compilation tracks (wrong -> right); a normal single-artist track
+        // (originalTitle absent) still reads grandparentTitle, byte-identical
+        // to a grandparentTitle-only read. grandparentTitle itself is threaded
+        // separately as albumArtist, distinct from this re-split artist.
+        val grandparentTitle = obj.optString("grandparentTitle").takeIf { it.isNotEmpty() }
+        val originalTitle = obj.optString("originalTitle").takeIf { it.isNotEmpty() }
+        return PlexTrack(
+            ratingKey = ratingKey,
+            title = obj.optString("title"),
+            artist = originalTitle ?: grandparentTitle,
+            album = obj.optString("parentTitle").takeIf { it.isNotEmpty() },
+            parentRatingKey = obj.optString("parentRatingKey").takeIf { it.isNotEmpty() },
+            index = if (obj.has("index")) obj.optInt("index") else null,
+            durationMs = if (obj.has("duration")) obj.optLong("duration") else null,
+            hasThumb = obj.optString("thumb").isNotEmpty(),
+            media = media,
+            mbidGuid = mbidGuid,
+            locatorGuid = locatorGuid,
+            albumArtist = grandparentTitle,
+            addedAt = parsePlexAddedAt(obj),
+        )
+    }
+
+    /**
+     * Shared `addedAt` reader for [parseTrack]/[parseDirectory].
+     *  `obj.optLong("addedAt")`
+     * silently answers `0` when `addedAt` is PRESENT but non-numeric (a
+     * malformed/unexpected wire shape) — indistinguishable from a genuine
+     * epoch-zero timestamp and, downstream, a fabricated 1970 date. This
+     * reads the raw value via [JSONObject.opt] instead and coerces ONLY a
+     * genuine [Number] or a parseable numeric [String]; anything else
+     * (absent, `JSONObject.NULL`, a non-numeric string, or any other JSON
+     * shape) answers `null` — never a fabricated `0`.
+     */
+    private fun parsePlexAddedAt(obj: JSONObject): Long? = when (val raw = obj.opt("addedAt")) {
+        is Number -> raw.toLong()
+        is String -> raw.toLongOrNull()
+        else -> null
+    }
+
+    private fun parseMedia(obj: JSONObject): PlexMedia {
+        val partsArray = obj.optJSONArray("Part")
+        val part = partsArray?.optJSONObject(0)?.let(::parsePart)
+        return PlexMedia(
+            bitDepth = if (obj.has("bitDepth")) obj.optInt("bitDepth") else null,
+            samplingRate = if (obj.has("samplingRate")) obj.optInt("samplingRate") else null,
+            part = part,
+        )
+    }
+
+    private fun parsePart(obj: JSONObject): PlexPart = PlexPart(
+        id = obj.optString("id").takeIf { it.isNotEmpty() },
+        key = obj.optString("key").takeIf { it.isNotEmpty() },
+        container = obj.optString("container").takeIf { it.isNotEmpty() },
+    )
+
+    /**
+     * `GET :/timeline` — Plex's own playback-state report, the ONLY
+     * playback-state mechanism this protocol has (there is no separate
+     * "scrobble" endpoint family the way Subsonic/Jellyfin each have — see
+     * [PlexTimelineReporter]/[com.voxmachinaaudio.player.audio.scrobble.plex.PlexScrobbleTarget]'s
+     * own class KDocs for the shared-wire-call note this implies).
+     * [state] is one of Plex's own three literal values: `"playing"`,
+     * `"paused"`, `"stopped"`.
+     *
+     * `key` carries the
+     * METADATA key `/library/metadata/{ratingKey}`, derived from [ratingKey]
+     * itself — the contract real Plex clients (and `:/timeline`'s own server
+     * implementation) actually read, per python-plexapi's own
+     * `Playable.updateTimeline`. A caller-
+     * supplied `partKey` (a `Part`-path byte locator, e.g.
+     * `/library/parts/123/456/file.flac`) in this field would be a
+     * different Plex object's own key, never what `:/timeline`'s `key`
+     * param means. [PlexPart.key] is still: the
+     * argument to [buildStreamUrl], never to this call.
+     */
+    suspend fun reportTimeline(
+        headers: Map<String, String>,
+        ratingKey: String,
+        state: String,
+        timeMs: Long,
+        durationMs: Long,
+    ): Unit = withContext(Dispatchers.IO) {
+        val params = mapOf(
+            "ratingKey" to ratingKey,
+            "key" to "/library/metadata/$ratingKey",
+            "state" to state,
+            "time" to timeMs.toString(),
+            "duration" to durationMs.toString(),
+            "identifier" to "com.plexapp.plugins.library",
+        )
+        PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, "/:/timeline", params))
+    }
+
+    /** Credential-free base URL for [partKey]'s bytes ([PlexPart.key],
+     *  already a server-relative path per real Plex API, e.g.
+     *  `/library/parts/123/456/file.flac`). `X-Plex-Token` rides the header
+     *  at stream open (this lane is header-only,
+     *  like Jellyfin), never this URL. */
+    fun buildStreamUrl(partKey: String): String = "$hostAuthority$partKey"
+
+    /** Credential-free base URL for a thumbnail path (Plex `thumb` field,
+     *  already server-relative, e.g. `/library/metadata/123/thumb/456`). */
+    fun buildArtUrl(thumbPath: String): String = "$hostAuthority$thumbPath"
+
+    private fun buildRequest(headers: Map<String, String>, path: String, params: Map<String, String> = emptyMap()): Request =
+        Request.Builder()
+            .url(endpoint(path, params))
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .header("Accept", "application/json")
+            .get()
+            .build()
+
+    /** Literal-string-prefixes [hostAuthority] — sole construction site,
+     *  mirroring every sibling client's own KDoc obligation. */
+    private fun endpoint(path: String, params: Map<String, String>): String {
+        if (params.isEmpty()) return "$hostAuthority$path"
+        val query = params.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+        return "$hostAuthority$path?$query"
+    }
+}

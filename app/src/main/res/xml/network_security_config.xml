@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    Network security configuration for cleartext HTTP to LAN media servers.
+
+    DOUBLE-GATE DESIGN:
+    - This file grants the OS-level permission to make cleartext HTTP connections.
+    - Runtime SSRF validation (SsdpClient + DeviceDescriptionFetcher) is the
+      authoritative honesty gate — only LAN-routable UPnP device description URLs are
+      allowed through, validated per charter.§I.1 (no silent failure).
+
+    WHY cleartext:
+    - UPnP/DLNA ContentDirectory SOAP traffic is always plaintext HTTP (no TLS).
+    - OkHttp 5.x blocks cleartext HTTP by default on API 28+ without this config.
+    - Without cleartext permission, the first-round SSDP M-SEARCH response → device
+      description fetch silently fails, masking the discovery path entirely.
+
+    TRUST ANCHORS: system certs only (API 24+ default hardening).
+    `user` trust anchors are explicitly excluded per API 24+ guidance — user-installed
+    CAs should not be granted additional network trust in a media-playback application.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

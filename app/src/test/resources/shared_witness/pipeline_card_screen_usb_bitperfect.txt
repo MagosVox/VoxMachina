@@ -1,0 +1,14 @@
+SOURCE → DECODE | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Format | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+FLAC · 16-bit · 44.1 kHz | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Decoder | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+libFLAC → int16 | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+PACK | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Output | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+S24_3LE · 16-bit | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+DAC | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
+Device | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+Test DAC · Alt 2 | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+Rate | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
+44.1 kHz | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+BIT PERFECT | #FFFFA000 | 600 | 11.0.sp | - | 1.2.sp

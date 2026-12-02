@@ -1,0 +1,2 @@
+# The bench compares this file byte for byte, so it checks out with LF line endings on every platform.
+host_scalar_goldens.json text eol=lf

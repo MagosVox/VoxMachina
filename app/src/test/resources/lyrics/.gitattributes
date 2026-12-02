@@ -1,0 +1,5 @@
+# Rite of the Inscribed Verse — lyric fixtures.
+# Line endings and byte order marks ARE the subject under test here; git must not
+# normalise them (the repo root sets `* text=auto`, and core.autocrlf would rewrite
+# every LF/CRLF/CR distinction on commit and checkout). Byte-exact, always.
+* -text

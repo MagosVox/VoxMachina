@@ -1,0 +1,67 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.voxmachinaaudio.player.engine.dsp
+
+/**
+ * User-facing crossfeed configuration.
+ *
+ * Settled at session assembly (Law T4) — the [enabled] flag and [preset]
+ * are read at session-construction time and decide whether the float
+ * pipeline includes a [CrossfeedProcessor]. Crossfeed is on or off; there
+ * is no mid-session bypass state.
+ *
+ * The [preset] is a structural property — changing it triggers
+ * `structuralConfigStale` and a session rebuild (or immediate hot-swap
+ * via Apply Now with 100 ms rewind).
+ *
+ * @property enabled Master enable. When false, no [CrossfeedProcessor] is
+ *   instantiated — preserves the integer bypass / DSD Native paths. UI-gated
+ *   under BIT_PERFECT ("Alteration Forbidden" dialog).
+ * @property preset The active BS2B crossfeed preset. Controls filter
+ *   frequency and feed level.
+ */
+data class CrossfeedConfiguration(
+    val enabled: Boolean = false,
+    val preset: CrossfeedPreset = CrossfeedPreset.MEDIUM,
+)
+
+/**
+ * Bauer BS2B crossfeed presets.
+ *
+ * Each preset defines a crossover frequency and a feed level (cross-channel
+ * bleed in dB). Higher feed level = more aggressive crossfeed = more
+ * "speaker-like" imaging on headphones.
+ *
+ * Standard values from the libbs2b reference implementation:
+ * - [LOW]: Bauer standard (30-degree speaker azimuth, ~3m distance)
+ * - [MEDIUM]: Chu Moy (most popular preset in audiophile crossfeed usage)
+ * - [HIGH]: Jan Meier (aggressive, for relaxed listening)
+ *
+ * @property frequencyHz Crossover frequency in Hz.
+ * @property feedLevelDb Cross-channel feed level in dB.
+ * @property label User-facing label for the DSP screen radio selector.
+ */
+enum class CrossfeedPreset(
+    val frequencyHz: Int,
+    val feedLevelDb: Float,
+    val label: String,
+) {
+    LOW(700, 4.5f, "Subtle"),
+    MEDIUM(700, 6.0f, "Natural"),
+    HIGH(650, 9.5f, "Strong"),
+}

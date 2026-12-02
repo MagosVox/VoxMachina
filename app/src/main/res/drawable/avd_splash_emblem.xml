@@ -1,0 +1,202 @@
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<animated-vector
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="240dp"
+            android:height="240dp"
+            android:viewportWidth="24"
+            android:viewportHeight="24">
+
+            <!-- Scale to fit within the Android 12 circular splash mask (inner 2/3) -->
+            <group
+                android:name="emblem_scale"
+                android:pivotX="12"
+                android:pivotY="12"
+                android:scaleX="0.65"
+                android:scaleY="0.65">
+
+            <!-- Cog: 12-tooth gear ring, spins and locks into place -->
+            <group
+                android:name="cog_group"
+                android:pivotX="12"
+                android:pivotY="12"
+                android:rotation="-60"
+                android:alpha="0">
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M10.75,3.09 L11.06,1.24 L12.94,1.24 L13.25,3.09 L15.37,3.66 L16.56,2.21 L18.19,3.15 L17.54,4.91 L19.09,6.46 L20.85,5.81 L21.79,7.44 L20.34,8.63 L20.91,10.75 L22.76,11.06 L22.76,12.94 L20.91,13.25 L20.34,15.37 L21.79,16.56 L20.85,18.19 L19.09,17.54 L17.54,19.09 L18.19,20.85 L16.56,21.79 L15.37,20.34 L13.25,20.91 L12.94,22.76 L11.06,22.76 L10.75,20.91 L8.63,20.34 L7.44,21.79 L5.81,20.85 L6.46,19.09 L4.91,17.54 L3.15,18.19 L2.21,16.56 L3.66,15.37 L3.09,13.25 L1.24,12.94 L1.24,11.06 L3.09,10.75 L3.66,8.63 L2.21,7.44 L3.15,5.81 L4.91,6.46 L6.46,4.91 L5.81,3.15 L7.44,2.21 L8.63,3.66 Z M12.00,4.50 A7.5,7.5,0,0,0,12.00,19.50 A7.5,7.5,0,0,0,12.00,4.50 Z" />
+            </group>
+
+            <!-- Center bar (tallest): first to rise -->
+            <group
+                android:name="center_bar"
+                android:pivotX="12"
+                android:pivotY="12"
+                android:scaleY="0">
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M11.25,5.5 L12,4.5 L12.75,5.5 L12.75,18.5 L12,19.5 L11.25,18.5 Z" />
+            </group>
+
+            <!-- Inner bars: rise after center -->
+            <group
+                android:name="inner_bars"
+                android:pivotX="12"
+                android:pivotY="12"
+                android:scaleY="0">
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M9.25,7.5 L10,6.8 L10.75,7.5 L10.75,16.5 L10,17.2 L9.25,16.5 Z" />
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M13.25,7.5 L14,6.8 L14.75,7.5 L14.75,16.5 L14,17.2 L13.25,16.5 Z" />
+            </group>
+
+            <!-- Outer bars: rise last -->
+            <group
+                android:name="outer_bars"
+                android:pivotX="12"
+                android:pivotY="12"
+                android:scaleY="0">
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M7.25,9.5 L8,9 L8.75,9.5 L8.75,14.5 L8,15 L7.25,14.5 Z" />
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M15.25,9.5 L16,9 L16.75,9.5 L16.75,14.5 L16,15 L15.25,14.5 Z" />
+            </group>
+
+            <!-- Axis lines + diamond nodes: extend outward from center -->
+            <group
+                android:name="axis_group"
+                android:pivotX="12"
+                android:pivotY="12"
+                android:scaleX="0"
+                android:alpha="0">
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M4.5,11.5 L8,11.5 L8,12.5 L4.5,12.5 Z" />
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M16,11.5 L19.5,11.5 L19.5,12.5 L16,12.5 Z" />
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M4.5,12 L5.5,11 L6.5,12 L5.5,13 Z" />
+                <path
+                    android:fillColor="#D4A544"
+                    android:pathData="M17.5,12 L18.5,11 L19.5,12 L18.5,13 Z" />
+            </group>
+
+            </group> <!-- end emblem_scale -->
+
+        </vector>
+    </aapt:attr>
+
+    <!-- Cog: rotate -60° → 0° and fade in (two tooth positions, locks into alignment) -->
+    <target android:name="cog_group">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:propertyName="rotation"
+                    android:valueFrom="-60"
+                    android:valueTo="0"
+                    android:valueType="floatType"
+                    android:duration="400"
+                    android:interpolator="@android:interpolator/decelerate_quad" />
+                <objectAnimator
+                    android:propertyName="alpha"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:valueType="floatType"
+                    android:duration="300"
+                    android:interpolator="@android:interpolator/decelerate_quad" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <!-- Center bar: scaleY 0 → 1 -->
+    <target android:name="center_bar">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="scaleY"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType"
+                android:startOffset="150"
+                android:duration="300"
+                android:interpolator="@android:interpolator/decelerate_quad" />
+        </aapt:attr>
+    </target>
+
+    <!-- Inner bars: scaleY 0 → 1, staggered -->
+    <target android:name="inner_bars">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="scaleY"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType"
+                android:startOffset="220"
+                android:duration="300"
+                android:interpolator="@android:interpolator/decelerate_quad" />
+        </aapt:attr>
+    </target>
+
+    <!-- Outer bars: scaleY 0 → 1, staggered -->
+    <target android:name="outer_bars">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="scaleY"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType"
+                android:startOffset="290"
+                android:duration="300"
+                android:interpolator="@android:interpolator/decelerate_quad" />
+        </aapt:attr>
+    </target>
+
+    <!-- Axis + diamonds: scaleX 0 → 1 and fade in -->
+    <target android:name="axis_group">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:propertyName="scaleX"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:valueType="floatType"
+                    android:startOffset="400"
+                    android:duration="250"
+                    android:interpolator="@android:interpolator/decelerate_quad" />
+                <objectAnimator
+                    android:propertyName="alpha"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:valueType="floatType"
+                    android:startOffset="400"
+                    android:duration="250"
+                    android:interpolator="@android:interpolator/decelerate_quad" />
+            </set>
+        </aapt:attr>
+    </target>
+
+</animated-vector>

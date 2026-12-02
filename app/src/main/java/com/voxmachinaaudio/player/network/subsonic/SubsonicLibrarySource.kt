@@ -1,0 +1,1238 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.voxmachinaaudio.player.network.subsonic
+
+import android.util.Log
+import com.voxmachinaaudio.player.data.db.AttestationSource
+import com.voxmachinaaudio.player.data.db.NetworkTrackWitnessDao
+import com.voxmachinaaudio.player.data.db.ServerEndpointDossierDao
+import com.voxmachinaaudio.player.data.db.ServerLane
+import com.voxmachinaaudio.player.network.VoxNetworkModule
+import com.voxmachinaaudio.player.network.credential.CredentialProviderRegistry
+import com.voxmachinaaudio.player.network.library.Advertised
+import com.voxmachinaaudio.player.network.library.BrowsePageResult
+import com.voxmachinaaudio.player.network.library.BrowseSort
+import com.voxmachinaaudio.player.network.library.LibrarySource
+import com.voxmachinaaudio.player.network.library.NetworkContainer
+import com.voxmachinaaudio.player.network.library.NetworkTrack
+import com.voxmachinaaudio.player.network.library.parseIso8601ToEpochMs
+import com.voxmachinaaudio.player.network.library.stampNetworkTrack
+import com.voxmachinaaudio.player.network.lifecycle.NetworkBrowseSession
+import com.voxmachinaaudio.player.network.stream.NetworkInputStream
+import com.voxmachinaaudio.player.network.stream.NetworkOpenGuard
+import com.voxmachinaaudio.player.network.stream.StreamOpenOutcome
+import com.voxmachinaaudio.player.network.trust.TlsRefusalClassifier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import java.io.IOException
+
+/**
+ * [LibrarySource] implementation for the Subsonic/OpenSubsonic REST API. The second
+ * [LibrarySource] implementation after [com.voxmachinaaudio.player.network.library.NetworkLibrarySource]
+ * (DLNA/UPnP) — mirrors that class's incremental-[Flow], typed-failure,
+ * no-silent-error discipline (`charter.§I.1`) over a wholly different wire
+ * protocol (JSON envelopes, not SOAP; a two-level ID3 tree, not a single
+ * recursive container namespace).
+ *
+ * **Credential resolution.** This class is constructed with only
+ * [serverId] and [friendlyName] plus a bare [SubsonicApiClient] — no
+ * credential is injected directly. Every [browseTracks] collection resolves
+ * its [SubsonicCredentialProvider] fresh, per collection, via
+ * [CredentialProviderRegistry.lookup]; a `null` or non-Subsonic entry is a
+ * typed [BrowsePageResult.Error] (`isAuthRequired = true`), never a thrown
+ * exception or a silently empty page. This mirrors
+ * [com.voxmachinaaudio.player.network.stream.NetworkInputStream]'s own
+ * resolve-by-serverId posture and keeps "engine layers pass only serverId"
+ * true of this class too, even though it sits in `network.library`
+ * rather than `network.stream`.
+ *
+ * **containerId scheme.**
+ * Subsonic's ID3 tree has two independent entry points and this class exposes
+ * both under a single [browseTracks] contract via a documented containerId
+ * convention (opaque server-native strings from [NetworkContainer.id] are
+ * round-tripped back into this method by the browsing UI, exactly as for DLNA
+ * object ids — but unlike DLNA's single namespace, Subsonic's artist/album ids
+ * are NOT guaranteed globally unique against each other, so a lane-specific
+ * type prefix is load-bearing here, not cosmetic):
+ * - [LibrarySource.browseTracks] root ([ROOT_CONTAINER_ID], `"0"` — mirrors
+ *   [com.voxmachinaaudio.player.network.library.NetworkLibrarySource]'s
+ *   DLNA root convention): the flat album sweep. Pages
+ *   [SubsonicApiClient.getAlbumList2] with an offset loop (client-side size
+ *   clamp already enforced inside that method; this class does not
+ *   re-clamp), emitting each page's albums as [NetworkContainer]s
+ *   (`"$ALBUM_PREFIX<id>"`). No tracks at this level — see "resolve tracks"
+ *   below.
+ * - [ARTISTS_CONTAINER_ID] (`"artists"`): the artist index, single-shot via
+ *   [SubsonicApiClient.getArtists] (spec-unpaged — the whole index in one
+ *   call), emitted as one [BrowsePageResult.Page] of artist containers
+ *   (`"$ARTIST_PREFIX<id>"`) followed by [BrowsePageResult.Completed].
+ * - `"$ARTIST_PREFIX<id>"`: that artist's albums, single-shot via
+ *   [SubsonicApiClient.getArtist] (spec-unpaged), emitted the same way as
+ *   album containers.
+ * - `"$ALBUM_PREFIX<id>"`: **resolve tracks via [SubsonicApiClient.getAlbum]**
+ *   (single-shot, unpaged) — the only containerId shape that yields
+ *   [NetworkTrack]s. Reachable from either the flat root sweep or the
+ *   artist-index path.
+ * - [PLAYLISTS_CONTAINER_ID] (`"playlists"`): the server-playlists index, single-shot via
+ *   [SubsonicApiClient.getPlaylists] (spec-unpaged), emitted as one
+ *   [BrowsePageResult.Page] of playlist containers (`"$PLAYLIST_PREFIX<id>"`)
+ *   followed by [BrowsePageResult.Completed]. Reached from a synthetic
+ *   `NetworkContainer` prepended ahead of [ROOT_CONTAINER_ID]'s own first
+ *   page (see [browseAlbumSweep]'s own KDoc).
+ * - `"$PLAYLIST_PREFIX<id>"`: that playlist's tracks, single-shot via
+ *   [SubsonicApiClient.getPlaylist] (spec-unpaged), in SERVER ENTRY ORDER —
+ *   the second containerId shape (besides [ALBUM_PREFIX]) that yields
+ *   [NetworkTrack]s, carrying the SAME downloads-capability dossier fork
+ *   [browseAlbumTracks] does.
+ *
+ * This two-entry-point shape (flat "Albums" via [ROOT_CONTAINER_ID], grouped
+ * "Artists" via [ARTISTS_CONTAINER_ID]) mirrors how Subsonic clients
+ * conventionally present the ID3 tree; UI surfacing may reshape the
+ * entry-point presentation without touching this browsing contract.
+ *
+ * **Byte-honesty.** The rule is "streaming = download-first, format=raw fallback,
+ * byte-witness ALWAYS." `download.view` is the PRIMARY fetch and
+ * the LIKELIEST untranscoded path — the Subsonic spec's own prose calls it
+ * "original media data without transcoding" — but no endpoint on any server
+ * is TRUSTED on that documentation alone: field evidence (Navidrome's
+ * `AutoTranscodeDownload` config) shows `download.view` itself can be
+ * transcoded server-side when so configured, contrary to spec prose.
+ * `stream.view?format=raw` is the FALLBACK for servers/paths that do not
+ * expose `download.view` at all. **The byte-witness at open — reading the
+ * actual bytes that land, never trusting an endpoint name — is the
+ * guarantee; it is what makes either endpoint safe to use.**
+ * **The save-to-device DOWNLOADS FEATURE is dormant**
+ * ([com.voxmachinaaudio.player.audio.download] — `NetworkDownloadStream`),
+ * NOT Subsonic's `download.view` endpoint — an unrelated
+ * concern (writing a file to local storage for offline playback vs. this
+ * class's in-memory streaming fetch). This class therefore builds every
+ * [NetworkTrack.uri] from [SubsonicApiClient.buildDownloadUrl] (primary).
+ * [SubsonicApiClient.buildStreamUrl]
+ * (`format=raw`) is the documented fallback for servers where `download.view`
+ * misbehaves — **the fallback trigger is dossier-driven and lands with bench
+ * evidence; this class does not yet implement it** (an explicit open seam,
+ * not speculative retry machinery). If a future bench proves `download.view`
+ * unreliable against some server, wiring that fallback at the single call
+ * site below is the entire fix.
+ *
+ * **Advertised.SourceFile / transcodeDeclared.** Every
+ * [NetworkTrack] this class produces carries [Advertised.SourceFile] built
+ * from the Subsonic `Child` (here, [SubsonicSong]) `suffix`/`contentType`/
+ * `transcodedContentType`/`transcodedSuffix` fields verbatim — SOURCE-FILE
+ * catalog truth, never the `stream` endpoint's negotiated response (see
+ * [Advertised.SourceFile] KDoc). [Advertised.SourceFile.transcodeDeclared]
+ * is therefore correctly computed for every mapped track. **Pre-open
+ * admission consuming that seam is an OPEN SEAM this class does not close**:
+ * this lane's surface is `network.subsonic` plus at-most-minimal
+ * `network.library.NetworkExtensions` touches — it explicitly excludes
+ * `engine/` and `ui/`. Wiring an actual pre-open refusal requires either (a)
+ * a new carrier field on [com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest]
+ * consumed by [com.voxmachinaaudio.player.engine.workflow.AndroidPlaybackSourceResolver]'s
+ * admission path (`engine/` — forbidden here), or (b) refusing inside
+ * `NetworkTrack.toPlaybackRequest` itself, which would change that function's
+ * return shape and ripple into `ui/viewmodel/PlaybackViewModel.kt`'s call
+ * site (`ui/` — forbidden here). Both routes cross this lane's declared
+ * boundary. This class does the honest, in-boundary half: it never drops a
+ * transcode-declared track from the browse listing (that would be a silent
+ * failure, worse than the status quo) and it populates
+ * [Advertised.SourceFile] completely so the seam is fully computable the
+ * moment a later change wires the consumer. Pinned by
+ * `SubsonicLibrarySourceMappingTest`'s transcode-declared assertions.
+ *
+ * **OpenSubsonic bitDepth/samplingRate — CONSUMED.**
+ * [SubsonicSong.bitDepth]/
+ * [SubsonicSong.samplingRate] are threaded verbatim onto
+ * [Advertised.SourceFile.bitDepth]/[Advertised.SourceFile.samplingRate]
+ * below — SOURCE-FILE catalog claims, same provenance discipline as
+ * [Advertised.SourceFile.contentType]/[Advertised.SourceFile.suffix].
+ * [com.voxmachinaaudio.player.engine.workflow.AndroidPlaybackSourceResolver.openNetworkPipeline]
+ * consults them as an ADDITIONAL post-decode contradiction trigger
+ * (Step 6-ter, mirroring the existing decoded-codec-vs-advertised-MIME
+ * idiom) — never a substitute for the byte/header witness, only a widening
+ * of it. Legacy (non-OpenSubsonic) servers leave both null on
+ * [SubsonicSong]; the resolver skips the new trigger entirely in that case
+ * and Step 6-bis's pre-existing MIME/codec witness is unchanged (byte-for-
+ * byte).
+ *
+ * **OpenSubsonic replayGain — deliberately NOT
+ * consumed.** No catalog RG path is needed:
+ * [com.voxmachinaaudio.player.audio.source.network.HttpPcmStreamSource.replayGain]
+ * already probes RG tags from the DECODED stream's own format-metadata
+ * dict via the native FFmpeg bridge (`ReplayGainTagParser.fromNativeFloats`),
+ * for ANY HTTP(S) stream regardless of lane — DLNA and Subsonic tracks alike
+ * open through the identical [com.voxmachinaaudio.player.engine.workflow.AndroidPlaybackSourceResolver.openNetworkPipeline]
+ * → `HttpPcmStreamSource` path. That decoded-tag value already reaches
+ * [com.voxmachinaaudio.player.audio.diagnostics.SourceMetadataFactory.forHttpStream]
+ * → `PlaybackEngine.seedReplayGain` for every network session today,
+ * Subsonic included — this is DECODE-TIME TAG TRUTH read from the same
+ * bytes the byte-witness machinery already guarantees are genuine
+ * (download-first / raw-fallback). [SubsonicSong.replayGain] is a
+ * CATALOG-LEVEL duplicate of that same evidence, not a gap: threading a
+ * second, catalog-sourced RG value onto the request would risk a value that
+ * disagrees with decode-truth for the exact same track — the reverse of
+ * "decoder truth supersedes catalog claims" (charter.§I.1, already
+ * applied to duration on the same request type; see
+ * [com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest.durationMs]'s
+ * hint-only contract). No local- or DLNA-lane precedent exists for a
+ * catalog-fallback RG path either (`GainSourceCascade`'s tier-2
+ * `TagBootstrap` reads the SAME decode-time [ReplayGainTags], not a catalog
+ * field, and is itself DORMANT/unwired). Building one here for
+ * Subsonic alone would be a NOVEL mechanism with no analog to mirror, not a
+ * gap-fill. [SubsonicSong.replayGain] is therefore left honestly unconsumed
+ * — verified redundant, not merely deferred.
+ *
+ * **Transfer-tier acquisition.** [browseSession], when supplied,
+ * wraps every Subsonic network call this class makes in
+ * [NetworkBrowseSession.withTransferWork] — "single-request-scoped
+ * acquire/release wrapping actual network I/O" at this class's page fetches.
+ * The parameter is
+ * nullable with a null default (no acquisition, network call proceeds
+ * directly), so a caller that supplies no session behaves exactly as before.
+ */
+public class SubsonicLibrarySource(
+    private val client: SubsonicApiClient,
+    public override val serverId: String,
+    public override val friendlyName: String,
+    private val browseSession: NetworkBrowseSession? = null,
+    /**
+     * Trigger wire for a positive credential rejection —
+     * called with [serverId] the instant a browse call observes an ATTESTED
+     * `error.code=40` ([SubsonicErrorCode.WRONG_CREDENTIALS], the ONE code
+     * this class treats as a positive credential verdict — every other
+     * [AUTH_ERROR_CODES] row is a scheme-mismatch signal, never routed here).
+     * Production default is a no-op; [com.voxmachinaaudio.player.network.library.NetworkSourceCoordinator]
+     * threads the real [com.voxmachinaaudio.player.network.enrollment.ServerEnrollmentFacade.handlePositiveCredentialRejection]
+     * binding down to every instance it constructs — see that coordinator's
+     * own "@param onPositiveCredentialRejection" KDoc for why this class does
+     * not import `network.enrollment` itself.
+     */
+    private val onPositiveCredentialRejection: suspend (String) -> Unit = {},
+    /**
+     * Trust-changed trigger wire —
+     * [com.voxmachinaaudio.player.ui.screens.ServerRowStatus.TRUST_CHANGED]'s
+     * sole production writer for this lane. Called with [serverId] the
+     * instant a browse call's caught exception carries a
+     * [com.voxmachinaaudio.player.network.trust.TlsTrustLadder.PinMismatchException]
+     * anywhere in its cause chain (see [mapFailureToBrowsePageResult]).
+     * Production default is a no-op; [com.voxmachinaaudio.player.network.library.NetworkSourceCoordinator]
+     * threads the real [com.voxmachinaaudio.player.network.trust.TrustChangedRegistry.markTrustChanged]
+     * binding down to every instance it constructs — mirrors
+     * [onPositiveCredentialRejection]'s own construction-order rationale.
+     */
+    private val onTrustChanged: suspend (String) -> Unit = {},
+    /**
+     * The three-witness identity store's per-lane stamp target. Nullable with a
+     * null default, mirroring [browseSession]'s own dormant-by-construction
+     * posture: no production caller threads a non-null instance yet;
+     * [browseAlbumTracks] stamps every [SubsonicSong] it maps whenever this
+     * is non-null.
+     */
+    private val witnessDao: NetworkTrackWitnessDao? = null,
+    /**
+     * The reader
+     * half of [SubsonicDownloadWitnessSink]'s witness. Nullable with a null
+     * default, mirroring [witnessDao]'s own dormant-by-construction posture:
+     * `null` means [browseAlbumTracks] always builds [client.buildDownloadUrl]
+     * (today's behavior, byte-identical). Read FRESH per collection
+     * (once per [browseAlbumTracks] call, mirroring this class's own
+     * registry-lookup discipline — never cached across calls), so a verdict
+     * witnessed mid-session is picked up on the very next album fetch.
+     */
+    private val dossierDao: ServerEndpointDossierDao? = null,
+) : LibrarySource {
+
+    public override fun browseTracks(
+        containerId: String,
+        requestedPageSize: Int,
+        sort: BrowseSort,
+    ): Flow<BrowsePageResult> = flow {
+        val credential = CredentialProviderRegistry.lookup(serverId) as? SubsonicCredentialProvider
+        if (credential == null) {
+            Log.w(TAG, "browseTracks: no SubsonicCredentialProvider registered for server=$serverId")
+            emit(
+                BrowsePageResult.Error(
+                    cause = "This server's credentials are not available.",
+                    isAuthRequired = true,
+                    realm = null,
+                ),
+            )
+            return@flow
+        }
+
+        when {
+            containerId == ROOT_CONTAINER_ID -> browseAlbumSweep(credential, requestedPageSize, sort)
+            containerId == ARTISTS_CONTAINER_ID -> browseArtistIndex(credential)
+            containerId.startsWith(ARTIST_PREFIX) ->
+                browseArtistAlbums(credential, containerId.removePrefix(ARTIST_PREFIX))
+            containerId.startsWith(ALBUM_PREFIX) ->
+                browseAlbumTracks(credential, containerId.removePrefix(ALBUM_PREFIX))
+            containerId.startsWith(SEARCH_PREFIX) ->
+                browseSearch(credential, containerId.removePrefix(SEARCH_PREFIX), requestedPageSize)
+            containerId == PLAYLISTS_CONTAINER_ID -> browsePlaylistIndex(credential)
+            containerId.startsWith(PLAYLIST_PREFIX) ->
+                browsePlaylistTracks(credential, containerId.removePrefix(PLAYLIST_PREFIX))
+            else -> {
+                Log.w(TAG, "browseTracks: unrecognized containerId shape (server=$serverId)")
+                emit(
+                    BrowsePageResult.Error(
+                        cause = "This folder could not be found.",
+                        isAuthRequired = false,
+                        realm = null,
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Root-level flat album sweep — pages [SubsonicApiClient.getAlbumList2]
+     * with an offset loop, emitting each page's albums as [NetworkContainer]s.
+     * No [NetworkTrack]s at this level (per class KDoc "resolve tracks via
+     * getAlbum" — reached only by descending into an album containerId).
+     *
+     * **Termination — on an EMPTY page only.** getAlbumList2 declares no total count (unlike DLNA's
+     * ContentDirectory `totalMatches`), and neither the Subsonic nor the
+     * OpenSubsonic spec promises that a server fills the page it is asked
+     * for — read from that silence, a server may cap `size` below the
+     * client's ask at its own discretion (an inference, not spec text).
+     * A SHORT page is therefore NOT proof of the last page: the
+     * only "no more albums" signal a server can give is an empty one. This
+     * is [com.voxmachinaaudio.player.network.library.NetworkLibrarySource]'s
+     * own termination rule, reused as-is:
+     * emit the page, then stop only when the server returned nothing.
+     * Bounded by [MAX_ALBUM_PAGE_ITERATIONS] regardless (a buggy or
+     * malicious server always returning a non-empty page must not spin this
+     * loop forever — it lands in `PartialWithError` at the cap).
+     *
+     * **Repeated page — the no-progress terminal.** A server that ignores `offset` answers every ask with the
+     * SAME non-empty page; the empty-page rule alone would spin the loop to the cap,
+     * accumulating one copy of the library per iteration. A non-empty page
+     * whose album ids equal the previous page's ends the sweep at once: the
+     * repeated page is neither emitted nor accumulated, and the
+     * `PartialWithError` says only what is known — the server sent the same
+     * albums twice, the albums gathered so far are shown. Never
+     * `Completed`: this sweep cannot know the listing is whole. The cap arm's
+     * own copy says the same kind of thing — the browse stopped before the
+     * server finished — not what the server holds. (Glass vocabulary is the
+     * surface's own — server, albums, browse — never page/offset/listing.)
+     *
+     * **The outbound clamp.** [SubsonicApiClient.getAlbumList2]
+     * clamps `size` client-side to [SubsonicApiClient.MAX_ALBUM_LIST_SIZE]
+     * before the request ever leaves the client (`SubsonicApiClient` KDoc);
+     * under the empty-page rule the clamp does not feed any termination
+     * comparison — `offset` advances by what the server actually returned,
+     * so a clamped page is simply one more full page.
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browseAlbumSweep(
+        credential: SubsonicCredentialProvider,
+        requestedPageSize: Int,
+        sort: BrowseSort,
+    ) {
+        val albumListType = sort.toAlbumListType()
+        var offset = 0
+        var iterations = 0
+        var previousPageIds: List<String>? = null
+        val accumulatedContainers = mutableListOf<NetworkContainer>()
+
+        while (iterations < MAX_ALBUM_PAGE_ITERATIONS) {
+            val albums = try {
+                withTransferWork { client.getAlbumList2(credential, type = albumListType, size = requestedPageSize, offset = offset) }
+            } catch (e: Exception) {
+                if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+                emit(mapFailureToBrowsePageResult(e, emptyList(), accumulatedContainers))
+                return
+            }
+
+            // No-progress terminal (KDoc "Repeated
+            // page"): a non-empty page identical to the one before it means the
+            // server is not honouring `offset`. Stop BEFORE emitting or
+            // accumulating the repeat; say only what is known.
+            val pageIds = albums.map { it.id }
+            if (albums.isNotEmpty() && pageIds == previousPageIds) {
+                Log.w(TAG, "browseAlbumSweep: server repeated the page at offset=$offset — no progress (server=$serverId)")
+                emit(
+                    BrowsePageResult.PartialWithError(
+                        tracks = emptyList(),
+                        containers = accumulatedContainers.toList(),
+                        // The surface's own nouns only (server, albums) —
+                        // no "page"/"offset"/"listing" vocabulary on glass.
+                        cause = "The server sent the same albums twice; the albums gathered so far are shown.",
+                    ),
+                )
+                return
+            }
+            previousPageIds = pageIds
+
+            // The synthetic "Server Playlists"
+            // folder is prepended ONLY ahead of this sweep's very FIRST emitted
+            // page (iterations == 0), never on a subsequent page of a paged
+            // root: it is one folder, not a per-page repeat, and it must lead
+            // the root listing regardless of which BrowseSort ordered the
+            // native rows behind it. The
+            // least-invasive insertion point is this loop's own first-page
+            // emission, ahead of the native album containers it already
+            // builds — no second pass over accumulatedContainers is needed.
+            val pageContainers = if (iterations == 0 && supportsPlaylists()) {
+                listOf(PLAYLISTS_FOLDER) + albums.map { it.toContainer() }
+            } else {
+                albums.map { it.toContainer() }
+            }
+            emit(BrowsePageResult.Page(tracks = emptyList(), containers = pageContainers))
+            accumulatedContainers.addAll(pageContainers)
+
+            // An empty page is the only terminal signal; a short page is
+            // just a page (see KDoc "Termination").
+            if (albums.isEmpty()) {
+                emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = accumulatedContainers.size))
+                return
+            }
+            offset += albums.size
+            iterations++
+        }
+
+        Log.w(TAG, "browseAlbumSweep: pagination cap hit at $MAX_ALBUM_PAGE_ITERATIONS iterations (server=$serverId)")
+        emit(
+            BrowsePageResult.PartialWithError(
+                tracks = emptyList(),
+                containers = accumulatedContainers.toList(),
+                // The cap is THIS sweep's ceiling, not
+                // a fact about the server — the copy claims only what is known.
+                cause = "This browse stopped before the server finished; the albums gathered so far are shown.",
+            ),
+        )
+    }
+
+    /** Artist index — single-shot via [SubsonicApiClient.getArtists] (spec-unpaged). */
+    private suspend fun FlowCollector<BrowsePageResult>.browseArtistIndex(
+        credential: SubsonicCredentialProvider,
+    ) {
+        val artists = try {
+            withTransferWork { client.getArtists(credential) }
+        } catch (e: Exception) {
+            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        val containers = artists.map { it.toContainer() }
+        emit(BrowsePageResult.Page(tracks = emptyList(), containers = containers))
+        emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = containers.size))
+    }
+
+    /** One artist's albums — single-shot via [SubsonicApiClient.getArtist] (spec-unpaged). */
+    private suspend fun FlowCollector<BrowsePageResult>.browseArtistAlbums(
+        credential: SubsonicCredentialProvider,
+        artistId: String,
+    ) {
+        val detail = try {
+            withTransferWork { client.getArtist(credential, artistId) }
+        } catch (e: Exception) {
+            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        val containers = detail.albums.map { it.toContainer() }
+        emit(BrowsePageResult.Page(tracks = emptyList(), containers = containers))
+        emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = containers.size))
+    }
+
+    /**
+     * Fresh per-collection read of the downloads-capability dossier fork shared by
+     * [browseAlbumTracks], [browseSearch] and [browsePlaylistTracks]. [firstSongId] is the caller's own
+     * "arbitrary first track of whatever list is in hand" — the probe has
+     * zero album/search/playlist-structure dependency,
+     * so each of the three call sites passes
+     * its own `<list>.firstOrNull()?.id` through unchanged.
+     *
+     * Reactive floor plus eager accelerator: a fresh per-collection dossier read (see [dossierDao]'s own KDoc), THREE-STATE:
+     * a null row is ABSENT (unknown, never yet probed) and
+     * gets ONE eager [probeDownloadCapability] call, keyed off [firstSongId],
+     * before the verdict is re-read (gated by absence, never re-fires
+     * once a verdict of either polarity persists; await-then-consult,
+     * observes THIS browse's own freshly-committed verdict); an
+     * existing row is WITNESSED and consulted directly. Both branches
+     * converge on the same "only an explicit witnessed `false` engages the
+     * fallback" read —a probe that concludes nothing (transport
+     * weather, empty list, null [firstSongId]) leaves the row absent and this
+     * read falls through to `false`, the reactive floor (
+     * additive-floor discipline: never worse than shipped). Preserves the
+     * existing null-[dossierDao] no-op identically — the `dossierDao != null`
+     * guard below means a null [dossierDao] always takes the
+     * `existing?.rangeSupported == false` branch with `existing == null`,
+     * i.e. `false`, the plain download URL.
+     */
+    private suspend fun resolveDownloadsDisabled(firstSongId: String?): Boolean {
+        val existingDossierRow = dossierDao?.byKey(serverId, ENDPOINT_CLASS_DOWNLOAD)
+        return if (existingDossierRow == null && dossierDao != null) {
+            firstSongId?.let { probeDownloadCapability(it) }
+            dossierDao.byKey(serverId, ENDPOINT_CLASS_DOWNLOAD)?.rangeSupported == false
+        } else {
+            existingDossierRow?.rangeSupported == false
+        }
+    }
+
+    /**
+     * One album's tracks — single-shot via [SubsonicApiClient.getAlbum]
+     * (spec-unpaged). The only branch that yields [NetworkTrack]s.
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browseAlbumTracks(
+        credential: SubsonicCredentialProvider,
+        albumId: String,
+    ) {
+        val detail = try {
+            withTransferWork { client.getAlbum(credential, albumId) }
+        } catch (e: Exception) {
+            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        // See resolveDownloadsDisabled's own KDoc.
+        val downloadsDisabled = resolveDownloadsDisabled(detail.songs.firstOrNull()?.id)
+        val tracks = detail.songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
+        emit(BrowsePageResult.Page(tracks = tracks, containers = emptyList()))
+        emit(BrowsePageResult.Completed(totalTracks = tracks.size, totalContainers = 0))
+        stampWitnesses(detail.songs)
+    }
+
+    /**
+     * Server-native search via
+     * `search3.view`. Tracks-only (artists/albums are
+     * discarded, never emitted as [NetworkContainer]s): [BrowsePageResult]
+     * carries `containers`, but a search result is a flat track list, not a
+     * folder to descend further into. Single-shot, no offset paging — mirrors
+     * [browseAlbumTracks]'s own single-shot shape; `songCount =
+     * requestedPageSize` is the sole page-size lever `search3.view` exposes.
+     *
+     * **`downloadsDisabled`.** A search result is probed like an album:
+     * [probeDownloadCapability] is keyed
+     * on a single arbitrary track id and has zero album-structure dependency
+     * — [browseAlbumTracks] itself targets it off `detail.songs.firstOrNull()
+     * ?.id`, an arbitrary "first track of whatever list is in hand," not
+     * anything album-shaped. This method performs the SAME eager probe,
+     * off `result.songs.firstOrNull()?.id`, BEFORE reading the dossier
+     * verdict and building track URIs — the identical probe→verdict→URL
+     * ordering [browseAlbumTracks] uses, so a search-FIRST user on a
+     * downloads-disabled Subsonic server (e.g.
+     * Navidrome `EnableDownloads=false`) gets the same bit-perfect
+     * first-play shielding an album-browse-first user already
+     * had. A search with zero results skips the probe entirely (null-safe
+     * `firstOrNull()`), exactly mirroring an album with no songs.
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browseSearch(
+        credential: SubsonicCredentialProvider,
+        query: String,
+        requestedPageSize: Int,
+    ) {
+        val result = try {
+            withTransferWork { client.search3(credential, query, artistCount = 0, albumCount = 0, songCount = requestedPageSize) }
+        } catch (e: Exception) {
+            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        // Same three-state read as browseAlbumTracks, kept in resolveDownloadsDisabled (see its own KDoc),
+        // keyed off this result's own first song.
+        val downloadsDisabled = resolveDownloadsDisabled(result.songs.firstOrNull()?.id)
+        val tracks = result.songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
+        emit(BrowsePageResult.Page(tracks = tracks, containers = emptyList()))
+        emit(BrowsePageResult.Completed(totalTracks = tracks.size, totalContainers = 0))
+        stampWitnesses(result.songs)
+    }
+
+    /**
+     * Playlist index (`"playlists"`).
+     * Single-shot via [SubsonicApiClient.getPlaylists] (spec-unpaged — mirrors
+     * [browseArtistIndex]'s own single-shot artist-index shape exactly, same
+     * emit-Page-then-Completed pattern). Emits one [NetworkContainer] per
+     * playlist, then [BrowsePageResult.Completed].
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browsePlaylistIndex(
+        credential: SubsonicCredentialProvider,
+    ) {
+        val playlists = try {
+            withTransferWork { client.getPlaylists(credential) }
+        } catch (e: Exception) {
+            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        val containers = playlists.map { it.toContainer() }
+        emit(BrowsePageResult.Page(tracks = emptyList(), containers = containers))
+        emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = containers.size))
+    }
+
+    /**
+     * One playlist's tracks (`"playlist:<id>"`).
+     * Single-shot via [SubsonicApiClient.getPlaylist] (spec-unpaged),
+     * emitted in SERVER ENTRY ORDER (the playlist's own order is its
+     * meaning, never re-sorted server-side by this method).
+     *
+     * **Downloads-capability dossier fork — this body consults it via
+     * [resolveDownloadsDisabled], pinned by `ServerPlaylistsSourceGrepTest`.** See its KDoc for
+     * the full three-state read.
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browsePlaylistTracks(
+        credential: SubsonicCredentialProvider,
+        playlistId: String,
+    ) {
+        val detail = try {
+            withTransferWork { client.getPlaylist(credential, playlistId) }
+        } catch (e: Exception) {
+            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        // See resolveDownloadsDisabled's own KDoc.
+        val downloadsDisabled = resolveDownloadsDisabled(detail.entries.firstOrNull()?.id)
+        val tracks = detail.entries.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
+        emit(BrowsePageResult.Page(tracks = tracks, containers = emptyList()))
+        emit(BrowsePageResult.Completed(totalTracks = tracks.size, totalContainers = 0))
+        stampWitnesses(detail.entries)
+    }
+
+    /**
+     * The eager per-server downloads-
+     * capability probe. Dedicated `private suspend fun`, mirroring
+     * [com.voxmachinaaudio.player.network.enrollment.ServerEnrollmentFacade.probeSearch3Capability]'s
+     * own shape exactly: best-effort
+     * (explicit `try`/`catch` — see the function body, not [runCatching])
+     * — a probe hiccup is NOT a verdict, it leaves the row
+     * ABSENT so the sealed reactive floor at the 7 playback-open doors stays
+     * the fallback — issues one header-only `download.view` open
+     * through the SAME [NetworkInputStream.open] door every playback-open
+     * uses, classifies it with the UNCHANGED [isDownloadsDisabledFailure]
+     * (CLASSIFY-reuse, zero edits to that adjudicator), and persists BOTH
+     * verdicts synchronously via the already-injected [dossierDao] — the
+     * positive-write [SubsonicDownloadWitnessSink] never had (that sink is
+     * fire-and-forget and
+     * negative-only, so it is NOT reused here — only its CLASSIFY half is).
+     *
+     * **Close-after-probe.** Reads ZERO body bytes. Arms 1/2 close
+     * their body inside [NetworkInputStream.open] already; the arm-3 path
+     * (`Success` + envelope Content-Type, the DSD cohort) AND a
+     * genuinely downloads-enabled server both hand back a LIVE
+     * [NetworkInputStream] wrapping an open OkHttp `Call` — this probe is
+     * not a play, so it closes that stream on every `Success` outcome
+     * before returning, or leak a `Call`.
+     *
+     * **Main-thread safety + supersede-cancellability.**
+     * [NetworkInputStream.open]
+     * is a plain blocking `fun` driving `call.execute()`. The production
+     * callers of this probe — transitively, via both [browseAlbumTracks] AND
+     * [browseSearch] — are
+     * [com.voxmachinaaudio.player.ui.viewmodel.ContentDirectoryBrowseViewModel.startBrowse],
+     * which collects this class's [browseTracks] `Flow` on
+     * `viewModelScope.launch` — `Dispatchers.Main.immediate`. Running a
+     * blocking network call on that dispatcher is not merely slow, it is a
+     * platform crash on-device (`android.os.NetworkOnMainThreadException`,
+     * Android's unconditional default `ThreadPolicy`, not a StrictMode
+     * opt-in) — silently absorbed by this function's own generic
+     * `catch (e: Exception)` below, which left the dossier row permanently
+     * unwritten on every device. This function therefore wraps the entire
+     * blocking call in `withContext(`[Dispatchers.IO]`)`: the hop off the
+     * caller's dispatcher is the load-bearing safety property that makes the
+     * blocking `open()` main-thread-safe.
+     *
+     * That same hop is also what keeps cancellation deliverable:
+     * `Job.cancel()` alone cannot interrupt a blocking `execute()` window
+     * (see [NetworkOpenGuard]'s own KDoc — this is exactly why that class
+     * exists), and a supersede landing on a SINGLE-THREADED collector (the
+     * ambient `Dispatchers.Main.immediate` case above) has no second thread
+     * on which to run a watcher while the first is blocked. On
+     * [Dispatchers.IO] (multi-threaded) that constraint is gone: this block
+     * launches a child **watcher** coroutine (`launch { try {
+     * awaitCancellation() } finally { guard.cancel() } }`) alongside the
+     * blocking `open()` call, inside a [coroutineScope]. An ambient job
+     * cancellation (`browseJob` superseded on album-change, in
+     * [browseAlbumTracks]'s caller) propagates down through this
+     * `withContext` block to the watcher's own suspended
+     * `awaitCancellation()`, resuming it with a `CancellationException`
+     * immediately — because the watcher runs on its own [Dispatchers.IO]
+     * thread, concurrently with (not queued behind) the still-blocked
+     * `open()` on a different IO thread. Its `finally` fires `guard.cancel()`,
+     * which cancels the probe's registered `Call`, unblocking the blocking
+     * `open()` below in milliseconds instead of stranding it to
+     * [VoxNetworkModule.probeClient]'s own read timeout. The watcher is
+     * cancelled from the outer `finally` the instant `open()` returns (either
+     * outcome); this still runs the watcher's own `finally { guard.cancel() }`
+     * on the normal-completion path, but that call is a harmless idempotent
+     * no-op by then — [NetworkInputStream.open] has already disarmed the
+     * `Call` in its own `finally` before returning, so `guard`'s registry is
+     * already empty and there is nothing left to cancel or close.
+     *
+     * A same-job `Job.invokeOnCompletion` (the public one-argument overload,
+     * `onCancelling = false`) was considered and REJECTED: its handler fires
+     * only when the job reaches a FINAL state (`Completed`/`Cancelled`), not
+     * when `cancel()` merely requests cancellation (the transient
+     * `Cancelling` state). This `withContext` block's own child job cannot
+     * reach a final state until its non-suspending, blocked body — the call
+     * to `open()` — returns; so an `invokeOnCompletion` handle registered on
+     * that same job can never fire early enough to interrupt `open()` — it is
+     * circular, not merely slow. The three-argument `invokeOnCompletion(
+     * onCancelling = true, ...)` overload that WOULD fire on the transient
+     * state is `@InternalCoroutinesApi` and is not used here. The dedicated
+     * child watcher coroutine above is the public-surface-only fix: it is a
+     * separate job from the `open()` call, so its own suspension point
+     * (`awaitCancellation()`) is what receives the early cancellation signal.
+     *
+     * **Dedicated shorter timeout.** A probe is
+     * not a play: [VoxNetworkModule.probeClient] binds a materially shorter
+     * connect+read window than [VoxNetworkModule.streamingClient] (used for
+     * actual playback opens), so a hung/slow server bounds the worst-case
+     * inline stall this pays at most once per server, ever, rather than
+     * trading a remembered failure for a remembered hang.
+     *
+     * Never reached when [dossierDao] is null (mirrors this class's other
+     * dormant-by-construction optional collaborators — [witnessDao],
+     * [browseSession]).
+     */
+    private suspend fun probeDownloadCapability(trackId: String) {
+        val dao = dossierDao ?: return
+        try {
+            val url = client.buildDownloadUrl(trackId)
+            val guard = NetworkOpenGuard()
+            // Main-thread safety + supersede-cancellability (see this function's own KDoc
+            // section of the same name): the
+            // sole production caller collects on Dispatchers.Main.immediate,
+            // so the blocking open() below MUST run off that dispatcher or
+            // it throws NetworkOnMainThreadException on-device (silently
+            // absorbed by the catch (Exception) below, inert forever).
+            val outcome = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    // Cancellation watcher: a
+                    // child coroutine parked on awaitCancellation() — because
+                    // withContext hops to the MULTI-THREADED Dispatchers.IO,
+                    // this watcher runs on its own IO thread and can fire
+                    // guard.cancel() WHILE the blocking open() below is still
+                    // parked on a different IO thread. (This is why the IO
+                    // hop is doubly load-bearing: it takes the blocking call
+                    // off the caller's Main thread AND supplies the
+                    // concurrent substrate the watcher needs. A same-job
+                    // invokeOnCompletion cannot substitute — its handler only
+                    // fires on the job's FINAL state, which a non-suspending
+                    // blocked body cannot reach until open() returns.)
+                    val watcher = launch {
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            guard.cancel()
+                        }
+                    }
+                    try {
+                        NetworkInputStream.open(
+                            url = url,
+                            client = VoxNetworkModule.probeClient,
+                            openGuard = guard,
+                            serverId = serverId,
+                        )
+                    } finally {
+                        watcher.cancel()
+                    }
+                }
+            }
+            // Close-after-probe — every Success arm hands back a live
+            // stream; arms 1/2 (Failed/TranscodingRefused) already closed
+            // their body inside open() itself.
+            if (outcome is StreamOpenOutcome.Success) {
+                runCatching { outcome.stream.close() }
+            }
+            val downloadsEnabled = when {
+                // Reuse the UNCHANGED reactive adjudicator (CLASSIFY) — arm-1
+                // (Failed 403) and arm-3 (Success + envelope CT) are the only
+                // arms reachable here; arm-2 (TranscodingRefused) is
+                // structurally dead absent advertisedMimeType (do NOT thread
+                // advertisedMimeType without a fresh
+                // bench).
+                isDownloadsDisabledFailure(url, outcome) -> false
+                // Genuinely-enabled positive write — the sealed
+                // negative-only sink never had this arm.
+                outcome is StreamOpenOutcome.Success -> true
+                // Inconclusive (NetworkError/AuthRequired/a non-envelope
+                // TranscodingRefused/a non-403 Failed) — leave the row
+                // absent, additive floor unchanged.
+                else -> return
+            }
+            // Keying caveat: this verdict is keyed to (serverId,
+            // ENDPOINT_CLASS_DOWNLOAD) — the SERVER identity, not any one
+            // user. On a server whose downloads capability is a per-USER
+            // downloadRole (Airsonic/Airsonic-Advanced) rather than a
+            // server-global flag (Navidrome's EnableDownloads), this verdict
+            // is only valid for the credential this probe negotiated with.
+            // ServerEnrollmentFacade.editCredentials invalidates the row on a successful
+            // credential edit for exactly this reason; this holds only
+            // because one enrollment row carries exactly one identity today
+            // — a future change admitting multiple identities per serverId
+            // must re-key this row too.
+            dao.recordWitness(
+                serverId = serverId,
+                lane = ServerLane.SUBSONIC,
+                endpointClass = ENDPOINT_CLASS_DOWNLOAD,
+                serverVersionOrBuild = null,
+                rangeSupported = downloadsEnabled,
+                attestationSource = AttestationSource.LIVE_PROBE,
+                attestedAtMs = System.currentTimeMillis(),
+            )
+        } catch (e: CancellationException) {
+            // Structured concurrency (mirrors witnessSubsonicDownloadCapability's
+            // own "cancelled coroutine must stay cancelled" idiom) — a browse
+            // superseded mid-probe must propagate, not be swallowed as a
+            // probe fault.
+            throw e
+        } catch (e: Exception) {
+            // Best-effort: a probe hiccup is NOT a
+            // verdict — leave the row absent, the sealed reactive floor at
+            // the 7 playback-open doors stays the fallback.
+            Log.w(TAG, "probeDownloadCapability: probe fault for server=$serverId, verdict left absent", e)
+        }
+    }
+
+    /**
+     * Stamp site — see [witnessDao]'s own
+     * KDoc. No-op when [witnessDao] is null. Stamps
+     * from the raw [SubsonicSong] list (still in scope here), NOT the mapped
+     * [com.voxmachinaaudio.player.network.library.NetworkTrack] list —
+     * path/track# are DROPPED before that mapping.
+     * [com.voxmachinaaudio.player.network.library.stampNetworkTrack]'s
+     * own KDoc documents the duration-units contract; Subsonic's `duration`
+     * is already native seconds, no conversion needed here.
+     */
+    private suspend fun stampWitnesses(songs: List<SubsonicSong>) {
+        val dao = witnessDao ?: return
+        val nowMs = System.currentTimeMillis()
+        songs.forEach { song ->
+            with(dao) {
+                stampNetworkTrack(
+                    serverId = serverId,
+                    lane = ServerLane.SUBSONIC,
+                    nativeId = song.id,
+                    artist = song.artist,
+                    album = song.album,
+                    title = song.title,
+                    trackNumber = song.track,
+                    durationSec = song.duration,
+                    mbid = song.musicBrainzId,
+                    locatorPath = song.path,
+                    nowMs = nowMs,
+                )
+            }
+        }
+    }
+
+    /** Acquisition wrapper — see class KDoc "Transfer-tier acquisition". */
+    private suspend fun <T> withTransferWork(block: suspend () -> T): T =
+        browseSession?.withTransferWork(block) ?: block()
+
+    /**
+     * Maps a caught [SubsonicApiException]/[IOException]/[JSONException] to
+     * the typed [BrowsePageResult] failure shape, mirroring
+     * [com.voxmachinaaudio.player.network.library.NetworkLibrarySource]'s
+     * own accumulated-vs-empty PartialWithError/Error fork (`charter.§I.1` —
+     * no silent failure). [SubsonicErrorCode] rows that name a credential/
+     * authorization problem (40-44, 50) set `isAuthRequired = true`; every
+     * other code, any [IOException] (genuine network failure), and any
+     * [JSONException] (malformed response body — a
+     * misconfigured reverse proxy serving HTML-as-200-JSON must surface as
+     * this typed parse-failure Error, never crash the [Flow]) does not.
+     *
+     * **Credential-rejection trigger.** ONLY [SubsonicErrorCode.WRONG_CREDENTIALS]
+     * (the attested positive-rejection code, doctrine's exact boundary — see
+     * [onPositiveCredentialRejection]'s own KDoc) fires
+     * [onPositiveCredentialRejection]; every other member of [AUTH_ERROR_CODES]
+     * still sets `isAuthRequired = true` for the returned [BrowsePageResult]
+     * but does NOT route here (a scheme-mismatch is not a credential
+     * verdict). Called inline (this function already runs in a suspend
+     * context) and wrapped in [runCatching] — a failure in the rejection
+     * machinery must never crash the [Flow] this failure mapping serves.
+     */
+    private suspend fun mapFailureToBrowsePageResult(
+        e: Exception,
+        accumulatedTracks: List<NetworkTrack>,
+        accumulatedContainers: List<NetworkContainer>,
+    ): BrowsePageResult {
+        val isAuthRequired = (e as? SubsonicApiException)?.code in AUTH_ERROR_CODES
+        if ((e as? SubsonicApiException)?.code == SubsonicErrorCode.WRONG_CREDENTIALS) {
+            runCatching { onPositiveCredentialRejection(serverId) }
+        }
+        // Trust-changed (ladder rung 4) live translation.
+        // SubsonicApiClient never wraps IOException (class KDoc verified this
+        // lane's cause chain is intact end-to-end), so a PinMismatchException
+        // thrown inside TlsTrustLadder's handshake callback reaches this catch
+        // as `e` itself or in `e`'s own cause chain, unwrapped.
+        if (TlsRefusalClassifier.pinMismatch(e) != null) {
+            runCatching { onTrustChanged(serverId) }
+        }
+        val cause = when (e) {
+            is SubsonicApiException -> "The server rejected this request."
+            is JSONException -> "The server sent a response that could not be understood."
+            else -> "The server could not be reached."
+        }
+        // Log hygiene: never log e.message for a JSONException -- org.json's
+        // messages routinely echo a fragment of the malformed response body
+        // itself (e.g. "Value <html> ... of type java.lang.String cannot be
+        // converted"), which would leak response-body content into the log.
+        val logDetail = if (e is JSONException) "malformed response body" else e.message
+        Log.w(TAG, "browseTracks failure (server=$serverId): $logDetail")
+        return if (accumulatedTracks.isNotEmpty() || accumulatedContainers.isNotEmpty()) {
+            BrowsePageResult.PartialWithError(
+                tracks = accumulatedTracks,
+                containers = accumulatedContainers,
+                cause = cause,
+            )
+        } else {
+            BrowsePageResult.Error(cause = cause, isAuthRequired = isAuthRequired, realm = null)
+        }
+    }
+
+    /**
+     * The ROOT flat album sweep
+     * ([browseAlbumSweep], `getAlbumList2`) is the ONLY sortable Subsonic
+     * container; the artist index / an artist's albums / one album's tracks
+     * all get [emptySet] — this class's own containerId-prefix
+     * dispatch, same branches [browseTracks] itself uses.
+     */
+    public override fun sortCapabilities(containerId: String): Set<BrowseSort> =
+        if (containerId == ROOT_CONTAINER_ID) SORTABLE_KEYS else emptySet()
+
+    /**
+     * The CLIENT tier ([LibrarySource.clientSortCapabilities]) is NOT an
+     * exact complement of [sortCapabilities] above — [isSearchContainer],
+     * [PLAYLISTS_CONTAINER_ID], and [PLAYLIST_PREFIX] carve further
+     * exceptions out of that complement, see their own paragraphs below.
+     * Every OTHER container
+     * [sortCapabilities] withholds (because
+     * `getAlbumList2`'s own `type=` parameter cannot reach it) is
+     * single-shot/unpaged and fully accumulated by the time a client re-sort
+     * would run, so a client-side reorder is honest there. Offered for the
+     * artist index ([ARTISTS_CONTAINER_ID]), one artist's albums
+     * ([ARTIST_PREFIX]), and one album's tracks ([ALBUM_PREFIX]) — the full
+     * native candidate set (this lane's [NetworkTrack]/[NetworkContainer]
+     * instances genuinely carry every field). [ROOT_CONTAINER_ID] stays
+     * [emptySet] here — it is ALREADY server-tier above, never both.
+     *
+     * **A [SEARCH_PREFIX] container is WITHHELD too.** `search3.view` returns a relevance-BOUNDED
+     * top-N window (`songCount=`) with NO total-match count in its envelope
+     * — unlike [ROOT_CONTAINER_ID]'s `getAlbumList2` sweep, there is no
+     * signal telling this class whether the window it received is the whole
+     * match set or a truncated slice of a larger one. Client-sorting that
+     * window by title would silently reorder a truncated slice and could
+     * hide a top-sorting match ranked below the window entirely — a FALSE
+     * order, the exact failure [isSearchContainer] callers withhold client
+     * sort to prevent. Fidelity truth outranks "offer sort everywhere."
+     *
+     * **[PLAYLISTS_CONTAINER_ID]
+     * offers only [BrowseSort.TITLE]: playlist rows carry no artist/album/
+     * album-artist axis at all (a playlist is a list of tracks, not a
+     * music-catalog entity), and [SubsonicApiClient.getPlaylists] is
+     * single-shot (spec-unpaged), fully accumulated the instant it completes
+     * -- the same client-tier completeness check [ARTISTS_CONTAINER_ID] already earns.
+     * [BrowseSort.RECENT] is withheld here even though [SubsonicPlaylist.created]
+     * genuinely threads onto [NetworkContainer.dateAddedEpochMs]: the playlist index offers Title only,
+     * distinct
+     * from an individual [PLAYLIST_PREFIX] container below, which is WITHHELD
+     * entirely (see that arm's own KDoc).**
+     *
+     * **[PLAYLIST_PREFIX] -- WITHHELD -- [emptySet]. A
+     * playlist's authored order IS its meaning; a client re-sort would erase
+     * it. The chip hides because both tiers are empty
+     * (`NetworkBrowseSort.shouldShowSortChip` union rule); the sort-capability rule governs
+     * completeness, not this.**
+     */
+    public override fun clientSortCapabilities(containerId: String): Set<BrowseSort> = when {
+        containerId == ROOT_CONTAINER_ID || isSearchContainer(containerId) -> emptySet()
+        containerId == PLAYLISTS_CONTAINER_ID -> PLAYLISTS_INDEX_SORTABLE_KEYS
+        containerId.startsWith(PLAYLIST_PREFIX) -> emptySet()
+        else -> CLIENT_SORTABLE_KEYS
+    }
+
+    /**
+     * `search3.view` is baseline-universal across every Subsonic/OpenSubsonic
+     * server this class targets.
+     * Unconditionally `true`, deliberately NOT gated on
+     * [SubsonicApiClient.probeEmptyQuerySearchCapability]: that probe answers
+     * a DIFFERENT question (does this server honor the `query=""`
+     * "return-everything" shape?), a suspend DB-backed read
+     * incompatible with this method's synchronous-pure contract, and orthogonal
+     * to whether `search3.view` itself exists (it always does).
+     */
+    public override fun supportsSearch(): Boolean = true
+
+    /**
+     * `getPlaylists.view`/
+     * `getPlaylist.view` are baseline-universal across the
+     * Subsonic/OpenSubsonic REST API surface this class targets, mirroring
+     * [supportsSearch]'s own unconditional-`true` posture. Never gated on a
+     * live capability probe -- this class holds no such probe for the
+     * playlist endpoints (unlike [SubsonicApiClient.probeEmptyQuerySearchCapability]'s
+     * search-specific concern), and none is needed: `getPlaylists.view` is a
+     * base-spec Subsonic REST endpoint, not an OpenSubsonic extension.
+     */
+    public override fun supportsPlaylists(): Boolean = true
+
+    /** See [LibrarySource.searchContainerId] — this lane's own [SEARCH_PREFIX]. */
+    public override fun searchContainerId(query: String): String = "$SEARCH_PREFIX$query"
+
+    /** See [LibrarySource.isSearchContainer] — this lane's own [SEARCH_PREFIX]. */
+    public override fun isSearchContainer(containerId: String): Boolean = containerId.startsWith(SEARCH_PREFIX)
+
+    // isPlaylistsContainer is not overridden: [PLAYLISTS_CONTAINER_ID] is the literal `"playlists"`, so this
+    // lane inherits [LibrarySource.isPlaylistsContainer]'s default
+    // (`containerId == "playlists"`) unchanged; see that KDoc.
+
+    public companion object {
+        /** Root containerId — the flat album sweep. Mirrors DLNA's `"0"` root convention. */
+        public const val ROOT_CONTAINER_ID: String = "0"
+
+        /** Sentinel containerId for the artist-index entry point. */
+        public const val ARTISTS_CONTAINER_ID: String = "artists"
+
+        internal const val ARTIST_PREFIX: String = "artist:"
+        internal const val ALBUM_PREFIX: String = "album:"
+
+        /** Sentinel containerId for the server-playlists index entry point.
+         *  Mirrors [ARTISTS_CONTAINER_ID]'s
+         *  own sentinel-string shape (a fixed literal, not a prefix). */
+        public const val PLAYLISTS_CONTAINER_ID: String = "playlists"
+
+        /** containerId prefix for one playlist's own track listing.
+         *  Mirrors [ARTIST_PREFIX]/[ALBUM_PREFIX]'s
+         *  own round-trip discipline: the remainder of the containerId after
+         *  this prefix is the literal Subsonic playlist id. */
+        internal const val PLAYLIST_PREFIX: String = "playlist:"
+
+        /** The synthetic root-folder row itself.
+         *  `childCount = null` (
+         *  this folder's child count is not known without a fetch, mirroring
+         *  every other sentinel-shaped root entry's own null default). The
+         *  exact string `"Server Playlists"` (R4) is a single greppable
+         *  literal here, never composed from concatenation. */
+        private val PLAYLISTS_FOLDER = NetworkContainer(id = PLAYLISTS_CONTAINER_ID, title = "Server Playlists", childCount = null)
+
+        /** containerId prefix for the search entry point.
+         *  Value-identical to
+         *  [com.voxmachinaaudio.player.network.jellyfin.JellyfinLibrarySource.SEARCH_PREFIX]/
+         *  [com.voxmachinaaudio.player.network.plex.PlexLibrarySource.SEARCH_PREFIX]
+         *  (each lane owns its own const — no
+         *  hoisted shared const at [LibrarySource]). The remainder of the
+         *  containerId after this prefix is the literal search query string,
+         *  round-tripped exactly as [ARTIST_PREFIX]/[ALBUM_PREFIX] round-trip
+         *  their ids. */
+        public const val SEARCH_PREFIX: String = "search:"
+
+        /** Pagination safety cap for [browseAlbumSweep] — mirrors
+         *  [com.voxmachinaaudio.player.network.content.ContentDirectoryClient.MAX_BROWSE_ITERATIONS]. */
+        internal const val MAX_ALBUM_PAGE_ITERATIONS: Int = 500
+
+        /**
+         * `endpointClass` vocabulary constant for the downloads-capability
+         * dossier row, mirroring
+         * [SubsonicAuthNegotiator.ENDPOINT_CLASS_AUTH]'s own placement
+         * (owned by the reader class, per the `dossierRangeWitnessSink`
+         * factory KDoc's "e.g. `JellyfinLibrarySource.ENDPOINT_CLASS_STREAM`"
+         * precedent). Written by [SubsonicDownloadWitnessSink]; read by
+         * [browseAlbumTracks] via [dossierDao].
+         */
+        public const val ENDPOINT_CLASS_DOWNLOAD: String = "subsonic-download"
+
+        private val AUTH_ERROR_CODES: Set<Int> = setOf(
+            SubsonicErrorCode.WRONG_CREDENTIALS,
+            SubsonicErrorCode.TOKEN_AUTH_NOT_SUPPORTED_FOR_LDAP,
+            SubsonicErrorCode.AUTH_MECHANISM_NOT_SUPPORTED,
+            SubsonicErrorCode.MULTIPLE_CONFLICTING_AUTH_MECHANISMS,
+            SubsonicErrorCode.INVALID_API_KEY,
+            SubsonicErrorCode.NOT_AUTHORIZED,
+        )
+
+        private const val TAG = "SubsonicLibrarySource"
+
+        /**
+         * [BrowseSort] subset [sortCapabilities] offers for [ROOT_CONTAINER_ID]
+         * — restricted to the
+         * DISTINCT orderings [toAlbumListType] actually produces at this
+         * container's granularity (every row IS an album, so TITLE and ALBUM
+         * both read "alphabetical by album name" and are redundant; ARTIST
+         * and ALBUM_ARTIST both read "alphabetical by album-credited artist"
+         * and are redundant). Offering a redundant key would let a listener
+         * pick "Title" expecting a distinct ordering from "Album" and see no
+         * change — the dishonest-capability failure mode the capability honesty
+         * gate exists to prevent. TITLE and ARTIST are DROPPED; their sibling
+         * (ALBUM, ALBUM_ARTIST respectively) is kept as the canonical name
+         * for that ordering at this scope.
+         */
+        private val SORTABLE_KEYS: Set<BrowseSort> = setOf(
+            BrowseSort.ALBUM,
+            BrowseSort.ALBUM_ARTIST,
+            BrowseSort.RECENT,
+        )
+
+        /**
+         * [BrowseSort] candidate set [clientSortCapabilities] offers at its
+         * `else` arm — reached by the
+         * artist index ([ARTISTS_CONTAINER_ID]), one artist's albums
+         * ([ARTIST_PREFIX]), and one album's tracks ([ALBUM_PREFIX]). These
+         * containers' [NetworkTrack]/[NetworkContainer] instances genuinely
+         * carry every field this set names (subject to the caller's own
+         * actual-data prune for [BrowseSort.ALBUM_ARTIST]/[BrowseSort.RECENT]
+         * — see [LibrarySource.clientSortCapabilities]'s own KDoc on the
+         * OpenSubsonic-extension caveat). A [SEARCH_PREFIX] container is
+         * NOT among them — it is withheld to [emptySet] (relevance-bounded,
+         * no total-match signal). [PLAYLISTS_CONTAINER_ID] and
+         * [PLAYLIST_PREFIX] narrow and withhold this set further still —
+         * see [clientSortCapabilities]'s own KDoc for the per-shape
+         * reasoning.
+         */
+        private val CLIENT_SORTABLE_KEYS: Set<BrowseSort> = setOf(
+            BrowseSort.TITLE,
+            BrowseSort.ARTIST,
+            BrowseSort.ALBUM,
+            BrowseSort.ALBUM_ARTIST,
+            BrowseSort.RECENT,
+        )
+
+        /** [BrowseSort] candidate set [clientSortCapabilities] offers for
+         *  [PLAYLISTS_CONTAINER_ID]
+         *  TITLE only. See [clientSortCapabilities]'s own KDoc for the full
+         *  reasoning (no artist/album axis on a playlist row; RECENT withheld). */
+        private val PLAYLISTS_INDEX_SORTABLE_KEYS: Set<BrowseSort> = setOf(BrowseSort.TITLE)
+    }
+}
+
+/**
+ * Maps [BrowseSort] onto `getAlbumList2`'s own `type=` vocabulary.
+ * [BrowseSort.ServerDefault] maps to
+ * `"alphabeticalByName"` — the EXACT value [SubsonicLibrarySource.browseAlbumSweep]
+ * sent when no sort is chosen (see [BrowseSort] class KDoc).
+ * [BrowseSort.TITLE]/[BrowseSort.ALBUM] both read as "alphabetical by album
+ * name" — Subsonic's `getAlbumList2` has no separate title-vs-album-name
+ * axis at this ROOT album-sweep level (there is no per-track title to sort
+ * by; every row here IS an album). [BrowseSort.ARTIST]/[BrowseSort.ALBUM_ARTIST]
+ * both map to `"alphabeticalByArtist"` — the ID3-tree album-list endpoint
+ * has one artist axis, the album-credited artist, matching this class's own
+ * ID3 discipline (class KDoc "containerId scheme").
+ */
+private fun BrowseSort.toAlbumListType(): String = when (this) {
+    BrowseSort.ServerDefault, BrowseSort.TITLE, BrowseSort.ALBUM -> "alphabeticalByName"
+    BrowseSort.ARTIST, BrowseSort.ALBUM_ARTIST -> "alphabeticalByArtist"
+    BrowseSort.RECENT -> "newest"
+}
+
+/** Adapts a [SubsonicArtistRef] into a lane-neutral [NetworkContainer]. */
+private fun SubsonicArtistRef.toContainer(): NetworkContainer =
+    NetworkContainer(id = "${SubsonicLibrarySource.ARTIST_PREFIX}$id", title = name, childCount = albumCount)
+
+/**
+ * Adapts a [SubsonicAlbumRef] into a lane-neutral [NetworkContainer].
+ * [SubsonicAlbumRef.artist]/[SubsonicAlbumRef.created]
+ * thread onto [NetworkContainer.albumArtist]/[NetworkContainer.dateAddedEpochMs] —
+ * the cheap album-granularity evidence this endpoint already returns per-row
+ * (no additional HTTP fetch).
+ */
+private fun SubsonicAlbumRef.toContainer(): NetworkContainer =
+    NetworkContainer(
+        id = "${SubsonicLibrarySource.ALBUM_PREFIX}$id",
+        title = name,
+        childCount = songCount,
+        albumArtist = artist,
+        dateAddedEpochMs = parseIso8601ToEpochMs(created),
+    )
+
+/**
+ * Adapts a [SubsonicPlaylist] into a lane-neutral [NetworkContainer].
+ * [SubsonicPlaylist.created] threads onto
+ * [NetworkContainer.dateAddedEpochMs] via the SAME [parseIso8601ToEpochMs]
+ * parser [SubsonicAlbumRef.toContainer] already uses (this lane's playlist
+ * row carries the identical ISO-8601 shape) -- carried on the row for
+ * completeness even though [SubsonicLibrarySource.clientSortCapabilities]
+ * withholds [BrowseSort.RECENT] at [SubsonicLibrarySource.PLAYLISTS_CONTAINER_ID]
+ * (see that method's own KDoc).
+ */
+private fun SubsonicPlaylist.toContainer(): NetworkContainer =
+    NetworkContainer(
+        id = "${SubsonicLibrarySource.PLAYLIST_PREFIX}$id",
+        title = name,
+        childCount = songCount,
+        dateAddedEpochMs = parseIso8601ToEpochMs(created),
+    )
+
+/**
+ * Adapts a [SubsonicSong] (Subsonic `Child`) into a lane-neutral
+ * [NetworkTrack] — the ONLY mapping site from [SubsonicSong] to
+ * [NetworkTrack] in this file. See [SubsonicLibrarySource] class KDoc
+ * "Byte-honesty" for why [uri] is [SubsonicApiClient.buildDownloadUrl] —
+ * the download-first primary (`stream.view?format=raw` is the documented
+ * dossier-driven fallback, not built here) — and "Advertised.SourceFile /
+ * transcodeDeclared" for the [Advertised.SourceFile] population — SOURCE-FILE
+ * catalog truth (`suffix`/`contentType`/`transcodedContentType`/
+ * `transcodedSuffix`), never the `stream`/`download` endpoint's own response.
+ *
+ * [uri]/[NetworkTrack.albumArtUri] are both built via [client]'s
+ * credential-free URL builders (decoration happens only at the three
+ * sanctioned [com.voxmachinaaudio.player.network.credential.CredentialProvider.decorateUrl]
+ * sites, never here — `uriString` stays the
+ * credential-free write key).
+ *
+ * **[downloadsDisabled] .** `true`
+ * only on a witnessed `(serverId, `[SubsonicLibrarySource.ENDPOINT_CLASS_DOWNLOAD]`)`
+ * dossier verdict (see [SubsonicLibrarySource.browseAlbumTracks]'s own fresh
+ * per-collection read) — then [uri] is [client]'s [SubsonicApiClient.buildStreamUrl]
+ * (`format=raw`, the documented fallback) instead of [SubsonicApiClient.buildDownloadUrl].
+ * `false` (the default) is
+ * byte-identical to the plain download URL.
+ */
+private fun SubsonicSong.toNetworkTrack(
+    serverId: String,
+    client: SubsonicApiClient,
+    downloadsDisabled: Boolean = false,
+): NetworkTrack =
+    NetworkTrack(
+        serverId = serverId,
+        id = id,
+        uri = if (downloadsDisabled) client.buildStreamUrl(id) else client.buildDownloadUrl(id),
+        title = title,
+        artist = artist,
+        album = album,
+        albumArtUri = coverArt?.let { client.buildCoverArtUrl(it) },
+        durationMs = duration?.let { it.toLong() * 1000L },
+        advertised = Advertised.SourceFile(
+            suffix = suffix,
+            contentType = contentType,
+            transcodedContentType = transcodedContentType,
+            transcodedSuffix = transcodedSuffix,
+            bitDepth = bitDepth,
+            samplingRate = samplingRate,
+            // Catalog byte-size
+            // carried as witness evidence — see [Advertised.SourceFile.sizeBytes]
+            // KDoc for why it is carriage-only (no comparator without a
+            // ratified tolerance).
+            sizeBytes = size,
+        ),
+        mbid = musicBrainzId,
+        // albumArtist is SERVER-DEPENDENT
+        // (OpenSubsonic displayAlbumArtist/albumArtists[] extension, null on
+        // legacy Subsonic/Airsonic); dateAddedEpochMs threads SubsonicSong.created
+        // through
+        // the shared ISO-8601 parser, null-tolerant on any malformed/absent value.
+        albumArtist = albumArtist,
+        dateAddedEpochMs = parseIso8601ToEpochMs(created),
+    )

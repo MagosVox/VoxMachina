@@ -1,0 +1,174 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+// Etched Cogitator — AGSL hybrid surface shader.
+// Convention #11 + Convention #12.
+//
+// Physical model — TWO additive surface-register layers, both bounded by substrate
+// phenomenology, single fragment-shader pass, single texture fetch:
+//
+//   Layer A — Gold trace-circuit pulse (two-axis chroma+luma gate).
+//     Obsidian's luma-as-aperture mask extended with a chroma axis. Gold-engraved pixels
+//     (R-G chroma > 0 AND BT.601 luma in mid-band) accept emission; titanium body (chroma
+//     ~ 0) is masked out. 3 backlight lanterns on Lissajous orbits contribute Cauchy-folded
+//     (no exp) radial falloff weighted by the mask.
+//
+//   Layer B — Brushed-grain anisotropic specular.
+//     Horizontal-grain tangent fixed T = (1,0). Light-to-fragment vector decomposed into
+//     along-grain (dT) and perpendicular (dP) components; Cauchy falloff applied on BOTH
+//     axes; dot(dP,dP) substituted for length(dP)^2 to eliminate SFU-sqrt. 2 specular
+//     lights share 2 of the 3 trace-lantern orbit nodes (Lissajous pool sharing).
+//
+// Coordinate spaces:
+//   - fragCoord: destination viewport pixel space (0..viewport.x by 0..viewport.y).
+//   - Source-bitmap pixel coord (Crop+Center transform with ETCHED_COGITATOR_ZOOM):
+//       srcCoord = (fragCoord - substrateOffset) / substrateScale
+//     Mirrors Obsidian convention (lantern_obsidian.agsl:57).
+//   - lights[i].xy: physical-pixel-space light positions (Kotlin: UV-space Lissajous * viewport).
+//   - lights[i].z: per-light intensity (unitless).
+//   - lights[i].w: physical-pixel-space radius (Kotlin: minDim * radiusUv).
+//   - sigmaT_px / sigmaP_px: physical-pixel-space specular streak sigmas.
+//
+// Performance posture (post-TC44Grip Tier-1 refinement):
+//   ~93 ALU + 9 SFU-recip + 0 exp + 0 sqrt + 3 texture fetches / pixel.
+//   At 1.57M px x 60fps -> 847M recip/sec (~1.41x of Mali-G68 ~600M ceiling). Above the
+//   recip ceiling on paper but still comfortably under the transcendental SFU budget (0 exp);
+//   3-fetch bandwidth is well within Mali tile-cache limits. Pre-tuning baseline was 77 ALU
+//   + 7 SFU-recip + 1 fetch; the deltas come from Sobel-Y glint (~2 fetches + ~4 ALU),
+//   substrate contrast stretch (~5 ALU), breathing multiply (~3 ALU + 1 recip from smoothstep),
+//   and metadataZoneFade mix (~4 ALU + 1 recip from smoothstep).
+
+uniform shader  substrate;
+uniform float2  viewport;
+uniform float2  textureSize;
+uniform float   substrateScale;     // Source -> viewport scale factor (Crop+Center with zoom).
+uniform float2  substrateOffset;    // Viewport-pixel offset (Crop+Center translate).
+
+uniform float   glowBoostA;         // Trace-pulse intensity multiplier (Layer A).
+uniform float   glowBoostB;         // Steel-streak intensity multiplier (Layer B).
+uniform float3  goldTint;           // Trace emission tint (warm ~3200K filament).
+uniform float3  steelTint;          // Specular streak tint (cool duotone).
+
+uniform float   chromaLow;          // R-G chroma gate softstep lower bound.
+uniform float   chromaHigh;         // R-G chroma gate softstep upper bound.
+uniform float   lumaLow;            // BT.601 luma gate softstep lower bound.
+uniform float   lumaHigh;           // BT.601 luma gate softstep upper bound.
+
+uniform float   sigmaT_px;          // Specular streak length along grain (physical pixels).
+uniform float   sigmaP_px;          // Specular streak width across grain (physical pixels).
+uniform float   glintBoost;         // Brushed-grain glint amplifier. Multiplies the local
+                                    // vertical luma gradient (Sobel-Y) into a per-pixel specular
+                                    // multiplier. 0 = pure positional Cauchy (no texture coupling).
+                                    // Larger = sharper sparkles on individual brush-mark edges.
+
+uniform float   metadataZoneFade;   // 0 = no fade; 1 = bottom-15% scrim attenuation on COMBINED.
+uniform float   substrateBrightness; // Contrast gain applied around a 0.18 mid-pivot at output:
+                                    // stretched = clamp((baseColor - 0.18) * gain + 0.18, 0, 1).
+                                    // >1 expands the compressed dark luma range outward — pixels
+                                    // above 0.18 brighten, pixels below 0.18 darken. The net is
+                                    // a contrast stretch that brings brushed grain + engraved
+                                    // detail out at rest; emission then modulates (not illuminates).
+                                    // NOT a flat multiplier despite the name; rev3 re-architected
+                                    // from flat at tune-3 to fix the "flashlight on dark plate"
+                                    // character failure mode.
+uniform float   breathingFactor;    // Whole-panel slow-pulse amplitude multiplier on combined
+                                    // emission. Kotlin-side computes 1.0 + amp*sin(2*PI*t/period)
+                                    // at very low frequency (~120s); ambient "standby breath".
+
+uniform float4  lights[4];          // 3 used + 1 pad slot per Convention #9.
+                                    // Per entry: xy = pixel position, z = intensity, w = radiusPx.
+
+half4 main(float2 fragCoord) {
+    // Crop+Center substrate sample — mirrors lantern_obsidian.agsl:57.
+    float2 srcCoord  = (fragCoord - substrateOffset) / substrateScale;
+    half4  baseColor = substrate.eval(srcCoord);
+
+    // ── Layer A mask: two-axis chroma+luma gate ──────────────────────────────────────────
+    // BT.601 luma (a two-axis gate local to this shader, not a numbered convention).
+    float chromaGold = float(baseColor.r) - float(baseColor.g);
+    float lumaVal    = dot(float3(baseColor.rgb), float3(0.299, 0.587, 0.114));
+    float mask       = smoothstep(chromaLow, chromaHigh, chromaGold)
+                     * smoothstep(lumaLow,   lumaHigh,   lumaVal);
+
+    // ── Layer A — 3 trace lanterns, Cauchy radial falloff (no exp) ───────────────────────
+    float glow_A = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float2 lp     = lights[i].xy;
+        float  intens = lights[i].z;
+        float  rad    = lights[i].w;
+        float2 d      = fragCoord - lp;
+        float  d2     = dot(d, d);
+        float  r2     = rad * rad;
+        float  fall   = r2 / (r2 + d2 + 1e-3);   // Cauchy/Lorentzian; 1 SFU-recip.
+        glow_A       += intens * fall;
+    }
+    glow_A *= mask;
+
+    // ── Layer B — 2 specular lights, anisotropic Cauchy on both axes, no length() ────────
+    // Tangent T = (1, 0) (horizontal brushed grain, substrate-wide constant).
+    // Perpendicular axis is therefore just toLight.y; no normal-map sampling required.
+    //
+    // Brushed-grain glinting: sample substrate luma above + below current pixel along the
+    // perpendicular axis to detect horizontal brush-mark edges. High Y-gradient = at a
+    // grain edge → boost specular for "sparkle on micro-detail" character. Drifting light
+    // moving across the substrate now picks up individual brushing lines as glints.
+    // 2 extra texture fetches per pixel (total 3); within Mali bandwidth budget.
+    half3  bt601    = half3(0.299, 0.587, 0.114);
+    float  baseLuma = float(dot(baseColor.rgb, bt601));
+    // Widened kernel (±3 source-pixels) captures broader brush-stroke features; the
+    // brushed grain in the source is multi-pixel-wide, so ±1.5 was sub-feature scale.
+    float  lumaUp   = float(dot(substrate.eval(srcCoord + float2(0.0, -3.0)).rgb, bt601));
+    float  lumaDown = float(dot(substrate.eval(srcCoord + float2(0.0,  3.0)).rgb, bt601));
+    float  grainGrad = abs(lumaUp - lumaDown);             // Sobel-Y luma derivative.
+    // Texture-coupled glint: gradient term + base-luma term. The latter ensures bright
+    // brushing crests (high baseLuma) reflect more than dark recesses regardless of
+    // gradient — Layer B becomes "the surface IS the highlight" not just positional.
+    float  glint    = (0.4 + 1.6 * baseLuma) * (1.0 + grainGrad * glintBoost);
+
+    float sigmaT2 = sigmaT_px * sigmaT_px;
+    float sigmaP2 = sigmaP_px * sigmaP_px;
+    float glow_B  = 0.0;
+    for (int j = 0; j < 2; j++) {
+        float2 lp      = lights[j].xy;           // Shares orbits [0..1] with Layer A.
+        float  intens  = lights[j].z;
+        float2 toLight = lp - fragCoord;
+        float  dT      = toLight.x;              // along-grain component (T = (1,0))
+        float  dPy     = toLight.y;              // perpendicular component (P = (0,1))
+        float  dPSq    = dPy * dPy;              // dot(dP, dP) without forming dP vector.
+        float  fallT   = sigmaT2 / (sigmaT2 + dT * dT + 1e-3);
+        float  fallP   = sigmaP2 / (sigmaP2 + dPSq      + 1e-3);
+        glow_B        += intens * fallT * fallP;
+    }
+    glow_B *= glint;                             // Texture-coupled specular.
+
+    // ── Combined emission + bottom-15% scrim (applied to COMBINED) ───────────
+    // fadeY = 0 in bottom-15% zone, 1 elsewhere. metadataZoneFade lerps how aggressively
+    // we apply the bottom dim: 0 = full emission everywhere; 1 = full attenuation in zone.
+    float fadeY = 1.0 - smoothstep(0.85 * viewport.y, viewport.y, fragCoord.y);
+    float fade  = mix(1.0, fadeY, metadataZoneFade);
+
+    float3 emission = ((glowBoostA * glow_A) * goldTint
+                    +  (glowBoostB * glow_B) * steelTint) * breathingFactor;
+    // Contrast stretch around a 0.18 pivot — `substrateBrightness` now serves as the
+    // contrast gain, not a flat multiplier. Expands the compressed dark luma range
+    // (~0.05-0.25 in source) into a visible mid-tone range so brushed grain + engraved
+    // detail dominate at rest. Emission rides on top of an already-textured surface.
+    float3 stretched = clamp((float3(baseColor.rgb) - float3(0.18)) * substrateBrightness
+                             + float3(0.18), float3(0.0), float3(1.0));
+    float3 outRgb   = stretched + emission * fade;
+    return half4(half3(outRgb), baseColor.a);
+}

@@ -1,0 +1,142 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/*
+ * stained_glass_lead.agsl
+ *
+ * AGSL/SKSL fragment shader for the Beheld Chapel ambient. API 33+ (Tiramisu).
+ * Loaded as plain-text asset; compiled once via android.graphics.RuntimeShader at
+ * composable entry; applied via Paint.shader + Canvas.nativeCanvas.drawRect() per frame.
+ *
+ * ── Convention #11 ────────────────────────────────────────────────────────────
+ *   Paint.shader + nativeCanvas.drawRect. DO NOT bind via
+ *   RenderEffect.createRuntimeShaderEffect / graphicsLayer { renderEffect = ... }.
+ *   That wiring triggers the Adreno offscreen race vector, which
+ *   is forbidden.
+ *   (For the lead shader: full-canvas drawRect with direct linear-scale UV;
+ *   bake at 720×1008 unit-space-aspect ensures alignment at every screen class.)
+ *
+ * ── Input shaders ─────────────────────────────────────────────────────────────
+ *   leadNormal — BitmapShader(stained_glass_lead_normal.png, CLAMP, CLAMP),
+ *                720×1008 unit-space-aspect bake. Outside lead-network → Z≈1.0
+ *                (encoded RGB ≈ (0.5, 0.5, 1.0)) — used as transparency mask.
+ *
+ * ── Uniforms ──────────────────────────────────────────────────────────────────
+ *   viewport            float2  destination canvas size in px (w, effectiveH).
+ *   leadRoughness       float   scalar roughness (~0.45) — Phong specular falloff control.
+ *   lightPositions      float4[3]  (x, y, alpha, radiusScale) per source in screen px.
+ *   lightTints          float4[3]  (r, g, b, zHeight) per source.
+ *   cellTintsAdjacent   float4[5]  up to 5 adjacent cells' palette tints (r,g,b,_).
+ *                                   Used for bevel cell-tint inheritance.
+ *   bevelTintMix        float   bevel highlight × adjacent-cell-tint mix factor
+ *                               (0.45; raised from 0.12,
+ *                               then from 0.30, for
+ *                               stronger cell-color inheritance in the leading).
+ */
+
+uniform shader leadNormal;
+
+uniform float2 viewport;
+uniform float  leadRoughness;
+uniform float4 lightPositions[3];
+uniform float4 lightTints[3];
+uniform float4 cellTintsAdjacent[5];
+uniform float  bevelTintMix;
+
+half4 main(float2 fragCoord) {
+    // Direct linear-scale UV (NOT Crop+Center) — bake at unit-space aspect 1:1.4
+    // (720×1008) maps 1:1 against viewport pixel positions regardless of screen
+    // class. (Crop+Center produced 17.5dp offset at Regular.)
+    float2 texCoord = fragCoord * float2(720.0 / viewport.x, 1008.0 / viewport.y);
+
+    half4 nSample = leadNormal.eval(texCoord);
+    // A smoothstep alpha mask replaces a hard `if (nSample.b >= 0.99) discard`
+    // test. Hard discard produced aliased lead edges
+    // (anti-aliasing on the borders). Smoothstep over
+    // [0.96, 0.99] gives sub-pixel-coverage alpha on the bake's bevel-edge band
+    // — soft AA boundary on the leading.
+    float leadAlpha = 1.0 - smoothstep(0.96, 0.99, nSample.b);
+    if (leadAlpha < 0.005) {
+        return half4(0.0);  // early-discard fully-outside-lead pixels
+    }
+
+    half3 normal = normalize(nSample.rgb * 2.0 - 1.0);
+
+    // Phong specular power derived from leadRoughness scalar. Lower roughness →
+    // higher specPower → tighter glint; higher roughness → broader.
+    float specPower = mix(48.0, 6.0, leadRoughness);
+
+    // Cool-metal base, 0.32 (was 0.22): a brightness
+    // lift. Lead still reads as
+    // metal (not cream), but with raised floor + brighter highlights it now
+    // matches Auramite / Lantern ambient brightness register.
+    half3 metalBase = half3(0.32, 0.32, 0.32);
+    half3 highlight = half3(0.0);
+
+    // Average the adjacent-cell tints to drive the bevel-tint mix. Zero-padded
+    // unused slots contribute trivially (alpha-channel weighting not used since
+    // tint inheritance is a uniform mix; doctrinal choice — Phase 2 may refine).
+    half3 adjacentMean = half3(0.0);
+    float adjCount = 0.0;
+    for (int j = 0; j < 5; j++) {
+        half3 c = half3(cellTintsAdjacent[j].rgb);
+        // Treat near-zero as "unused slot" — sum and average over populated ones.
+        if (c.r + c.g + c.b > 0.01) {
+            adjacentMean += c;
+            adjCount += 1.0;
+        }
+    }
+    if (adjCount > 0.5) {
+        adjacentMean /= adjCount;
+    } else {
+        adjacentMean = half3(1.0);
+    }
+
+    for (int i = 0; i < 3; i++) {
+        float2 lp          = lightPositions[i].xy;
+        float  lightAlpha  = lightPositions[i].z;
+        float  lightRadius = lightPositions[i].w;
+        half3  lightTint   = half3(lightTints[i].rgb);
+        float  lightZ      = lightTints[i].w;
+
+        float2 toLight2 = lp - fragCoord;
+        float  d        = length(toLight2) + 1.0;
+        half3  lightDir = normalize(half3(toLight2.x / d, toLight2.y / d, lightZ));
+
+        float NdotL   = max(dot(normal, lightDir), 0.0);
+        float spec    = pow(NdotL, specPower);
+        // Diffuse 0.50 (was 0.35): broader, brighter
+        // bevel lighting.
+        float diffuse = NdotL * 0.50;
+
+        float maxDist = min(viewport.x, viewport.y) * 0.30 * lightRadius;
+        float falloff = 1.0 - smoothstep(0.0, maxDist, d);
+
+        // Bevel pickup: mix light tint with average adjacent cell tint.
+        half3 beveledTint = mix(lightTint, adjacentMean, bevelTintMix);
+
+        // × 1.8 lead intensity multiplier: lead pixels
+        // need their own brightness boost to match the cell shader's × 3.5
+        // and read at parity with Auramite / Lantern ambient brightness.
+        float intensity = (spec + diffuse) * falloff * 1.8;
+        highlight += beveledTint * intensity * lightAlpha;
+    }
+
+    half3 metal = min(metalBase + highlight, half3(1.0));
+    // Alpha-out via leadAlpha for AA at the bevel-mask boundary.
+    return half4(metal * leadAlpha, leadAlpha);
+}

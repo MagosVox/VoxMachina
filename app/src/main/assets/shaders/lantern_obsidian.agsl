@@ -1,0 +1,148 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+// Lantern Obsidian — AGSL transmissive-backlight shader.
+// Convention #11 + Convention #12.
+//
+// Physical model: substrate luma as opacity/transmission mask; 4 golden lights drift behind
+// the slab; per-pixel Gaussian falloff in pixel space accumulates per-light glow weighted by
+// transmission; output = base + glow * goldenTint. No normal map, no roughness map, no BRDF.
+//
+// Coordinate spaces:
+//   - fragCoord: destination canvas pixel space (0..viewport.width × 0..viewport.height).
+//   - Source-bitmap pixel coord: derived via Crop+Center transform from fragCoord:
+//     srcCoord = (fragCoord - substrateOffset) / substrateScale
+//     Matches ContentScale.Crop + Alignment.Center semantics, scaled by
+//     LANTERN_OBSIDIAN_ZOOM (tunable zoom-out factor).
+//   - lights[i].xy: pixel-space light positions (Kotlin-side: UV-space Lissajous × viewport).
+//   - lights[i].w: pixel-space radius (Kotlin-side: size.minDimension × radiusUv).
+//
+// AGSL discipline: float4 array uniforms (NOT flat float arrays); no const array literal
+// initializers (unroll Poisson-disk taps manually). Mirrors Beheld Auramite shader conventions.
+
+uniform shader  substrate;
+uniform float2  viewport;
+uniform float2  textureSize;
+uniform float   gamma;
+uniform float3  goldenTint;
+uniform float   glowBoost;        // Per-pixel crack-glow multiplier (tunable).
+uniform float   shaftBoost;       // Vertical shaft intensity (tracks lanterns horizontally).
+uniform float   metadataZoneFade; // 0 = no fade; 1 = full fade-to-black in metadata zone.
+uniform float   shaftCrackLow;    // smoothstep low bound — luma below this is fully opaque.
+uniform float   shaftCrackHigh;   // smoothstep high bound — luma above this is fully open aperture.
+uniform float   timeSeconds;      // Animates per-pixel jitter so shafts don't look static.
+uniform float   substrateScale;   // Source→viewport scale factor (Crop+Center with zoom-out).
+uniform float2  substrateOffset;  // Viewport-pixel offset (Crop+Center translate).
+uniform float4  lights[4];        // Per light: xy = pixel position, z = intensity, w = radiusPx.
+
+half4 main(float2 fragCoord) {
+    // Transform viewport-space fragCoord → source-bitmap pixel coord (Crop+Center with
+    // zoom-out factor). Without this transform, BitmapShader samples 1:1 from source
+    // top-left, leaving the substrate misaligned with the light positions and clipped
+    // to the source's top-left quadrant on portrait viewports.
+    float2 srcCoord = (fragCoord - substrateOffset) / substrateScale;
+
+    half4 baseColor = substrate.eval(srcCoord);
+
+    // Feathered transmission: 6 Poisson-disk samples around srcCoord, each gamma-curved
+    // then averaged. Tap offsets are in source-bitmap pixel space (max length ≈ 2.0 px;
+    // cluster fits within one Adreno 642L cache line). gamma > 1 darkens all sub-unity
+    // luma; near-black obsidian body approaches zero, near-white fractures remain near-
+    // unity — increasing body/crack separation. Manually unrolled (AGSL does not support
+    // const array literal initializers per Beheld Auramite shader convention).
+    float t0 = float(dot(substrate.eval(srcCoord + float2( 0.0,  0.0)).rgb, half3(0.299, 0.587, 0.114)));
+    float t1 = float(dot(substrate.eval(srcCoord + float2( 1.6, -0.5)).rgb, half3(0.299, 0.587, 0.114)));
+    float t2 = float(dot(substrate.eval(srcCoord + float2(-1.2, -1.3)).rgb, half3(0.299, 0.587, 0.114)));
+    float t3 = float(dot(substrate.eval(srcCoord + float2(-1.8,  0.9)).rgb, half3(0.299, 0.587, 0.114)));
+    float t4 = float(dot(substrate.eval(srcCoord + float2( 0.3,  1.7)).rgb, half3(0.299, 0.587, 0.114)));
+    float t5 = float(dot(substrate.eval(srcCoord + float2( 1.1,  1.2)).rgb, half3(0.299, 0.587, 0.114)));
+    float transmission = (pow(t0, gamma) + pow(t1, gamma) + pow(t2, gamma)
+                        + pow(t3, gamma) + pow(t4, gamma) + pow(t5, gamma)) * (1.0 / 6.0);
+
+    // Accumulate per-light glow. Pixel-space distance + pixel-space radius produces a
+    // circular Gaussian footprint regardless of viewport aspect ratio. The +0.001 guard
+    // prevents divide-by-zero on SG-5 zero-padded slots (intensity=0 makes glow_i=0
+    // regardless, but the explicit DBZ guard is defensive).
+    float glow = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float2 lightPx   = lights[i].xy;
+        float  intensity = lights[i].z;
+        float  radiusPx  = lights[i].w;
+        float  dist      = length(fragCoord - lightPx);
+        float  falloff   = exp(-(dist * dist) / (radiusPx * radiusPx + 0.001));
+        glow            += intensity * falloff * transmission;
+    }
+
+    // ── Shafts emanate UPWARD from lit cracks ────────────────────────────────────────────
+    // For each fragment, walk DOWNWARD along the same X column, sampling substrate luma AND
+    // nearest-lantern illumination at each step. A "lit aperture" is a substrate pixel
+    // with high luma (crack) AND high lantern illumination behind it. Each lit aperture
+    // BELOW the fragment contributes shaft brightness UP to this fragment, decayed by
+    // vertical distance. Per-pixel hash jitter (animated with time to avoid static-noise
+    // appearance) offsets the sample phase to mask banding.
+    //
+    // Visual register: light from behind the slab passes through the cracks and beams
+    // upward into the dark space above each lit aperture, like sunlight through a low
+    // stained-glass window seen from below. As the lanterns drift, different cracks
+    // become "lit" and their upward shafts appear, fade, sweep accordingly.
+    //
+    // Soft vertical beam from each lantern — no source-sensitivity. The visual story
+    // ("light comes from the cracks") is told by the AT-FRAGMENT crack-glow term above
+    // (which lights up cracks where lanterns are near). The shaft is just a simple
+    // golden column rising from each lantern's position. The eye reads the lit cracks
+    // as the source of the visible beam without the shader needing any per-frame
+    // crack detection in the shaft path. This eliminates strobing entirely — beam
+    // brightness is a smooth function of lantern position only.
+    //
+    // 0 substrate fetches for the shaft term. Just lateral × vertical falloff per
+    // lantern; ~30 ALU ops per lantern × 3 = ~90 ALU.
+    float shaft = 0.0;
+    for (int li = 0; li < 3; li++) {
+        float2 lp     = lights[li].xy;
+        float  intens = lights[li].z;
+
+        // Vertical extent above lantern: soft ramp + exponential decay upward.
+        float dyAbove = lp.y - fragCoord.y;
+        float reach   = viewport.y * 0.7;
+        float ramp    = smoothstep(0.0, viewport.y * 0.06, dyAbove);
+        float vDecay  = exp(-max(dyAbove, 0.0) / reach);
+        float vFall   = ramp * vDecay;
+
+        // Lateral Gaussian beam centered on lantern X. Widens with vertical distance —
+        // narrow at the source, cone of light spreading as it rises.
+        float beamFrac  = clamp(dyAbove / reach, 0.0, 1.0);
+        float beamWidth = mix(12.0, 60.0, beamFrac);
+        float dxLat     = fragCoord.x - lp.x;
+        float lateral   = exp(-(dxLat * dxLat) / (beamWidth * beamWidth));
+
+        shaft += intens * lateral * vFall;
+    }
+    shaft *= shaftBoost;
+
+    // Metadata-zone fade: localized scrim attenuation for text legibility. The global
+    // AmbientBackground gradient scrim handles general legibility for all ambients; this
+    // is the surgical add for Lantern Obsidian's bright crack-glow which would interfere
+    // with track-title/metadata text. The fade applies ONLY to the crack-glow term —
+    // shafts and the substrate baseColor pass through unattenuated so vertical beams
+    // remain visible across the full viewport.
+    float yNorm    = fragCoord.y / viewport.y;
+    float glowFade = 1.0 - smoothstep(0.55, 0.85, yNorm) * metadataZoneFade;
+
+    half3 outRgb = baseColor.rgb
+                 + half3((glow * glowBoost * glowFade + shaft) * goldenTint);
+    return half4(outRgb, baseColor.a);
+}

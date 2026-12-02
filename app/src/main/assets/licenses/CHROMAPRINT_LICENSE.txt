@@ -1,0 +1,35 @@
+Chromaprint License Notice — Vox Machina Secundus
+==================================================
+
+This application uses Chromaprint (https://github.com/acoustid/chromaprint)
+for native audio fingerprinting (AcoustID identification).
+
+Chromaprint's own source code is MIT-licensed, but it embeds a small
+resampler slice derived from FFmpeg (avresample/resample2.c), which is
+LGPL 2.1. As a whole, Chromaprint is treated as licensed under the GNU
+Lesser General Public License (LGPL) version 2.1 for distribution purposes.
+This application links to Chromaprint dynamically via its own shared
+library (.so), in compliance with LGPL 2.1 Section 6(b).
+
+Chromaprint version: 1.5.1
+FFT backend: bundled KissFFT (BSD 3-Clause,
+  https://github.com/mborgerding/kissfft) — no FFmpeg FFT/FFTW3 dependency
+  pulled in for this build.
+
+Source code:
+  Chromaprint source is available at
+  https://github.com/acoustid/chromaprint/releases/tag/v1.5.1
+  The vendored subset compiled into this application lives at
+  app/src/main/cpp/third_party/fingerprint/chromaprint/upstream/ in this
+  application's own source tree.
+
+Relinking:
+  Users may relink against a modified or updated Chromaprint by:
+  1. Obtaining Chromaprint source from the URL above
+  2. Building it (with USE_KISSFFT=ON, or another compatible FFT backend)
+     against the Android NDK
+  3. Replacing the voxmachina_chromaprint.so file in the application's
+     native library directory
+
+Full LGPL 2.1 text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+Chromaprint's own MIT license text: https://github.com/acoustid/chromaprint/blob/v1.5.1/LICENSE.md

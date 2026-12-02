@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    Static Kindled Cog ornament at notch 0.
+
+    12-tooth cog geometry transcribed from NowPlayingScreen.kt:6215+ drawCog Canvas path.
+    Parametric derivation:
+      viewport 48dp × 48dp, cx=24, cy=24
+      outerR = 24.0 (tooth tip = half viewport)
+      innerR = outerR × 0.88 = 21.12 (tooth root)
+      teeth = 12, toothArc = 2π/12
+      halfTooth = toothArc × 0.35
+      tooth angles: r0a = i×toothArc - halfTooth, t0a/t0b = ±halfTooth×0.6, r0b = i×toothArc + halfTooth
+      Notch-0: no rotation applied (rotation=0).
+
+    Rendered in WarmWhiteAccent at α 0.22 via a color filter at the call site.
+    Color here is white (#FFFFFFFF); tinting applied externally.
+
+    48dp viewport (registry.S1/S2 dp-literal exemption).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 44.766,20.151 L 47.855,21.366 L 47.855,26.634 L 44.766,27.849 L 43.909,31.050 L 45.976,33.647 L 43.342,38.208 L 40.060,37.716 L 37.716,40.060 L 38.208,43.342 L 33.647,45.976 L 31.050,43.909 L 27.849,44.766 L 26.634,47.855 L 21.366,47.855 L 20.151,44.766 L 16.950,43.909 L 14.353,45.976 L 9.792,43.342 L 10.284,40.060 L 7.940,37.716 L 4.658,38.208 L 2.024,33.647 L 4.091,31.050 L 3.234,27.849 L 0.145,26.634 L 0.145,21.366 L 3.234,20.151 L 4.091,16.950 L 2.024,14.353 L 4.658,9.792 L 7.940,10.284 L 10.284,7.940 L 9.792,4.658 L 14.353,2.024 L 16.950,4.091 L 20.151,3.234 L 21.366,0.145 L 26.634,0.145 L 27.849,3.234 L 31.050,4.091 L 33.647,2.024 L 38.208,4.658 L 37.716,7.940 L 40.060,10.284 L 43.342,9.792 L 45.976,14.353 L 43.909,16.950 Z" />
+</vector>

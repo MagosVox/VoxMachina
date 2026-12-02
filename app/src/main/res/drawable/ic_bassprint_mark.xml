@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!--
+    BassPrint mark, "Bars - bold three".
+
+    The Engine's 12-tooth cog ring with three bold bars inside, stepping down from the bass side.
+    The ring is the ic_cog_static 12-tooth silhouette with a bore at r = 16.32 cut by evenOdd,
+    plus three rounded bars. Viewport 48 x 48; fill is white, tinting applied at the call site.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M 44.766,20.151 L 47.855,21.366 L 47.855,26.634 L 44.766,27.849 L 43.909,31.050 L 45.976,33.647 L 43.342,38.208 L 40.060,37.716 L 37.716,40.060 L 38.208,43.342 L 33.647,45.976 L 31.050,43.909 L 27.849,44.766 L 26.634,47.855 L 21.366,47.855 L 20.151,44.766 L 16.950,43.909 L 14.353,45.976 L 9.792,43.342 L 10.284,40.060 L 7.940,37.716 L 4.658,38.208 L 2.024,33.647 L 4.091,31.050 L 3.234,27.849 L 0.145,26.634 L 0.145,21.366 L 3.234,20.151 L 4.091,16.950 L 2.024,14.353 L 4.658,9.792 L 7.940,10.284 L 10.284,7.940 L 9.792,4.658 L 14.353,2.024 L 16.950,4.091 L 20.151,3.234 L 21.366,0.145 L 26.634,0.145 L 27.849,3.234 L 31.050,4.091 L 33.647,2.024 L 38.208,4.658 L 37.716,7.940 L 40.060,10.284 L 43.342,9.792 L 45.976,14.353 L 43.909,16.950 Z M 7.680,24 A 16.32,16.32 0 1,0 40.320,24 A 16.32,16.32 0 1,0 7.680,24 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.15,15 h2.7 a1.4,1.4 0 0 1 1.4,1.4 v15.2 a1.4,1.4 0 0 1 -1.4,1.4 h-2.7 a1.4,1.4 0 0 1 -1.4,-1.4 v-15.2 a1.4,1.4 0 0 1 1.4,-1.4 Z M22.65,21 h2.7 a1.4,1.4 0 0 1 1.4,1.4 v9.2 a1.4,1.4 0 0 1 -1.4,1.4 h-2.7 a1.4,1.4 0 0 1 -1.4,-1.4 v-9.2 a1.4,1.4 0 0 1 1.4,-1.4 Z M31.15,26 h2.7 a1.4,1.4 0 0 1 1.4,1.4 v4.2 a1.4,1.4 0 0 1 -1.4,1.4 h-2.7 a1.4,1.4 0 0 1 -1.4,-1.4 v-4.2 a1.4,1.4 0 0 1 1.4,-1.4 Z" />
+</vector>

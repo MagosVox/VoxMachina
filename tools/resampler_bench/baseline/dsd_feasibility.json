@@ -1,0 +1,486 @@
+{
+ "method": "The feasibility bound: from first principles, what does ONE direct FIR (a byte-LUT window, the\nshape the core has today) cost at each rate of D if it is to meet the L1 STOP and ALI cells at VHQ's level? A FIGURE, NOT A DESIGN: it says what a\nsingle stage must pay, so that the cost peer is chosen knowing which cells and which peer are jointly satisfiable. It designs nothing the\nEngine will build, and it reads no peer's filter: VHQ and FFmpeg enter only as MEASURED figures (the floors of the held cells, and their cost).\n\nMethod (the Engine's own tool, tools/dsd_filter_design.py):\n  1. The requirement. The attenuation A (dB) is the floor of the cell: VHQ's measured figure plus the band (STOP/ALI +-3 dB: the worst figure that is\n     still PARITY), i.e. A = -(VHQ + 3). The transition runs from VHQ's -3 dB point f3 (the passband the held F3 cell demands, read at the peer's\n     figure, by convention) to\n        STOP-driven   fout/2          (the spill cell: every input above fout/2 folds into 0 .. fout/2);\n        ALI-only      fout - 20 kHz   (only what folds onto 0 .. 20 kHz; the spill above is NOT held; shown for the ALI cell alone).\n  2. The estimate. Kaiser's formula: beta = 0.1102 (A - 8.7), N = (A - 7.95) / (14.36 df / fs) with df the transition width and fs the DSD bit rate.\n     At ratio 8, 150 dB: ~3180 taps (~397 byte lookups per output); 180 dB: ~3850 (~481); ALI-only 180 dB: ~206 (~26).\n  3. The verification. A windowed-sinc low-pass is designed with the Engine's design_kaiser_sinc (its Kaiser window, its Bessel I0), cutoff at the middle\n     of the transition, the beta above, and the smallest N (a multiple of 8, the LUT grouping) whose measured attenuation over the held region reaches\n     A is found by bisection around the estimate. That N is the verified minimum for a single Kaiser-windowed stage; no other window is claimed.\n  4. The cost. One output of a direct byte-LUT FIR costs N/8 lookups (every output needs the whole window). The kernel floor c is MEASURED\n     (dsd_time `lut`: an int64 table[groups][256], one sliding byte window, the pinned core): predicted ns per output = (N/8) x c(groups).\n     It is a floor of the lookup arithmetic alone (no history ring, no modulus, no store), compared with the MEASURED ns per output of FFM and VHQ\n     (dsd_cost.py) and of ENG today.\nThe same table also carries the fixed 150 dB and 180 dB columns (the prior estimate) so the estimate can be read against the measured floors.",
+ "peer": "VHQ",
+ "rates": {
+  "DSD64": {
+   "fs": 2822400,
+   "fo": 352800,
+   "ratio": 8,
+   "f3_vhq_Hz": 167613.58654691765,
+   "vhq_STOP_dB": -183.37437561710863,
+   "vhq_ALI_dB": -199.474735669555,
+   "cost_ns": {
+    "ENG": 55.4612,
+    "FFM": 3.7473,
+    "VHQ": 47.5358
+   },
+   "rows": {
+    "STOP@VHQ": {
+     "A_dB": 180.37437561710863,
+     "transition_Hz": 8786.41345308235,
+     "taps_estimate": 3858.0134204282417,
+     "lookups_estimate": 482.2516775535302,
+     "taps_verified": 4352,
+     "achieved_dB": 180.55665441579993,
+     "lookups": 544,
+     "ns_per_lookup": 0.57866,
+     "predicted_ns_per_output": 314.79103999999995,
+     "ratio_to_VHQ": 6.622188750373401,
+     "ratio_to_FFM": 84.0047607610813
+    },
+    "STOP@150": {
+     "A_dB": 150.0,
+     "transition_Hz": 8786.41345308235,
+     "taps_estimate": 3178.5597528535754,
+     "lookups_estimate": 397.31996910669693,
+     "taps_verified": 3456,
+     "achieved_dB": 150.09777647853977,
+     "lookups": 432,
+     "ns_per_lookup": 0.60024,
+     "predicted_ns_per_output": 259.30368,
+     "ratio_to_VHQ": 5.454913559885391,
+     "ratio_to_FFM": 69.19747017852853
+    },
+    "STOP@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 8786.41345308235,
+     "taps_estimate": 3849.638898123602,
+     "lookups_estimate": 481.20486226545023,
+     "taps_verified": 4352,
+     "achieved_dB": 180.35899578536555,
+     "lookups": 544,
+     "ns_per_lookup": 0.57866,
+     "predicted_ns_per_output": 314.79103999999995,
+     "ratio_to_VHQ": 6.622188750373401,
+     "ratio_to_FFM": 84.0047607610813
+    },
+    "ALI@VHQ": {
+     "A_dB": 196.474735669555,
+     "transition_Hz": 165186.41345308235,
+     "taps_estimate": 225.31490926154854,
+     "lookups_estimate": 28.164363657693567,
+     "taps_verified": 280,
+     "achieved_dB": 196.62396084394462,
+     "lookups": 35,
+     "ns_per_lookup": 0.42823,
+     "predicted_ns_per_output": 14.98805,
+     "ratio_to_VHQ": 0.3153002579108798,
+     "ratio_to_FFM": 3.9996931123742425
+    },
+    "ALI@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 165186.41345308235,
+     "taps_estimate": 205.71255403903956,
+     "lookups_estimate": 25.714069254879945,
+     "taps_verified": 256,
+     "achieved_dB": 181.87162448764295,
+     "lookups": 32,
+     "ns_per_lookup": 0.4268,
+     "predicted_ns_per_output": 13.6576,
+     "ratio_to_VHQ": 0.2873118786262143,
+     "ratio_to_FFM": 3.6446508152536494
+    }
+   }
+  },
+  "DSD128": {
+   "fs": 5644800,
+   "fo": 705600,
+   "ratio": 8,
+   "f3_vhq_Hz": 335227.17327944114,
+   "vhq_STOP_dB": -183.3743755235997,
+   "vhq_ALI_dB": -199.4747396174139,
+   "cost_ns": {
+    "ENG": 55.2699,
+    "FFM": 3.783,
+    "VHQ": 47.9145
+   },
+   "rows": {
+    "STOP@VHQ": {
+     "A_dB": 180.3743755235997,
+     "transition_Hz": 17572.826720558864,
+     "taps_estimate": 3858.0134590746484,
+     "lookups_estimate": 482.25168238433105,
+     "taps_verified": 4352,
+     "achieved_dB": 180.55665227638966,
+     "lookups": 544,
+     "ns_per_lookup": 0.57866,
+     "predicted_ns_per_output": 314.79103999999995,
+     "ratio_to_VHQ": 6.5698492105729995,
+     "ratio_to_FFM": 83.2120116309807
+    },
+    "STOP@150": {
+     "A_dB": 150.0,
+     "transition_Hz": 17572.826720558864,
+     "taps_estimate": 3178.5597864152587,
+     "lookups_estimate": 397.31997330190734,
+     "taps_verified": 3456,
+     "achieved_dB": 150.09777538400513,
+     "lookups": 432,
+     "ns_per_lookup": 0.60024,
+     "predicted_ns_per_output": 259.30368,
+     "ratio_to_VHQ": 5.411799768337351,
+     "ratio_to_FFM": 68.54445678033306
+    },
+    "STOP@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 17572.826720558864,
+     "taps_estimate": 3849.6389387732856,
+     "lookups_estimate": 481.2048673466607,
+     "taps_verified": 4352,
+     "achieved_dB": 180.35899543887834,
+     "lookups": 544,
+     "ns_per_lookup": 0.57866,
+     "predicted_ns_per_output": 314.79103999999995,
+     "ratio_to_VHQ": 6.5698492105729995,
+     "ratio_to_FFM": 83.2120116309807
+    },
+    "ALI@VHQ": {
+     "A_dB": 196.4747396174139,
+     "transition_Hz": 350372.82672055886,
+     "taps_estimate": 212.5105584398353,
+     "lookups_estimate": 26.563819804979413,
+     "taps_verified": 264,
+     "achieved_dB": 196.4800770217273,
+     "lookups": 33,
+     "ns_per_lookup": 0.44363,
+     "predicted_ns_per_output": 14.639790000000001,
+     "ratio_to_VHQ": 0.3055398678896785,
+     "ratio_to_FFM": 3.8698889770023794
+    },
+    "ALI@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 350372.82672055886,
+     "taps_estimate": 194.02714144267307,
+     "lookups_estimate": 24.253392680334134,
+     "taps_verified": 240,
+     "achieved_dB": 181.86146948017534,
+     "lookups": 30,
+     "ns_per_lookup": 0.4698,
+     "predicted_ns_per_output": 14.094,
+     "ratio_to_VHQ": 0.2941489528222146,
+     "ratio_to_FFM": 3.725614591593973
+    }
+   }
+  },
+  "DSD256": {
+   "fs": 11289600,
+   "fo": 705600,
+   "ratio": 16,
+   "f3_vhq_Hz": 335240.5662537138,
+   "vhq_STOP_dB": -188.29097330443125,
+   "vhq_ALI_dB": -199.46324186585377,
+   "cost_ns": {
+    "ENG": 56.9461,
+    "FFM": 22.3469,
+    "VHQ": 93.3553
+   },
+   "rows": {
+    "STOP@VHQ": {
+     "A_dB": 185.29097330443125,
+     "transition_Hz": 17559.433746286202,
+     "taps_estimate": 7941.040100817193,
+     "lookups_estimate": 992.6300126021491,
+     "taps_verified": 8920,
+     "achieved_dB": 185.32055665577423,
+     "lookups": 1115,
+     "ns_per_lookup": 0.61015,
+     "predicted_ns_per_output": 680.31725,
+     "ratio_to_VHQ": 7.287398251625778,
+     "ratio_to_FFM": 30.443473143926
+    },
+    "STOP@150": {
+     "A_dB": 150.0,
+     "transition_Hz": 17559.433746286202,
+     "taps_estimate": 6360.966765181274,
+     "lookups_estimate": 795.1208456476593,
+     "taps_verified": 6904,
+     "achieved_dB": 150.0947697660236,
+     "lookups": 863,
+     "ns_per_lookup": 0.59906,
+     "predicted_ns_per_output": 516.98878,
+     "ratio_to_VHQ": 5.537862124592819,
+     "ratio_to_FFM": 23.13469787755796
+    },
+    "STOP@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 17559.433746286202,
+     "taps_estimate": 7704.148764163591,
+     "lookups_estimate": 963.0185955204489,
+     "taps_verified": 8696,
+     "achieved_dB": 180.2017867828825,
+     "lookups": 1087,
+     "ns_per_lookup": 0.60651,
+     "predicted_ns_per_output": 659.27637,
+     "ratio_to_VHQ": 7.062013297584604,
+     "ratio_to_FFM": 29.501916149443545
+    },
+    "ALI@VHQ": {
+     "A_dB": 196.46324186585377,
+     "transition_Hz": 350359.4337462862,
+     "taps_estimate": 424.0114872386252,
+     "lookups_estimate": 53.00143590482815,
+     "taps_verified": 496,
+     "achieved_dB": 196.89099784478873,
+     "lookups": 62,
+     "ns_per_lookup": 0.43795,
+     "predicted_ns_per_output": 27.1529,
+     "ratio_to_VHQ": 0.290855473658164,
+     "ratio_to_FFM": 1.215063386867977
+    },
+    "ALI@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 350359.4337462862,
+     "taps_estimate": 387.0690403446309,
+     "lookups_estimate": 48.38363004307886,
+     "taps_verified": 456,
+     "achieved_dB": 181.0557303474063,
+     "lookups": 57,
+     "ns_per_lookup": 0.4359,
+     "predicted_ns_per_output": 24.8463,
+     "ratio_to_VHQ": 0.26614771737651743,
+     "ratio_to_FFM": 1.1118454908734543
+    }
+   }
+  },
+  "DSD512": {
+   "fs": 22579200,
+   "fo": 705600,
+   "ratio": 32,
+   "f3_vhq_Hz": 335243.46959568077,
+   "vhq_STOP_dB": -191.36863059700465,
+   "vhq_ALI_dB": -199.46817744667058,
+   "cost_ns": {
+    "ENG": 60.2457,
+    "FFM": 38.0268,
+    "VHQ": 185.6026
+   },
+   "rows": {
+    "STOP@VHQ": {
+     "A_dB": 188.36863059700465,
+     "transition_Hz": 17556.53040431923,
+     "taps_estimate": 16159.34214020825,
+     "lookups_estimate": 2019.9177675260312,
+     "taps_verified": 18120,
+     "achieved_dB": 188.45162774886995,
+     "lookups": 2265,
+     "ns_per_lookup": 0.63253,
+     "predicted_ns_per_output": 1432.68045,
+     "ratio_to_VHQ": 7.7190753254534155,
+     "ratio_to_FFM": 37.67554593076462
+    },
+    "STOP@150": {
+     "A_dB": 150.0,
+     "transition_Hz": 17556.53040431923,
+     "taps_estimate": 12723.037039198594,
+     "lookups_estimate": 1590.3796298998243,
+     "taps_verified": 13800,
+     "achieved_dB": 150.05257038040958,
+     "lookups": 1725,
+     "ns_per_lookup": 0.62383,
+     "predicted_ns_per_output": 1076.10675,
+     "ratio_to_VHQ": 5.797907734051139,
+     "ratio_to_FFM": 28.29864069550948
+    },
+    "STOP@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 17556.53040431923,
+     "taps_estimate": 15409.845284013501,
+     "lookups_estimate": 1926.2306605016877,
+     "taps_verified": 17384,
+     "achieved_dB": 180.05544552171096,
+     "lookups": 2173,
+     "ns_per_lookup": 0.63741,
+     "predicted_ns_per_output": 1385.09193,
+     "ratio_to_VHQ": 7.462675253471665,
+     "ratio_to_FFM": 36.42409905645492
+    },
+    "ALI@VHQ": {
+     "A_dB": 196.46817744667058,
+     "transition_Hz": 350356.53040431923,
+     "taps_estimate": 847.0521357484645,
+     "lookups_estimate": 105.88151696855806,
+     "taps_verified": 1032,
+     "achieved_dB": 196.57833303111897,
+     "lookups": 129,
+     "ns_per_lookup": 0.46374,
+     "predicted_ns_per_output": 59.82246,
+     "ratio_to_VHQ": 0.32231477360769734,
+     "ratio_to_FFM": 1.573165767300956
+    },
+    "ALI@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 350356.53040431923,
+     "taps_estimate": 773.1444792595735,
+     "lookups_estimate": 96.64305990744668,
+     "taps_verified": 904,
+     "achieved_dB": 180.4255531090198,
+     "lookups": 113,
+     "ns_per_lookup": 0.4584,
+     "predicted_ns_per_output": 51.7992,
+     "ratio_to_VHQ": 0.27908660762295356,
+     "ratio_to_FFM": 1.3621761494524913
+    }
+   }
+  },
+  "DSD1024": {
+   "fs": 45158400,
+   "fo": 705600,
+   "ratio": 64,
+   "f3_vhq_Hz": 335248.2591725298,
+   "vhq_STOP_dB": -190.81510768595624,
+   "vhq_ALI_dB": -199.4706455158098,
+   "cost_ns": {
+    "ENG": 73.1756,
+    "FFM": 76.9622,
+    "VHQ": 368.7631
+   },
+   "rows": {
+    "STOP@VHQ": {
+     "A_dB": 187.81510768595624,
+     "transition_Hz": 17551.740827470203,
+     "taps_estimate": 32227.328579945108,
+     "lookups_estimate": 4028.4160724931385,
+     "taps_verified": 36096,
+     "achieved_dB": 187.84682137808687,
+     "lookups": 4512,
+     "ns_per_lookup": 0.79268,
+     "predicted_ns_per_output": 3576.57216,
+     "ratio_to_VHQ": 9.698834183788996,
+     "ratio_to_FFM": 46.471802521237706
+    },
+    "STOP@150": {
+     "A_dB": 150.0,
+     "transition_Hz": 17551.740827470203,
+     "taps_estimate": 25452.017341139537,
+     "lookups_estimate": 3181.502167642442,
+     "taps_verified": 27592,
+     "achieved_dB": 150.00107761927472,
+     "lookups": 3449,
+     "ns_per_lookup": 0.64602,
+     "predicted_ns_per_output": 2228.12298,
+     "ratio_to_VHQ": 6.042152753353034,
+     "ratio_to_FFM": 28.950874325318146
+    },
+    "STOP@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 17551.740827470203,
+     "taps_estimate": 30827.100200936693,
+     "lookups_estimate": 3853.3875251170866,
+     "taps_verified": 34768,
+     "achieved_dB": 180.03108875076668,
+     "lookups": 4346,
+     "ns_per_lookup": 0.77519,
+     "predicted_ns_per_output": 3368.9757400000003,
+     "ratio_to_VHQ": 9.135880840572172,
+     "ratio_to_FFM": 43.774420949505085
+    },
+    "ALI@VHQ": {
+     "A_dB": 196.4706455158098,
+     "transition_Hz": 350351.7408274702,
+     "taps_estimate": 1693.1495570940267,
+     "lookups_estimate": 211.64369463675334,
+     "taps_verified": 1984,
+     "achieved_dB": 196.91411238957363,
+     "lookups": 248,
+     "ns_per_lookup": 0.73637,
+     "predicted_ns_per_output": 182.61975999999999,
+     "ratio_to_VHQ": 0.4952224341318315,
+     "ratio_to_FFM": 2.3728500484653505
+    },
+    "ALI@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 350351.7408274702,
+     "taps_estimate": 1545.3100701329397,
+     "lookups_estimate": 193.16375876661746,
+     "taps_verified": 1808,
+     "achieved_dB": 180.35417806217328,
+     "lookups": 226,
+     "ns_per_lookup": 0.51619,
+     "predicted_ns_per_output": 116.65894000000002,
+     "ratio_to_VHQ": 0.31635198858020236,
+     "ratio_to_FFM": 1.5157952865172777
+    }
+   }
+  },
+  "DSD2048": {
+   "fs": 90316800,
+   "fo": 705600,
+   "ratio": 128,
+   "f3_vhq_Hz": 335267.22817857994,
+   "vhq_STOP_dB": -193.19803761952932,
+   "vhq_ALI_dB": -199.47215466787154,
+   "cost_ns": {
+    "ENG": 150.459,
+    "FFM": 151.9278,
+    "VHQ": 734.3298
+   },
+   "rows": {
+    "STOP@VHQ": {
+     "A_dB": 190.19803761952932,
+     "transition_Hz": 17532.771821420058,
+     "taps_estimate": 65378.20982789993,
+     "lookups_estimate": 8172.276228487492,
+     "taps_verified": 74304,
+     "achieved_dB": 190.2184106561776,
+     "lookups": 9288,
+     "ns_per_lookup": 1.54342,
+     "predicted_ns_per_output": 14335.28496,
+     "ratio_to_VHQ": 19.521589563708297,
+     "ratio_to_FFM": 94.35590431770882
+    },
+    "STOP@150": {
+     "A_dB": 150.0,
+     "transition_Hz": 17532.771821420058,
+     "taps_estimate": 50958.10646520579,
+     "lookups_estimate": 6369.763308150724,
+     "taps_verified": 55376,
+     "achieved_dB": 150.02517019778148,
+     "lookups": 6922,
+     "ns_per_lookup": 0.97554,
+     "predicted_ns_per_output": 6752.6878799999995,
+     "ratio_to_VHQ": 9.195715440119685,
+     "ratio_to_FFM": 44.44669033580424
+    },
+    "STOP@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 17532.771821420058,
+     "taps_estimate": 61719.902973169,
+     "lookups_estimate": 7714.987871646125,
+     "taps_verified": 69560,
+     "achieved_dB": 180.0205402267079,
+     "lookups": 8695,
+     "ns_per_lookup": 1.47204,
+     "predicted_ns_per_output": 12799.3878,
+     "ratio_to_VHQ": 17.430026399582314,
+     "ratio_to_FFM": 84.24651577920565
+    },
+    "ALI@VHQ": {
+     "A_dB": 196.47215466787154,
+     "transition_Hz": 350332.77182142006,
+     "taps_estimate": 3385.509452940383,
+     "lookups_estimate": 423.1886816175479,
+     "taps_verified": 3960,
+     "achieved_dB": 196.62102958140457,
+     "lookups": 495,
+     "ns_per_lookup": 0.5959,
+     "predicted_ns_per_output": 294.9705,
+     "ratio_to_VHQ": 0.40168668083468767,
+     "ratio_to_FFM": 1.9415176156042544
+    },
+    "ALI@180": {
+     "A_dB": 180.0,
+     "transition_Hz": 350332.77182142006,
+     "taps_estimate": 3089.7873757026973,
+     "lookups_estimate": 386.22342196283716,
+     "taps_verified": 3432,
+     "achieved_dB": 180.01263504983254,
+     "lookups": 429,
+     "ns_per_lookup": 0.57486,
+     "predicted_ns_per_output": 246.61494000000002,
+     "ratio_to_VHQ": 0.33583675890587583,
+     "ratio_to_FFM": 1.623237748456833
+    }
+   }
+  }
+ }
+}

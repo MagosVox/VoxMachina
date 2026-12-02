@@ -1,0 +1,84 @@
+Glass Vigil ambient — asset provenance
+======================================
+
+Source platform : Pexels (https://www.pexels.com/)
+Creator         : Phil Desforges
+Creator profile : https://www.pexels.com/@storybyphil/
+Asset URL       : https://www.pexels.com/video/raindrops-flowing-on-glass-15161525/
+
+Download date   : 2026-05-20
+Shipped path    : app/src/main/assets/ambient/glass_vigil/glass_vigil_compound.mp4
+Shipped SHA-256 : 4951eab7e2d8076c3fb0559c57dfacc08996c51788438b46b58a496a80a10ac7
+Shipped size    : 19,605,256 bytes (19.61 MB)
+
+Format          : H.264, 3840x2160 (4K), 23.98 fps, ~15.93 s. Re-encoded from
+                  the Pexels master at ~10 Mbps video target (Resolve Deliver
+                  preset "H.264 Master, 10000 kbps") to keep APK size minimal
+                  while preserving visual quality at music-listening distance.
+                  No audio track — the elementary audio stream is omitted from
+                  the container entirely (Resolve Deliver "Audio: disabled").
+                  The shipped asset carries only an H.264 video stream plus a
+                  tiny inert MP4 data atom; audible playback cannot exist
+                  regardless of any AudioFlinger discipline applied. I1
+                  (setVolume(0f, 0f) + no audio focus) and the Ward II route-pin
+                  (charter.PE2) remain in code as defense-in-depth — they are
+                  ceremonial on THIS source but load-bearing on Vox's
+                  transitive NuPlayer AudioTrack allocation (which fires on
+                  MediaPlayer prepareAsync regardless of source content; see
+                  Rite of the Muted Substrate).
+
+Modifications   : Three passes in DaVinci Resolve, authored by the Regent
+                  prior to ingestion:
+                  (1) Seamlessly looped (no perceptible loop seam at ~15.93s
+                      cycle; verified at Gate-1 TC44Grip eyeball pass).
+                  (2) Re-encoded from the 25 Mbps Pexels master to a
+                      10 Mbps Deliver target. The 4K spatial resolution is
+                      preserved exactly; temporal cadence (23.98 fps) matches
+                      the Pexels original.
+                  (3) 2026-06-11 re-render with audio elementary stream fully
+                      disabled in the Resolve Deliver settings, superseding
+                      the earlier render whose container carried a residual
+                      ~255 kbps AAC track. Visual encode parameters
+                      (codec/dimensions/bitrate/framerate/duration) are
+                      unchanged; only the audio stream is removed. File
+                      shrinks ~513 KB.
+
+License         : Pexels Free License (https://www.pexels.com/license/).
+                  Free to use; modification permitted (we modified three
+                  times — looped + re-encoded + audio-stripped); attribution
+                  not legally required but doctrinally pinned in LicensesScreen.kt
+                  (PEXELS_FREE_LICENSE_NOTICE constant + "Phil Desforges"
+                  named in the LicenseEntry's extraNote + sourceUrl
+                  resolves to the Pexels asset page).
+
+                  Pexels prohibitions and our compliance:
+                  - "Don't sell unaltered copies as poster/print/physical
+                    product" — N/A; we ship as a bundled motion ambient
+                    inside an Android music player, modified twice (loop
+                    + audio strip).
+                  - "Don't imply endorsement" — N/A; Phil Desforges and
+                    Pexels are credited as the asset's authors, not as
+                    endorsers of Vox Machina Secundus.
+                  - "Don't redistribute or sell on other stock/wallpaper
+                    platforms" — N/A; the clip is embedded as an in-app
+                    ambient, not republished as a stock asset.
+                  - "Don't use as trade-mark/design-mark/business name" —
+                    N/A; the ambient is one of N user-selectable visual
+                    registers, not a brand element.
+
+Verification    : SHA-256 of the working asset (ambients/Timeline 2.mp4 — the
+                  Resolve 10 Mbps Deliver re-export with audio disabled,
+                  gitignored) matches the shipped file above —
+                  byte-identical copy. The earlier ambients/Timeline 1.mp4
+                  working asset (with residual ~255 kbps audio) is superseded.
+
+History         : Glass Vigil G1 (commit 8ab5e161c) initially shipped a
+                  1080p H.264 clip from Ejra VFX's YouTube channel
+                  (https://www.youtube.com/watch?v=WsrPY5tmDXs). On
+                  2026-05-20 the Regent surfaced the actual Pexels master
+                  by Phil Desforges (same content, 4K resolution, lawful
+                  under Pexels Free License rather than Ejra-stated terms).
+                  rev5 of the campaign supersedes the earlier attribution
+                  chain; this PROVENANCE.txt is the authoritative record.
+                  The earlier `ejra_vfx_youtube_page.png` evidence is
+                  removed in favor of `pexels_phil_desforges_page.png`.

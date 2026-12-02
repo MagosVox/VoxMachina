@@ -1,0 +1,1189 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.voxmachinaaudio.player.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.voxmachinaaudio.player.R
+import com.voxmachinaaudio.player.network.library.BrowsePageResult
+import com.voxmachinaaudio.player.network.library.BrowseSort
+import com.voxmachinaaudio.player.network.library.LibrarySource
+import com.voxmachinaaudio.player.network.library.NetworkContainer
+import com.voxmachinaaudio.player.network.library.NetworkTrack
+import com.voxmachinaaudio.player.ui.theme.DimWhite
+import com.voxmachinaaudio.player.ui.theme.MatteBlack
+import com.voxmachinaaudio.player.ui.theme.SoftWhite
+import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.voxmachinaaudio.player.ui.components.CogitatingSigil
+import com.voxmachinaaudio.player.ui.components.FolderBreadcrumb
+import com.voxmachinaaudio.player.ui.components.SearchBar
+import com.voxmachinaaudio.player.ui.components.TrackRow
+import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
+import com.voxmachinaaudio.player.ui.components.auramiteBorderSmall
+import com.voxmachinaaudio.player.ui.components.toTrackRowModel
+import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
+import com.voxmachinaaudio.player.ui.util.rememberDebouncedMarqueeActive
+import com.voxmachinaaudio.player.ui.viewmodel.BrowseState
+import com.voxmachinaaudio.player.ui.viewmodel.ContentDirectoryBrowseViewModel
+import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
+
+/**
+ * UPnP ContentDirectory browse screen.
+ *
+ * Renders containers and tracks from a [LibrarySource] for the given
+ * [rootContainerId]. Internal container navigation maintains a stack so the user
+ * can drill down (container → children) and back-navigate via [BackHandler] or
+ * the on-screen back button.
+ *
+ * **BrowsePageResult handling:**
+ * - [BrowsePageResult.Page] — accumulate tracks/containers, update UI progressively.
+ * - [BrowsePageResult.Completed] — stop loading indicator.
+ * - [BrowsePageResult.PartialWithError] — show accumulated results + warning banner.
+ * - [BrowsePageResult.Error(isAuthRequired=true)] — show auth-required message.
+ * - [BrowsePageResult.Error(isAuthRequired=false)] — show error state.
+ *
+ * All five variants are handled exhaustively (charter.§I.1).
+ *
+ * Empty state is explicit when [BrowsePageResult.Completed] with 0 items (charter.§I.1).
+ *
+ * @param source [LibrarySource] for the target server.
+ * @param rootContainerId The initial ContentDirectory container ID to browse.
+ * @param onBack Called when the user navigates back past the root container.
+ * @param onNetworkTrackTap Called when the user taps a track row. Receives the tapped
+ *   [NetworkTrack] and the full list of tracks in the current container so that the
+ *   ViewModel can enqueue the entire container with the tapped track as start position.
+ * @param initialContainerStack The container breadcrumb stack to restore on entry.
+ *   Pass [emptyList] for a fresh navigation session; pass the ViewModel's persisted stack
+ *   to restore after a tab switch. Each entry is a [NetworkContainerCrumb].
+ * @param onPushContainer Called when the user drills into a container. Receives the
+ *   containerId and displayName so the ViewModel can persist the breadcrumb.
+ * @param onPopContainer Called when the user presses back within the container stack.
+ * @param onClearNavigation Called when the user back-navigates past the root container
+ *   (triggering the [onBack] exit path).
+ * @param currentPlayingUri The live now-playing URI
+ *   — threaded from the shared `playbackVm.currentPlayingUri` at the route wrapper, the
+ *   SAME live value [com.voxmachinaaudio.player.ui.screens.LibraryScreen] compares
+ *   `song.uri` against for the local now-playing indicator. A track row's playing state
+ *   is `track.uri == currentPlayingUri`, mirroring the local canon's `song.uri ==
+ *   currentPlayingUri`. `null` (the default) renders no row as playing — used by
+ *   previews and any caller that hasn't wired live playback state.
+ * @param initialSortMode The user's standing network-browse sort preference.
+ *   VM-hoisted the same way
+ *   [initialContainerStack] is, so it survives this composable's disposal on a track
+ *   tap (`onNetworkTrackTap` -> `onShowNowPlaying`). Sourced from
+ *   `playbackVm.currentNetworkBrowseSortMode` at the route wrapper.
+ * @param onSortModeChange Called when the user picks a sort option from the dropdown,
+ *   so the ViewModel can persist the standing preference — mirrors [onPushContainer]'s
+ *   VM-persistence idiom.
+ */
+@Composable
+fun ContentDirectoryBrowseScreen(
+    source: LibrarySource,
+    rootContainerId: String,
+    onBack: () -> Unit,
+    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>) -> Unit,
+    initialContainerStack: List<NetworkContainerCrumb> = emptyList(),
+    onPushContainer: (containerId: String, displayName: String) -> Unit = { _, _ -> },
+    onPopContainer: () -> Unit = {},
+    onClearNavigation: () -> Unit = {},
+    currentPlayingUri: String? = null,
+    initialSortMode: BrowseSort = BrowseSort.ServerDefault,
+    onSortModeChange: (BrowseSort) -> Unit = {},
+) {
+    val voxDims = LocalVoxDimensions.current
+    // Container navigation stack: list of (containerId, containerTitle) pairs.
+    // Index 0 = root. Current container = last entry.
+    //
+    // Invariant: containerStack == [root] + persistedChildren, ALWAYS — the root
+    // is a local-only synthetic entry (rootContainerId/rootLabel) that is never
+    // itself pushed to the VM's currentNetworkContainerStack (see
+    // PlaybackViewModel.pushNetworkContainer, only ever called on drill-into-child
+    // at this screen's ContainerRow onClick, never at the root). [buildBreadcrumbSeed]
+    // below prepends the root uniformly on BOTH the fresh-entry path (empty
+    // initialContainerStack) and the tab-switch-restore path (VM-hoisted children),
+    // so a tab-switch-restore never renders the first drilled child AS the
+    // root, which would make the true root unreachable.
+    val rootLabel = stringResource(R.string.network_browse_root_label)
+    val containerStack = remember {
+        mutableStateListOf(
+            *buildBreadcrumbSeed(initialContainerStack, rootContainerId, rootLabel).toTypedArray(),
+        )
+    }
+    val currentContainerId = containerStack.last().first
+    val currentTitle = containerStack.last().second
+
+    // The retained sort choice PERSISTS
+    // across container navigation (no `currentContainerId` remember key),
+    // mirroring local's canonical `folderSortMode` (MainActivity.kt, the
+    // FOLDER_SORT_MODE-holding VM state) which stands for the whole folder
+    // tree rather than resetting per-folder. Network capabilities differ per
+    // container, though, so the retained CHOICE and the value actually SENT
+    // to the wire are deliberately two different reads — see [effectiveSort]
+    // below. The dropdown itself still shows/selects the retained [sortMode],
+    // so the chip reflects the user's standing preference even on a
+    // container that cannot currently honor it.
+    //
+    // The retained [sortMode] feeds
+    // a SECOND, independent read: [effectiveClientSort] below, the
+    // in-memory CLIENT tier. [effectiveSort]/[sortCapabilities] (the WIRE
+    // read, re-queries the server on change) and
+    // [effectiveClientSort]/[clientSortKeys] (the IN-MEMORY read, reorders
+    // the already-accumulated [browseState] with no re-query) are two
+    // DIFFERENT projections of the same retained choice, gated by two
+    // DIFFERENT capability sets that a container never satisfies both of
+    // at once (see [LibrarySource.clientSortCapabilities]'s own KDoc on the
+    // never-both partition). A container that satisfies NEITHER (e.g. an
+    // album-track listing) shows no sort control at all, and
+    // the chip below still displays the retained [sortMode] label even
+    // then; that is by design, not a bug.
+    //
+    // Sourced from [initialSortMode] — the VM-hoisted
+    // standing preference (`playbackVm.currentNetworkBrowseSortMode`, mirroring
+    // [initialContainerStack]'s own VM-hoist) — rather than a keyless composition
+    // `remember`, so the choice survives this composable's disposal on a track
+    // tap (`onNetworkTrackTap` -> `onShowNowPlaying`). Every set below routes
+    // through [onSortModeChange] so the VM stays the source of truth; this local
+    // var tracks it for the same-composition-instance responsiveness the
+    // dropdown needs (no flow round-trip on every tap).
+    var sortMode by remember { mutableStateOf(initialSortMode) }
+    var showSortDropdown by remember { mutableStateOf(false) }
+
+    // The half-typed query is
+    // transient composition-local state, deliberately NOT VM-hoisted: unlike
+    // [sortMode]/[containerStack], the SUBMITTED search lives durably as the
+    // `"search:"`-shaped crumb pushed onto the VM-hoisted container stack
+    // itself (see the search-submit handler below) — a half-typed, un-submitted
+    // query has no durable meaning and is honestly discarded whenever
+    // [currentContainerId] changes for ANY reason (the reset LaunchedEffect
+    // below keys on `currentContainerId`, not on "track tap" or "tab switch"
+    // specifically — ordinary folder drill-down/back-navigation resets it
+    // too).
+    //
+    // Note: a
+    // SUBMITTED search's field-text echo is ALSO not restored on a
+    // tab-switch-restore that lands back on a search container — the
+    // container + results restore via [buildBreadcrumbSeed] (the crumb and
+    // the VM-hoisted browse state survive), but this transient `searchQuery`
+    // starts back at `""`, so the field itself renders empty even though the
+    // breadcrumb and results still show the search. This is an intentional
+    // consequence of keeping the field transient.
+    var searchQuery by remember { mutableStateOf("") }
+
+    // Computed once per
+    // (source, containerId) recomposition key rather than on every
+    // recomposition; [effectiveSort] below reads this remembered value.
+    val sortCapabilities = remember(source, currentContainerId) { source.sortCapabilities(currentContainerId) }
+
+    // The CLIENT tier's own structural
+    // candidate set, mirroring [sortCapabilities]'s own (source,
+    // currentContainerId)-keyed remember above (this is the SAME
+    // synchronous-pure, per-lane answer, just the OTHER of the two
+    // mutually-exclusive tiers — see [LibrarySource.clientSortCapabilities]'s
+    // own KDoc). Pruned against the ACTUAL loaded [browseState] below via
+    // [clientSortKeys] — this remembered value is only the STRUCTURAL
+    // candidate, not yet gated on completeness or real data presence.
+    val clientSortCandidates = remember(source, currentContainerId) { source.clientSortCapabilities(currentContainerId) }
+
+    // The value actually
+    // sent to the wire. If the retained [sortMode] is NOT in this container's
+    // own [sortCapabilities], the container cannot honor it (e.g. the user
+    // sorted a Subsonic root album sweep, then drilled into a container with
+    // no sort vocabulary at all) — [effectiveSort] falls back to
+    // [BrowseSort.ServerDefault] for THAT container only, preserving the
+    // dormancy contract (album-track containers still get ServerDefault)
+    // without discarding the user's retained choice for when they return to
+    // a container that CAN honor it.
+    val effectiveSort = if (sortMode in sortCapabilities) sortMode else BrowseSort.ServerDefault
+
+    // Screen-scoped ViewModel (viewModel() call here = short-lived).
+    val browseViewModel: ContentDirectoryBrowseViewModel = viewModel()
+    // Restart browse collection whenever the source, container, or effective
+    // sort changes: a sort change RE-QUERIES the
+    // server (this is the entire re-query mechanism for the SERVER tier;
+    // this ViewModel itself performs no client-side sort anywhere — see
+    // [ContentDirectoryBrowseViewModel.startBrowse]'s own KDoc). Keyed on
+    // [effectiveSort], NOT the raw retained [sortMode], so a container
+    // change that does not alter the wire-bound value (the choice is honored
+    // identically, or is dormant-ServerDefault both before and after) does
+    // not trigger a redundant re-query.
+    //
+    // A SECOND tier sits alongside
+    // this one — the CLIENT tier, [clientSortKeys]/[effectiveClientSort]
+    // below — which reorders the already-accumulated [browseState] IN
+    // MEMORY and never touches this LaunchedEffect or its re-query. The two
+    // tiers are independent: this effect's key list does not
+    // include the client tier's keys.
+    LaunchedEffect(source, currentContainerId, effectiveSort) {
+        browseViewModel.startBrowse(source, currentContainerId, effectiveSort)
+    }
+    // The ONLY browse collection is the one
+    // startBrowse() runs above — this screen does not collect source.browseTracks
+    // itself. browseState is a pure render of the ViewModel-owned accumulation,
+    // and its error/isAuthError/authRealm/hasPartialResults/partialError fields are
+    // the single surface for both total- and partial-failure rendering below.
+    val browseState by browseViewModel.browseState.collectAsStateWithLifecycle()
+
+    // The CLIENT tier's own honesty gate.
+    // Fidelity-truth floor: a client re-sort NEVER runs over
+    // a partial accumulation — `isComplete && !hasPartialResults` is the
+    // SAME completeness predicate the rest of this screen already treats as
+    // "the accumulation is done" (see the partial-results warning banner
+    // below), asked here BEFORE [clientSortCandidates] is pruned against
+    // the loaded [browseState.tracks]/[browseState.containers] via
+    // [availableClientSortKeys]. An incomplete container always yields
+    // [emptySet] here — no client sort control renders, and
+    // [effectiveClientSort] falls through to `null` (as-loaded order) below.
+    //
+    // The gate itself lives in [gatedClientSortKeys] (`NetworkBrowseSort.kt`,
+    // pure and JVM-tested), not this inline expression; this `remember`
+    // block only wraps that call so it recomputes solely when one of its own
+    // keys actually changes, not on every unrelated recomposition.
+    val clientSortKeys = remember(clientSortCandidates, browseState.isComplete, browseState.hasPartialResults, browseState.tracks, browseState.containers) {
+        gatedClientSortKeys(browseState.isComplete, browseState.hasPartialResults, clientSortCandidates, browseState.tracks, browseState.containers)
+    }
+
+    // The value actually APPLIED
+    // in-memory, mirroring [effectiveSort]'s own capability-gate shape for
+    // the client tier: `null` means "no client key currently applies" (the
+    // as-loaded/server order renders unchanged).
+    val effectiveClientSort = sortMode.takeIf { it in clientSortKeys }
+
+    // The DISPLAYED container/track
+    // lists every render site below reads, instead of `browseState.containers`/
+    // `browseState.tracks` directly. A `null` [effectiveClientSort] is the
+    // identity path (no reorder); a non-null one reorders the accumulated
+    // set via [sortNetworkContainers]/[sortNetworkTracks] (pure, JVM-tested
+    // — [NetworkBrowseSortTest]). Remembered on the source list + the
+    // applied key so a reorder only recomputes when either actually
+    // changes, not on every unrelated recomposition.
+    //
+    // Containers route through
+    // [pinFirst] rather than calling [sortNetworkContainers] directly: the
+    // synthetic `"Server Playlists"` folder ([LibrarySource.isPlaylistsContainer],
+    // gated on [LibrarySource.supportsPlaylists] so a lane that never emits
+    // the folder never pins anything) must stay FIRST on every sort key
+    //, even for a lane like Plex whose root `clientSortCapabilities`
+    // is the full set and would otherwise reorder the folder in among
+    // ordinary rows. `effectiveClientSort ?: BrowseSort.ServerDefault` feeds
+    // [pinFirst] the same identity-mode no-op [sortNetworkContainers] already
+    // honors.
+    val displayContainers = remember(browseState.containers, effectiveClientSort, source) {
+        pinFirst(
+            browseState.containers,
+            { source.supportsPlaylists() && source.isPlaylistsContainer(it.id) },
+            effectiveClientSort ?: BrowseSort.ServerDefault,
+        )
+    }
+    val displayTracks = remember(browseState.tracks, effectiveClientSort) {
+        if (effectiveClientSort != null) sortNetworkTracks(browseState.tracks, effectiveClientSort) else browseState.tracks
+    }
+
+    // Stale-query reset. Once
+    // navigation leaves a search-result container (back-pop already handled
+    // by the existing BackHandler/header onBack below -- no new exit
+    // mechanism), the half-typed field resets rather than carrying a stale
+    // query into whatever non-search container the user lands on next.
+    // [LibrarySource.isSearchContainer] is consulted rather than the screen
+    // hardcoding any lane's own prefix literal.
+    LaunchedEffect(currentContainerId) {
+        if (!source.isSearchContainer(currentContainerId)) {
+            searchQuery = ""
+        }
+    }
+
+    val listState = rememberLazyListState()
+
+    // Suspend per-row title marquees while the results list is in motion; restore them a
+    // short settle window AFTER it stops. Mirrors LibraryScreen's Tracks tab (the local
+    // canon reference) — same rememberDebouncedMarqueeActive idiom, same fling-jank
+    // rationale (see SongItem's marqueeActive KDoc). The network browse
+    // list must not marquee unconditionally while flinging just because it lacks a
+    // LazyListState of its own.
+    val marqueeActive = rememberDebouncedMarqueeActive(listState)
+
+    // Back: pop container stack if depth > 1; otherwise call onBack to exit screen.
+    // `removeAt(lastIndex)`, NOT `removeLast()`:
+    // `containerStack` is a SnapshotStateList (a `java.util.List`), and
+    // `List.removeLast()` is a `SequencedCollection` default method added in
+    // API 35 (Android 15). Compiled against compileSdk 36 the call binds to
+    // that platform member, which does not exist on any minSdk 29–34 device →
+    // `NoSuchMethodError` on every folder-level back press below API 35. This
+    // is the SAME safe idiom the breadcrumb-tap handlers below already use.
+    BackHandler(enabled = true) {
+        if (containerStack.size > 1) {
+            containerStack.removeAt(containerStack.lastIndex)
+            onPopContainer()
+        } else {
+            onClearNavigation()
+            onBack()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MatteBlack),
+    ) {
+        // Canonical header (registry.H1 + H5) — VoxScreenHeader provides lux underline,
+        // back affordance, and title typography.
+        VoxScreenHeader(
+            title = currentTitle,
+            onBack = {
+                // `removeAt(lastIndex)`, NOT
+                // `removeLast()` (API-35 SequencedCollection member; crashes
+                // below API 35). See the BackHandler above for the full rationale.
+                if (containerStack.size > 1) {
+                    containerStack.removeAt(containerStack.lastIndex)
+                    onPopContainer()
+                } else {
+                    onClearNavigation()
+                    onBack()
+                }
+            },
+        )
+
+        // Search field: hidden per lane
+        // rendered ONLY when [LibrarySource.supportsSearch]
+        // is true for this [source] -- DLNA offers no client-facing `Search()`
+        // action to negotiate, so it never renders this field at all, rather
+        // than a greyed/disabled affordance for an action that does not exist.
+        // Explicit-submit via `ImeAction.Search` -- NO
+        // debounce, NO per-keystroke re-query; the wire round-trip fires only
+        // on submit, via the handler below.
+        if (source.supportsSearch()) {
+            SearchBar(
+                query = searchQuery,
+                onQueryChanged = { searchQuery = it },
+                placeholder = stringResource(R.string.network_browse_search_placeholder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
+                imeAction = ImeAction.Search,
+                onSubmit = {
+                    val trimmed = searchQuery.trim()
+                    if (trimmed.isNotEmpty()) {
+                        val crumb = searchCrumb(source.searchContainerId(trimmed), trimmed)
+                        // Truncate to the lone root crumb first (same idiom
+                        // FolderBreadcrumb's own onRootTap already uses below),
+                        // then push the search container as the new leaf (same
+                        // idiom ContainerRow's own onClick already uses) -- no
+                        // new stack-mutation primitive, and containerStack stays
+                        // in lockstep with the VM-hoisted currentNetworkContainerStack
+                        // through both the pop and the push, exactly as every
+                        // other navigation path on this screen already keeps it.
+                        repeat(breadcrumbPopCount(containerStack.size, targetSize = 1)) {
+                            containerStack.removeAt(containerStack.lastIndex)
+                            onPopContainer()
+                        }
+                        containerStack.add(crumb)
+                        onPushContainer(crumb.first, crumb.second)
+                    }
+                },
+            )
+        }
+
+        // Surfaces the full
+        // [containerStack] as a [FolderBreadcrumb] trail, reusing the LOCAL
+        // canon component (not a forked network
+        // breadcrumb) rather than the single current-container title alone.
+        // Placement mirrors LibraryScreen's own FolderBrowserContent, which
+        // renders below its own screen header (`VoxScreenHeader(title =
+        // "LIBRARY")`, a STATIC title) rather than replacing it. This screen's
+        // own [VoxScreenHeader] title is NOT static, though — it reads the
+        // dynamic `currentTitle` (the current folder's own display name), so
+        // the current-folder name renders TWICE once drilled in: once as the
+        // header title, once again as the breadcrumb's leaf crumb. This adjacency is a known
+        // divergence from local's static-header shape (a design fork on whether the header
+        // should go static or the breadcrumb should suppress a leaf that duplicates the
+        // header title).
+        //
+        // The trail is added as its own row directly beneath the header,
+        // always rendered (matching local's always-visible "Storage"-at-root
+        // behavior; an empty [pathSegments] at the server root still shows
+        // the lone, non-tappable root crumb). The
+        // sort chip (below) sits on this SAME row, trailing the
+        // breadcrumb rather than occupying a row of its own — the breadcrumb
+        // takes `Modifier.weight(1f)` so its own internal tail-elision
+        // (`FolderBreadcrumb`'s `BoxWithConstraints`) measures against the
+        // width actually left over once the chip claims its space.
+        //
+        // rootLabel is [R.string.network_browse_root_label] ("Browse") — a
+        // generic, server-agnostic root label, mirroring local's own generic
+        // "Storage" root label. It is NOT a per-server name (no server/share
+        // title is threaded here); the network parallel to local's "Storage"
+        // is a fixed literal, not a live value read off the connected server.
+        //
+        // onRootTap/onSegmentTap truncate [containerStack] via repeated
+        // [onPopContainer] calls — the SAME idiom the single-pop back button
+        // above already uses — so the VM-hoisted `currentNetworkContainerStack`
+        // (persisted for tab-switch restore) stays in sync with every crumb
+        // tap, not just the back button. onSegmentTap(index) must leave the
+        // tapped ancestor as the new leaf: pathSegments[index] corresponds to
+        // containerStack[index + 1] (pathSegments excludes the root at index
+        // 0), so truncating to size == index + 2 keeps containerStack[0..index+1]
+        // — root through the tapped ancestor inclusive — with the ancestor as
+        // the new last() (the leaf the rest of this screen reads via
+        // `currentContainerId`/`currentTitle`).
+        // Geometric Canon registry.L1/L2 (overflow strategy declared, chip+
+        // metadata row zone): [FolderBreadcrumb] takes
+        // `Modifier.weight(1f)`, ceding all measured width EXCEPT what the
+        // sort chip's own intrinsic width claims to its own internal
+        // tail-elision (`BoxWithConstraints`); the chip itself is never
+        // squeezed — it always renders at its natural size, and the
+        // breadcrumb is what narrows/elides as the chip's width varies.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FolderBreadcrumb(
+                modifier = Modifier.weight(1f),
+                rootLabel = containerStack.firstOrNull()?.second
+                    ?: stringResource(R.string.network_browse_title_fallback),
+                pathSegments = containerStack.drop(1).map { it.second },
+                onRootTap = {
+                    repeat(breadcrumbPopCount(containerStack.size, targetSize = 1)) {
+                        containerStack.removeAt(containerStack.lastIndex)
+                        onPopContainer()
+                    }
+                },
+                onSegmentTap = { index ->
+                    repeat(breadcrumbPopCount(containerStack.size, targetSize = index + 2)) {
+                        containerStack.removeAt(containerStack.lastIndex)
+                        onPopContainer()
+                    }
+                },
+            )
+
+            // The sort control's
+            // option list comes SOLELY from [sortCapabilities] (remembered above),
+            // the wire-truth-owning lane answers, never a static list or a
+            // smuggled boolean flag. An empty set renders NO control at all —
+            // the honest answer for album-track containers (authored
+            // order), DLNA everywhere, and each lane's own non-sortable sweeps.
+            //
+            // The visibility guard also
+            // admits the CLIENT tier via [shouldShowSortChip] (`NetworkBrowseSort.kt`,
+            // extracted for the same testability reason
+            // as [gatedClientSortKeys] above): [clientSortKeys] is non-empty
+            // exactly when [sortCapabilities] is empty for the SAME container
+            // (the two tiers partition, never overlap — see
+            // [LibrarySource.clientSortCapabilities]'s own KDoc), so the union
+            // it computes is never simultaneously true on both arms; it is
+            // "this container has a server-honorable sort" OR "this
+            // container has a client-honorable sort," either of which is
+            // sufficient to show the control.
+            if (shouldShowSortChip(sortCapabilities, clientSortKeys)) {
+                Box(modifier = Modifier.padding(end = voxDims.horizontalPadding)) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { showSortDropdown = true },
+                        label = {
+                            Text(
+                                text = browseSortLabel(sortMode),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.ArrowDropDown,
+                                contentDescription = stringResource(R.string.network_browse_sort_content_description),
+                                modifier = Modifier.size(voxDims.glyphSm),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MatteBlack,
+                            labelColor = WarmWhiteAccent,
+                            iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = false,
+                            borderColor = DimWhite.copy(alpha = 0.4f),
+                        ),
+                    )
+                    DropdownMenu(
+                        expanded = showSortDropdown,
+                        onDismissRequest = { showSortDropdown = false },
+                        containerColor = MatteBlack,
+                        modifier = Modifier.auramiteBorderSmall(),
+                    ) {
+                        // ServerDefault first, then the lane's own declared
+                        // subset in BrowseSort's own enum order — iterating
+                        // ONLY sortCapabilities' returned set (the honesty
+                        // gate: never the full BrowseSort vocabulary).
+                        //
+                        // The option list
+                        // unions in [clientSortKeys] as well. A container
+                        // is only ever server-tier OR client-tier (never
+                        // both, per [LibrarySource.clientSortCapabilities]'s
+                        // own partition contract), so this union is simply
+                        // whichever of the two sets is non-empty for the
+                        // current container — still never the full BrowseSort
+                        // vocabulary on either arm.
+                        (listOf(BrowseSort.ServerDefault) + (sortCapabilities + clientSortKeys).toList().sortedBy { it.ordinal }).forEach { mode ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = browseSortLabel(mode),
+                                        color = if (mode == sortMode) WarmWhiteAccent else SoftWhite,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (mode == sortMode) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    sortMode = mode
+                                    onSortModeChange(mode)
+                                    showSortDropdown = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Partial-results warning banner. Copy rendered directly
+        // (no "Incomplete results:" prefix) per charter honest-copy requirement.
+        val partialErrorCause = browseState.partialError
+        if (browseState.hasPartialResults && partialErrorCause != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f))
+                    .padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(voxDims.glyphSm),
+                )
+                Spacer(Modifier.width(voxDims.spacerSm))
+                Text(
+                    text = partialErrorCause,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+
+        when {
+            // Loading with no items yet — Cogitating Sigil, the house content-being-
+            // fetched idiom (same full-screen usage as
+            // LibraryScreen's scan state). Row-family parity: a network browse
+            // must read as the SAME family as a local library load — no Material
+            // spinner on one arm and a sigil on the other.
+            browseState.isLoading && browseState.tracks.isEmpty() && browseState.containers.isEmpty() -> {
+                CogitatingSigil(modifier = Modifier.fillMaxSize())
+            }
+
+            // Auth error
+            browseState.isAuthError -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(voxDims.glyphXl),
+                        )
+                        Spacer(Modifier.height(voxDims.spacerSm))
+                        Text(
+                            text = stringResource(R.string.network_browse_auth_required),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SoftWhite,
+                        )
+                        browseState.authRealm?.let { realm ->
+                            Spacer(Modifier.height(voxDims.spacerXs))
+                            Text(
+                                text = stringResource(R.string.network_browse_auth_realm, realm),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DimWhite,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Non-auth error (total failure): render cause directly (no prefix wrapper).
+            browseState.error != null && !browseState.isAuthError -> {
+                val errorCause = browseState.error ?: ""
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(voxDims.glyphXl),
+                        )
+                        Spacer(Modifier.height(voxDims.spacerSm))
+                        Text(
+                            text = errorCause,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SoftWhite,
+                        )
+                    }
+                }
+            }
+
+            // Completed with 0 items — explicit empty state (charter.§I.1).
+            // A zero-hit SEARCH result gets
+            // its own truthful copy, distinct from the ordinary folder-empty
+            // string: "no matches for this query" is a different claim from
+            // "this location holds nothing," and conflating them risks a
+            // listener concluding the server/library is broken rather than
+            // refining their search. A zero-playlist server gets
+            // its own truthful copy too,
+            // distinct from BOTH siblings: "this server holds no playlists"
+            // is neither "no matches for this query" nor "this location
+            // holds nothing" (the latter reads as a library/scan fault on a
+            // folder that is empty by construction, not by accident).
+            browseState.isComplete && browseState.tracks.isEmpty() && browseState.containers.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = stringResource(
+                            when {
+                                source.isSearchContainer(currentContainerId) -> R.string.network_browse_search_empty
+                                source.isPlaylistsContainer(currentContainerId) -> R.string.network_browse_playlists_empty
+                                else -> R.string.network_browse_empty
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DimWhite,
+                    )
+                }
+            }
+
+            // Results (may still be loading more pages)
+            else -> {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    // Container rows
+                    if (browseState.containers.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.network_browse_containers_header),
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
+                                color = DimWhite,
+                                modifier = Modifier.padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
+                            )
+                        }
+                        // No per-row divider (row-family parity): the local
+                        // Tracks tab draws none, so network rows draw none.
+                        //
+                        // Renders
+                        // [displayContainers] (the client-tier-reordered
+                        // list), not `browseState.containers` directly; both
+                        // are the same set of items, only [displayContainers]
+                        // may hold them in a different order.
+                        items(displayContainers, key = { it.id }) { container ->
+                            ContainerRow(
+                                container = container,
+                                onClick = {
+                                    containerStack.add(Pair(container.id, container.title))
+                                    onPushContainer(container.id, container.title)
+                                },
+                            )
+                        }
+                    }
+
+                    // Track rows
+                    if (browseState.tracks.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.network_browse_tracks_header),
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
+                                color = DimWhite,
+                                modifier = Modifier.padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
+                            )
+                        }
+                        // No per-row divider (row-family parity; see container
+                        // rows above; the local Tracks tab is the reference).
+                        //
+                        // Renders
+                        // [displayTracks] (the client-tier-reordered list),
+                        // not `browseState.tracks` directly.
+                        items(displayTracks, key = { "${it.serverId}:${it.id}" }) { track ->
+                            // Shared TrackRow over the
+                            // LOCAL canon. The
+                            // explicit 48dp heightIn floor (Geometric Canon II.5, defense in
+                            // depth) is a network-only additive modifier — the local SongItem
+                            // call sites pass no such modifier, so this does not alter local
+                            // row height (TrackRow's canon body is unchanged either way; the
+                            // floor only matters if content ever measures under 48dp).
+                            // onLongClick = null: the songId=0L context-gesture wall — network
+                            // rows get navigation-only tap, no long-press slot at all.
+                            //
+                            // The enqueued
+                            // list passed to [onNetworkTrackTap] is
+                            // [displayTracks] (the DISPLAYED order), not the
+                            // raw `browseState.tracks`: the playback queue
+                            // this tap seeds must match what the listener
+                            // actually sees on screen, not the as-loaded
+                            // server order underneath a client reorder.
+                            TrackRow(
+                                model = track.toTrackRowModel(isPlaying = track.uri == currentPlayingUri),
+                                onClick = { onNetworkTrackTap(track, displayTracks) },
+                                onLongClick = null,
+                                marqueeActive = marqueeActive,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+
+                    // Loading more pages indicator (non-blocking — results already visible).
+                    // Cogitating Sigil, inline-sized: the house content-being-fetched idiom
+                    // (row-family parity — no Material spinner on the network arm).
+                    // Bucket choice: glyphMd (C 18 / R 20 / L 22) is the nearest glyph token
+                    // to the prior 24.dp compact-inline intent (glyphLg's 36-44dp empty-state
+                    // hero class would dominate the list foot); it also harmonizes the cog
+                    // with the row-leading glyphs scrolling past it in the same list.
+                    if (browseState.isLoading) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(voxDims.horizontalPadding),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                // showLabel = false: the inline list-foot slot renders the
+                                // cog alone — no dots ticker captioning every
+                                // page fetch.
+                                CogitatingSigil(size = voxDims.glyphMd, showLabel = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pure seed
+ * construction extracted from `ContentDirectoryBrowseScreen`'s `containerStack`
+ * `remember` block so the root-prepend invariant is JVM-unit-testable. Prepends
+ * the local-only synthetic root ([rootContainerId], [rootLabel]) to
+ * [initialContainerStack] UNCONDITIONALLY: fresh entry (`initialContainerStack`
+ * empty) yields `[root]`, tab-switch restore (`initialContainerStack` holding
+ * the VM-hoisted `currentNetworkContainerStack` children) yields
+ * `[root, ...children]`. No branch is needed: omitting the root on the restore path
+ * would render the first drilled child as the root, because the VM's own stack never
+ * carries it (see
+ * [com.voxmachinaaudio.player.ui.viewmodel.PlaybackViewModel.pushNetworkContainer],
+ * the sole appender, called only on drill-into-child).
+ */
+internal fun buildBreadcrumbSeed(
+    initialContainerStack: List<NetworkContainerCrumb>,
+    rootContainerId: String,
+    rootLabel: String,
+): List<Pair<String, String>> =
+    listOf(Pair(rootContainerId, rootLabel)) +
+        initialContainerStack.map { Pair(it.containerId, it.displayName) }
+
+/**
+ * Pure
+ * list-math extracted from the [FolderBreadcrumb] `onRootTap`/`onSegmentTap`
+ * handlers above so the truncation arithmetic is JVM-unit-testable without a
+ * Compose harness. Plain-Kotlin list math that happens to be reachable only
+ * from a composable still gets an executed test: this function has no Compose
+ * dependency and takes no VM. Mirrors the
+ * [com.voxmachinaaudio.player.ui.components.computeVisibleStartIndex]
+ * extraction precedent (pure function, no Compose, no VM) rather than
+ * inventing a new discharge shape.
+ *
+ * Returns how many times `containerStack.removeAt(containerStack.lastIndex)`
+ * (paired 1:1 with an [onPopContainer] call at each call site) must fire to
+ * shrink a stack of size [currentSize] down to [targetSize]. Never negative —
+ * a [targetSize] at or above [currentSize] means there is nothing to pop.
+ *
+ * `onRootTap` calls this with `targetSize = 1` (truncate to the lone root
+ * crumb). `onSegmentTap(index)` calls this with `targetSize = index + 2`
+ * (`pathSegments[index]` corresponds to `containerStack[index + 1]` since
+ * `pathSegments` excludes the root at index 0; truncating to size ==
+ * `index + 2` keeps `containerStack[0..index + 1]` — root through the tapped
+ * ancestor inclusive — with the ancestor as the new `last()`).
+ */
+internal fun breadcrumbPopCount(currentSize: Int, targetSize: Int): Int =
+    (currentSize - targetSize).coerceAtLeast(0)
+
+/**
+ * Pure query -> (containerId,
+ * displayName) crumb construction, extracted so the mapping is
+ * JVM-unit-testable without a Compose harness (pure logic gets an executed
+ * test, not just a source-grep pin) — mirrors
+ * [buildBreadcrumbSeed]/[breadcrumbPopCount]'s own extraction precedent
+ * immediately above). [searchId] is the caller's own [LibrarySource.searchContainerId]
+ * output (this function takes no [LibrarySource] itself and stays pure) — the
+ * label alone is this function's own construction, `"Search: $query"`,
+ * pushed as the new leaf crumb so the breadcrumb trail reads "Browse /
+ * Search: <query>" (a global search, not scoped under whatever folder the
+ * search was launched from — the stack is truncated to the root before this
+ * crumb is pushed, see the search-submit handler above).
+ */
+internal fun searchCrumb(searchId: String, query: String): Pair<String, String> =
+    searchId to "Search: $query"
+
+/**
+ * Display label for a [BrowseSort] value in the sort control —
+ * mirrors [LibraryScreen]'s own `trackSortLabel` idiom (elevated register,
+ * no protocol vocabulary), adapted to [BrowseSort]'s own lane-neutral
+ * vocabulary rather than the local [com.voxmachinaaudio.player.data.SortMode] one.
+ *
+ * Resolved via [stringResource], like the adjacent sort-icon content description
+ * ([R.string.network_browse_sort_content_description]); no label here is hardcoded English.
+ * `@Composable` because
+ * [stringResource] requires composition; both call sites already run inside
+ * composable scope.
+ */
+@Composable
+private fun browseSortLabel(mode: BrowseSort): String = stringResource(
+    when (mode) {
+        BrowseSort.ServerDefault -> R.string.network_browse_sort_default
+        BrowseSort.TITLE -> R.string.network_browse_sort_title
+        BrowseSort.ARTIST -> R.string.network_browse_sort_artist
+        BrowseSort.ALBUM -> R.string.network_browse_sort_album
+        BrowseSort.ALBUM_ARTIST -> R.string.network_browse_sort_album_artist
+        BrowseSort.RECENT -> R.string.network_browse_sort_recent
+    },
+)
+
+@Composable
+private fun ContainerRow(
+    container: NetworkContainer,
+    onClick: () -> Unit,
+) {
+    val voxDims = LocalVoxDimensions.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            // 48dp touch-target floor per Geometric Canon II.5 — visual padding alone
+            // (~44dp at font-scale 1.0) falls short of the floor.
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Folder,
+            contentDescription = null,
+            tint = DimWhite,
+            modifier = Modifier.size(voxDims.glyphMd),
+        )
+        Spacer(Modifier.width(voxDims.spacerSm))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = container.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = SoftWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            container.childCount?.let { count ->
+                Text(
+                    text = "$count items",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DimWhite,
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.Default.Folder,
+            contentDescription = null,
+            tint = DimWhite.copy(alpha = 0.4f),
+            modifier = Modifier.size(voxDims.glyphSm),
+        )
+    }
+}
+
+/**
+ * Route wrapper that resolves the [LibrarySource] from the ViewModel's
+ * [networkSources] list by [serverId] and delegates to [ContentDirectoryBrowseScreen].
+ *
+ * If the source is not found (server disappeared after navigation was initiated),
+ * renders an honest error state per charter.§I.1.
+ *
+ * @param networkSources Current live list of network sources from the ViewModel.
+ * @param serverId Server UUID from the NavHost route argument.
+ * @param containerId Initial container ID from the NavHost route argument.
+ * @param onBack NavController pop-back callback.
+ * @param onNetworkTrackTap Forwards to ViewModel's [onNetworkTrackTap]. Receives the tapped
+ *   track and the full container track list.
+ * @param initialContainerStack Persisted container breadcrumb stack from the ViewModel.
+ *   Passed on entry to restore the drill-in position after a tab switch.
+ * @param onPushContainer Called when the user drills into a container; ViewModel persists the crumb.
+ * @param onPopContainer Called when the user presses back within the container stack.
+ * @param onClearNavigation Called when the user back-navigates past the root container.
+ * @param currentPlayingUri Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its
+ *   KDoc.
+ * @param initialSortMode Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its
+ *   KDoc.
+ * @param onSortModeChange Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its
+ *   KDoc.
+ */
+@Composable
+fun ContentDirectoryBrowseRoute(
+    networkSources: List<LibrarySource>,
+    serverId: String,
+    containerId: String,
+    onBack: () -> Unit,
+    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>) -> Unit,
+    initialContainerStack: List<NetworkContainerCrumb> = emptyList(),
+    onPushContainer: (containerId: String, displayName: String) -> Unit = { _, _ -> },
+    onPopContainer: () -> Unit = {},
+    onClearNavigation: () -> Unit = {},
+    currentPlayingUri: String? = null,
+    initialSortMode: BrowseSort = BrowseSort.ServerDefault,
+    onSortModeChange: (BrowseSort) -> Unit = {},
+) {
+    val voxDims = LocalVoxDimensions.current
+    val source = networkSources.find { it.serverId == serverId }
+    if (source == null) {
+        // This branch is
+        // reachable through a real race (the server's SSDP byebye landing in the
+        // navigation window between tap and first frame), so it must not render a
+        // bare box: it carries the canonical header, an on-screen back affordance and a
+        // BackHandler, matching every sibling error
+        // state on this screen, for exactly the user least likely to know
+        // gesture navigation. Same registry.H1/H5 treatment as the main screen.
+        BackHandler { onClearNavigation(); onBack() }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MatteBlack),
+        ) {
+            VoxScreenHeader(
+                title = stringResource(R.string.network_browse_title_fallback),
+                onBack = { onClearNavigation(); onBack() },
+            )
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(voxDims.glyphXl),
+                    )
+                    Spacer(Modifier.height(voxDims.spacerSm))
+                    Text(
+                        text = stringResource(R.string.network_browse_server_unavailable),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SoftWhite,
+                    )
+                }
+            }
+        }
+        return
+    }
+    ContentDirectoryBrowseScreen(
+        source = source,
+        rootContainerId = containerId,
+        onBack = onBack,
+        onNetworkTrackTap = onNetworkTrackTap,
+        initialContainerStack = initialContainerStack,
+        onPushContainer = onPushContainer,
+        onPopContainer = onPopContainer,
+        onClearNavigation = onClearNavigation,
+        currentPlayingUri = currentPlayingUri,
+        initialSortMode = initialSortMode,
+        onSortModeChange = onSortModeChange,
+    )
+}
+
+
+/**
+ * Renders the browse error empty-state centered column as it appears for a non-auth
+ * total-failure path. Used by Compose preview tooling.
+ */
+@Composable
+private fun BrowseErrorEmptyStatePreviewContainer(
+    cause: String,
+    isAuth: Boolean = false,
+    realm: String? = null,
+) {
+    com.voxmachinaaudio.player.ui.theme.VoxMachinaSecundusTheme {
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .background(MatteBlack),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isAuth) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.network_browse_auth_required),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SoftWhite,
+                    )
+                    realm?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.network_browse_auth_realm, it),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DimWhite,
+                        )
+                    }
+                }
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = cause,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SoftWhite,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Browse Error — AuthRequired (no realm)", showBackground = false)
+@Composable
+private fun PreviewBrowseErrorAuthRequired() {
+    BrowseErrorEmptyStatePreviewContainer(
+        cause = com.voxmachinaaudio.player.network.content.BrowseOutcome.AUTH_REQUIRED_USER_COPY,
+        isAuth = true,
+    )
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Browse Error — AuthRequired (with realm)", showBackground = false)
+@Composable
+private fun PreviewBrowseErrorAuthRequiredWithRealm() {
+    BrowseErrorEmptyStatePreviewContainer(
+        cause = com.voxmachinaaudio.player.network.content.BrowseOutcome.AUTH_REQUIRED_USER_COPY,
+        isAuth = true,
+        realm = "media@local.example.com",
+    )
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Browse Error — NetworkError (unreachable)", showBackground = false)
+@Composable
+private fun PreviewBrowseErrorNetworkError() {
+    BrowseErrorEmptyStatePreviewContainer(
+        cause = "Network error — server unreachable or timed out.",
+    )
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Browse Error — SOAP Fault (server error 501)", showBackground = false)
+@Composable
+private fun PreviewBrowseErrorFault() {
+    BrowseErrorEmptyStatePreviewContainer(
+        cause = "Action failed on server",
+    )
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Browse Partial Error — footer band", showBackground = false)
+@Composable
+private fun PreviewBrowsePartialError() {
+    com.voxmachinaaudio.player.ui.theme.VoxMachinaSecundusTheme {
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .background(MatteBlack),
+        ) {
+            // Simulated partial-results banner
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Some entries couldn't be loaded.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Text(
+                text = "(partial track list would appear here)",
+                style = MaterialTheme.typography.bodySmall,
+                color = DimWhite,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}

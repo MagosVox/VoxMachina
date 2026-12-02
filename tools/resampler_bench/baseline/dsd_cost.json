@@ -1,0 +1,366 @@
+{
+ "protocol": "ratio of medians over N interleaved rounds on one pinned core; mono float32; 4096-byte chunks (the production refill); ENG = the production MultiStageDsdDecimator, VHQ = native libsoxr VHQ (C API, SOXR_FLOAT32_I both ways, one soxr_process per chunk of 32768 +-1 samples, expansion untimed), FFM = FFmpeg n7.1 ff_dsd2pcm_translate /8 (+ libsoxr VHQ above ratio 8); one native process, no Python in any loop; the Furnace's output rule (warmed alike, queued output drained inside the region and counted, creation and first call timed apart); 300 ms memory-streaming warm-up spin per rate; no tolerance band",
+ "leg": "host proxy (informational; the verdict leg is the device's)",
+ "runs": 9,
+ "out_samples_per_run": 500000,
+ "core": 31,
+ "dtype": "float32",
+ "channels": 1,
+ "chunk_bytes": 4096,
+ "peers": {
+  "VHQ": "libsoxr VHQ, native C API, commit a66f3eeeeb62a32403ff143b756eed92b1ec6b62 (peer_build.py), static, WITH_CR64S=OFF, -O2 -DNDEBUG -ffp-contract=off -fno-fast-math",
+  "FFM": "FFmpeg n7.1 (b08d7969c550a804a59511c7b83f2dd8cc0499b8) libavcodec/dsd.c ff_dsd2pcm_translate, bench-only object; above ratio 8 + the same libsoxr VHQ"
+ },
+ "engine_flags": "-O2 -ffp-contract=off -fno-fast-math -fhonor-nans -fhonor-infinities -std=c++20 -g0 -mfma -mavx2 -D_CRT_SECURE_NO_WARNINGS -D_USE_MATH_DEFINES",
+ "wall_seconds": 12.3,
+ "rates": {
+  "DSD64": {
+   "ratio": 8,
+   "fo": 352800,
+   "rounds": 9,
+   "out_samples": 500000,
+   "core": 31,
+   "ENG": {
+    "ns_median": 55.4612,
+    "ns_runs": [
+     55.4328,
+     55.5178,
+     55.4612,
+     55.1809,
+     58.277,
+     55.144,
+     55.6543,
+     55.6938,
+     55.4128
+    ],
+    "out_samples_produced_median": 503808.0,
+    "aux_ms_median": 0.0396
+   },
+   "VHQ": {
+    "ns_median": 47.5358,
+    "ns_runs": [
+     47.6009,
+     47.5358,
+     47.3157,
+     47.378,
+     47.6224,
+     47.3272,
+     48.4137,
+     47.385,
+     47.5362
+    ],
+    "out_samples_produced_median": 503818.0,
+    "aux_ms_median": 0.322
+   },
+   "FFM": {
+    "ns_median": 3.7473,
+    "ns_runs": [
+     3.7252,
+     3.7219,
+     3.731,
+     3.7473,
+     3.7558,
+     3.7441,
+     3.7959,
+     3.7631,
+     4.0035
+    ],
+    "out_samples_produced_median": 503808.0,
+    "aux_ms_median": -1.0
+   },
+   "ratio_ENG_VHQ": 1.166724868414963,
+   "ratio_ENG_FFM": 14.800309556213806,
+   "ratio_FFM_VHQ": 0.07883111255096159
+  },
+  "DSD128": {
+   "ratio": 8,
+   "fo": 705600,
+   "rounds": 9,
+   "out_samples": 500000,
+   "core": 31,
+   "ENG": {
+    "ns_median": 55.2699,
+    "ns_runs": [
+     55.2131,
+     55.483,
+     55.229,
+     55.5186,
+     55.203,
+     55.4688,
+     55.1351,
+     55.5416,
+     55.2699
+    ],
+    "out_samples_produced_median": 503808.0,
+    "aux_ms_median": 0.0418
+   },
+   "VHQ": {
+    "ns_median": 47.9145,
+    "ns_runs": [
+     47.7524,
+     48.1291,
+     47.9753,
+     47.701,
+     47.7563,
+     47.6267,
+     47.9145,
+     47.9909,
+     48.1799
+    ],
+    "out_samples_produced_median": 503818.0,
+    "aux_ms_median": 0.3264
+   },
+   "FFM": {
+    "ns_median": 3.783,
+    "ns_runs": [
+     3.8227,
+     3.8584,
+     3.7645,
+     3.7824,
+     3.7876,
+     3.7754,
+     3.783,
+     3.7818,
+     3.805
+    ],
+    "out_samples_produced_median": 503808.0,
+    "aux_ms_median": -1.0
+   },
+   "ratio_ENG_VHQ": 1.1535109413643052,
+   "ratio_ENG_FFM": 14.610071371927042,
+   "ratio_FFM_VHQ": 0.07895313527220361
+  },
+  "DSD256": {
+   "ratio": 16,
+   "fo": 705600,
+   "rounds": 9,
+   "out_samples": 500000,
+   "core": 31,
+   "ENG": {
+    "ns_median": 56.9461,
+    "ns_runs": [
+     57.1193,
+     56.7409,
+     57.0426,
+     56.81,
+     56.9828,
+     56.7335,
+     56.9461,
+     56.702,
+     57.0488
+    ],
+    "out_samples_produced_median": 501760.0,
+    "aux_ms_median": 0.0454
+   },
+   "VHQ": {
+    "ns_median": 93.3553,
+    "ns_runs": [
+     93.9307,
+     94.2577,
+     93.9232,
+     93.2873,
+     93.4172,
+     93.2612,
+     93.1438,
+     93.3553,
+     93.1715
+    ],
+    "out_samples_produced_median": 501840.0,
+    "aux_ms_median": 0.3279
+   },
+   "FFM": {
+    "ns_median": 22.3469,
+    "ns_runs": [
+     22.2784,
+     22.3469,
+     22.4629,
+     24.0281,
+     22.2565,
+     22.3083,
+     22.3862,
+     22.3513,
+     22.3258
+    ],
+    "out_samples_produced_median": 501796.0,
+    "aux_ms_median": 0.0335
+   },
+   "ratio_ENG_VHQ": 0.609993219452993,
+   "ratio_ENG_FFM": 2.5482773897050595,
+   "ratio_FFM_VHQ": 0.2393747328753697
+  },
+  "DSD512": {
+   "ratio": 32,
+   "fo": 705600,
+   "rounds": 9,
+   "out_samples": 500000,
+   "core": 31,
+   "ENG": {
+    "ns_median": 60.2457,
+    "ns_runs": [
+     60.1301,
+     60.2915,
+     60.0606,
+     60.2783,
+     60.1339,
+     60.4971,
+     60.2457,
+     60.3146,
+     60.0646
+    ],
+    "out_samples_produced_median": 500736.0,
+    "aux_ms_median": 0.0422
+   },
+   "VHQ": {
+    "ns_median": 185.6026,
+    "ns_runs": [
+     185.8871,
+     185.4498,
+     185.3243,
+     185.8844,
+     188.1024,
+     186.247,
+     185.6026,
+     184.5986,
+     185.1908
+    ],
+    "out_samples_produced_median": 500480.0,
+    "aux_ms_median": 0.3308
+   },
+   "FFM": {
+    "ns_median": 38.0268,
+    "ns_runs": [
+     38.1154,
+     38.2991,
+     39.3098,
+     38.0268,
+     38.2004,
+     37.9701,
+     37.8757,
+     37.7566,
+     37.6943
+    ],
+    "out_samples_produced_median": 501160.0,
+    "aux_ms_median": 0.0391
+   },
+   "ratio_ENG_VHQ": 0.32459512959408976,
+   "ratio_ENG_FFM": 1.584295812427025,
+   "ratio_FFM_VHQ": 0.20488290573515675
+  },
+  "DSD1024": {
+   "ratio": 64,
+   "fo": 705600,
+   "rounds": 9,
+   "out_samples": 500000,
+   "core": 31,
+   "ENG": {
+    "ns_median": 73.1756,
+    "ns_runs": [
+     73.1756,
+     73.4325,
+     73.1084,
+     73.3661,
+     73.158,
+     73.4267,
+     72.9403,
+     73.4315,
+     73.0475
+    ],
+    "out_samples_produced_median": 500224.0,
+    "aux_ms_median": 0.0417
+   },
+   "VHQ": {
+    "ns_median": 368.7631,
+    "ns_runs": [
+     369.4357,
+     369.4411,
+     368.7631,
+     370.2058,
+     368.7466,
+     369.9939,
+     366.5304,
+     367.5576,
+     367.7479
+    ],
+    "out_samples_produced_median": 500588.0,
+    "aux_ms_median": 0.3203
+   },
+   "FFM": {
+    "ns_median": 76.9622,
+    "ns_runs": [
+     76.9622,
+     77.2717,
+     76.7502,
+     76.9334,
+     77.2419,
+     76.967,
+     76.6378,
+     76.872,
+     81.7126
+    ],
+    "out_samples_produced_median": 500108.0,
+    "aux_ms_median": 0.0375
+   },
+   "ratio_ENG_VHQ": 0.19843525558820826,
+   "ratio_ENG_FFM": 0.9507992235149204,
+   "ratio_FFM_VHQ": 0.20870363656233498
+  },
+  "DSD2048": {
+   "ratio": 128,
+   "fo": 705600,
+   "rounds": 9,
+   "out_samples": 500000,
+   "core": 31,
+   "ENG": {
+    "ns_median": 150.459,
+    "ns_runs": [
+     150.1771,
+     150.4926,
+     150.1795,
+     150.459,
+     150.339,
+     150.4646,
+     150.3886,
+     150.7101,
+     150.6939
+    ],
+    "out_samples_produced_median": 500224.0,
+    "aux_ms_median": 0.1055
+   },
+   "VHQ": {
+    "ns_median": 734.3298,
+    "ns_runs": [
+     734.3298,
+     732.3024,
+     737.1757,
+     733.9316,
+     734.1306,
+     729.1975,
+     736.6563,
+     734.5473,
+     737.0685
+    ],
+    "out_samples_produced_median": 500050.0,
+    "aux_ms_median": 0.3174
+   },
+   "FFM": {
+    "ns_median": 151.9278,
+    "ns_runs": [
+     152.3073,
+     151.5425,
+     151.5001,
+     151.7317,
+     152.5419,
+     151.9278,
+     152.415,
+     151.8962,
+     152.9966
+    ],
+    "out_samples_produced_median": 500364.0,
+    "aux_ms_median": 0.0387
+   },
+   "ratio_ENG_VHQ": 0.20489295136871744,
+   "ratio_ENG_FFM": 0.9903322499239772,
+   "ratio_FFM_VHQ": 0.20689314256346397
+  }
+ }
+}

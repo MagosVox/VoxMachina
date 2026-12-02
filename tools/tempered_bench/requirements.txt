@@ -1,0 +1,6 @@
+# tempered_bench. Versions as run for the controls, 2026-11-10.
+# soundfile wheels ship libsndfile (1.2.2 here: FLAC, MP3, Opus). Python 3.13.
+numpy==2.5.4
+scipy==1.18.1
+soundfile==0.14.0
+mutagen==1.48.1

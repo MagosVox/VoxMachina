@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Pause icon centered in 48-viewport.
+
+    Standard Material pause (two vertical bars) scaled 0.75× and centered in 48-unit
+    viewport. Pair with ic_play_arrow_widget_centered.xml for state swap.
+
+    Standard ic_pause: two bars at x=6-10 (left) and x=14-18 (right), y=5-19.
+    Centered transform: (x - 12) × 0.75 + 24, (y - 12) × 0.75 + 24
+      Left bar:  (19.5, 18.75), (22.5, 18.75), (22.5, 29.25), (19.5, 29.25)
+      Right bar: (25.5, 18.75), (28.5, 18.75), (28.5, 29.25), (25.5, 29.25)
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 19.5,18.75 L 22.5,18.75 L 22.5,29.25 L 19.5,29.25 Z M 25.5,18.75 L 28.5,18.75 L 28.5,29.25 L 25.5,29.25 Z" />
+</vector>

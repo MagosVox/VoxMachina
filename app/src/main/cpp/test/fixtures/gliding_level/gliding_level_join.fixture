@@ -1,0 +1,74 @@
+# Rite of the Gliding Level, G2 join fixture v1. PRODUCED by GlidingLevelJoinFixtureTest from the real PassageMix; do not edit.
+# Consumed by GlidingLevelJoinTest (usb_iso_integrity_tests.cpp). S32 stereo, 8 bytes per frame; sample = trunc(x * 2^31).
+# case <name> / gA / gB (powers of two) / R (frames) / W (frames written before the mix; the mix's first frame IS frame W)
+# edge (frames: the wire factor changes from U = max(gA, gB) to gB here; W + R into a quieter track, W into a louder one)
+# move (the native threshold move's offset in frames: R into a quieter track; none into a louder one)
+# a / b (the constant A and B frames written before and after the mix), m (the R mixed frames, in order)
+case quieter_half_to_quarter
+gA 0.5
+gB 0.25
+R 6
+W 8
+edge 14
+move 6
+post 4
+a 1073741824 -1073741824
+b -536870912 536870912
+m 984263360 -984263360
+m 624143296 -624143296
+m 383236608 -383236608
+m 204905760 -204905760
+m 63240464 -63240464
+m -57432528 57432528
+end
+case quieter_one_to_quarter
+gA 1.0
+gB 0.25
+R 6
+W 8
+edge 14
+move 6
+post 4
+a 1073741824 -1073741824
+b -536870912 536870912
+m 939524096 -939524096
+m 583058368 -583058368
+m 348185056 -348185056
+m 181193936 -181193936
+m 59131416 -59131416
+m -28716264 28716264
+end
+case louder_quarter_to_half
+gA 0.25
+gB 0.5
+R 6
+W 8
+edge 8
+move none
+post 4
+a 1073741824 -1073741824
+b -536870912 536870912
+m 536870912 -536870912
+m 335382112 -335382112
+m 183438000 -183438000
+m 52792304 -52792304
+m -72052160 72052160
+m -205628400 205628400
+end
+case louder_quarter_to_one
+gA 0.25
+gB 1.0
+R 6
+W 8
+edge 8
+move none
+post 4
+a 1073741824 -1073741824
+b -536870912 536870912
+m 268435456 -268435456
+m 149916576 -149916576
+m 48487152 -48487152
+m -46976208 46976208
+m -143807552 143807552
+m -251010080 251010080
+end

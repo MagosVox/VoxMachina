@@ -1,0 +1,58 @@
+# ==========================================================================
+# Build FFmpeg for Android arm64-v8a
+#
+# Runs the project's build_ffmpeg_android.sh on GitHub's Linux runner.
+# Produces .so files and headers as a downloadable artifact.
+#
+# Trigger: manual only (workflow_dispatch).
+# ==========================================================================
+name: Build FFmpeg
+
+on:
+  workflow_dispatch:  # Manual trigger — you click the button
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Check out the repo so we have the build script
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 2. Install build tools FFmpeg needs
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make nasm pkg-config
+
+      # 3. Install Android NDK
+      - name: Set up Android NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK 28.2.13676358
+        run: sdkmanager "ndk;28.2.13676358"
+
+      # 4. Run our build script
+      - name: Build FFmpeg
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          chmod +x scripts/build_ffmpeg_android.sh
+          scripts/build_ffmpeg_android.sh
+
+      # 5. Package the results for download
+      - name: Upload .so libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-android-arm64-v8a
+          path: |
+            scripts/output/arm64-v8a/lib/libavformat.so
+            scripts/output/arm64-v8a/lib/libavcodec.so
+            scripts/output/arm64-v8a/lib/libavutil.so
+            scripts/output/arm64-v8a/lib/libswresample.so
+
+      - name: Upload headers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-headers
+          path: scripts/output/arm64-v8a/include/

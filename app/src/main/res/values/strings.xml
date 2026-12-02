@@ -1,0 +1,74 @@
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<resources>
+    <string name="app_name">Vox Machina</string>
+
+    <!-- Widget contentDescription strings. -->
+    <string name="lesser_witness_album_art_desc">Now playing. Tap to open player.</string>
+    <string name="lesser_witness_shuffle_desc">Shuffle</string>
+    <string name="lesser_witness_prev_desc">Previous track</string>
+    <string name="lesser_witness_play_desc">Play</string>
+    <string name="lesser_witness_next_desc">Next track</string>
+    <string name="lesser_witness_repeat_desc">Repeat</string>
+
+    <!-- Sleep Timer -->
+    <string name="sleep_timer_menu_label">Sleep Timer</string>
+    <!-- %1$s = formatted remaining time e.g. "7:14" -->
+    <string name="sleep_timer_menu_label_active">Sleep Timer · %1$s</string>
+    <string name="closing_vigil_dialog_title">Closing Vigil</string>
+    <!-- %1$s = formatted remaining time e.g. "7:14" -->
+    <string name="closing_vigil_active_header">Closing Vigil running — %1$s remaining</string>
+    <string name="closing_vigil_preset_15">15</string>
+    <string name="closing_vigil_preset_30">30</string>
+    <string name="closing_vigil_preset_45">45</string>
+    <string name="closing_vigil_preset_60">60</string>
+    <string name="closing_vigil_preset_75">75</string>
+    <string name="closing_vigil_custom_label">Custom…</string>
+    <!-- %1$d = custom minute count e.g. 23 -->
+    <string name="closing_vigil_custom_filled">Custom: %1$d</string>
+    <string name="closing_vigil_button_begin">Begin</string>
+    <string name="closing_vigil_button_cancel">Cancel</string>
+    <string name="closing_vigil_button_end">End</string>
+    <string name="closing_vigil_button_extend">Extend</string>
+    <string name="closing_vigil_numpad_title">Custom Duration (minutes)</string>
+
+    <!-- Network Sources — Library section header -->
+    <string name="network_sources_section_header">NETWORK SOURCES</string>
+
+    <!-- ContentDirectoryBrowseScreen -->
+    <string name="network_browse_root_label">Browse</string>
+    <string name="network_browse_back">Back</string>
+    <string name="network_browse_containers_header">FOLDERS</string>
+    <string name="network_browse_tracks_header">TRACKS</string>
+    <string name="network_browse_empty">This folder holds no audio.</string>
+    <string name="network_browse_search_empty">Nothing answers this search.</string>
+    <string name="network_browse_playlists_empty">This server holds no playlists.</string>
+    <string name="network_browse_auth_required">This server requires credentials. If it speaks Subsonic, Jellyfin or Plex, enroll it in Settings under Servers. Otherwise, configure the server to allow anonymous access on the LAN.</string>
+    <string name="network_browse_auth_realm">Realm: %s</string>
+    <string name="network_browse_server_unavailable">The server is no longer available. Return to the library and scan again.</string>
+    <string name="network_browse_title_fallback">Streaming</string>
+    <string name="network_browse_sort_content_description">Sort options</string>
+    <string name="network_browse_sort_default">Default</string>
+    <string name="network_browse_sort_title">Title</string>
+    <string name="network_browse_sort_artist">Artist</string>
+    <string name="network_browse_sort_album">Album</string>
+    <string name="network_browse_sort_album_artist">Album Artist</string>
+    <string name="network_browse_sort_recent">Recent</string>
+    <string name="network_browse_search_placeholder">Search this server</string>
+
+</resources>

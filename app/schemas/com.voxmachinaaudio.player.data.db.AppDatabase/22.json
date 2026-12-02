@@ -1,0 +1,1150 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 22,
+    "identityHash": "7bc8b079201b07c9a638caad25585115",
+    "entities": [
+      {
+        "tableName": "songs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT NOT NULL, `albumId` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `uri` TEXT NOT NULL, `albumArtUri` TEXT, `embeddedArtPath` TEXT, `artResolved` INTEGER NOT NULL, `canonicalLocation` TEXT NOT NULL, `treeAuthority` TEXT, `parentDocId` TEXT, `dateAdded` INTEGER NOT NULL, `bitDepth` INTEGER, `sampleRate` INTEGER, `dateModified` INTEGER NOT NULL, `mimeType` TEXT, `trackNumber` INTEGER, `discNumber` INTEGER, `albumArtist` TEXT, `mbid` TEXT, `fileName` TEXT NOT NULL, `sourceType` INTEGER NOT NULL DEFAULT 0, `fileSize` INTEGER, `apicOffset` INTEGER, `apicSize` INTEGER, `releaseYear` INTEGER, `compressionType` TEXT, `containerFormat` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artist",
+            "columnName": "artist",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "album",
+            "columnName": "album",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albumId",
+            "columnName": "albumId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uri",
+            "columnName": "uri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albumArtUri",
+            "columnName": "albumArtUri",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "embeddedArtPath",
+            "columnName": "embeddedArtPath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artResolved",
+            "columnName": "artResolved",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalLocation",
+            "columnName": "canonicalLocation",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "treeAuthority",
+            "columnName": "treeAuthority",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "parentDocId",
+            "columnName": "parentDocId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "dateAdded",
+            "columnName": "dateAdded",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bitDepth",
+            "columnName": "bitDepth",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sampleRate",
+            "columnName": "sampleRate",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "dateModified",
+            "columnName": "dateModified",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mimeType",
+            "columnName": "mimeType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "trackNumber",
+            "columnName": "trackNumber",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "discNumber",
+            "columnName": "discNumber",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "albumArtist",
+            "columnName": "albumArtist",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "mbid",
+            "columnName": "mbid",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fileName",
+            "columnName": "fileName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceType",
+            "columnName": "sourceType",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "fileSize",
+            "columnName": "fileSize",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "apicOffset",
+            "columnName": "apicOffset",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "apicSize",
+            "columnName": "apicSize",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "releaseYear",
+            "columnName": "releaseYear",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "compressionType",
+            "columnName": "compressionType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "containerFormat",
+            "columnName": "containerFormat",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_songs_artist",
+            "unique": false,
+            "columnNames": [
+              "artist"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_artist` ON `${TABLE_NAME}` (`artist`)"
+          },
+          {
+            "name": "index_songs_albumId",
+            "unique": false,
+            "columnNames": [
+              "albumId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_albumId` ON `${TABLE_NAME}` (`albumId`)"
+          },
+          {
+            "name": "index_songs_artResolved",
+            "unique": false,
+            "columnNames": [
+              "artResolved"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_artResolved` ON `${TABLE_NAME}` (`artResolved`)"
+          },
+          {
+            "name": "index_songs_dateAdded",
+            "unique": false,
+            "columnNames": [
+              "dateAdded"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_dateAdded` ON `${TABLE_NAME}` (`dateAdded`)"
+          },
+          {
+            "name": "index_songs_mimeType",
+            "unique": false,
+            "columnNames": [
+              "mimeType"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_mimeType` ON `${TABLE_NAME}` (`mimeType`)"
+          },
+          {
+            "name": "index_songs_bitDepth",
+            "unique": false,
+            "columnNames": [
+              "bitDepth"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_bitDepth` ON `${TABLE_NAME}` (`bitDepth`)"
+          },
+          {
+            "name": "index_songs_sampleRate",
+            "unique": false,
+            "columnNames": [
+              "sampleRate"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_sampleRate` ON `${TABLE_NAME}` (`sampleRate`)"
+          },
+          {
+            "name": "index_songs_durationMs",
+            "unique": false,
+            "columnNames": [
+              "durationMs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_durationMs` ON `${TABLE_NAME}` (`durationMs`)"
+          },
+          {
+            "name": "index_songs_releaseYear",
+            "unique": false,
+            "columnNames": [
+              "releaseYear"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_releaseYear` ON `${TABLE_NAME}` (`releaseYear`)"
+          },
+          {
+            "name": "index_songs_canonicalLocation_fileName",
+            "unique": true,
+            "columnNames": [
+              "canonicalLocation",
+              "fileName"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_songs_canonicalLocation_fileName` ON `${TABLE_NAME}` (`canonicalLocation`, `fileName`)"
+          },
+          {
+            "name": "index_songs_treeAuthority_parentDocId",
+            "unique": false,
+            "columnNames": [
+              "treeAuthority",
+              "parentDocId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_songs_treeAuthority_parentDocId` ON `${TABLE_NAME}` (`treeAuthority`, `parentDocId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "filesystem_dir_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`treeAuthority` TEXT NOT NULL, `parentDocId` TEXT NOT NULL, `latestMtime` INTEGER NOT NULL, PRIMARY KEY(`treeAuthority`, `parentDocId`))",
+        "fields": [
+          {
+            "fieldPath": "treeAuthority",
+            "columnName": "treeAuthority",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parentDocId",
+            "columnName": "parentDocId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latestMtime",
+            "columnName": "latestMtime",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "treeAuthority",
+            "parentDocId"
+          ]
+        }
+      },
+      {
+        "tableName": "logical_song",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `fingerprint` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "song_logical_membership",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`songId` INTEGER NOT NULL, `logicalSongId` INTEGER NOT NULL, PRIMARY KEY(`songId`), FOREIGN KEY(`songId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`logicalSongId`) REFERENCES `logical_song`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "logicalSongId",
+            "columnName": "logicalSongId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "songId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_song_logical_membership_logicalSongId",
+            "unique": false,
+            "columnNames": [
+              "logicalSongId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_song_logical_membership_logicalSongId` ON `${TABLE_NAME}` (`logicalSongId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "songs",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "songId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "logical_song",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "logicalSongId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "song_split_override",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`songId` INTEGER NOT NULL, PRIMARY KEY(`songId`), FOREIGN KEY(`songId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "songId"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "songs",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "songId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "user_dedup_overrides",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fingerprint` TEXT NOT NULL, `canonicalSongId` INTEGER, PRIMARY KEY(`fingerprint`), FOREIGN KEY(`canonicalSongId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "fields": [
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalSongId",
+            "columnName": "canonicalSongId",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "fingerprint"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_user_dedup_overrides_canonicalSongId",
+            "unique": false,
+            "columnNames": [
+              "canonicalSongId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_user_dedup_overrides_canonicalSongId` ON `${TABLE_NAME}` (`canonicalSongId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "songs",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "canonicalSongId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "library_root",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `treeUri` TEXT NOT NULL, `displayName` TEXT NOT NULL, `authority` TEXT NOT NULL, `grantedAt` INTEGER NOT NULL, `lastScanAt` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "treeUri",
+            "columnName": "treeUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "displayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "authority",
+            "columnName": "authority",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "grantedAt",
+            "columnName": "grantedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastScanAt",
+            "columnName": "lastScanAt",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_library_root_treeUri",
+            "unique": true,
+            "columnNames": [
+              "treeUri"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_library_root_treeUri` ON `${TABLE_NAME}` (`treeUri`)"
+          }
+        ]
+      },
+      {
+        "tableName": "playback_intervals",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startTs` INTEGER NOT NULL, `endTs` INTEGER NOT NULL, `audibleMs` INTEGER NOT NULL, `badgeState` TEXT NOT NULL, `formatBucket` TEXT NOT NULL, `depthBits` INTEGER, `dacVidPid` TEXT, `trackId` INTEGER, `albumId` TEXT, `artistId` TEXT, `endCause` TEXT NOT NULL, `eqMasterOn` INTEGER NOT NULL DEFAULT 0, `convolverActive` INTEGER NOT NULL DEFAULT 0, `hourBucketLocal` TEXT NOT NULL, `dayKey` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startTs",
+            "columnName": "startTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endTs",
+            "columnName": "endTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "audibleMs",
+            "columnName": "audibleMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "badgeState",
+            "columnName": "badgeState",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "formatBucket",
+            "columnName": "formatBucket",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "depthBits",
+            "columnName": "depthBits",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "dacVidPid",
+            "columnName": "dacVidPid",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "trackId",
+            "columnName": "trackId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "albumId",
+            "columnName": "albumId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artistId",
+            "columnName": "artistId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endCause",
+            "columnName": "endCause",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eqMasterOn",
+            "columnName": "eqMasterOn",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "convolverActive",
+            "columnName": "convolverActive",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "hourBucketLocal",
+            "columnName": "hourBucketLocal",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayKey",
+            "columnName": "dayKey",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_playback_intervals_trackId",
+            "unique": false,
+            "columnNames": [
+              "trackId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_playback_intervals_trackId` ON `${TABLE_NAME}` (`trackId`)"
+          },
+          {
+            "name": "index_playback_intervals_albumId",
+            "unique": false,
+            "columnNames": [
+              "albumId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_playback_intervals_albumId` ON `${TABLE_NAME}` (`albumId`)"
+          },
+          {
+            "name": "index_playback_intervals_artistId",
+            "unique": false,
+            "columnNames": [
+              "artistId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_playback_intervals_artistId` ON `${TABLE_NAME}` (`artistId`)"
+          },
+          {
+            "name": "index_playback_intervals_dayKey",
+            "unique": false,
+            "columnNames": [
+              "dayKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_playback_intervals_dayKey` ON `${TABLE_NAME}` (`dayKey`)"
+          },
+          {
+            "name": "index_playback_intervals_dacVidPid",
+            "unique": false,
+            "columnNames": [
+              "dacVidPid"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_playback_intervals_dacVidPid` ON `${TABLE_NAME}` (`dacVidPid`)"
+          }
+        ]
+      },
+      {
+        "tableName": "dac_bindings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`vidPid` TEXT NOT NULL, `friendlyName` TEXT, `firstSeenTs` INTEGER NOT NULL, `lastSeenTs` INTEGER NOT NULL, `bindCount` INTEGER NOT NULL DEFAULT 0, `totalAudibleMs` INTEGER NOT NULL DEFAULT 0, `bpAudibleMs` INTEGER NOT NULL DEFAULT 0, `nativeDsdAudibleMs` INTEGER NOT NULL DEFAULT 0, `dsdAudibleMs` INTEGER NOT NULL DEFAULT 0, `hiResAudibleMs` INTEGER NOT NULL DEFAULT 0, `tailoredAudibleMs` INTEGER NOT NULL DEFAULT 0, `convolverTailCount` INTEGER NOT NULL DEFAULT 0, `recoverableFaultCount` INTEGER NOT NULL DEFAULT 0, `mostHeardFormatBucket` TEXT, `formatBucketCountsJson` TEXT, PRIMARY KEY(`vidPid`))",
+        "fields": [
+          {
+            "fieldPath": "vidPid",
+            "columnName": "vidPid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "friendlyName",
+            "columnName": "friendlyName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "firstSeenTs",
+            "columnName": "firstSeenTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSeenTs",
+            "columnName": "lastSeenTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bindCount",
+            "columnName": "bindCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "totalAudibleMs",
+            "columnName": "totalAudibleMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "bpAudibleMs",
+            "columnName": "bpAudibleMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "nativeDsdAudibleMs",
+            "columnName": "nativeDsdAudibleMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "dsdAudibleMs",
+            "columnName": "dsdAudibleMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "hiResAudibleMs",
+            "columnName": "hiResAudibleMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "tailoredAudibleMs",
+            "columnName": "tailoredAudibleMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "convolverTailCount",
+            "columnName": "convolverTailCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "recoverableFaultCount",
+            "columnName": "recoverableFaultCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "mostHeardFormatBucket",
+            "columnName": "mostHeardFormatBucket",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "formatBucketCountsJson",
+            "columnName": "formatBucketCountsJson",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "vidPid"
+          ]
+        }
+      },
+      {
+        "tableName": "engine_counters",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `installFirstRunTs` INTEGER NOT NULL, `totalAudibleMs` INTEGER NOT NULL DEFAULT 0, `tracksStarted` INTEGER NOT NULL DEFAULT 0, `tracksHeardWhole` INTEGER NOT NULL DEFAULT 0, `calendarDayStreakCurrent` INTEGER NOT NULL DEFAULT 0, `calendarDayStreakBest` INTEGER NOT NULL DEFAULT 0, `lastAudibleDayKey` TEXT, `longestSessionMs` INTEGER NOT NULL DEFAULT 0, `bpCompletionCountLifetime` INTEGER NOT NULL DEFAULT 0, `bpStreakCurrent` INTEGER NOT NULL DEFAULT 0, `bpStreakBest` INTEGER NOT NULL DEFAULT 0, `recoverableFaultCount` INTEGER NOT NULL DEFAULT 0, `integrityOpenCount` INTEGER NOT NULL DEFAULT 0, `codexViewCount` INTEGER NOT NULL DEFAULT 0, `integrityLastCountTs` INTEGER NOT NULL DEFAULT 0, `codexLastCountTs` INTEGER NOT NULL DEFAULT 0, `lifetimeMaxLibrarySize` INTEGER NOT NULL DEFAULT 0, `lifetimeMaxLosslessRatioX10000` INTEGER NOT NULL DEFAULT 0, `lifetimeMaxDsdRatioX10000` INTEGER NOT NULL DEFAULT 0, `oneShotLosslessCatalogAtTs` INTEGER, `oneShotDsdRichCatalogAtTs` INTEGER, `oneShotFirstWatchAtTs` INTEGER, `oneShotTenTapsAtTs` INTEGER, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "installFirstRunTs",
+            "columnName": "installFirstRunTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalAudibleMs",
+            "columnName": "totalAudibleMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "tracksStarted",
+            "columnName": "tracksStarted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "tracksHeardWhole",
+            "columnName": "tracksHeardWhole",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "calendarDayStreakCurrent",
+            "columnName": "calendarDayStreakCurrent",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "calendarDayStreakBest",
+            "columnName": "calendarDayStreakBest",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lastAudibleDayKey",
+            "columnName": "lastAudibleDayKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "longestSessionMs",
+            "columnName": "longestSessionMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "bpCompletionCountLifetime",
+            "columnName": "bpCompletionCountLifetime",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "bpStreakCurrent",
+            "columnName": "bpStreakCurrent",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "bpStreakBest",
+            "columnName": "bpStreakBest",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "recoverableFaultCount",
+            "columnName": "recoverableFaultCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "integrityOpenCount",
+            "columnName": "integrityOpenCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "codexViewCount",
+            "columnName": "codexViewCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "integrityLastCountTs",
+            "columnName": "integrityLastCountTs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "codexLastCountTs",
+            "columnName": "codexLastCountTs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lifetimeMaxLibrarySize",
+            "columnName": "lifetimeMaxLibrarySize",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lifetimeMaxLosslessRatioX10000",
+            "columnName": "lifetimeMaxLosslessRatioX10000",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lifetimeMaxDsdRatioX10000",
+            "columnName": "lifetimeMaxDsdRatioX10000",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "oneShotLosslessCatalogAtTs",
+            "columnName": "oneShotLosslessCatalogAtTs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "oneShotDsdRichCatalogAtTs",
+            "columnName": "oneShotDsdRichCatalogAtTs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "oneShotFirstWatchAtTs",
+            "columnName": "oneShotFirstWatchAtTs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "oneShotTenTapsAtTs",
+            "columnName": "oneShotTenTapsAtTs",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "daily_audible_marker",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`dayKey` TEXT NOT NULL, `firstAudibleTs` INTEGER NOT NULL, PRIMARY KEY(`dayKey`))",
+        "fields": [
+          {
+            "fieldPath": "dayKey",
+            "columnName": "dayKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "firstAudibleTs",
+            "columnName": "firstAudibleTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "dayKey"
+          ]
+        }
+      },
+      {
+        "tableName": "track_play_counts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`trackId` INTEGER NOT NULL, `returns` INTEGER NOT NULL DEFAULT 0, `lastReturnedDay` TEXT NOT NULL, `lastReturnedTs` INTEGER NOT NULL, PRIMARY KEY(`trackId`))",
+        "fields": [
+          {
+            "fieldPath": "trackId",
+            "columnName": "trackId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "returns",
+            "columnName": "returns",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lastReturnedDay",
+            "columnName": "lastReturnedDay",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastReturnedTs",
+            "columnName": "lastReturnedTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "trackId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_track_play_counts_returns_lastReturnedTs",
+            "unique": false,
+            "columnNames": [
+              "returns",
+              "lastReturnedTs"
+            ],
+            "orders": [
+              "DESC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_track_play_counts_returns_lastReturnedTs` ON `${TABLE_NAME}` (`returns` DESC, `lastReturnedTs` DESC)"
+          }
+        ]
+      },
+      {
+        "tableName": "album_play_counts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`albumId` TEXT NOT NULL, `returns` INTEGER NOT NULL DEFAULT 0, `lastReturnedDay` TEXT NOT NULL, `lastReturnedTs` INTEGER NOT NULL, PRIMARY KEY(`albumId`))",
+        "fields": [
+          {
+            "fieldPath": "albumId",
+            "columnName": "albumId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "returns",
+            "columnName": "returns",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lastReturnedDay",
+            "columnName": "lastReturnedDay",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastReturnedTs",
+            "columnName": "lastReturnedTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "albumId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_album_play_counts_returns_lastReturnedTs",
+            "unique": false,
+            "columnNames": [
+              "returns",
+              "lastReturnedTs"
+            ],
+            "orders": [
+              "DESC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_album_play_counts_returns_lastReturnedTs` ON `${TABLE_NAME}` (`returns` DESC, `lastReturnedTs` DESC)"
+          }
+        ]
+      },
+      {
+        "tableName": "artist_play_counts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`artistId` TEXT NOT NULL, `returns` INTEGER NOT NULL DEFAULT 0, `lastReturnedDay` TEXT NOT NULL, `lastReturnedTs` INTEGER NOT NULL, PRIMARY KEY(`artistId`))",
+        "fields": [
+          {
+            "fieldPath": "artistId",
+            "columnName": "artistId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "returns",
+            "columnName": "returns",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lastReturnedDay",
+            "columnName": "lastReturnedDay",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastReturnedTs",
+            "columnName": "lastReturnedTs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "artistId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_artist_play_counts_returns_lastReturnedTs",
+            "unique": false,
+            "columnNames": [
+              "returns",
+              "lastReturnedTs"
+            ],
+            "orders": [
+              "DESC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_artist_play_counts_returns_lastReturnedTs` ON `${TABLE_NAME}` (`returns` DESC, `lastReturnedTs` DESC)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7bc8b079201b07c9a638caad25585115')"
+    ]
+  }
+}

@@ -1,0 +1,110 @@
+/*
+ * Vox Machina
+ * Copyright (C) 2026 MagosVox
+ *
+ * This file is part of Vox Machina. Vox Machina is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU General
+ * Public License, version 3 only, as published by the Free Software
+ * Foundation, with the additional terms and the additional permission in
+ * ADDITIONAL-TERMS.md.
+ *
+ * Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.voxmachinaaudio.player.ui.theme
+
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Color
+
+/**
+ * The Text Contrast tier-color carrier.
+ *
+ * Names the three always-dim read-text tiers ([secondary]/[tertiary]/
+ * [quaternary]) the ladder lifts — the `α 0.60`/`0.50`/`0.40` clusters that
+ * fail AA at Standard. Per-tier live call-site counts drift
+ * as the app grows — see `Doctrine/ui_canonical_registry.md registry.C8` for
+ * the current figures rather than a count hand-copied here. Each field is
+ * a semi-transparent [Color] — `DimWhite.copy(alpha = …)` — never a
+ * pre-composited opaque hex, so it composites correctly over every real host.
+ *
+ * [com.voxmachinaaudio.player.persistence.PlaybackStateStore.setTextContrastLevel]
+ * commits the ordinal, and Settings → Display → "Text Contrast" is the
+ * user-facing subpage that drives it (`TextContrastScreen`/`TextContrastRoute`,
+ * `MainActivity.kt`). At level 0 every field remains byte-identical to the
+ * literal it replaces.
+ */
+data class VoxTextContrastColors(
+    val secondary: Color,
+    val tertiary: Color,
+    val quaternary: Color,
+) {
+    companion object {
+        /**
+         * Stop 1 — Standard (level 0). Each field here MUST equal
+         * the literal `DimWhite.copy(alpha = …)` it replaces at every
+         * converted call site, so conversion is byte-identical at Standard.
+         * Do not hand-tune these three values independently of
+         * [SECONDARY_LADDER]/[TERTIARY_LADDER]/[QUATERNARY_LADDER] index 0 —
+         * they are the same authored constants.
+         */
+        val Standard = VoxTextContrastColors(
+            secondary = DimWhite.copy(alpha = SECONDARY_LADDER[0]),
+            tertiary = DimWhite.copy(alpha = TERTIARY_LADDER[0]),
+            quaternary = DimWhite.copy(alpha = QUATERNARY_LADDER[0]),
+        )
+    }
+}
+
+// Hue held (neutral grey, DimWhite 0xC0C0C0); only α (effective luminance)
+// moves. Step size tapers (0.15 → 0.10 → 0.08 → 0.07) as α saturates.
+// Index 0 = Standard, matching the literals every converted call site used
+// to read directly. Composite-AA anchors: secondary clears at index 1,
+// tertiary at index 2, quaternary at index 3 — all on the binding CharcoalGray
+// host, all at or before their own Maximum (index 4).
+
+private val SECONDARY_LADDER = floatArrayOf(0.60f, 0.75f, 0.85f, 0.93f, 1.00f)
+private val TERTIARY_LADDER = floatArrayOf(0.50f, 0.65f, 0.75f, 0.83f, 0.90f)
+private val QUATERNARY_LADDER = floatArrayOf(0.40f, 0.55f, 0.65f, 0.73f, 0.80f)
+
+/**
+ * Resolves the per-tier [VoxTextContrastColors] for an ordinal stop.
+ *
+ * Pure lookup into the authored ladder — no runtime colour-math
+ * beyond `.copy(alpha = …)`. [level] clamps into `0..4`; any
+ * out-of-range ordinal (a corrupt persisted value, a future ladder
+ * shrink) silently falls back to the nearest valid stop rather than
+ * throwing, matching the fail-quiet posture of every other persisted
+ * ordinal in [com.voxmachinaaudio.player.persistence.PlaybackStateStore].
+ */
+fun textContrastColorsFor(level: Int): VoxTextContrastColors {
+    val stop = level.coerceIn(0, SECONDARY_LADDER.lastIndex)
+    return VoxTextContrastColors(
+        secondary = DimWhite.copy(alpha = SECONDARY_LADDER[stop]),
+        tertiary = DimWhite.copy(alpha = TERTIARY_LADDER[stop]),
+        quaternary = DimWhite.copy(alpha = QUATERNARY_LADDER[stop]),
+    )
+}
+
+/**
+ * Composition local carrying the current Text Contrast tier colors.
+ *
+ * **Dynamic** `compositionLocalOf` (NOT `staticCompositionLocalOf`) — mirrors
+ * [com.voxmachinaaudio.player.ui.util.LocalReduceMotion] and
+ * [com.voxmachinaaudio.player.ui.util.LocalVoxDimensions]: the value
+ * legitimately changes at runtime (the level changes on Slider commit)
+ * and every consuming composable must recompose when it does.
+ *
+ * Provided once at the composition root (`MainActivity.kt`, alongside
+ * `LocalVoxDimensions`), sourced from the persisted ordinal
+ * ([com.voxmachinaaudio.player.persistence.PlaybackStateStore.textContrastLevel])
+ * via `collectAsStateWithLifecycle`. The writer
+ * ([com.voxmachinaaudio.player.persistence.PlaybackStateStore.setTextContrastLevel])
+ * sits behind Settings → Display → "Text Contrast"; at the default level 0 this
+ * resolves to [VoxTextContrastColors.Standard] ⇒ byte-identical to the
+ * literals it replaced.
+ */
+val LocalTextContrastColors = compositionLocalOf { VoxTextContrastColors.Standard }
