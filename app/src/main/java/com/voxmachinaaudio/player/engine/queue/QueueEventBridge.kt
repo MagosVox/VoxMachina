@@ -4811,571 +4811,649 @@ internal class QueueEventBridge(
 
         // Route to the correct swappable domain based on payload type
         when (pendingPayload) {
-            is SessionPayload.FloatPayload -> {
-                val swappable = getActiveSwappableSource()
-                if (swappable != null) {
-                    val pendingPipeline = pendingPayload.pipeline
-                    // The target is conformed (Wide) and shape-checked before any side
-                    // effect. A refusal is the DoP arm's rail: release, cold-start at end-of-track on natural advance.
-                    val swapTarget = conformedSwapTarget(swappable, pendingPipeline.source, "Queue SwapSource (float)")
-                    if (swapTarget == null) {
-                        Log.w(TAG, "Queue SwapSource (float): shape refused - cold-start at end-of-track " +
-                            "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
-                        command.payload.release()
-                        return
-                    }
-                    // Build the next track's kernel NOW, off the pacing thread, while the current track still plays: the
-                    // commit's reconfigure then installs a finished kernel instead of building one inside the read.
-                    getSessionResampler()?.stageForRate(pendingPipeline.format.sampleRateHz)
-                    if (!stageLocked { swappable.prepareSwap(
-                        newSource = swapTarget,
-                        newDurationFrames = trackBDurationFrames,
-                        expectedGeneration = pendingGen,
-                        generationFn = generationFn,
-                        onSwapCommitted = { durationFrames ->
-                            // The outgoing track has ended: its decoder may have ended at a change of shape.
-                            noticeDecodeEndOf(getActiveSessionPipeline()?.upstream)
-                            // Float lifecycle: install the pipeline on commit. The installer
-                            // (SessionLifecycleManager.installFloatPipeline) stops the outgoing
-                            // float pipeline, publishes the new one, and stops and nulls a stale
-                            // DsdPcm pointer (DSD→PCM), keeping exactly one pointer installed.
-                            setActiveSessionPipeline(pendingPipeline)
-                            // §SC6: Update buffer reference so Phase 2 seek clears the new track's buffer.
-                            (getActiveSession() as? com.voxmachinaaudio.player.engine.session.PacedStreamingSession)
-                                ?.let { it.activeFloatPipelineBuffer = pendingPipeline.buffer }
-                            // No seek rebind needed: onSeekRequested reads the installed pointers
-                            // live (SeekRouting) and maps at the rate the reconfigure below rewrites.
-                            // §TR6(d): reconfigure HWSS for the new source rate before commitCallback.
-                            // swapSource() already fired inside prepareSwap's commit path (§PS3), so
-                            // inner.sampleRateHz == newSourceRateHz is guaranteed here.
-                            val newSourceRateHz = pendingPipeline.format.sampleRateHz
-                            getSessionResampler()?.reconfigure(newSourceRateHz)
-                            commitCallback(durationFrames)
-                            // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
-                            // commitCallback returns (pendingLock already released by §PS3).
-                            drainPostCallbackCommands()
-                            // The observer refreshes the fidelity readout and diagnostics for the
-                            // installed input rate after the causal swap completes. DSP is
-                            // rate-invariant and is not rebuilt here. Captured newSourceRateHz is
-                            // stable — derived from pendingPipeline, a val captured before
-                            // onSwapCommitted was constructed.
-                            scope.launch(Dispatchers.IO) {
-                                onDrainSwapResamplerCommitted?.invoke(newSourceRateHz)
-                            }
-                        },
-                        onStaleGenDiscard = if (inDrainPhase) {
-                            { session.signalDrainSwapPending() }
-                        } else null,
-                    ) }) {
-                        command.payload.release()
-                        return
-                    }
-                    declareLiveDsdNoSuccessor()  // a float swap over a live decimator pipeline: its HOLD (if any) ends in a flush
-                    Log.i(TAG, "Queue SwapSource (float): prepared drain-swap to '$pendingTrackName'")
-                } else {
-                    Log.e(TAG, "Queue SwapSource: float payload but no activeSwappableSource")
-                    pendingPayload.release()
-                }
-            }
+            is SessionPayload.FloatPayload -> stageFloatSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
 
-            is SessionPayload.IntegerPayload -> {
-                val swappable = getActiveSwappableByteSource()
-                if (swappable != null && !integerSwapChannelsLawful(swappable.channelCount, pendingPayload.pipeline.source.channelCount)) {
-                    // Defence in depth (C3): raw source of another channel shape into the live swappable is corruption;
-                    // refuse the swap, as when there is no swappable, so the track takes the regime-break path.
-                    Log.w(TAG, "Queue SwapSource: integer payload channel shape ${pendingPayload.pipeline.source.channelCount}ch is not " +
-                        "lawful for the active ${swappable.channelCount}ch swappable — swap refused")
-                    pendingPayload.release()
-                } else if (swappable != null) {
-                    val pendingBytePipeline = pendingPayload.pipeline
-                    if (!stageLocked { swappable.prepareSwap(
-                        newSource = pendingBytePipeline.source,
-                        newDurationFrames = trackBDurationFrames,
-                        expectedGeneration = pendingGen,
-                        generationFn = generationFn,
-                        onSwapCommitted = { durationFrames ->
-                            // The outgoing track has ended: its decoder may have ended at a change of shape.
-                            noticeDecodeEndOf(getActiveByteSessionPipeline()?.upstream)
-                            // Integer lifecycle: update activeByteSessionPipeline on commit
-                            getActiveByteSessionPipeline()?.requestStop()
-                            setActiveByteSessionPipeline(pendingBytePipeline)
-                            // Rebind the seek callback to close over the new pipeline; without this, PacedStreamingSession.onSeekRequested
-                            // still points at the previous track's stopped producer.
-                            // onSeekRequested is @Volatile; this write is safe on the pacing thread
-                            // (§PS3 capture-clear-invoke, post-lock), matching the T14 path convention.
-                            (getActiveSession() as? com.voxmachinaaudio.player.engine.session.PacedStreamingSession)
-                                ?.let { rebindIntegerSeek(it, pendingBytePipeline) }
-                            commitCallback(durationFrames)
-                            // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
-                            // commitCallback returns (pendingLock already released by §PS3).
-                            drainPostCallbackCommands()
-                        },
-                        onStaleGenDiscard = if (inDrainPhase) {
-                            { session.signalDrainSwapPending() }
-                        } else null,
-                    ) }) {
-                        command.payload.release()
-                        return
-                    }
-                    Log.i(TAG, "Queue SwapSource (integer): prepared drain-swap to '$pendingTrackName'")
-                } else {
-                    Log.e(TAG, "Queue SwapSource: integer payload but no activeSwappableByteSource")
-                    pendingPayload.release()
-                }
-            }
+            is SessionPayload.IntegerPayload -> stageIntegerSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
 
-            is SessionPayload.DsdJoinPayload -> {
-                // A same-format gapless join. NO ring swap: the live track decimator
-                // producer crosses to this reader beneath its ONE decimator and places a marker in its own ring; the
-                // swappable commits the staged continuation when its read reaches the marker, running the unchanged
-                // callback chain inside the read. A stage refused HERE (the host closed or declared no successor, the
-                // swappable refused, the live pipeline is not of this format) falls back to the LEGACY handle built over
-                // the same reader (stageLegacyDsdPcm) - it is never released to a cold start. (A stale generation or a
-                // stale target is not a refusal of the join: nothing is staged and the payload is released.)
-                val swappable = getActiveSwappableSource()
-                val liveJoin = getActiveDsdPcmPipeline()?.join
-                var joinRefused = true
-                if (swappable != null && liveJoin != null && liveJoin.key == pendingPayload.joinKey) {
-                    val joinFormat = pendingPayload.format
-                    // The guard the producer asks at its crossing is the swappable's own pending generation pair.
-                    val joinTicket = com.voxmachinaaudio.player.audio.dsd.DsdContinuationTicket(
-                        reader = pendingPayload.reader,
-                        key = pendingPayload.joinKey,
-                    ) { swappable.isStagedGenerationCurrent() }
-                    // Same rate as the live track: the session resampler keeps its kernel (a no-op stage), the reconfigure at
-                    // the commit is a same-rate reconfigure.
-                    getSessionResampler()?.stageForRate(joinFormat.sampleRateHz)
-                    var refusedByJoin = false
-                    val staged = try {
-                        stageLocked {
-                            // The swappable's stage, the producer slot's
-                            // stage and the refusal's withdrawal are ONE hold of the swappable's commit exclusion, so a
-                            // seek's cancel (closeReader = true) or the consumer's dead-continuation resolve cannot close
-                            // the reader between them and leave the legacy fallback to build over a closed reader. Lock
-                            // order: queueLock, pendingLock, then the host's gate (inside liveJoin.stage) and a ticket's
-                            // monitor (inside the withdrawal). The edit path (applyEditLocked) takes the same queueLock,
-                            // pendingLock, ticket monitor order but never takes the gate; the gate comes only from this
-                            // arm's liveJoin.stage, and nothing takes pendingLock under the gate or a ticket monitor. A prior ticket is cancelled BEFORE the exclusion (stageContinuation would cancel it
-                            // anyway): the exclusion then holds no ticket monitor on entry, which the gate-then-monitor
-                            // order of the host's veto forbids. A crossed prior ticket refuses the stage as it always did.
-                            if (!swappable.cancelContinuation()) throw JoinStageRefused()
-                            swappable.withCommitExcluded {
-                            // The swappable FIRST, the producer slot second: the ticket the producer can see always has
-                            // its request fields, and a refused slot withdraws the ticket WITHOUT closing the reader
-                            // (the producer never saw it; the legacy fallback still needs the reader).
-                            val accepted = swappable.stageContinuation(
-                                newTicket = joinTicket,
-                                durationFrames = trackBDurationFrames,
-                                expectedGeneration = pendingGen,
-                                generationFn = generationFn,
-                                onSwapCommitted = { durationFrames ->
-                                    // The pipeline, its ring and its decimator are the LIVE track's own and stay installed:
-                                    // no setActiveDsdPcmPipeline, no buffer rebind, no seek rebind (onSeekRequested reads
-                                    // the installed pointers live and the track-relative frames restart at the marker).
-                                    val newSourceRateHz = joinFormat.sampleRateHz
-                                    getSessionResampler()?.reconfigure(newSourceRateHz)
-                                    commitCallback(durationFrames)
-                                    // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
-                                    // commitCallback returns (pendingLock already released by §PS3).
-                                    drainPostCallbackCommands()
-                                    scope.launch(Dispatchers.IO) {
-                                        onDrainSwapResamplerCommitted?.invoke(newSourceRateHz)
-                                    }
-                                },
-                                onDead = {
-                                    // The ring ended (or the producer died) before the continuation crossed: the track ends
-                                    // here and the queue cold-starts the next. Undo the drain-phase pre-extension so the
-                                    // session can complete, as a withdrawal does.
-                                    Log.w(TAG, "Queue SwapSource (DSD→PCM join): the staged continuation died before it crossed " +
-                                        "- '$pendingTrackName' cold-starts at end-of-track")
-                                    synchronized(queueLock) {
-                                        val extension = stagedDrainExtension.getAndSet(null)
-                                        if (extension != null && extension.first == queueCoordinator.currentGeneration.get()) {
-                                            session.extendTargetFrames(-extension.second)
-                                        }
-                                        session.clearDrainSwapPending()
-                                    }
-                                },
-                            )
-                            if (!accepted) throw JoinStageRefused()
-                            if (!liveJoin.stage(joinTicket)) {
-                                swappable.cancelContinuation(closeReader = false)
-                                throw JoinStageRefused()
-                            }
-                            }
-                        }
-                    } catch (_: JoinStageRefused) {
-                        refusedByJoin = true
-                        false
-                    }
-                    if (staged) {
-                        Log.i(TAG, "Queue SwapSource (DSD→PCM join): staged continuation to '$pendingTrackName'")
-                        return
-                    }
-                    // Refused (the JoinStageRefused above) or not staged by the swap-locked checks (stale): only the
-                    // former builds the legacy handle. The reader is still ours either way (the ticket never took it).
-                    joinRefused = refusedByJoin
-                }
-                if (!joinRefused) {
-                    command.payload.release()
-                    return
-                }
-                Log.w(TAG, "Queue SwapSource (DSD→PCM join): the stage was refused (live pipeline " +
-                    "${if (liveJoin == null) "absent" else "key=${liveJoin.key}"}, payload key=${pendingPayload.joinKey}, " +
-                    "swappable=${swappable != null}) - building the LEGACY handle over the same reader " +
-                    "(gen=${command.generation}, '$pendingTrackName')")
-                val legacy = try {
-                    buildLegacyDsdPcmPayload(
-                        reader = pendingPayload.reader,
-                        joinKey = pendingPayload.joinKey,
-                        format = pendingPayload.format,
-                        targetFrames = pendingPayload.targetFrames,
-                        dsdiffChannelOrderWitnessed = pendingPayload.dsdiffChannelOrderWitnessed,
-                        readyLatchSeconds = PrewarmController.prewarmReadyLatchSecondsFor(command.request.uriString),
-                    )
-                } catch (e: Exception) {
-                    // The pipeline never started, or its producer did not become ready: it was stopped and its reader
-                    // closed by the builder. Nothing is staged; the track cold-starts at the natural advance.
-                    Log.w(TAG, "Queue SwapSource (DSD→PCM join): the legacy fallback could not be built - cold-start at end-of-track", e)
-                    return
-                }
-                stageLegacyDsdPcm(legacy)
-            }
+            is SessionPayload.DsdJoinPayload -> stageDsdJoinSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, commitCallback, stageLocked, ::stageLegacyDsdPcm)
 
             is SessionPayload.DsdPcmFloatPayload -> stageLegacyDsdPcm(pendingPayload)
 
-            is SessionPayload.DopPayload -> {
-                if (!session.admitsPayload(pendingPayload)) {
-                    // Fail CLOSED: a DoP payload cannot join a
-                    // modulated session; cold-start at end-of-track is the recovery rail.
-                    Log.w(TAG, "Queue SwapSource (DoP): active session is a modulated DSD session — cold-start at end-of-track " +
-                        "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
-                    command.payload.release()
-                    return
-                }
-                // Bit-order gate (mirror of T14 Native :3822-3835).
-                // MUST precede teardown / setActiveDsdStreamInfo / pipeline build / prepareSwap.
-                // Null-guard is load-bearing: first DSD drain-swap of a session has no active stream
-                // info yet; null != newBitOrder is true in Kotlin and would spuriously fire the gate.
-                // Placement: this gate sits AFTER prewarmController?.consume() at the function-level
-                // pre-routing site — controller state is already cleared, so command.payload.release()
-                // below is the sole remaining cleanup. Do NOT hoist this gate above prewarm-consume.
-                val currentBitOrder = getActiveDsdStreamInfo()?.bitOrder
-                val newBitOrder = pendingPayload.streamInfo.bitOrder
-                if (currentBitOrder != null && currentBitOrder != newBitOrder) {
-                    Log.w(TAG, "Queue SwapSource (DSD ${pendingPayload.dsdRate.displayName}): " +
-                        "DSF↔DFF bit-order flip on DoP path — cold-start at end-of-track " +
-                        "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
-                    command.payload.release()
-                    return
-                }
+            is SessionPayload.DopPayload -> stageDopSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
 
-                val swappable = getActiveSwappableDsdByteSource()
-                if (swappable != null) {
-                    // Build a buffered pipeline for the new track's raw DSD source.
-                    // The swappable wraps the buffered reader (buffer-before-swappable),
-                    // so the swap commits only after the new track's buffer is primed and
-                    // the old track's buffered reader has been fully consumed.
-                    //
-                    // Why readyLatch.await here (asymmetric with Float / Integer / DSD-PCM):
-                    // Stream DSD payloads carry a raw [DsdByteSource] rather than a prewarmed
-                    // buffered pipeline. The prewarm surface for the other three wrappers emits
-                    // ready-to-swap payloads whose producer has already been started and primed
-                    // during prewarm; for Stream we build and prime the buffered pipeline inline
-                    // at swap-commit time, so we must wait on the pipeline's readyLatch before
-                    // dispatching prepareSwap — otherwise the swap could commit to an empty
-                    // ring buffer and starve the pacing loop. This 2-second await is a pragmatic
-                    // cap; if prewarm is extended to Stream in the future, remove both the
-                    // inline wrap and this await.
-                    //
-                    // Drain-swap close-before-open ordering for HTTP DSD:
-                    // The new pipeline (newDsdPipeline below) is constructed and its producer
-                    // started BEFORE the old pipeline is stopped. This means the new
-                    // HttpDsdByteSource opens its NetworkInputStream while the old one is still
-                    // active. This is intentional and lawful: TCP unicast connections are
-                    // independent; two concurrent HTTP streams to the same server is valid.
-                    // Plex-per-token throttling (one concurrent stream per token) is handled
-                    // at the Plex-server side via token auth, not at the socket level — and
-                    // Plex has no DSD support in practice.
-                    // The old pipeline is stopped in onSwapCommitted → getActiveDsdPipeline()
-                    // ?.requestStop() (below): the commit runs on the PACING thread (queue_charter PS4:
-                    // non-blocking duties only), so it sets the stop flag and does NOT join. The old
-                    // producer is parked at end-of-stream by construction (see the DSD_OLD_PRODUCER_PARKED
-                    // note at the DoP arm's commit), so its finally{} runs within one park tick (50 ms):
-                    // upstream.close() → HttpDsdByteSource.close() → NetworkInputStream.close() → OkHttp
-                    // Call.cancel(), on the PRODUCER thread. No leaked sockets; no leaked threads.
-                    val newDsdPipeline = com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.wrap(
-                        upstream = pendingPayload.dsdByteSource,
-                        // Read the byte source's OWN channelCount (native truth for
-                        // WavpackDecodingDsdByteSource) rather than streamInfo.channelCount
-                        // (probe truth). The two are equal only by an implicit,
-                        // compiler-unenforced invariant: chooseDsdByteSource's divergence guard
-                        // makes them equal for any payload that reaches here, but nothing at this
-                        // call site named that dependency. Reading the byte source directly
-                        // removes the implicit invariant instead of merely documenting it.
-                        channelCount = pendingPayload.dsdByteSource.channelCount,
-                        dsdRateHz = pendingPayload.streamInfo.sampleRateHz,
-                        dsdRate = pendingPayload.dsdRate,
-                    )
-                    newDsdPipeline.producerThread.start()
-                    if (!newDsdPipeline.readyLatch.await(2, java.util.concurrent.TimeUnit.SECONDS)) {
-                        // L2 hardening: dead swap pipeline = swap would commit a dead source.
-                        Log.w(TAG, "DSD swap pipeline latch timed out — aborting swap")
-                        newDsdPipeline.stopAndJoin()
-                        // release() closes the underlying DsdByteSource via StreamPayload.close().
-                        command.payload.release()
-                        return
-                    }
+            is SessionPayload.NativePayload -> stageNativeSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
 
-                    // Superseding-swap defense: the slot is claimed INSIDE the staging hold, after the
-                    // stale checks, so a stale arm refused at staging never touches a newer staged
-                    // pipeline. The claim lets cancel/teardown sites stop this pipeline if the swap is
-                    // cancelled before commit; a prior pending pipeline it displaces (never committed or
-                    // cancelled) is stopped AFTER the hold - its source was already replaced by
-                    // prepareSwap, a cheap close, and long waits stay outside queueLock.
-                    var supersededDsd: com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.Pipeline? = null
-                    if (!stageLocked {
-                        supersededDsd = pendingStagedDsdPipeline.getAndSet(newDsdPipeline)
-                        swappable.prepareSwap(
-                        newSource = newDsdPipeline.source,
-                        newDurationFrames = trackBDurationFrames,
-                        expectedGeneration = pendingGen,
-                        generationFn = generationFn,
-                        onSwapCommitted = { durationFrames ->
-                            // Pipeline is now active — clear the pending slot so a concurrent
-                            // cancel call no-ops (getAndSet returns null). The return value is
-                            // discarded: if cancel already claimed it, that is also correct.
-                            // PREREQUISITE: correctness of the cancel-wins race relies on HALF A
-                            // (BufferedDsdByteSourcePipeline's graceful-stop finally calling
-                            // buffer.signalEndOfStream()). That EOS signal allows the pacing loop's
-                            // isExhausted check to reach true and terminate cleanly rather than
-                            // hanging waiting for data that will never arrive. A future edit that
-                            // removes the signalEndOfStream() call from that finally block would
-                            // restore the hang on the cancel-wins path. Do not revert HALF A.
-                            pendingStagedDsdPipeline.getAndSet(null)
-                            // DSD lifecycle: stop old pipeline, adopt new one.
-                            //
-                            // DSD_OLD_PRODUCER_PARKED. requestStop(), never stopAndJoin(): this callback runs on
-                            // the PACING thread (queue_charter PS4 - non-blocking duties only), and a join waits
-                            // up to the park interval and then pays the producer's teardown (decoder close, unit
-                            // free) on the thread that feeds the DAC. Nothing here needs the join:
-                            //  (i) a commit happens only inside SwappableDsdByteSource.tryCommitPending, entered
-                            //      when the OLD source read 0 bytes AND is exhausted - the old producer signalled
-                            //      end-of-stream and is PARKED in its post-EOS loop (50 ms tick,
-                            //      BufferedDsdByteSourcePipeline); tryCommitPending closes the old reader just
-                            //      before this callback, and the park loop exits on the stop flag or the closed
-                            //      buffer, so its finally{} runs upstream.close() within one tick;
-                            //  (ii) a producer that already FAILED is not parked: it has run its finally{}
-                            //      (EOS, buffer closed, upstream closed), so requestStop() is a no-op and
-                            //      nothing leaks;
-                            //  (iii) the swap's own new pipeline is already filled and adopted below.
-                            getActiveDsdPipeline()?.requestStop()
-                            setActiveDsdPipeline(newDsdPipeline)
-                            setActiveDsdStreamInfo(pendingPayload.streamInfo)
-                            // No seek rebind needed: Native DSD onSeekRequested closes over
-                            // assemblerSeekFn (see createNativeSessionFromContext's onSeekRequested
-                            // binding in SessionCreationDispatcher), which routes through the
-                            // native assembler — not through a pipeline reference that becomes
-                            // stale. DoP path similarly routes through swappableDsd (AtomicReference
-                            // live-read, see createDopSessionFromContext's onSeekRequested binding).
-                            // Neither path closes over a pipeline local that drain-swap replaces.
-                            commitCallback(durationFrames)
-                            // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
-                            // commitCallback returns (pendingLock already released by §PS3).
-                            drainPostCallbackCommands()
-                        },
-                        onStaleGenDiscard = if (inDrainPhase) {
-                            { session.signalDrainSwapPending() }
-                        } else null,
-                    ) }) {
-                        releaseUnstagedDsd(newDsdPipeline, command)
-                        return
-                    }
-                    supersededDsd?.stopAndJoin()
-                    Log.i(TAG, "Queue SwapSource (DSD ${pendingPayload.dsdRate.displayName}): " +
-                        "prepared drain-swap to '$pendingTrackName'")
-                } else {
-                    Log.e(TAG, "Queue SwapSource: DSD payload but no activeSwappableDsdByteSource")
-                    pendingPayload.release()
-                }
-            }
-
-            is SessionPayload.NativePayload -> {
-                if (!session.admitsPayload(pendingPayload)) {
-                    // Fail CLOSED: see the DoP arm above.
-                    Log.w(TAG, "Queue SwapSource (DSD Native): active session is a modulated DSD session — cold-start at end-of-track " +
-                        "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
-                    command.payload.release()
-                    return
-                }
-                // Bit-order gate (mirror of T14 Native :3822-3835).
-                // MUST precede teardown / setActiveDsdStreamInfo / pipeline build / prepareSwap.
-                // Native: DsdNativePayloadAssembler captures reverseBits as an immutable constructor
-                // field; mid-session rebind is structurally unavailable. Cold-start fall-through at
-                // end-of-track is the recovery rail — handleSessionTerminated's else branch builds a
-                // fresh session under the new bit-order truth.
-                val currentBitOrder = getActiveDsdStreamInfo()?.bitOrder
-                val newBitOrder = pendingPayload.streamInfo.bitOrder
-                if (currentBitOrder != null && currentBitOrder != newBitOrder) {
-                    Log.w(TAG, "Queue SwapSource (DSD ${pendingPayload.dsdRate.displayName}): " +
-                        "DSF↔DFF bit-order flip on Native path — cold-start at end-of-track " +
-                        "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
-                    command.payload.release()
-                    return
-                }
-
-                val swappable = getActiveSwappableDsdByteSource()
-                if (swappable != null) {
-                    // Build a buffered pipeline for the new track's raw DSD source.
-                    // See DopPayload arm above for the readyLatch.await rationale —
-                    // identical surface for Native; both flow through swappableDsdByteSource.
-                    val newDsdPipeline = com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.wrap(
-                        upstream = pendingPayload.dsdByteSource,
-                        // See the DopPayload arm above for the full rationale: read the byte
-                        // source's OWN channelCount (native truth) rather than
-                        // streamInfo.channelCount (probe truth), removing the implicit
-                        // cross-file invariant instead of merely documenting it.
-                        channelCount = pendingPayload.dsdByteSource.channelCount,
-                        dsdRateHz = pendingPayload.streamInfo.sampleRateHz,
-                        dsdRate = pendingPayload.dsdRate,
-                    )
-                    newDsdPipeline.producerThread.start()
-                    if (!newDsdPipeline.readyLatch.await(2, java.util.concurrent.TimeUnit.SECONDS)) {
-                        // L2 hardening: dead swap pipeline = swap would commit a dead source.
-                        Log.w(TAG, "DSD swap pipeline latch timed out — aborting swap")
-                        newDsdPipeline.stopAndJoin()
-                        command.payload.release()
-                        return
-                    }
-
-                    // Superseding-swap defense: claim the slot inside the staging hold and stop the
-                    // superseded pipeline after it (see the DoP arm).
-                    var supersededDsd: com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.Pipeline? = null
-                    if (!stageLocked {
-                        supersededDsd = pendingStagedDsdPipeline.getAndSet(newDsdPipeline)
-                        swappable.prepareSwap(
-                        newSource = newDsdPipeline.source,
-                        newDurationFrames = trackBDurationFrames,
-                        expectedGeneration = pendingGen,
-                        generationFn = generationFn,
-                        onSwapCommitted = { durationFrames ->
-                            // Pipeline is now active — clear the pending slot so a concurrent
-                            // cancel call no-ops (getAndSet returns null).
-                            // PREREQUISITE: correctness of the cancel-wins race relies on HALF A
-                            // (BufferedDsdByteSourcePipeline's graceful-stop finally calling
-                            // buffer.signalEndOfStream()). That EOS signal allows the pacing loop's
-                            // isExhausted check to reach true and terminate cleanly rather than
-                            // hanging waiting for data that will never arrive. A future edit that
-                            // removes the signalEndOfStream() call from that finally block would
-                            // restore the hang on the cancel-wins path. Do not revert HALF A.
-                            pendingStagedDsdPipeline.getAndSet(null)
-                            // requestStop(), not stopAndJoin(): the pacing thread does not join (see the DoP arm).
-                            getActiveDsdPipeline()?.requestStop()
-                            setActiveDsdPipeline(newDsdPipeline)
-                            setActiveDsdStreamInfo(pendingPayload.streamInfo)
-                            commitCallback(durationFrames)
-                            drainPostCallbackCommands()
-                        },
-                        onStaleGenDiscard = if (inDrainPhase) {
-                            { session.signalDrainSwapPending() }
-                        } else null,
-                    ) }) {
-                        releaseUnstagedDsd(newDsdPipeline, command)
-                        return
-                    }
-                    supersededDsd?.stopAndJoin()
-                    Log.i(TAG, "Queue SwapSource (DSD ${pendingPayload.dsdRate.displayName}): " +
-                        "prepared drain-swap to '$pendingTrackName'")
-                } else {
-                    Log.e(TAG, "Queue SwapSource: DSD payload but no activeSwappableDsdByteSource")
-                    pendingPayload.release()
-                }
-            }
-
-            is SessionPayload.ModulatedPayload -> {
-                // Mirror of the Native arm WITHOUT its file-DSD truths: no bit-order gate (the wire is
-                // always MSB-first) and no setActiveDsdStreamInfo (there is no DSD file; none is
-                // fabricated). Fails CLOSED when the active session is not a modulated one.
-                val swappable = getActiveSwappableDsdByteSource()
-                if (swappable == null || !session.admitsPayload(pendingPayload)) {
-                    Log.w(TAG, "Queue SwapSource (modulated ${pendingPayload.dsdRate.displayName}): active session is not a modulated DSD session — " +
-                        "cold-start at end-of-track (gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
-                    command.payload.release()
-                    return
-                }
-                // DENSITY = WIRE, asserted at the door itself:
-                // The family check above does not see the RATE. A reader baked at one DSD
-                // density under a wire of another would put the wrong rate on the DAC, and four upstream
-                // guards (the regime equality of the drain-swap feasibility, the structural-stale mark, the
-                // restart's prewarm cancel, the cold path's adoption gate) are the only reason it cannot
-                // happen today. Fails CLOSED like the family door: cold-start at end-of-track builds at the
-                // wire's own rate. The session's wire is read from its transport spec - the same
-                // derivation the cold start uses - never from the outgoing reader.
-                val sessionWire = getActiveSessionSpec()?.let { com.voxmachinaaudio.player.engine.session.ModulatedPayloadFactory.wireRateOf(it) }
-                if (sessionWire == null || !com.voxmachinaaudio.player.engine.session.ModulatedPayloadFactory.adoptable(pendingPayload, sessionWire)) {
-                    Log.w(TAG, "Queue SwapSource (modulated ${pendingPayload.dsdRate.displayName}): the payload's density is not the session's wire " +
-                        "(${sessionWire?.displayName ?: "unresolved"}) — cold-start at end-of-track " +
-                        "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
-                    command.payload.release()
-                    return
-                }
-                val newDsdPipeline = com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.wrap(
-                    upstream = pendingPayload.reader,
-                    channelCount = pendingPayload.reader.channelCount,
-                    dsdRateHz = pendingPayload.reader.dsdRateHz,
-                    dsdRate = pendingPayload.dsdRate,
-                )
-                // The per-source first-fill budget (an HTTP source's first
-                // fill blocks on the network open; 2 s would abort every network swap).
-                val swapFillSeconds = PrewarmController.prewarmReadyLatchSecondsFor(command.request.uriString)
-                if (!newDsdPipeline.startAndAwaitFill(swapFillSeconds, TimeUnit.SECONDS)) {
-                    // L2 hardening (mirror of the Native arm): a dead swap pipeline would commit a dead source.
-                    Log.w(TAG, "Modulated swap pipeline did not fill within ${swapFillSeconds}s — aborting swap")
-                    newDsdPipeline.stopAndJoin()
-                    command.payload.release()
-                    return
-                }
-
-                // Superseding-swap defense and the cancel-wins slot: claimed inside the staging hold,
-                // the superseded pipeline stopped after it (see the DoP arm).
-                var supersededDsd: com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.Pipeline? = null
-                if (!stageLocked {
-                    supersededDsd = pendingStagedDsdPipeline.getAndSet(newDsdPipeline)
-                    swappable.prepareSwap(
-                    newSource = newDsdPipeline.source,
-                    newDurationFrames = trackBDurationFrames,
-                    expectedGeneration = pendingGen,
-                    generationFn = generationFn,
-                    onSwapCommitted = { durationFrames ->
-                        pendingStagedDsdPipeline.getAndSet(null)
-                        // requestStop(), not stopAndJoin(): the pacing thread does not join (see the DoP arm).
-                        // The modulated arm matters most: a join here would also pay the outgoing reader's
-                        // decoder close and the native unit's free on the thread that feeds the DAC.
-                        noticeDecodeEndOf(getActiveDsdPipeline()?.upstream)
-                        getActiveDsdPipeline()?.requestStop()
-                        setActiveDsdPipeline(newDsdPipeline)
-                        // Seek needs no rebind: the modulated session's seek closes over the assembler's
-                        // seek function, which routes through the live swappable (see buildModulated).
-                        commitCallback(durationFrames)
-                        drainPostCallbackCommands()
-                    },
-                    onStaleGenDiscard = if (inDrainPhase) {
-                        { session.signalDrainSwapPending() }
-                    } else null,
-                ) }) {
-                    releaseUnstagedDsd(newDsdPipeline, command)
-                    return
-                }
-                supersededDsd?.stopAndJoin()
-                Log.i(TAG, "Queue SwapSource (modulated ${pendingPayload.dsdRate.displayName}): " +
-                    "prepared drain-swap to '$pendingTrackName'")
-            }
+            is SessionPayload.ModulatedPayload -> stageModulatedSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
         }
 
         // §SC4: The stale-gen recheck and the drain-wake run INSIDE [stageSwapLocked], in the same queueLock hold as `prepareSwap`, so a
         // T14 skip that bumped the generation (or a cancel that bumped the epoch) during the arm's async work is seen
         // before anything is staged or extended. (Only SwappablePcmSource.prepareSwap can refuse a target, on channel
         // count; its arms pre-check admission through conformedSwapTarget before reaching the hold.)
+    }
+
+    private fun stageFloatSwap(
+        command: QueueCommand.SwapSource,
+        session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
+        pendingPayload: SessionPayload.FloatPayload,
+        trackBDurationFrames: Long,
+        pendingGen: Long,
+        pendingTrackName: String,
+        generationFn: () -> Long,
+        inDrainPhase: Boolean,
+        commitCallback: (Long) -> Unit,
+        stageLocked: (() -> Unit) -> Boolean,
+    ) {
+        val swappable = getActiveSwappableSource()
+        if (swappable != null) {
+            val pendingPipeline = pendingPayload.pipeline
+            // The target is conformed (Wide) and shape-checked before any side
+            // effect. A refusal is the DoP arm's rail: release, cold-start at end-of-track on natural advance.
+            val swapTarget = conformedSwapTarget(swappable, pendingPipeline.source, "Queue SwapSource (float)")
+            if (swapTarget == null) {
+                Log.w(TAG, "Queue SwapSource (float): shape refused - cold-start at end-of-track " +
+                    "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
+                command.payload.release()
+                return
+            }
+            // Build the next track's kernel NOW, off the pacing thread, while the current track still plays: the
+            // commit's reconfigure then installs a finished kernel instead of building one inside the read.
+            getSessionResampler()?.stageForRate(pendingPipeline.format.sampleRateHz)
+            if (!stageLocked { swappable.prepareSwap(
+                newSource = swapTarget,
+                newDurationFrames = trackBDurationFrames,
+                expectedGeneration = pendingGen,
+                generationFn = generationFn,
+                onSwapCommitted = { durationFrames ->
+                    // The outgoing track has ended: its decoder may have ended at a change of shape.
+                    noticeDecodeEndOf(getActiveSessionPipeline()?.upstream)
+                    // Float lifecycle: install the pipeline on commit. The installer
+                    // (SessionLifecycleManager.installFloatPipeline) stops the outgoing
+                    // float pipeline, publishes the new one, and stops and nulls a stale
+                    // DsdPcm pointer (DSD→PCM), keeping exactly one pointer installed.
+                    setActiveSessionPipeline(pendingPipeline)
+                    // §SC6: Update buffer reference so Phase 2 seek clears the new track's buffer.
+                    (getActiveSession() as? com.voxmachinaaudio.player.engine.session.PacedStreamingSession)
+                        ?.let { it.activeFloatPipelineBuffer = pendingPipeline.buffer }
+                    // No seek rebind needed: onSeekRequested reads the installed pointers
+                    // live (SeekRouting) and maps at the rate the reconfigure below rewrites.
+                    // §TR6(d): reconfigure HWSS for the new source rate before commitCallback.
+                    // swapSource() already fired inside prepareSwap's commit path (§PS3), so
+                    // inner.sampleRateHz == newSourceRateHz is guaranteed here.
+                    val newSourceRateHz = pendingPipeline.format.sampleRateHz
+                    getSessionResampler()?.reconfigure(newSourceRateHz)
+                    commitCallback(durationFrames)
+                    // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
+                    // commitCallback returns (pendingLock already released by §PS3).
+                    drainPostCallbackCommands()
+                    // The observer refreshes the fidelity readout and diagnostics for the
+                    // installed input rate after the causal swap completes. DSP is
+                    // rate-invariant and is not rebuilt here. Captured newSourceRateHz is
+                    // stable — derived from pendingPipeline, a val captured before
+                    // onSwapCommitted was constructed.
+                    scope.launch(Dispatchers.IO) {
+                        onDrainSwapResamplerCommitted?.invoke(newSourceRateHz)
+                    }
+                },
+                onStaleGenDiscard = if (inDrainPhase) {
+                    { session.signalDrainSwapPending() }
+                } else null,
+            ) }) {
+                command.payload.release()
+                return
+            }
+            declareLiveDsdNoSuccessor()  // a float swap over a live decimator pipeline: its HOLD (if any) ends in a flush
+            Log.i(TAG, "Queue SwapSource (float): prepared drain-swap to '$pendingTrackName'")
+        } else {
+            Log.e(TAG, "Queue SwapSource: float payload but no activeSwappableSource")
+            pendingPayload.release()
+        }
+    }
+
+    private fun stageIntegerSwap(
+        command: QueueCommand.SwapSource,
+        session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
+        pendingPayload: SessionPayload.IntegerPayload,
+        trackBDurationFrames: Long,
+        pendingGen: Long,
+        pendingTrackName: String,
+        generationFn: () -> Long,
+        inDrainPhase: Boolean,
+        commitCallback: (Long) -> Unit,
+        stageLocked: (() -> Unit) -> Boolean,
+    ) {
+        val swappable = getActiveSwappableByteSource()
+        if (swappable != null && !integerSwapChannelsLawful(swappable.channelCount, pendingPayload.pipeline.source.channelCount)) {
+            // Defence in depth (C3): raw source of another channel shape into the live swappable is corruption;
+            // refuse the swap, as when there is no swappable, so the track takes the regime-break path.
+            Log.w(TAG, "Queue SwapSource: integer payload channel shape ${pendingPayload.pipeline.source.channelCount}ch is not " +
+                "lawful for the active ${swappable.channelCount}ch swappable — swap refused")
+            pendingPayload.release()
+        } else if (swappable != null) {
+            val pendingBytePipeline = pendingPayload.pipeline
+            if (!stageLocked { swappable.prepareSwap(
+                newSource = pendingBytePipeline.source,
+                newDurationFrames = trackBDurationFrames,
+                expectedGeneration = pendingGen,
+                generationFn = generationFn,
+                onSwapCommitted = { durationFrames ->
+                    // The outgoing track has ended: its decoder may have ended at a change of shape.
+                    noticeDecodeEndOf(getActiveByteSessionPipeline()?.upstream)
+                    // Integer lifecycle: update activeByteSessionPipeline on commit
+                    getActiveByteSessionPipeline()?.requestStop()
+                    setActiveByteSessionPipeline(pendingBytePipeline)
+                    // Rebind the seek callback to close over the new pipeline; without this, PacedStreamingSession.onSeekRequested
+                    // still points at the previous track's stopped producer.
+                    // onSeekRequested is @Volatile; this write is safe on the pacing thread
+                    // (§PS3 capture-clear-invoke, post-lock), matching the T14 path convention.
+                    (getActiveSession() as? com.voxmachinaaudio.player.engine.session.PacedStreamingSession)
+                        ?.let { rebindIntegerSeek(it, pendingBytePipeline) }
+                    commitCallback(durationFrames)
+                    // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
+                    // commitCallback returns (pendingLock already released by §PS3).
+                    drainPostCallbackCommands()
+                },
+                onStaleGenDiscard = if (inDrainPhase) {
+                    { session.signalDrainSwapPending() }
+                } else null,
+            ) }) {
+                command.payload.release()
+                return
+            }
+            Log.i(TAG, "Queue SwapSource (integer): prepared drain-swap to '$pendingTrackName'")
+        } else {
+            Log.e(TAG, "Queue SwapSource: integer payload but no activeSwappableByteSource")
+            pendingPayload.release()
+        }
+    }
+
+    private fun stageDsdJoinSwap(
+        command: QueueCommand.SwapSource,
+        session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
+        pendingPayload: SessionPayload.DsdJoinPayload,
+        trackBDurationFrames: Long,
+        pendingGen: Long,
+        pendingTrackName: String,
+        generationFn: () -> Long,
+        commitCallback: (Long) -> Unit,
+        stageLocked: (() -> Unit) -> Boolean,
+        stageLegacyDsdPcm: (SessionPayload.DsdPcmFloatPayload) -> Unit,
+    ) {
+        // A same-format gapless join. NO ring swap: the live track decimator
+        // producer crosses to this reader beneath its ONE decimator and places a marker in its own ring; the
+        // swappable commits the staged continuation when its read reaches the marker, running the unchanged
+        // callback chain inside the read. A stage refused HERE (the host closed or declared no successor, the
+        // swappable refused, the live pipeline is not of this format) falls back to the LEGACY handle built over
+        // the same reader (stageLegacyDsdPcm) - it is never released to a cold start. (A stale generation or a
+        // stale target is not a refusal of the join: nothing is staged and the payload is released.)
+        val swappable = getActiveSwappableSource()
+        val liveJoin = getActiveDsdPcmPipeline()?.join
+        var joinRefused = true
+        if (swappable != null && liveJoin != null && liveJoin.key == pendingPayload.joinKey) {
+            val joinFormat = pendingPayload.format
+            // The guard the producer asks at its crossing is the swappable's own pending generation pair.
+            val joinTicket = com.voxmachinaaudio.player.audio.dsd.DsdContinuationTicket(
+                reader = pendingPayload.reader,
+                key = pendingPayload.joinKey,
+            ) { swappable.isStagedGenerationCurrent() }
+            // Same rate as the live track: the session resampler keeps its kernel (a no-op stage), the reconfigure at
+            // the commit is a same-rate reconfigure.
+            getSessionResampler()?.stageForRate(joinFormat.sampleRateHz)
+            var refusedByJoin = false
+            val staged = try {
+                stageLocked {
+                    // The swappable's stage, the producer slot's
+                    // stage and the refusal's withdrawal are ONE hold of the swappable's commit exclusion, so a
+                    // seek's cancel (closeReader = true) or the consumer's dead-continuation resolve cannot close
+                    // the reader between them and leave the legacy fallback to build over a closed reader. Lock
+                    // order: queueLock, pendingLock, then the host's gate (inside liveJoin.stage) and a ticket's
+                    // monitor (inside the withdrawal). The edit path (applyEditLocked) takes the same queueLock,
+                    // pendingLock, ticket monitor order but never takes the gate; the gate comes only from this
+                    // arm's liveJoin.stage, and nothing takes pendingLock under the gate or a ticket monitor. A prior ticket is cancelled BEFORE the exclusion (stageContinuation would cancel it
+                    // anyway): the exclusion then holds no ticket monitor on entry, which the gate-then-monitor
+                    // order of the host's veto forbids. A crossed prior ticket refuses the stage as it always did.
+                    if (!swappable.cancelContinuation()) throw JoinStageRefused()
+                    swappable.withCommitExcluded {
+                    // The swappable FIRST, the producer slot second: the ticket the producer can see always has
+                    // its request fields, and a refused slot withdraws the ticket WITHOUT closing the reader
+                    // (the producer never saw it; the legacy fallback still needs the reader).
+                    val accepted = swappable.stageContinuation(
+                        newTicket = joinTicket,
+                        durationFrames = trackBDurationFrames,
+                        expectedGeneration = pendingGen,
+                        generationFn = generationFn,
+                        onSwapCommitted = { durationFrames ->
+                            // The pipeline, its ring and its decimator are the LIVE track's own and stay installed:
+                            // no setActiveDsdPcmPipeline, no buffer rebind, no seek rebind (onSeekRequested reads
+                            // the installed pointers live and the track-relative frames restart at the marker).
+                            val newSourceRateHz = joinFormat.sampleRateHz
+                            getSessionResampler()?.reconfigure(newSourceRateHz)
+                            commitCallback(durationFrames)
+                            // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
+                            // commitCallback returns (pendingLock already released by §PS3).
+                            drainPostCallbackCommands()
+                            scope.launch(Dispatchers.IO) {
+                                onDrainSwapResamplerCommitted?.invoke(newSourceRateHz)
+                            }
+                        },
+                        onDead = {
+                            // The ring ended (or the producer died) before the continuation crossed: the track ends
+                            // here and the queue cold-starts the next. Undo the drain-phase pre-extension so the
+                            // session can complete, as a withdrawal does.
+                            Log.w(TAG, "Queue SwapSource (DSD→PCM join): the staged continuation died before it crossed " +
+                                "- '$pendingTrackName' cold-starts at end-of-track")
+                            synchronized(queueLock) {
+                                val extension = stagedDrainExtension.getAndSet(null)
+                                if (extension != null && extension.first == queueCoordinator.currentGeneration.get()) {
+                                    session.extendTargetFrames(-extension.second)
+                                }
+                                session.clearDrainSwapPending()
+                            }
+                        },
+                    )
+                    if (!accepted) throw JoinStageRefused()
+                    if (!liveJoin.stage(joinTicket)) {
+                        swappable.cancelContinuation(closeReader = false)
+                        throw JoinStageRefused()
+                    }
+                    }
+                }
+            } catch (_: JoinStageRefused) {
+                refusedByJoin = true
+                false
+            }
+            if (staged) {
+                Log.i(TAG, "Queue SwapSource (DSD→PCM join): staged continuation to '$pendingTrackName'")
+                return
+            }
+            // Refused (the JoinStageRefused above) or not staged by the swap-locked checks (stale): only the
+            // former builds the legacy handle. The reader is still ours either way (the ticket never took it).
+            joinRefused = refusedByJoin
+        }
+        if (!joinRefused) {
+            command.payload.release()
+            return
+        }
+        Log.w(TAG, "Queue SwapSource (DSD→PCM join): the stage was refused (live pipeline " +
+            "${if (liveJoin == null) "absent" else "key=${liveJoin.key}"}, payload key=${pendingPayload.joinKey}, " +
+            "swappable=${swappable != null}) - building the LEGACY handle over the same reader " +
+            "(gen=${command.generation}, '$pendingTrackName')")
+        val legacy = try {
+            buildLegacyDsdPcmPayload(
+                reader = pendingPayload.reader,
+                joinKey = pendingPayload.joinKey,
+                format = pendingPayload.format,
+                targetFrames = pendingPayload.targetFrames,
+                dsdiffChannelOrderWitnessed = pendingPayload.dsdiffChannelOrderWitnessed,
+                readyLatchSeconds = PrewarmController.prewarmReadyLatchSecondsFor(command.request.uriString),
+            )
+        } catch (e: Exception) {
+            // The pipeline never started, or its producer did not become ready: it was stopped and its reader
+            // closed by the builder. Nothing is staged; the track cold-starts at the natural advance.
+            Log.w(TAG, "Queue SwapSource (DSD→PCM join): the legacy fallback could not be built - cold-start at end-of-track", e)
+            return
+        }
+        stageLegacyDsdPcm(legacy)
+    }
+
+    private fun stageDopSwap(
+        command: QueueCommand.SwapSource,
+        session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
+        pendingPayload: SessionPayload.DopPayload,
+        trackBDurationFrames: Long,
+        pendingGen: Long,
+        pendingTrackName: String,
+        generationFn: () -> Long,
+        inDrainPhase: Boolean,
+        commitCallback: (Long) -> Unit,
+        stageLocked: (() -> Unit) -> Boolean,
+    ) {
+        if (!session.admitsPayload(pendingPayload)) {
+            // Fail CLOSED: a DoP payload cannot join a
+            // modulated session; cold-start at end-of-track is the recovery rail.
+            Log.w(TAG, "Queue SwapSource (DoP): active session is a modulated DSD session — cold-start at end-of-track " +
+                "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
+            command.payload.release()
+            return
+        }
+        // Bit-order gate (mirror of T14 Native :3822-3835).
+        // MUST precede teardown / setActiveDsdStreamInfo / pipeline build / prepareSwap.
+        // Null-guard is load-bearing: first DSD drain-swap of a session has no active stream
+        // info yet; null != newBitOrder is true in Kotlin and would spuriously fire the gate.
+        // Placement: this gate sits AFTER prewarmController?.consume() at the function-level
+        // pre-routing site — controller state is already cleared, so command.payload.release()
+        // below is the sole remaining cleanup. Do NOT hoist this gate above prewarm-consume.
+        val currentBitOrder = getActiveDsdStreamInfo()?.bitOrder
+        val newBitOrder = pendingPayload.streamInfo.bitOrder
+        if (currentBitOrder != null && currentBitOrder != newBitOrder) {
+            Log.w(TAG, "Queue SwapSource (DSD ${pendingPayload.dsdRate.displayName}): " +
+                "DSF↔DFF bit-order flip on DoP path — cold-start at end-of-track " +
+                "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
+            command.payload.release()
+            return
+        }
+
+        val swappable = getActiveSwappableDsdByteSource()
+        if (swappable != null) {
+            // Build a buffered pipeline for the new track's raw DSD source.
+            // The swappable wraps the buffered reader (buffer-before-swappable),
+            // so the swap commits only after the new track's buffer is primed and
+            // the old track's buffered reader has been fully consumed.
+            //
+            // Why readyLatch.await here (asymmetric with Float / Integer / DSD-PCM):
+            // Stream DSD payloads carry a raw [DsdByteSource] rather than a prewarmed
+            // buffered pipeline. The prewarm surface for the other three wrappers emits
+            // ready-to-swap payloads whose producer has already been started and primed
+            // during prewarm; for Stream we build and prime the buffered pipeline inline
+            // at swap-commit time, so we must wait on the pipeline's readyLatch before
+            // dispatching prepareSwap — otherwise the swap could commit to an empty
+            // ring buffer and starve the pacing loop. This 2-second await is a pragmatic
+            // cap; if prewarm is extended to Stream in the future, remove both the
+            // inline wrap and this await.
+            //
+            // Drain-swap close-before-open ordering for HTTP DSD:
+            // The new pipeline (newDsdPipeline below) is constructed and its producer
+            // started BEFORE the old pipeline is stopped. This means the new
+            // HttpDsdByteSource opens its NetworkInputStream while the old one is still
+            // active. This is intentional and lawful: TCP unicast connections are
+            // independent; two concurrent HTTP streams to the same server is valid.
+            // Plex-per-token throttling (one concurrent stream per token) is handled
+            // at the Plex-server side via token auth, not at the socket level — and
+            // Plex has no DSD support in practice.
+            // The old pipeline is stopped in onSwapCommitted → getActiveDsdPipeline()
+            // ?.requestStop() (below): the commit runs on the PACING thread (queue_charter PS4:
+            // non-blocking duties only), so it sets the stop flag and does NOT join. The old
+            // producer is parked at end-of-stream by construction (see the DSD_OLD_PRODUCER_PARKED
+            // note at the DoP arm's commit), so its finally{} runs within one park tick (50 ms):
+            // upstream.close() → HttpDsdByteSource.close() → NetworkInputStream.close() → OkHttp
+            // Call.cancel(), on the PRODUCER thread. No leaked sockets; no leaked threads.
+            val newDsdPipeline = com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.wrap(
+                upstream = pendingPayload.dsdByteSource,
+                // Read the byte source's OWN channelCount (native truth for
+                // WavpackDecodingDsdByteSource) rather than streamInfo.channelCount
+                // (probe truth). The two are equal only by an implicit,
+                // compiler-unenforced invariant: chooseDsdByteSource's divergence guard
+                // makes them equal for any payload that reaches here, but nothing at this
+                // call site named that dependency. Reading the byte source directly
+                // removes the implicit invariant instead of merely documenting it.
+                channelCount = pendingPayload.dsdByteSource.channelCount,
+                dsdRateHz = pendingPayload.streamInfo.sampleRateHz,
+                dsdRate = pendingPayload.dsdRate,
+            )
+            newDsdPipeline.producerThread.start()
+            if (!newDsdPipeline.readyLatch.await(2, java.util.concurrent.TimeUnit.SECONDS)) {
+                // L2 hardening: dead swap pipeline = swap would commit a dead source.
+                Log.w(TAG, "DSD swap pipeline latch timed out — aborting swap")
+                newDsdPipeline.stopAndJoin()
+                // release() closes the underlying DsdByteSource via StreamPayload.close().
+                command.payload.release()
+                return
+            }
+
+            // Superseding-swap defense: the slot is claimed INSIDE the staging hold, after the
+            // stale checks, so a stale arm refused at staging never touches a newer staged
+            // pipeline. The claim lets cancel/teardown sites stop this pipeline if the swap is
+            // cancelled before commit; a prior pending pipeline it displaces (never committed or
+            // cancelled) is stopped AFTER the hold - its source was already replaced by
+            // prepareSwap, a cheap close, and long waits stay outside queueLock.
+            var supersededDsd: com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.Pipeline? = null
+            if (!stageLocked {
+                supersededDsd = pendingStagedDsdPipeline.getAndSet(newDsdPipeline)
+                swappable.prepareSwap(
+                newSource = newDsdPipeline.source,
+                newDurationFrames = trackBDurationFrames,
+                expectedGeneration = pendingGen,
+                generationFn = generationFn,
+                onSwapCommitted = { durationFrames ->
+                    // Pipeline is now active — clear the pending slot so a concurrent
+                    // cancel call no-ops (getAndSet returns null). The return value is
+                    // discarded: if cancel already claimed it, that is also correct.
+                    // PREREQUISITE: correctness of the cancel-wins race relies on HALF A
+                    // (BufferedDsdByteSourcePipeline's graceful-stop finally calling
+                    // buffer.signalEndOfStream()). That EOS signal allows the pacing loop's
+                    // isExhausted check to reach true and terminate cleanly rather than
+                    // hanging waiting for data that will never arrive. A future edit that
+                    // removes the signalEndOfStream() call from that finally block would
+                    // restore the hang on the cancel-wins path. Do not revert HALF A.
+                    pendingStagedDsdPipeline.getAndSet(null)
+                    // DSD lifecycle: stop old pipeline, adopt new one.
+                    //
+                    // DSD_OLD_PRODUCER_PARKED. requestStop(), never stopAndJoin(): this callback runs on
+                    // the PACING thread (queue_charter PS4 - non-blocking duties only), and a join waits
+                    // up to the park interval and then pays the producer's teardown (decoder close, unit
+                    // free) on the thread that feeds the DAC. Nothing here needs the join:
+                    //  (i) a commit happens only inside SwappableDsdByteSource.tryCommitPending, entered
+                    //      when the OLD source read 0 bytes AND is exhausted - the old producer signalled
+                    //      end-of-stream and is PARKED in its post-EOS loop (50 ms tick,
+                    //      BufferedDsdByteSourcePipeline); tryCommitPending closes the old reader just
+                    //      before this callback, and the park loop exits on the stop flag or the closed
+                    //      buffer, so its finally{} runs upstream.close() within one tick;
+                    //  (ii) a producer that already FAILED is not parked: it has run its finally{}
+                    //      (EOS, buffer closed, upstream closed), so requestStop() is a no-op and
+                    //      nothing leaks;
+                    //  (iii) the swap's own new pipeline is already filled and adopted below.
+                    getActiveDsdPipeline()?.requestStop()
+                    setActiveDsdPipeline(newDsdPipeline)
+                    setActiveDsdStreamInfo(pendingPayload.streamInfo)
+                    // No seek rebind needed: Native DSD onSeekRequested closes over
+                    // assemblerSeekFn (see createNativeSessionFromContext's onSeekRequested
+                    // binding in SessionCreationDispatcher), which routes through the
+                    // native assembler — not through a pipeline reference that becomes
+                    // stale. DoP path similarly routes through swappableDsd (AtomicReference
+                    // live-read, see createDopSessionFromContext's onSeekRequested binding).
+                    // Neither path closes over a pipeline local that drain-swap replaces.
+                    commitCallback(durationFrames)
+                    // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
+                    // commitCallback returns (pendingLock already released by §PS3).
+                    drainPostCallbackCommands()
+                },
+                onStaleGenDiscard = if (inDrainPhase) {
+                    { session.signalDrainSwapPending() }
+                } else null,
+            ) }) {
+                releaseUnstagedDsd(newDsdPipeline, command)
+                return
+            }
+            supersededDsd?.stopAndJoin()
+            Log.i(TAG, "Queue SwapSource (DSD ${pendingPayload.dsdRate.displayName}): " +
+                "prepared drain-swap to '$pendingTrackName'")
+        } else {
+            Log.e(TAG, "Queue SwapSource: DSD payload but no activeSwappableDsdByteSource")
+            pendingPayload.release()
+        }
+    }
+
+    private fun stageNativeSwap(
+        command: QueueCommand.SwapSource,
+        session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
+        pendingPayload: SessionPayload.NativePayload,
+        trackBDurationFrames: Long,
+        pendingGen: Long,
+        pendingTrackName: String,
+        generationFn: () -> Long,
+        inDrainPhase: Boolean,
+        commitCallback: (Long) -> Unit,
+        stageLocked: (() -> Unit) -> Boolean,
+    ) {
+        if (!session.admitsPayload(pendingPayload)) {
+            // Fail CLOSED: see the DoP arm above.
+            Log.w(TAG, "Queue SwapSource (DSD Native): active session is a modulated DSD session — cold-start at end-of-track " +
+                "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
+            command.payload.release()
+            return
+        }
+        // Bit-order gate (mirror of T14 Native :3822-3835).
+        // MUST precede teardown / setActiveDsdStreamInfo / pipeline build / prepareSwap.
+        // Native: DsdNativePayloadAssembler captures reverseBits as an immutable constructor
+        // field; mid-session rebind is structurally unavailable. Cold-start fall-through at
+        // end-of-track is the recovery rail — handleSessionTerminated's else branch builds a
+        // fresh session under the new bit-order truth.
+        val currentBitOrder = getActiveDsdStreamInfo()?.bitOrder
+        val newBitOrder = pendingPayload.streamInfo.bitOrder
+        if (currentBitOrder != null && currentBitOrder != newBitOrder) {
+            Log.w(TAG, "Queue SwapSource (DSD ${pendingPayload.dsdRate.displayName}): " +
+                "DSF↔DFF bit-order flip on Native path — cold-start at end-of-track " +
+                "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
+            command.payload.release()
+            return
+        }
+
+        val swappable = getActiveSwappableDsdByteSource()
+        if (swappable != null) {
+            // Build a buffered pipeline for the new track's raw DSD source.
+            // See DopPayload arm above for the readyLatch.await rationale —
+            // identical surface for Native; both flow through swappableDsdByteSource.
+            val newDsdPipeline = com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.wrap(
+                upstream = pendingPayload.dsdByteSource,
+                // See the DopPayload arm above for the full rationale: read the byte
+                // source's OWN channelCount (native truth) rather than
+                // streamInfo.channelCount (probe truth), removing the implicit
+                // cross-file invariant instead of merely documenting it.
+                channelCount = pendingPayload.dsdByteSource.channelCount,
+                dsdRateHz = pendingPayload.streamInfo.sampleRateHz,
+                dsdRate = pendingPayload.dsdRate,
+            )
+            newDsdPipeline.producerThread.start()
+            if (!newDsdPipeline.readyLatch.await(2, java.util.concurrent.TimeUnit.SECONDS)) {
+                // L2 hardening: dead swap pipeline = swap would commit a dead source.
+                Log.w(TAG, "DSD swap pipeline latch timed out — aborting swap")
+                newDsdPipeline.stopAndJoin()
+                command.payload.release()
+                return
+            }
+
+            // Superseding-swap defense: claim the slot inside the staging hold and stop the
+            // superseded pipeline after it (see the DoP arm).
+            var supersededDsd: com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.Pipeline? = null
+            if (!stageLocked {
+                supersededDsd = pendingStagedDsdPipeline.getAndSet(newDsdPipeline)
+                swappable.prepareSwap(
+                newSource = newDsdPipeline.source,
+                newDurationFrames = trackBDurationFrames,
+                expectedGeneration = pendingGen,
+                generationFn = generationFn,
+                onSwapCommitted = { durationFrames ->
+                    // Pipeline is now active — clear the pending slot so a concurrent
+                    // cancel call no-ops (getAndSet returns null).
+                    // PREREQUISITE: correctness of the cancel-wins race relies on HALF A
+                    // (BufferedDsdByteSourcePipeline's graceful-stop finally calling
+                    // buffer.signalEndOfStream()). That EOS signal allows the pacing loop's
+                    // isExhausted check to reach true and terminate cleanly rather than
+                    // hanging waiting for data that will never arrive. A future edit that
+                    // removes the signalEndOfStream() call from that finally block would
+                    // restore the hang on the cancel-wins path. Do not revert HALF A.
+                    pendingStagedDsdPipeline.getAndSet(null)
+                    // requestStop(), not stopAndJoin(): the pacing thread does not join (see the DoP arm).
+                    getActiveDsdPipeline()?.requestStop()
+                    setActiveDsdPipeline(newDsdPipeline)
+                    setActiveDsdStreamInfo(pendingPayload.streamInfo)
+                    commitCallback(durationFrames)
+                    drainPostCallbackCommands()
+                },
+                onStaleGenDiscard = if (inDrainPhase) {
+                    { session.signalDrainSwapPending() }
+                } else null,
+            ) }) {
+                releaseUnstagedDsd(newDsdPipeline, command)
+                return
+            }
+            supersededDsd?.stopAndJoin()
+            Log.i(TAG, "Queue SwapSource (DSD ${pendingPayload.dsdRate.displayName}): " +
+                "prepared drain-swap to '$pendingTrackName'")
+        } else {
+            Log.e(TAG, "Queue SwapSource: DSD payload but no activeSwappableDsdByteSource")
+            pendingPayload.release()
+        }
+    }
+
+    private fun stageModulatedSwap(
+        command: QueueCommand.SwapSource,
+        session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
+        pendingPayload: SessionPayload.ModulatedPayload,
+        trackBDurationFrames: Long,
+        pendingGen: Long,
+        pendingTrackName: String,
+        generationFn: () -> Long,
+        inDrainPhase: Boolean,
+        commitCallback: (Long) -> Unit,
+        stageLocked: (() -> Unit) -> Boolean,
+    ) {
+        // Mirror of the Native arm WITHOUT its file-DSD truths: no bit-order gate (the wire is
+        // always MSB-first) and no setActiveDsdStreamInfo (there is no DSD file; none is
+        // fabricated). Fails CLOSED when the active session is not a modulated one.
+        val swappable = getActiveSwappableDsdByteSource()
+        if (swappable == null || !session.admitsPayload(pendingPayload)) {
+            Log.w(TAG, "Queue SwapSource (modulated ${pendingPayload.dsdRate.displayName}): active session is not a modulated DSD session — " +
+                "cold-start at end-of-track (gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
+            command.payload.release()
+            return
+        }
+        // DENSITY = WIRE, asserted at the door itself:
+        // The family check above does not see the RATE. A reader baked at one DSD
+        // density under a wire of another would put the wrong rate on the DAC, and four upstream
+        // guards (the regime equality of the drain-swap feasibility, the structural-stale mark, the
+        // restart's prewarm cancel, the cold path's adoption gate) are the only reason it cannot
+        // happen today. Fails CLOSED like the family door: cold-start at end-of-track builds at the
+        // wire's own rate. The session's wire is read from its transport spec - the same
+        // derivation the cold start uses - never from the outgoing reader.
+        val sessionWire = getActiveSessionSpec()?.let { com.voxmachinaaudio.player.engine.session.ModulatedPayloadFactory.wireRateOf(it) }
+        if (sessionWire == null || !com.voxmachinaaudio.player.engine.session.ModulatedPayloadFactory.adoptable(pendingPayload, sessionWire)) {
+            Log.w(TAG, "Queue SwapSource (modulated ${pendingPayload.dsdRate.displayName}): the payload's density is not the session's wire " +
+                "(${sessionWire?.displayName ?: "unresolved"}) — cold-start at end-of-track " +
+                "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
+            command.payload.release()
+            return
+        }
+        val newDsdPipeline = com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.wrap(
+            upstream = pendingPayload.reader,
+            channelCount = pendingPayload.reader.channelCount,
+            dsdRateHz = pendingPayload.reader.dsdRateHz,
+            dsdRate = pendingPayload.dsdRate,
+        )
+        // The per-source first-fill budget (an HTTP source's first
+        // fill blocks on the network open; 2 s would abort every network swap).
+        val swapFillSeconds = PrewarmController.prewarmReadyLatchSecondsFor(command.request.uriString)
+        if (!newDsdPipeline.startAndAwaitFill(swapFillSeconds, TimeUnit.SECONDS)) {
+            // L2 hardening (mirror of the Native arm): a dead swap pipeline would commit a dead source.
+            Log.w(TAG, "Modulated swap pipeline did not fill within ${swapFillSeconds}s — aborting swap")
+            newDsdPipeline.stopAndJoin()
+            command.payload.release()
+            return
+        }
+
+        // Superseding-swap defense and the cancel-wins slot: claimed inside the staging hold,
+        // the superseded pipeline stopped after it (see the DoP arm).
+        var supersededDsd: com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.Pipeline? = null
+        if (!stageLocked {
+            supersededDsd = pendingStagedDsdPipeline.getAndSet(newDsdPipeline)
+            swappable.prepareSwap(
+            newSource = newDsdPipeline.source,
+            newDurationFrames = trackBDurationFrames,
+            expectedGeneration = pendingGen,
+            generationFn = generationFn,
+            onSwapCommitted = { durationFrames ->
+                pendingStagedDsdPipeline.getAndSet(null)
+                // requestStop(), not stopAndJoin(): the pacing thread does not join (see the DoP arm).
+                // The modulated arm matters most: a join here would also pay the outgoing reader's
+                // decoder close and the native unit's free on the thread that feeds the DAC.
+                noticeDecodeEndOf(getActiveDsdPipeline()?.upstream)
+                getActiveDsdPipeline()?.requestStop()
+                setActiveDsdPipeline(newDsdPipeline)
+                // Seek needs no rebind: the modulated session's seek closes over the assembler's
+                // seek function, which routes through the live swappable (see buildModulated).
+                commitCallback(durationFrames)
+                drainPostCallbackCommands()
+            },
+            onStaleGenDiscard = if (inDrainPhase) {
+                { session.signalDrainSwapPending() }
+            } else null,
+        ) }) {
+            releaseUnstagedDsd(newDsdPipeline, command)
+            return
+        }
+        supersededDsd?.stopAndJoin()
+        Log.i(TAG, "Queue SwapSource (modulated ${pendingPayload.dsdRate.displayName}): " +
+            "prepared drain-swap to '$pendingTrackName'")
     }
 
     /**

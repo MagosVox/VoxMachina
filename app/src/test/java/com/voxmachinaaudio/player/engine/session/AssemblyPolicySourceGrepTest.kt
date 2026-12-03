@@ -392,7 +392,7 @@ class AssemblyPolicySourceGrepTest {
         assertTrue("transform declared exactly when permissive", squashed.contains("channelTransforms = if (monoDupePermissive) listOf(com.voxmachinaaudio.player.engine.policy.TransformationRequirement.DUPLICATE_MONO_TO_STEREO) else emptyList()"))
     }
 
-    // TA1: the swap/cut channel re-check, STRUCTURAL half (QueueEventBridge, comments stripped). In the queue SwapSource arm for `IntegerPayload` and in the immediate-cut arm for `IntegerPayload`, the call
+    // TA1: the swap/cut channel re-check, STRUCTURAL half (QueueEventBridge, comments stripped). In the queue SwapSource arm for `IntegerPayload` (its body, the member function `stageIntegerSwap`) and in the immediate-cut arm for `IntegerPayload`, the call
     //      `integerSwapChannelsLawful(<swappable>.channelCount, <payload>.pipeline.source.channelCount)` PRECEDES the first `prepareSwap(` / `enqueueImmediateCut(` of that arm, and its refusal releases the payload or returns null
     //      (cold start); the shape the prewarm admission reads is `activeIntegerShape()`, which never consults `isMonoDupeSessionFn`. POSITIVE CONTROL: the order check refuses a planted arm that stages before the check.
     // TA2: a mono track following a stereo integer track at a boundary is started cold, never swapped in raw (no single-channel audio); the behavioural half of the verdict is `IntegerBypassCoreTest`.
@@ -407,7 +407,7 @@ class AssemblyPolicySourceGrepTest {
         }
         assertTrue("positive control: a good arm passes", checksFirst("if (!integerSwapChannelsLawful(a.channelCount, b)) {} swappable.prepareSwap(", "prepareSwap("))
         assertFalse("planted: staging before the check is refused", checksFirst("swappable.prepareSwap( integerSwapChannelsLawful(a, b)", "prepareSwap("))
-        val swapStart = qeb.indexOf("is SessionPayload.IntegerPayload -> {\n                val swappable = getActiveSwappableByteSource()")
+        val swapStart = qeb.indexOf("    ) {\n        val swappable = getActiveSwappableByteSource()", qeb.indexOf("private fun stageIntegerSwap(").also { assertTrue("stageIntegerSwap was not found", it > 0) })
         assertTrue("the queue swap arm was not found", swapStart > 0)
         val swapArm = qeb.substring(swapStart, swapStart + 2500)
         assertTrue("the queue swap arm checks before it stages", checksFirst(swapArm, "prepareSwap("))

@@ -56,7 +56,8 @@ class DsdPcmDrainSwapResamplerWiringTest {
     }
 
     /**
-     * TA1: Extracts the real float drain-swap arm, with comments blanked; asserts stage < prepareSwap <
+     * TA1: Extracts the real float drain-swap arm (the member function `stageFloatSwap`, which the FloatPayload arm
+     * of the routing `when` calls), with comments blanked; asserts stage < prepareSwap <
      * reconfigure < commitCallback < published, the same chain as the DSD PCM arm.
      * TA2: Protects the incoming float track's correct playback speed and fidelity readout after gapless advance.
      * TA3: queue.TR6(d) and Coda I-C4; the float arm shares the stage-before-prepare and publish-after-commit
@@ -66,16 +67,21 @@ class DsdPcmDrainSwapResamplerWiringTest {
     fun `float drain swap stages reconfigures and publishes its incoming rate in order`() {
         assertStagedReconfiguredPublishedInOrder(
             label = "float",
-            armHeader = "is SessionPayload.FloatPayload -> {",
+            armHeader = "private fun stageFloatSwap(",
             stageCall = "stageForRate(pendingPipeline.format.sampleRateHz)",
+            routedBy = "is SessionPayload.FloatPayload -> stageFloatSwap(",
         )
     }
 
-    private fun assertStagedReconfiguredPublishedInOrder(label: String, armHeader: String, stageCall: String) {
-        val source = drainSwapSource()
-        val routing = source.indexOf("when (pendingPayload)", source.indexOf("val commitCallback"))
+    private fun assertStagedReconfiguredPublishedInOrder(label: String, armHeader: String, stageCall: String, routedBy: String? = null) {
+        val method = drainSwapSource()
+        val routing = method.indexOf("when (pendingPayload)", method.indexOf("val commitCallback"))
         assertTrue("payload routing follows the causal commit callback", routing >= 0)
-        val start = if (armHeader.startsWith("fun ")) source.indexOf(armHeader) else source.indexOf(armHeader, routing)  // G2-B: the DSD PCM arm is the local function stageLegacyDsdPcm, shared with the join form's stage-time fallback
+        // G2-B: the DSD PCM arm is the local function stageLegacyDsdPcm, shared with the join form's stage-time fallback.
+        // The float arm's body is the member function its routing line ([routedBy]) calls; it is read from the whole file.
+        if (routedBy != null) assertTrue("$label arm of the routing must call its member function", method.indexOf(routedBy, routing) >= 0)
+        val source = if (routedBy != null) ShapedBitSources.code(queueBridgeSource()) else method
+        val start = source.indexOf(armHeader)
         assertTrue("$label drain-swap branch must exist", start >= 0)
         val branch = block(source, source.indexOf('{', start))
 

@@ -1059,6 +1059,15 @@ class QueueEventBridgeWithdrawnPrewarmTest {
         return (header + rest.substring(0, end)).lines().filterNot { it.trim().startsWith("//") || it.trim().startsWith("*") }.joinToString("\n")
     }
 
+    /**
+     * `executeQueueSwapSource` together with the six member functions its routing arms call (each holds one arm's body),
+     * each taken by [memberBody].
+     */
+    private fun swapSourceWithArmBodies(src: String): String =
+        (listOf("private fun executeQueueSwapSource(") +
+            listOf("Float", "Integer", "DsdJoin", "Dop", "Native", "Modulated").map { "private fun stage${it}Swap(" })
+            .joinToString("\n") { memberBody(src, it) }
+
     /** [src] from [header] on to the first line that closes at the function's indent, with whole-line comments dropped. */
     private fun bodyOf(src: String, header: String): String {
         val at = src.indexOf(header)
@@ -1502,7 +1511,8 @@ class QueueEventBridgeWithdrawnPrewarmTest {
     }
 
     /**
-     * TA1 (what tested): Source pins on `executeQueueSwapSource`, comments stripped: exactly six `stageLocked {` call sites
+     * TA1 (what tested): Source pins on `executeQueueSwapSource` and the six member functions its routing arms call
+     *   (`stageFloatSwap` ... `stageModulatedSwap`; "the method" below means all seven), comments stripped: exactly six `stageLocked {` call sites
      *   (the float, byte, DoP, native, DSD-to-PCM and modulated arms), and every `prepareSwap(` in the method sits
      *   directly inside one of them (the count of `stageLocked { x.prepareSwap(` equals the count of `prepareSwap(`), so no
      *   arm stages outside the one hold.
@@ -1515,7 +1525,7 @@ class QueueEventBridgeWithdrawnPrewarmTest {
      */
     @Test
     fun `source pins - six arms stage through the one hold and none prepares outside it`() {
-        val body = memberBody(bridgeSource(), "private fun executeQueueSwapSource(")
+        val body = swapSourceWithArmBodies(bridgeSource())
         val sites = Regex("""stageLocked \{""").findAll(body).count()
         // The three DSD-family arms (DSD stream, Native, Modulated) open the lambda with the slot claim, then prepareSwap.
         val inLambda = Regex("""stageLocked \{\s*(?:supersededDsd = pendingStagedDsdPipeline\.getAndSet\(newDsdPipeline\)\s*)?\w+\.prepareSwap\(""")
@@ -1527,7 +1537,8 @@ class QueueEventBridgeWithdrawnPrewarmTest {
     }
 
     /**
-     * TA1 (what tested): Source pins on `executeQueueSwapSource` and `releaseUnstagedDsd`, comments stripped. (1) In each of
+     * TA1 (what tested): Source pins on `executeQueueSwapSource` (with the six member functions its routing arms call;
+     *   "the method" below means all seven) and `releaseUnstagedDsd`, comments stripped. (1) In each of
      *   the three DSD-family arms the claim `pendingStagedDsdPipeline.getAndSet(newDsdPipeline)` appears exactly three times
      *   in the method, each directly after a `stageLocked {` and before the next `prepareSwap(`; (2) no call site claims the slot
      *   as `getAndSet(newDsdPipeline)?.stopAndJoin()` (the old, pre-hold claim that stopped a newer pipeline); (3) each claim's
@@ -1544,7 +1555,7 @@ class QueueEventBridgeWithdrawnPrewarmTest {
     @Test
     fun `source pins - the dsd arms claim the staged slot inside the hold and a refused arm stops only its own pipeline`() {
         val src = bridgeSource()
-        val body = memberBody(src, "private fun executeQueueSwapSource(")
+        val body = swapSourceWithArmBodies(src)
         val claim = "pendingStagedDsdPipeline.getAndSet(newDsdPipeline)"
         assertEquals("three DSD-family claims", 3, Regex(Regex.escape(claim)).findAll(body).count())
         val claimedInside = Regex("""stageLocked \{\s*supersededDsd = ${Regex.escape(claim)}\s*\w+\.prepareSwap\(""").findAll(body).count()

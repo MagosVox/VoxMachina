@@ -24,7 +24,14 @@ import org.junit.Test
 
 /**
  * Rite of the Truthful Crossing G1 — source-shape contract for the drain-swap
- * bit-order gate in [QueueEventBridge.executeQueueSwapSource].
+ * bit-order gate reached from [QueueEventBridge.executeQueueSwapSource].
+ *
+ * Where the text lives: each arm of the swap-routing `when` is one line that calls a member
+ * function holding the arm's body (`is SessionPayload.DopPayload -> stageDopSwap(...)`,
+ * `is SessionPayload.NativePayload -> stageNativeSwap(...)`). Below, "arm" means that routing
+ * line together with the body of the function it calls, and "`executeQueueSwapSource`'s body"
+ * (item 6) means the method plus every member function that stands between it and
+ * `stageSwapLocked`.
  *
  * ## Context
  *
@@ -124,6 +131,9 @@ class BitOrderDrainSwapGateTest {
      * load-bearing placement semantics (assertion 5 pins gate-after-consume); it is
      * substantially less movable than a header comment. Concillium 2026-05-13 P2-B
      * closure: single source of truth for the swap-routing scope anchor.
+     *
+     * The arms' bodies live in member functions below the method ([liftedStageFunctions]); they are
+     * appended, so the scope still holds every arm's text.
      */
     private fun swapRoutingScope(methodBody: String): String {
         // The unconditional pre-routing consume() is the LAST consume() statement in the method:
@@ -134,12 +144,27 @@ class BitOrderDrainSwapGateTest {
             "Pre-routing prewarmController?.consume() call must exist",
             anchor >= 0,
         )
-        return methodBody.substring(anchor)
+        return methodBody.substring(anchor) + liftedStageFunctions()
     }
 
     /**
-     * Extract the body of the matched subtype arm (`is SessionPayload.X -> { ... }`),
-     * scoped to the swap-routing `when` block (not the earlier frame-count `when`).
+     * The member functions that hold the swap-routing arms' bodies: everything between the closing
+     * brace of `executeQueueSwapSource` and `private fun stageSwapLocked(`.
+     */
+    private fun liftedStageFunctions(): String {
+        val src = readQebSource().replace("\r\n", "\n")
+        val methodStart = src.indexOf("private fun executeQueueSwapSource(")
+        assertTrue("executeQueueSwapSource must exist in QEB", methodStart >= 0)
+        val methodClose = closingBraceOf(src, methodStart)
+        val end = src.indexOf("private fun stageSwapLocked(", methodClose)
+        assertTrue("stageSwapLocked must follow executeQueueSwapSource in QEB", methodClose >= 0 && end > methodClose)
+        return src.substring(methodClose + 1, end)
+    }
+
+    /**
+     * Extract the body of the matched subtype arm, scoped to the swap-routing `when` block (not the
+     * earlier frame-count `when`). The arm is one line, `is SessionPayload.X -> stageXSwap(...)`; its
+     * body is the body of that member function, returned from its opening brace to its closing brace.
      */
     private fun armBody(methodBody: String, subtypeArmMarker: String): String {
         val scope = swapRoutingScope(methodBody)
@@ -148,12 +173,18 @@ class BitOrderDrainSwapGateTest {
             "Subtype arm must exist in swap-routing scope: $subtypeArmMarker",
             armStart >= 0,
         )
-        val armClose = closingBraceOf(scope, armStart)
+        val callee = Regex("""^\s*(stage\w+Swap)\(""").find(scope.substring(armStart + subtypeArmMarker.length))
+        assertTrue("Subtype arm $subtypeArmMarker must call its stage function", callee != null)
+        val calleeName = callee!!.groupValues[1]
+        val src = readQebSource().replace("\r\n", "\n")
+        val fnStart = src.indexOf("private fun $calleeName(")
+        assertTrue("$calleeName must be declared in QEB", fnStart >= 0)
+        val armClose = closingBraceOf(src, fnStart)
         assertTrue(
             "Subtype arm $subtypeArmMarker must have a closing brace",
             armClose >= 0,
         )
-        return scope.substring(armStart, armClose + 1)
+        return src.substring(src.indexOf('{', fnStart), armClose + 1)
     }
 
     // ─── Structural tests ─────────────────────────────────────────────────────────
@@ -341,7 +372,7 @@ class BitOrderDrainSwapGateTest {
         // via the cold-start fall-through (handleSessionTerminated else branch).
         // This assertion locks in the absence so a future Fabricator cannot resurrect
         // the rev0 pattern without also resurrecting the broken mechanism claim.
-        val body = methodBody(readQebSource().replace("\r\n", "\n"))
+        val body = methodBody(readQebSource().replace("\r\n", "\n")) + liftedStageFunctions()
 
         // Test for both common spellings: with and without queueCoordinator. prefix.
         // Either form indicates a resurrection of the rev0 mechanism.
