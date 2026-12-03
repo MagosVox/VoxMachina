@@ -1545,11 +1545,11 @@ open class LibrarySyncManager(
      *     should this flow's overflow policy ever change to `SUSPEND`, the rollback
      *     is already correct and load-bearing.
      * (b) The ACTUAL protection today is NOT the rollback — it is (i) the
-     *     `bindService` ordering invariant: the collector subscribes SYNCHRONOUSLY,
+     *     `bindLibrarySync` ordering invariant: the collector subscribes SYNCHRONOUSLY,
      *     in-line, via `Dispatchers.Main.immediate`, before the `Dispatchers.IO`-
      *     dispatched sync coroutine that could emit anything is even launched (see
      *     [com.voxmachinaaudio.player.ui.viewmodel.PlaybackViewModel]'s
-     *     `bindService`); and (ii) buffer headroom — capacity 8 against a realistic
+     *     `bindLibrarySync`); and (ii) buffer headroom — capacity 8 against a realistic
      *     1-3 distinct library-root cohort, so even a burst of simultaneous failures
      *     across every granted root does not approach saturation in practice.
      * (c) If the buffer WERE saturated (would require 8+ distinct keys' toasts
@@ -2223,7 +2223,7 @@ open class LibrarySyncManager(
      *   shipped `BufferOverflow.DROP_OLDEST`
      *   flow policy, `tryEmit` never returns `false`, so there is no reachable
      *   "dropped tryEmit" case to protect against today; the real-world protection
-     *   is the `bindService` collector-subscribes-before-sync-launches ordering
+     *   is the `bindLibrarySync` collector-subscribes-before-sync-launches ordering
      *   invariant plus buffer headroom. See [regrantToastLatchedKeys]'s KDoc for the
      *   full account, including the accepted residual (a buffer-evicted toast's latch
      *   would stay permanently set) and the two bounded concurrency races documented
@@ -6146,7 +6146,7 @@ open class LibrarySyncManager(
      *  unresolvedArt() filters on artResolved=0 (SongDao.kt:686). The guard is
      *  conservative: any JPG written during the reaper's run is skipped this cycle
      *  and re-evaluated on the next sync. PlaybackViewModel launches sync() with no
-     *  external mutex (PlaybackViewModel.kt:5495-5500); concurrent reaper-vs-extract
+     *  external mutex (PlaybackViewModel's `bindLibrarySync`); concurrent reaper-vs-extract
      *  is reachable and not narrow, especially under MediaStore observer storms.
      *
      *  Also reaps

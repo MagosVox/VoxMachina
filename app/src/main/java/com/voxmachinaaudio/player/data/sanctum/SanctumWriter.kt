@@ -199,8 +199,8 @@ class SanctumWriter private constructor(
     )
 
     // [bpStreakCurrentFlow] is the sole writer-published derived flow.
-    // PlaybackViewModel.bindService wires a permanent collector at
-    // [PlaybackViewModel.kt:4877] feeding NowPlaying's Kindled Cog forwarder,
+    // PlaybackViewModel.bindService wires a permanent collector (its
+    // BP-streak forwarder) feeding NowPlaying's Kindled Cog forwarder,
     // so the flow MUST be hot from process start: [SharingStarted.Eagerly]
     // — cold-start lag would surface as a visible UI delay on the cog row.
     //

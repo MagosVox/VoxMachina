@@ -165,7 +165,7 @@ class SwapMarkerRecovery(
  *
  * **Seam choice.** Every prune-capable
  * library sync launch in [com.voxmachinaaudio.player.ui.viewmodel.PlaybackViewModel]
- * — [com.voxmachinaaudio.player.ui.viewmodel.PlaybackViewModel.bindService]'s
+ * — the private `bindLibrarySync`'s (called by [com.voxmachinaaudio.player.ui.viewmodel.PlaybackViewModel.bindService])
  * own two `syncAndResolveArt()` launches (cold start + every subsequent
  * `ContentObserver`-triggered re-sync) AND EVERY OTHER
  * prune-capable launch site in that class (`rescanLibrary`, `refreshLibrary`,

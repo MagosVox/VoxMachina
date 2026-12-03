@@ -3255,7 +3255,7 @@ class PlaybackViewModel : ViewModel() {
     }
 
     // The LN activation controller + its two coroutines (the acquisitionEnabled collector and the
-    // coverage poll) are constructed once in [bindService], BELOW the
+    // coverage poll) are constructed once in [launchLoudnessAcquisition], which [bindService] calls BELOW the
     // `if (engine != null) return` one-shot guard — the same one-shot region
     // as canonicalPreferenceStore / lnPrefStore / quietSurfaceStore /
     // convolverStore / observeAssayTrackChange. They run exactly once per
@@ -3293,7 +3293,7 @@ class PlaybackViewModel : ViewModel() {
      * the progress bar is a background-awareness surface, not a live meter).
      * Always polled, regardless of the acquisition toggle — this is a
      * library-truth witness, not an acquisition-state witness (see the
-     * poll-loop comment at its `bindService` call site). Null until the
+     * poll-loop comment in [launchLoudnessAcquisition]). Null until the
      * first poll completes, at most one [LOUDNESS_COVERAGE_POLL_MS] tick
      * after app start.
      */
@@ -3366,7 +3366,7 @@ class PlaybackViewModel : ViewModel() {
      * eligible-not-enrolled `COUNT` on a background cadence forever — nor
      * any wakeup cost of its own while idle. Resuming a subscription
      * repopulates this StateFlow on the SAME frame the collector attaches
-     * (no populate latency). See `bindService`'s own poll-loop comment for the full
+     * (no populate latency). See [launchEnrichmentProgressPolls]'s own poll-loop comment for the full
      * rationale and the "equivalent subscriber-count gate" design call this
      * makes over a `stateIn(..., SharingStarted.WhileSubscribed(...))`
      * restructure.
@@ -3839,7 +3839,7 @@ class PlaybackViewModel : ViewModel() {
      * Binds a [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao] for JVM
      * unit tests exercising [sourceTruePeakDbtp] (or [measuredSourceProvenance]) without a
      * bound [PlaybackEngine]. Production code always binds via [bindService]
-     * (`PlaybackViewModel.kt:~4814`, `loudnessMeasurementDaoForHarvest = db.loudnessMeasurementDao()`).
+     * (its own `loudnessMeasurementDaoForHarvest = db.loudnessMeasurementDao()` line).
      * Mirrors [bindSongDaoForTest]'s test-seam shape.
      *
      * Lets a test exercise [sourceTruePeakDbtp]'s
@@ -4608,7 +4608,7 @@ class PlaybackViewModel : ViewModel() {
         reseatServiceMirrors(service)
 
         // Engine init remains one-shot — protected by its own narrower guard. A rebind to a new service still seats the room's
-        // intent for the NEW engine instance (its own seed, mirror and write-behind), above that guard, as the mirrors above.
+        // intent for the NEW engine instance (its own seed, mirror and write-behind), above that guard, as the mirrors in [reseatServiceMirrors].
         if (engine != null) {
             bindRoomIntentTo(service.engine)
             return
@@ -4705,7 +4705,7 @@ class PlaybackViewModel : ViewModel() {
         // Loudness Normalization
         // activation wiring. Consent-gated — the controller's
         // start()/stop() are driven SOLELY by the acquisitionEnabled
-        // collector below (never called from anywhere else). This whole
+        // collector in [launchLoudnessAcquisition] (never called from anywhere else). This whole
         // block sits BELOW the `if (engine != null) return` one-shot guard
         // above, so it runs exactly ONCE per ViewModel lifetime — `engine` is
         // written only after that guard and nulled only in onCleared, and a
@@ -4713,7 +4713,7 @@ class PlaybackViewModel : ViewModel() {
         // `playbackService === service` identity check but is turned away at
         // the engine guard before reaching here. There is therefore no
         // rebind path that re-constructs the controller within one VM
-        // lifetime (contrast the reseat mirrors ABOVE the guard, which
+        // lifetime (contrast the mirrors in [reseatServiceMirrors], called ABOVE the guard, which
         // genuinely do re-run and legitimately carry cancel-prior). It is a
         // plain one-shot construction, exactly like its siblings below.
         val lnPrefStore = com.voxmachinaaudio.player.persistence.LoudnessAcquisitionPreferenceStore(context, viewModelScope)
@@ -4914,7 +4914,7 @@ class PlaybackViewModel : ViewModel() {
         }
 
         // Derive, don't latch: seed and mirror hereticalControllerState → hereticalRouteSettled.
-        // Maps Preparing→false, all other states→true. Launched inside bindService so the
+        // Maps Preparing→false, all other states→true. Launched inside [reseatServiceMirrors], which bindService calls, so the
         // stateIn-equivalent coroutine is properly scoped to viewModelScope and the
         // _hereticalRouteSettled backing field is shared (not re-created per-access).
         _hereticalRouteSettled.value =
@@ -5163,7 +5163,7 @@ class PlaybackViewModel : ViewModel() {
         }
         //  - Retry on its own: a release the session could not take (no pacing snapshot yet, or a blocked apply) leaves the
         //    stage's dirty flag set in the orchestrator, which is the only state. It is re-attempted from the diagnostics
-        //    collector below, in step with the first-snapshot clean-up, so the two can never race (see there). An apply
+        //    collector in [observeEngineDiagnostics], in step with the first-snapshot clean-up, so the two can never race (see there). An apply
         //    that lands marks the stage clean, which ends the retry.
         //  - The heard-track line and the "applying" signal, derived per tick (never latched). The demotion clause reads
         //    the publisher's held row at the REMEMBERED notch, so it shows with the toggle off too; the read takes the
@@ -5267,7 +5267,7 @@ class PlaybackViewModel : ViewModel() {
         // Consent-gated activation controller (thermal listener + scanner +
         // backfill scheduling). One-shot: constructed below the engine guard,
         // so there is no prior instance to stop — a plain local, exactly like
-        // the sibling one-shot collectors above. A rebind never re-runs this block: the engine guard turns it away first.
+        // the sibling one-shot collectors in [bindService] and [bindBenediction]. A rebind never re-runs this block: the engine guard turns it away first.
         val lnController = com.voxmachinaaudio.player.data.loudness.scan.LoudnessAcquisitionController(
             appContext = context.applicationContext,
             diagnostics = eng.playbackDiagnostics,
@@ -5420,7 +5420,7 @@ class PlaybackViewModel : ViewModel() {
         // restructuring into `flow { ... }.stateIn(...,
         // SharingStarted.WhileSubscribed(...), ...)` — chosen over that
         // restructure because [db]/[appContext]/[eng] are all local to this
-        // `run { }` block (constructed from `bindService`'s own parameters),
+        // `run { }` block (constructed from the parameters `bindService` hands this function),
         // and `stateIn` would need to be called EAGERLY at property-init
         // time, well before `context`/`eng` exist (`context` is a
         // `bindService(service, context)` PARAMETER, not a class field); the
@@ -5944,7 +5944,7 @@ class PlaybackViewModel : ViewModel() {
     }
 
     private fun observeControlLocks(eng: PlaybackEngine) {
-        // Fidelity policy mirror lives in bindService (selectedPolicyMirrorJob) —
+        // Fidelity policy mirror lives in [reseatServiceMirrors] (selectedPolicyMirrorJob) —
         // service.selectedPolicy is the 4-value authoritative source.
         // The engine's 3-value fidelityPolicy is not mirrored here.
 
@@ -6197,9 +6197,9 @@ class PlaybackViewModel : ViewModel() {
             }
         }
 
-        // Two writers to _queueSnapshot exist (engine diagnostics collector above, this
+        // Two writers to _queueSnapshot exist (engine diagnostics collector in [observeEngineDiagnostics], this
         // heretical collector). They are mutually exclusive on a SINGLE edge:
-        //   - Engine collector (above): writes only when activePipeline !is HereticalPipeline.
+        //   - Engine collector (in [observeEngineDiagnostics]): writes only when activePipeline !is HereticalPipeline.
         //   - This collector: subscribes to heretical mediaSyncState (live only when
         //     activePipeline IS HereticalPipeline) and writes currentSharedQueueSnapshot().
         //   Both guards are the flip-atomic pipeline identity, so exactly one writer is live
@@ -8364,7 +8364,7 @@ class PlaybackViewModel : ViewModel() {
     }
 
 
-    /** Persists the toggle and the remembered notch; constructed in [bindService]. */
+    /** Persists the toggle and the remembered notch; constructed in [bindBenediction]. */
     private var temperedPreferenceStore: com.voxmachinaaudio.player.persistence.TemperedPreferenceStore? = null
 
     /**
@@ -8523,7 +8523,7 @@ class PlaybackViewModel : ViewModel() {
      * [com.voxmachinaaudio.player.data.LibrarySyncManager.fullRescan]'s
      * `deleteAll` both prune — a crash-orphaned temp from a PRIOR process run
      * reached by ANY of them, ungated, risks permanent loss. Every prune-capable
-     * launch is routed through this ONE helper: [bindService]'s two
+     * launch is routed through this ONE helper: [bindLibrarySync]'s two
      * `syncAndResolveArt()` launches, [rescanLibrary], [refreshLibrary], the
      * 3-arg [onLibraryRootGranted] novel-grant escalation,
      * [triggerRescanWithPermissionGate], and [onPermissionGateResolved] (both of

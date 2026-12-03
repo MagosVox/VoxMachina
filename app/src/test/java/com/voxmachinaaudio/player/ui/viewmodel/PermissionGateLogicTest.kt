@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * instrumented tests on device.
  *
  * NOTE: Tests 1, 4, 5, 6, 9 reference [PlaybackViewModel.RequiredPermission.MANAGE_EXTERNAL_STORAGE],
- * which the enum (PlaybackViewModel.kt:8559) does not hold. The enum lists exactly two values:
+ * which the enum (in PlaybackViewModel.kt) does not hold. The enum lists exactly two values:
  * READ_EXTERNAL_STORAGE (API <= 32) and READ_MEDIA_AUDIO (API >= 33). Those tests carry
  * granted-tree-resurrection TODOs below.
  * Tests 2, 3, 7, 8 reference only AtomicBoolean / pure logic / string lists and compile as-is.
@@ -50,7 +50,7 @@ class PermissionGateLogicTest {
      *      API level, never for permissions that don't apply.
      * TA3: Preserves API-conditional permission semantics.
      */
-    // TODO(granted-tree-resurrection): RequiredPermission (PlaybackViewModel.kt:8559)
+    // TODO(granted-tree-resurrection): RequiredPermission (in PlaybackViewModel.kt)
     //  holds no MANAGE_EXTERNAL_STORAGE; it has only
     //  READ_EXTERNAL_STORAGE and READ_MEDIA_AUDIO. The original test asserted size==3 and
     //  presence of MANAGE_EXTERNAL_STORAGE — both assertions are now wrong. Update this test
