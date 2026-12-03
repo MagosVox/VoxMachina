@@ -1182,7 +1182,8 @@ class MainActivity : ComponentActivity() {
                 // on-screen right now," rather than a second, drift-prone
                 // recomputation of `decideTwoPane`'s own width-bucketing logic at
                 // this outer scope.
-                var libraryEmbeddedPlayerVisible by remember { mutableStateOf(false) }
+                val libraryEmbeddedPlayerVisibleState = remember { mutableStateOf(false) }
+                var libraryEmbeddedPlayerVisible by libraryEmbeddedPlayerVisibleState
 
                 // `isPlaying` above (line ~1089) is actually `playbackVm.isSessionActive`
                 // (Playing OR Paused — charter.§I.1 naming truth:
@@ -1196,9 +1197,10 @@ class MainActivity : ComponentActivity() {
                 val quietSurfaceShownThisProcess by playbackVm.quietSurfaceShownThisProcess.collectAsStateWithLifecycle()
 
                 // Permission state
-                var hasMediaPermission by remember {
+                val hasMediaPermissionState = remember {
                     mutableStateOf(checkMediaPermission())
                 }
+                var hasMediaPermission by hasMediaPermissionState
                 // Track whether we've already tried the system dialog this launch
                 var permissionRequested by remember { mutableStateOf(false) }
                 // Set true when the user taps "Perform the Rite" without permission yet.
@@ -1438,7 +1440,8 @@ class MainActivity : ComponentActivity() {
                 // (the tab-level NowPlaying/Dsp branch state) — the Studio is a modal
                 // full-attention surface entered from WITHIN the Dsp tab's EQ content, not
                 // a tab-shell destination itself.
-                var studioOpen by remember { mutableStateOf(false) }
+                val studioOpenState = remember { mutableStateOf(false) }
+                var studioOpen by studioOpenState
 
                 // H1 (Sanctum Anamnesium hazard): pin `requestedOrientation` to the CURRENT
                 // orientation for the duration of the 10.15s Veil-Welding ceremony
@@ -1685,126 +1688,15 @@ class MainActivity : ComponentActivity() {
                                     // identity hashCode() (unlike key()), so the key is the tab's NAME.
                                     saveableStateHolder.SaveableStateProvider(tabStateKey(tab)) {
                                         when (tab) {
-                                            NavTab.Library -> {
-                                                // orientation-gated two-pane, same
-                                                // idiom as the `NavTab.Playlists` branch above: portrait
-                                                // (and narrow-landscape multi-window collapse) render
-                                                // LibraryNarrowNav completely unchanged (byte-identical
-                                                // — it IS the earlier NavHost, only moved into its own
-                                                // function so it can be called from both branches without
-                                                // duplicating the Library/ArtistDetail/AlbumDetail wiring).
-                                                val libraryVoxDims = LocalVoxDimensions.current
-                                                if (libraryVoxDims.orientation != VoxOrientation.Landscape) {
-                                                    LibraryNarrowNav(
-                                                        playbackVm = playbackVm,
-                                                        libraryNavController = libraryNavController,
-                                                        hasMediaPermission = hasMediaPermission,
-                                                        onGrantAndRescan = onGrantAndRescan,
-                                                        onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
-                                                    )
-                                                } else {
-                                                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                                        val windowWidthDp = maxWidth.value.toInt()
-                                                        val paneDecision = remember(windowWidthDp) {
-                                                            com.voxmachinaaudio.player.ui.layout.decideTwoPane(
-                                                                windowWidthDp,
-                                                                com.voxmachinaaudio.player.ui.layout.TwoPaneSpecs.Library,
-                                                            )
-                                                        }
-                                                        val isTwoPane = paneDecision is com.voxmachinaaudio.player.ui.layout.TwoPaneDecision.TwoPane
-
-                                                        if (isTwoPane) {
-                                                            // Right pane (S1 LOCKED): the REAL NowPlayingScreen,
-                                                            // reused as-is via the shared playbackVm singleton in
-                                                            // `embedded` mode — persistent, never a selection
-                                                            // target (R1). Cross-tab library-icon navigation
-                                                            // (Cantor Obscura ALBUM/ARTIST modes) reuses the exact
-                                                            // same `goToTabRoute(NavTab.Library, ...)` wiring as the
-                                                            // ShellOverlay.NowPlaying instance below — it already
-                                                            // targets libraryNavController regardless of caller
-                                                            // context, so no new plumbing is needed: it pops the
-                                                            // LEFT pane's nav stack to root and pushes the detail
-                                                            // destination there (the right pane never
-                                                            // captures the left pane's nav).
-                                                            val libraryPaneManualPlaylists by playbackVm.manualPlaylists.collectAsStateWithLifecycle()
-                                                            var libraryPaneSongsToAdd by remember { mutableStateOf<List<Song>?>(null) }
-                                                            com.voxmachinaaudio.player.ui.layout.TwoPaneHost(
-                                                                spec = com.voxmachinaaudio.player.ui.layout.TwoPaneSpecs.Library,
-                                                                orientation = libraryVoxDims.orientation,
-                                                                left = {
-                                                                    LibraryNarrowNav(
-                                                                        playbackVm = playbackVm,
-                                                                        libraryNavController = libraryNavController,
-                                                                        hasMediaPermission = hasMediaPermission,
-                                                                        onGrantAndRescan = onGrantAndRescan,
-                                                                        // No-op: the REAL
-                                                                        // NowPlayingScreen is already composed live in the
-                                                                        // right pane (see `right =` below) — navigating to
-                                                                        // the ShellOverlay.NowPlaying overlay here would
-                                                                        // stack a second full-screen player over this
-                                                                        // two-pane arrangement. Playback itself starts
-                                                                        // independently of this lambda (see onSongTap /
-                                                                        // album play-affordances), so this is UI-navigation-
-                                                                        // only and does not affect playback.
-                                                                        // This same no-op also governs
-                                                                        // the NETWORK `onNetworkTrackTap` path, not
-                                                                        // only local `onSongTap` — both are threaded
-                                                                        // through this identical `onShowNowPlaying`
-                                                                        // closure, so a network track tapped here
-                                                                        // likewise starts playback without stacking
-                                                                        // a redundant overlay.
-                                                                        onShowNowPlaying = {},
-                                                                    )
-                                                                },
-                                                                right = {
-                                                                    // single source of
-                                                                    // truth for "the embedded two-pane player is actually
-                                                                    // composed on-screen right now," feeding the top-level
-                                                                    // `libraryEmbeddedPlayerVisible` the trigger effect
-                                                                    // reads (see that effect's own comment). A
-                                                                    // DisposableEffect here — rather than recomputing
-                                                                    // `decideTwoPane`'s width-bucketing a second time at
-                                                                    // the outer scope — cannot drift from the actual
-                                                                    // composition state of this exact call site.
-                                                                    DisposableEffect(Unit) {
-                                                                        libraryEmbeddedPlayerVisible = true
-                                                                        onDispose { libraryEmbeddedPlayerVisible = false }
-                                                                    }
-                                                                    NowPlayingScreen(
-                                                                        viewModel = playbackVm,
-                                                                        embedded = true,
-                                                                        onNavigateToAlbum = { albumId ->
-                                                                            goToTabRoute(NavTab.Library, "album_detail/$albumId")
-                                                                        },
-                                                                        onNavigateToArtist = { artistName ->
-                                                                            goToTabRoute(NavTab.Library, "artist_detail/${android.net.Uri.encode(artistName)}")
-                                                                        },
-                                                                        onAddCurrentSongToPlaylist = { song ->
-                                                                            libraryPaneSongsToAdd = listOf(song)
-                                                                        },
-                                                                    )
-                                                                },
-                                                            )
-                                                            AddToPlaylistPickerWithPrompt(
-                                                                showFor = libraryPaneSongsToAdd,
-                                                                playlists = libraryPaneManualPlaylists,
-                                                                viewModel = playbackVm,
-                                                                onDismiss = { libraryPaneSongsToAdd = null },
-                                                            )
-                                                        } else {
-                                                            // Narrow-landscape multi-window collapse —
-                                                            // same nav behavior as portrait.
-                                                            LibraryNarrowNav(
-                                                                playbackVm = playbackVm,
-                                                                libraryNavController = libraryNavController,
-                                                                hasMediaPermission = hasMediaPermission,
-                                                                onGrantAndRescan = onGrantAndRescan,
-                                                                onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            } // end NavTab.Library
+                                            NavTab.Library -> LibraryTabContent(
+                                                playbackVm = playbackVm,
+                                                libraryNavController = libraryNavController,
+                                                hasMediaPermissionState = hasMediaPermissionState,
+                                                onGrantAndRescan = onGrantAndRescan,
+                                                libraryEmbeddedPlayerVisibleState = libraryEmbeddedPlayerVisibleState,
+                                                onShellTap = ::onShellTap,
+                                                goToTabRoute = ::goToTabRoute,
+                                            ) // end NavTab.Library
                                             NavTab.Settings -> SettingsNav(
                                                 settingsNavController = settingsNavController,
                                                 playbackVm = playbackVm,
@@ -1817,247 +1709,22 @@ class MainActivity : ComponentActivity() {
                                                 veilWeldingActiveState = veilWeldingActiveState,
                                                 veilWeldingFacadeState = veilWeldingFacadeState,
                                             )
-                                            NavTab.Playlists -> {
-                                                // orientation-gated two-pane. Portrait
-                                                // (and narrow-landscape, e.g. a small multi-window split on a
-                                                // landscape tablet) render PlaylistsNarrowNav completely
-                                                // unchanged (byte-identical — it IS the earlier NavHost,
-                                                // only moved into its own function so it can be called from both
-                                                // branches without duplicating ~150 lines of Augury wiring).
-                                                //
-                                                // `LocalVoxDimensions.current.orientation` is the
-                                                // orientation-reachability deliverable:
-                                                // VoxDimensions now stores its own VoxOrientation, so this branch
-                                                // doesn't need a second CompositionLocal or a fresh
-                                                // LocalConfiguration read (that would be the F4b anti-pattern).
-                                                val playlistsVoxDims = LocalVoxDimensions.current
-                                                var playlistPaneSelectionKey by rememberSaveable {
-                                                    androidx.compose.runtime.mutableStateOf<String?>(null)
-                                                }
-                                                // The export selection mode and its selection are ONE
-                                                // saveable value, hoisted beside the pane selection so both hosts (two-pane and single-pane) share
-                                                // it and it survives rotation, process death, the narrow <-> two-pane switch and the system
-                                                // picker. null = mode off; a list, even an empty one, = mode on. ALWAYS replaced, never mutated
-                                                // in place (ExportSelection returns a new list), or recomposition would miss the toggle.
-                                                var exportSelection by rememberSaveable {
-                                                    androidx.compose.runtime.mutableStateOf<ArrayList<String>?>(null)
-                                                }
-                                                // The folder picker and the create dialog are a
-                                                // host-hoisted LAYER, not a navigation destination (a two-pane host has no NavHost to put
-                                                // one in). Its five saved fields (open flag, drill path, chosen folder, the switch, the typed name) sit beside the export selection, shared by both hosts, so
-                                                // the picker survives rotation, the narrow <-> two-pane switch, a tab swap and process death.
-                                                val rootedFlow = rememberRootedFlowState()
-
-                                                if (playlistsVoxDims.orientation != VoxOrientation.Landscape) {
-                                                    // Portrait: zero measurement, zero wrapper — the exact
-                                                    // earlier composable tree. Rendering is unchanged
-                                                    // onRecordSelection is a write-on-tap side
-                                                    // effect only — see PlaylistsNarrowNav's KDoc.
-                                                    PlaylistsNarrowNav(
-                                                        playbackVm = playbackVm,
-                                                        playlistsNavController = playlistsNavController,
-                                                        onTabTap = { tab -> onTabTap(tab) },
-                                                        onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
-                                                        onRecordSelection = { key -> playlistPaneSelectionKey = key },
-                                                        exportSelection = exportSelection,
-                                                        onExportSelectionChange = { exportSelection = it },
-                                                        rootedFlow = rootedFlow,
-                                                    )
-                                                } else {
-                                                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                                        val windowWidthDp = maxWidth.value.toInt()
-                                                        val paneDecision = remember(windowWidthDp) {
-                                                            com.voxmachinaaudio.player.ui.layout.decideTwoPane(
-                                                                windowWidthDp,
-                                                                com.voxmachinaaudio.player.ui.layout.TwoPaneSpecs.Playlists,
-                                                            )
-                                                        }
-                                                        val isTwoPane = paneDecision is com.voxmachinaaudio.player.ui.layout.TwoPaneDecision.TwoPane
-
-                                                        // Rotation/resize mapping (documented one-directional
-                                                        // by design): the first frame a
-                                                        // NavHost-driven single pane (portrait, OR a narrow-landscape
-                                                        // multi-window collapse) transitions into two-pane, adopt
-                                                        // whatever detail the back stack was sitting on as the pane
-                                                        // selection, then pop the stack back to the list root so the
-                                                        // left pane's own NavHost renders the list — selection now
-                                                        // drives the right pane, not a pushed destination. The
-                                                        // reverse transition (two-pane -> portrait/narrow) intentionally
-                                                        // always resolves to the list: simplest-correct,
-                                                        // and nothing is unreachable — the list still reaches
-                                                        // every detail in one tap.
-                                                        //
-                                                        // This
-                                                        // effect remains for the LIVE transition (a back-stack pop
-                                                        // mid-composition, still on the nav-pushed destination this
-                                                        // frame) — it is NOT the persistence mechanism. Persistence
-                                                        // across process death / rotation now comes from write-on-tap
-                                                        // (every PlaylistsRoute tap site writes
-                                                        // playlistPaneSelectionKey directly, in both modes — see
-                                                        // PlaylistsRoute's onRecordSelection), so a saved selection
-                                                        // survives even when this effect never runs (e.g. app started
-                                                        // directly into two-pane after a rotation, with no live
-                                                        // single-pane->two-pane transition to observe).
-                                                        //
-                                                        // The route->selection mapping itself is the pure, JVM-testable
-                                                        // adoptPaneSelection (see its KDoc, above PlaylistsNarrowNav).
-                                                        LaunchedEffect(isTwoPane) {
-                                                            if (!isTwoPane) return@LaunchedEffect
-                                                            val entry = playlistsNavController.currentBackStackEntry
-                                                            val route = entry?.destination?.route
-                                                            val adopted = adoptPaneSelection(
-                                                                route = route,
-                                                                id = entry?.arguments?.getString("id"),
-                                                                slug = entry?.arguments?.getString(
-                                                                    com.voxmachinaaudio.player.ui.navigation.Screen.AuguryDetail.ARG_SLUG,
-                                                                ),
-                                                                dayKey = entry?.arguments?.getString(
-                                                                    com.voxmachinaaudio.player.ui.navigation.Screen.AuguryDetail.ARG_DAY_KEY,
-                                                                ),
-                                                                title = entry?.arguments?.getString(
-                                                                    com.voxmachinaaudio.player.ui.navigation.Screen.AuguryDetail.ARG_TITLE,
-                                                                ),
-                                                            )
-                                                            if (adopted != null) {
-                                                                playlistPaneSelectionKey = adopted.encode()
-                                                            }
-                                                            if (route == Screen.PlaylistDetail.route ||
-                                                                route == Screen.RootedDetail.route ||
-                                                                route == com.voxmachinaaudio.player.ui.navigation.Screen.AuguryDetail.route
-                                                            ) {
-                                                                playlistsNavController.popBackStack(Screen.Playlists.route, inclusive = false)
-                                                            }
-                                                        }
-
-                                                        if (isTwoPane) {
-                                                            val paneSelection = remember(playlistPaneSelectionKey) {
-                                                                PlaylistPaneSelection.decode(playlistPaneSelectionKey)
-                                                            }
-                                                            com.voxmachinaaudio.player.ui.layout.TwoPaneHost(
-                                                                spec = com.voxmachinaaudio.player.ui.layout.TwoPaneSpecs.Playlists,
-                                                                orientation = playlistsVoxDims.orientation,
-                                                                left = {
-                                                                    PlaylistsRoute(
-                                                                        viewModel = playbackVm,
-                                                                        navController = playlistsNavController,
-                                                                        onSelectBitPerfect = {
-                                                                            playlistPaneSelectionKey = PlaylistPaneSelection.BitPerfect.encode()
-                                                                        },
-                                                                        onSelectManual = { playlistId ->
-                                                                            playlistPaneSelectionKey = PlaylistPaneSelection.Manual(playlistId).encode()
-                                                                        },
-                                                                        onSelectRooted = { scrollId ->
-                                                                            playlistPaneSelectionKey = PlaylistPaneSelection.Rooted(scrollId).encode()
-                                                                        },
-                                                                        onSelectAugury = { card ->
-                                                                            playlistPaneSelectionKey =
-                                                                                PlaylistPaneSelection.Augury(card.slug, card.dayKey, card.title).encode()
-                                                                        },
-                                                                        exportSelection = exportSelection,
-                                                                        onExportSelectionChange = { exportSelection = it },
-                                                                        rootedFlow = rootedFlow,
-                                                                    )
-                                                                },
-                                                                right = {
-                                                                    PlaylistPaneDetailRoute(
-                                                                        playbackVm = playbackVm,
-                                                                        selection = paneSelection,
-                                                                        playlistsNavController = playlistsNavController,
-                                                                        onTabTap = { tab -> onTabTap(tab) },
-                                                                        onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
-                                                                        rootedFlow = rootedFlow,
-                                                                        // A kept copy replaces the folder playlist in the pane; a missing one falls to DEFAULT.
-                                                                        onSelectManual = { id ->
-                                                                            playlistPaneSelectionKey = PlaylistPaneSelection.Manual(id).encode()
-                                                                        },
-                                                                        onSelectDefault = {
-                                                                            playlistPaneSelectionKey = PlaylistPaneSelection.DEFAULT.encode()
-                                                                        },
-                                                                    )
-                                                                },
-                                                            )
-                                                        } else {
-                                                            // Narrow-landscape multi-window collapse — same
-                                                            // nav-push behavior as portrait, incl. write-on-tap.
-                                                            PlaylistsNarrowNav(
-                                                                playbackVm = playbackVm,
-                                                                playlistsNavController = playlistsNavController,
-                                                                onTabTap = { tab -> onTabTap(tab) },
-                                                                onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
-                                                                onRecordSelection = { key -> playlistPaneSelectionKey = key },
-                                                                exportSelection = exportSelection,
-                                                                onExportSelectionChange = { exportSelection = it },
-                                                                rootedFlow = rootedFlow,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            } // end NavTab.Playlists
+                                            NavTab.Playlists -> PlaylistsTabContent(
+                                                playbackVm = playbackVm,
+                                                playlistsNavController = playlistsNavController,
+                                                onTabTap = ::onTabTap,
+                                                onShellTap = ::onShellTap,
+                                            ) // end NavTab.Playlists
                                         }
                                     } // end SaveableStateProvider
                                 } // end Crossfade
-                                ShellOverlay.NowPlaying -> {
-                                    // Site 1 — true cross-tab navigate to specific Library destination. Clear-first via goToTabRoute. Library's prior depth is intentionally dropped.
-                                    // fourth host
-                                    // of the AddToPlaylistPickerWithPrompt pattern, mirroring
-                                    // the Artist Route host shape (manualPlaylists collect +
-                                    // songsToAddToPlaylist state + AddToPlaylistPickerWithPrompt
-                                    // mount; see ArtistDetailRoute for the precedent).
-                                    val manualPlaylists by playbackVm.manualPlaylists.collectAsStateWithLifecycle()
-                                    var songsToAddToPlaylist by remember { mutableStateOf<List<Song>?>(null) }
-                                    // S: the debug-only preview harness
-                                    // frames the standalone screen and supplies its fixture feed. With the
-                                    // harness gate false (always, in release) the frame just calls its
-                                    // content with a null feed. The embedded pane never gets one.
-                                    VerseHarnessFrame { verseFeed ->
-                                    NowPlayingScreen(
-                                        viewModel = playbackVm,
-                                        verse = verseFeed,
-                                        // The bar's footprint the content now reaches under (the Scaffold's own
-                                        // measurement, `innerPadding.bottom`); 0 everywhere but LUMINOUS (and a chevron
-                                        // exit's fade-out; on a player close it is 0 from the first frame).
-                                        bottomReach = if (luminousReaching) innerPadding.calculateBottomPadding() else 0.dp,
-                                        luminousProgressSource = luminousReachProgressState,
-                                        onNavigateToAlbum = { albumId ->
-                                            // Cantor Obscura library-icon navigation — ALBUM mode:
-                                            // opens the album detail page for the album currently
-                                            // displayed in the obscura. `goToTabRoute` clears Library
-                                            // to root first, then pushes the specific destination.
-                                            // Uri-encoding rationale: album_detail uses a
-                                            // numeric ID path segment — no encoding concern here.
-                                            goToTabRoute(NavTab.Library, "album_detail/$albumId")
-                                        },
-                                        onNavigateToArtist = { artistName ->
-                                            // Cantor Obscura library-icon navigation — ARTIST mode.
-                                            // `android.net.Uri.encode` is the path-segment-correct encoder;
-                                            // Nav-Compose decodes path segments via `Uri.decode` (percent-only),
-                                            // so the form-encoder `URLEncoder.encode` is WRONG here — it
-                                            // emits space→'+' and '+'→'%2B', and the percent-only decoder
-                                            // leaves the literal '+' chars in place, after which any further
-                                            // form-decode collapses them all to spaces ("Love Live Life+One"
-                                            // → "Love Live Life One"). Original Invariant 6 cohort (AC/DC,
-                                            // Sunn O))), Godspeed You! Black Emperor) remains correctly
-                                            // handled — both encoders percent-encode '/'. Path-segment vs
-                                            // query-param decoder asymmetry:
-                                            // path segment → `Uri.encode` (percent-only);
-                                            // query parameter → `URLEncoder.encode` OR `Uri.encode` (both
-                                            // round-trip via Nav's `Uri.getQueryParameter` form-decode).
-                                            // Mirror of the canonical caller at LibraryScreen onArtistTap.
-                                            goToTabRoute(NavTab.Library, "artist_detail/${android.net.Uri.encode(artistName)}")
-                                        },
-                                        onAddCurrentSongToPlaylist = { song ->
-                                            songsToAddToPlaylist = listOf(song)
-                                        },
-                                    )
-                                    } // close VerseHarnessFrame
-
-                                    AddToPlaylistPickerWithPrompt(
-                                        showFor = songsToAddToPlaylist,
-                                        playlists = manualPlaylists,
-                                        viewModel = playbackVm,
-                                        onDismiss = { songsToAddToPlaylist = null },
-                                    )
-                                }
+                                ShellOverlay.NowPlaying -> NowPlayingOverlay(
+                                    playbackVm = playbackVm,
+                                    innerPadding = innerPadding,
+                                    luminousReaching = luminousReaching,
+                                    luminousReachProgressState = luminousReachProgressState,
+                                    goToTabRoute = ::goToTabRoute,
+                                )
                                 ShellOverlay.Dsp -> DspRoute(
                                     viewModel = playbackVm,
                                     // The soft gate's link. Cross-tab navigate
@@ -2121,117 +1788,16 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (studioOpen) {
-                    // Tuning Studio — fullscreen/modal/takeover shell. Rendered
-                    // OUTSIDE the ShellOverlay AnimatedContent/tab tree (same layering
-                    // approach as VeilWelding above) so it survives independent of
-                    // `shellOverlay`/`currentTab` and paints over everything, including the
-                    // bottom nav bar. `studioOpen = false` here is the ONLY writer that
-                    // triggers `DisposableEffect(studioOpen)`'s release path (guard lowered +
-                    // `applyOrientationGate` re-invoked against current config) — see that
-                    // effect above for why no orientation constant is hardcoded at release.
-                    //
-                    // The Studio reads/writes the SAME PlaybackViewModel-level
-                    // EqConfiguration StateFlow / updateEqConfiguration / applyEqNow that
-                    // EqContent (below, `DspRoute` -> `EqContent`) wires into EqScreen — no
-                    // second `bands` writer, no second Apply path. Sample-rate
-                    // derivation is a verbatim mirror of EqContent's own `sessionSampleRate`
-                    // (staticDiag.render != null -> pipelineCardRowsState.dspStageProcessingRateHz,
-                    // else lastKnownOutputRateHz) — same reuse-at-the-boundary, not a second
-                    // rate-derivation path.
-                    val studioEqConfig by playbackVm.eqConfiguration.collectAsStateWithLifecycle()
-                    val studioDspMutationEnabled by playbackVm.dspMutationEnabled.collectAsStateWithLifecycle()
-                    val studioStaticDiag by playbackVm.staticDiagnostics.collectAsStateWithLifecycle()
-                    val studioPipelineCardRowsState by playbackVm.pipelineCardRowsState.collectAsStateWithLifecycle()
-                    val studioLastKnownRate by playbackVm.lastKnownOutputRateHz.collectAsStateWithLifecycle()
-                    val studioSampleRateHz = if (studioStaticDiag.render != null) {
-                        studioPipelineCardRowsState.dspStageProcessingRateHz
-                    } else {
-                        studioLastKnownRate
-                    }
-                    // Fix 3 — the Studio has no reachability into EqScreen's
-                    // local AutoEQ-lock state; read the ViewModel-level mirror instead
-                    // (see PlaybackViewModel.autoEqProfile KDoc).
-                    val studioAutoEqProfile by playbackVm.autoEqProfile.collectAsStateWithLifecycle()
-                    // Fix 2 — presets threaded through so the Studio's mode-switch/
-                    // band-count confirm dialogs can reuse the shipped isDirty(...) check.
-                    val studioPresets by playbackVm.eqPresets.collectAsStateWithLifecycle()
                     // SAME orientation-invariant predicate as
                     // the force-rotate decision above (`onOpenTuningStudio`), NOT
                     // voxDims.screenClass (which is derived from the POST-ROTATION
                     // landscape width and misroutes every forced-landscape phone to the
                     // tablet-portrait modal shell).
                     val studioIsPhoneFormFactor = resources.configuration.smallestScreenWidthDp < 600
-                    // Honesty readout:
-                    // the SAME `produceState(key1 = currentSong?.id)` idiom
-                    // `AdvancedDiagnosticsScreen`'s `measuredSourceProvenance` read
-                    // already uses (`MainActivity.kt:2552-2562`), reading the sibling
-                    // `sourceTruePeakDbtp` suspend fn instead (dBTP, not LUFS — see
-                    // that fn's own KDoc for why `measuredSourceProvenance`'s return
-                    // shape doesn't carry the field this readout needs). Null when
-                    // the current track is unassayed — never fabricated.
-                    val studioCurrentSong by playbackVm.currentSong.collectAsStateWithLifecycle()
-                    val studioDaoTruePeakDbtp by androidx.compose.runtime.produceState<Double?>(
-                        initialValue = null,
-                        key1 = studioCurrentSong?.id,
-                    ) {
-                        value = studioCurrentSong?.id?.let { playbackVm.sourceTruePeakDbtp(it) }
-                    }
-                    // Prefer the EXISTING live in-memory
-                    // assay for the current track over the offline `LoudnessMeasurementDao`
-                    // harvest, so the readout isn't null merely because the Charta assay
-                    // hasn't been persisted yet. `assayResult` is track-scoped by
-                    // construction (`observeAssayTrackChange` nulls it on track change,
-                    // `AssayResult` carries no `songId` to gate on independently — see
-                    // `AssayResult.kt` KDoc), so a non-null value here is already for
-                    // `studioCurrentSong`. Gated on `sealed` (decode-complete —
-                    // EI2, no interim data leak); `truePeakDbtp` is Tier-2 and
-                    // null for DSD sources regardless, which correctly falls through to
-                    // the DAO (also null) → "—". NEVER triggers `triggerAssay()` or any
-                    // decode here — read-only preference between two existing sources.
-                    val studioAssayResult by playbackVm.assayResult.collectAsStateWithLifecycle()
-                    val studioSourceTruePeakDbtp: Double? =
-                        studioAssayResult
-                            ?.takeIf { it.sealed }
-                            ?.truePeakDbtp
-                            ?: studioDaoTruePeakDbtp
-                    // Same shipped diagnostic field `AdvancedDiagnosticsScreen.kt:683`
-                    // reads (`diag.eq.peakGainDb`); 0f when `eq` is null (EQ not
-                    // instantiated — no active gain to estimate against).
-                    val studioEqPeakGainDb = studioStaticDiag.eq?.peakGainDb ?: 0f
-                    // Alteration Forbidden parity:
-                    // the EXACT SAME derivation the EQ screen's own isBitPerfect param
-                    // uses at every other call site in this file (the session lock base,
-                    // `StaticDiagnostics.sessionPolicy`) — no second BP-derivation path.
-                    // The lock base also holds under the MODULATED_DSD creed
-                    // (processor chain refused) - refusesProcessorChain, the one posture predicate. The
-                    // WORDS the lockout drives follow the holder (LocalLockedByCreed, provided at the root).
-                    val studioIsBitPerfect = studioStaticDiag.sessionPolicy?.refusesProcessorChain() == true
-                    com.voxmachinaaudio.player.ui.screens.studio.TuningStudioShell(
-                        config = studioEqConfig,
-                        onConfigChanged = { config, immediate -> playbackVm.updateEqConfiguration(config, immediate) },
-                        sampleRateHz = studioSampleRateHz,
-                        dspMutationEnabled = studioDspMutationEnabled,
-                        isAutoEqLocked = studioAutoEqProfile != null,
-                        presets = studioPresets,
-                        isPhoneFormFactor = studioIsPhoneFormFactor,
-                        isBitPerfect = studioIsBitPerfect,
-                        onApplyEq = { playbackVm.applyEqNow() },
-                        // Paint-loop responsiveness. Mid-stroke pushes
-                        // now go through `previewEqConfiguration` — engine-only, coalesced,
-                        // as before — WITHOUT writing `_eqConfiguration` (that StateFlow
-                        // drives THIS composable's `config` param, so every raw motion
-                        // sample would recompose the entire Studio shell + palette). The
-                        // Studio renders the in-progress stroke from its own local
-                        // `liveBands` override (StudioPaintCanvas); config only needs the
-                        // committed value, which arrives once at stroke-end below.
-                        onPaintConfigChanged = { config -> playbackVm.previewEqConfiguration(config) },
-                        onPaintStrokeEnd = { config ->
-                            playbackVm.updateEqConfiguration(config, immediate = true, deferMarkDirty = false)
-                        },
-                        sourceTruePeakDbtp = studioSourceTruePeakDbtp,
-                        eqPeakGainDb = studioEqPeakGainDb,
-                        modifier = Modifier.fillMaxSize(),
-                        onClose = { studioOpen = false },
+                    TuningStudioOverlay(
+                        playbackVm = playbackVm,
+                        studioOpenState = studioOpenState,
+                        studioIsPhoneFormFactor = studioIsPhoneFormFactor,
                     )
                 }
 
@@ -3080,7 +2646,7 @@ private fun LibraryRoute(
     // Toggle-aware full library feed for sibling-tab
     // Play All actions (Artists, Albums). Distinct from `songs` (Tracks-tab post-funnel list).
     // UX-consistency: Play All on an artist yields the complete artist catalogue regardless of
-    // any Tracks-tab filter. Naming follows existing convention at line 8026.
+    // any Tracks-tab filter. Naming follows existing convention at line 8096.
     val libraryFeedSongs by viewModel.libraryFeed.collectAsStateWithLifecycle()
     // Filter state + dialog state.
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
@@ -3941,7 +3507,7 @@ private fun SettingsRoute(
         normalizationSource = settingsVm.normalizationSource.collectAsStateWithLifecycle().value,
         onLoudnessNormalizationToggle = { sink -> settingsVm.setLoudnessNormalizationToggle(sink) },
         // Dedicated Heretical LN
-        // callback, mirroring onReplayGainEnabledChanged (:3908-3919) EXACTLY.
+        // callback, mirroring onReplayGainEnabledChanged (:3474-3485) EXACTLY.
         // The Heretical LN gesture claims normalizationSource only; decision.rgSink
         // is deliberately DISCARDED (never applied via settingsVm.setRgSink) — the
         // Heretical gain path is rgSink-blind, so writing the global rgSink selector
@@ -4223,7 +3789,7 @@ private fun LegalRoute(navController: NavController) {
 
 // ---- Text Contrast Route ----
 //
-// House pattern (mirrors SettingsRoute, MainActivity.kt ~:3330/:3303): a
+// House pattern (mirrors SettingsRoute, MainActivity.kt ~:2896/:2869): a
 // Route-local `remember { PlaybackStateStore(context) }` + a fresh
 // `collectAsStateWithLifecycle` read, rather than threading the store/level
 // down from the setContent root. `PlaybackStateStore` wraps a process-wide
@@ -5099,7 +4665,7 @@ private fun DiscogsReviewQueueContent(
         //
         // This closure captures
         // `applyMode` LIVE via the `collectAsStateWithLifecycle()` `by`
-        // delegate above (:5074), so every recomposition reads whatever
+        // delegate above (:4640), so every recomposition reads whatever
         // mode is pinned at THAT moment; it is not a one-time snapshot
         // frozen at composition. This is implicit-capture wiring — a future
         // refactor that hoists `applyMode` into a `remember { }` (or any
@@ -6526,8 +6092,8 @@ internal sealed class PlaylistPaneSelection {
 
 /**
  * Pure nav-entry -> [PlaylistPaneSelection] mapping used by the
- * rotation/resize adoption [LaunchedEffect] (`NavTab.Playlists` two-pane
- * branch, below). Extracted so the mapping itself is JVM-unit-testable
+ * rotation/resize adoption [LaunchedEffect] (in `PlaylistsTabContent`,
+ * below). Extracted so the mapping itself is JVM-unit-testable
  * without any Android/Compose Navigation classes on the test classpath —
  * callers pass primitives read out of the `NavBackStackEntry` (`route`,
  * plus the individual nav-args already resolved to `String?`) rather than
@@ -6591,6 +6157,139 @@ internal fun needsDiscoveryForBrowseSource(
     resolvedSource: com.voxmachinaaudio.player.network.library.LibrarySource?,
 ): Boolean = resolvedSource == null ||
     resolvedSource is com.voxmachinaaudio.player.network.library.NetworkLibrarySource
+
+/** The Library tab's content, called from the `NavTab.Library` arm of `MainActivity.onCreate`. */
+@Composable
+private fun LibraryTabContent(
+    playbackVm: PlaybackViewModel,
+    libraryNavController: androidx.navigation.NavHostController,
+    hasMediaPermissionState: androidx.compose.runtime.State<Boolean>,
+    onGrantAndRescan: () -> Unit,
+    libraryEmbeddedPlayerVisibleState: androidx.compose.runtime.MutableState<Boolean>,
+    onShellTap: (ShellOverlay) -> Unit,
+    goToTabRoute: (NavTab, String) -> Unit,
+) {
+    val hasMediaPermission by hasMediaPermissionState
+    var libraryEmbeddedPlayerVisible by libraryEmbeddedPlayerVisibleState
+    // orientation-gated two-pane, same
+    // idiom as `PlaylistsTabContent` below: portrait
+    // (and narrow-landscape multi-window collapse) render
+    // LibraryNarrowNav completely unchanged (byte-identical
+    // — it IS the earlier NavHost, only moved into its own
+    // function so it can be called from both branches without
+    // duplicating the Library/ArtistDetail/AlbumDetail wiring).
+    val libraryVoxDims = LocalVoxDimensions.current
+    if (libraryVoxDims.orientation != VoxOrientation.Landscape) {
+        LibraryNarrowNav(
+            playbackVm = playbackVm,
+            libraryNavController = libraryNavController,
+            hasMediaPermission = hasMediaPermission,
+            onGrantAndRescan = onGrantAndRescan,
+            onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
+        )
+    } else {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val windowWidthDp = maxWidth.value.toInt()
+            val paneDecision = remember(windowWidthDp) {
+                com.voxmachinaaudio.player.ui.layout.decideTwoPane(
+                    windowWidthDp,
+                    com.voxmachinaaudio.player.ui.layout.TwoPaneSpecs.Library,
+                )
+            }
+            val isTwoPane = paneDecision is com.voxmachinaaudio.player.ui.layout.TwoPaneDecision.TwoPane
+
+            if (isTwoPane) {
+                // Right pane (S1 LOCKED): the REAL NowPlayingScreen,
+                // reused as-is via the shared playbackVm singleton in
+                // `embedded` mode — persistent, never a selection
+                // target (R1). Cross-tab library-icon navigation
+                // (Cantor Obscura ALBUM/ARTIST modes) reuses the exact
+                // same `goToTabRoute(NavTab.Library, ...)` wiring as the
+                // ShellOverlay.NowPlaying instance below — it already
+                // targets libraryNavController regardless of caller
+                // context, so no new plumbing is needed: it pops the
+                // LEFT pane's nav stack to root and pushes the detail
+                // destination there (the right pane never
+                // captures the left pane's nav).
+                val libraryPaneManualPlaylists by playbackVm.manualPlaylists.collectAsStateWithLifecycle()
+                var libraryPaneSongsToAdd by remember { mutableStateOf<List<Song>?>(null) }
+                com.voxmachinaaudio.player.ui.layout.TwoPaneHost(
+                    spec = com.voxmachinaaudio.player.ui.layout.TwoPaneSpecs.Library,
+                    orientation = libraryVoxDims.orientation,
+                    left = {
+                        LibraryNarrowNav(
+                            playbackVm = playbackVm,
+                            libraryNavController = libraryNavController,
+                            hasMediaPermission = hasMediaPermission,
+                            onGrantAndRescan = onGrantAndRescan,
+                            // No-op: the REAL
+                            // NowPlayingScreen is already composed live in the
+                            // right pane (see `right =` below) — navigating to
+                            // the ShellOverlay.NowPlaying overlay here would
+                            // stack a second full-screen player over this
+                            // two-pane arrangement. Playback itself starts
+                            // independently of this lambda (see onSongTap /
+                            // album play-affordances), so this is UI-navigation-
+                            // only and does not affect playback.
+                            // This same no-op also governs
+                            // the NETWORK `onNetworkTrackTap` path, not
+                            // only local `onSongTap` — both are threaded
+                            // through this identical `onShowNowPlaying`
+                            // closure, so a network track tapped here
+                            // likewise starts playback without stacking
+                            // a redundant overlay.
+                            onShowNowPlaying = {},
+                        )
+                    },
+                    right = {
+                        // single source of
+                        // truth for "the embedded two-pane player is actually
+                        // composed on-screen right now," feeding `onCreate`'s
+                        // `libraryEmbeddedPlayerVisible` the trigger effect
+                        // reads (see that effect's own comment). A
+                        // DisposableEffect here — rather than recomputing
+                        // `decideTwoPane`'s width-bucketing a second time at
+                        // the outer scope — cannot drift from the actual
+                        // composition state of this exact call site.
+                        DisposableEffect(Unit) {
+                            libraryEmbeddedPlayerVisible = true
+                            onDispose { libraryEmbeddedPlayerVisible = false }
+                        }
+                        NowPlayingScreen(
+                            viewModel = playbackVm,
+                            embedded = true,
+                            onNavigateToAlbum = { albumId ->
+                                goToTabRoute(NavTab.Library, "album_detail/$albumId")
+                            },
+                            onNavigateToArtist = { artistName ->
+                                goToTabRoute(NavTab.Library, "artist_detail/${android.net.Uri.encode(artistName)}")
+                            },
+                            onAddCurrentSongToPlaylist = { song ->
+                                libraryPaneSongsToAdd = listOf(song)
+                            },
+                        )
+                    },
+                )
+                AddToPlaylistPickerWithPrompt(
+                    showFor = libraryPaneSongsToAdd,
+                    playlists = libraryPaneManualPlaylists,
+                    viewModel = playbackVm,
+                    onDismiss = { libraryPaneSongsToAdd = null },
+                )
+            } else {
+                // Narrow-landscape multi-window collapse —
+                // same nav behavior as portrait.
+                LibraryNarrowNav(
+                    playbackVm = playbackVm,
+                    libraryNavController = libraryNavController,
+                    hasMediaPermission = hasMediaPermission,
+                    onGrantAndRescan = onGrantAndRescan,
+                    onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
+                )
+            }
+        }
+    }
+}
 
 /**
  * The original Library NavHost, unmodified — extracted into its own function
@@ -6751,6 +6450,190 @@ private fun LibraryNarrowNav(
     } // end libraryNavController NavHost
 }
 
+/** The Playlists tab's content, called from the `NavTab.Playlists` arm of `MainActivity.onCreate`. */
+@Composable
+private fun PlaylistsTabContent(
+    playbackVm: PlaybackViewModel,
+    playlistsNavController: androidx.navigation.NavHostController,
+    onTabTap: (NavTab) -> Unit,
+    onShellTap: (ShellOverlay) -> Unit,
+) {
+    // orientation-gated two-pane. Portrait
+    // (and narrow-landscape, e.g. a small multi-window split on a
+    // landscape tablet) render PlaylistsNarrowNav completely
+    // unchanged (byte-identical — it IS the earlier NavHost,
+    // only moved into its own function so it can be called from both
+    // branches without duplicating ~150 lines of Augury wiring).
+    //
+    // `LocalVoxDimensions.current.orientation` is the
+    // orientation-reachability deliverable:
+    // VoxDimensions now stores its own VoxOrientation, so this branch
+    // doesn't need a second CompositionLocal or a fresh
+    // LocalConfiguration read (that would be the F4b anti-pattern).
+    val playlistsVoxDims = LocalVoxDimensions.current
+    var playlistPaneSelectionKey by rememberSaveable {
+        androidx.compose.runtime.mutableStateOf<String?>(null)
+    }
+    // The export selection mode and its selection are ONE
+    // saveable value, hoisted beside the pane selection so both hosts (two-pane and single-pane) share
+    // it and it survives rotation, process death, the narrow <-> two-pane switch and the system
+    // picker. null = mode off; a list, even an empty one, = mode on. ALWAYS replaced, never mutated
+    // in place (ExportSelection returns a new list), or recomposition would miss the toggle.
+    var exportSelection by rememberSaveable {
+        androidx.compose.runtime.mutableStateOf<ArrayList<String>?>(null)
+    }
+    // The folder picker and the create dialog are a
+    // host-hoisted LAYER, not a navigation destination (a two-pane host has no NavHost to put
+    // one in). Its five saved fields (open flag, drill path, chosen folder, the switch, the typed name) sit beside the export selection, shared by both hosts, so
+    // the picker survives rotation, the narrow <-> two-pane switch, a tab swap and process death.
+    val rootedFlow = rememberRootedFlowState()
+
+    if (playlistsVoxDims.orientation != VoxOrientation.Landscape) {
+        // Portrait: zero measurement, zero wrapper — the exact
+        // earlier composable tree. Rendering is unchanged
+        // onRecordSelection is a write-on-tap side
+        // effect only — see PlaylistsNarrowNav's KDoc.
+        PlaylistsNarrowNav(
+            playbackVm = playbackVm,
+            playlistsNavController = playlistsNavController,
+            onTabTap = { tab -> onTabTap(tab) },
+            onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
+            onRecordSelection = { key -> playlistPaneSelectionKey = key },
+            exportSelection = exportSelection,
+            onExportSelectionChange = { exportSelection = it },
+            rootedFlow = rootedFlow,
+        )
+    } else {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val windowWidthDp = maxWidth.value.toInt()
+            val paneDecision = remember(windowWidthDp) {
+                com.voxmachinaaudio.player.ui.layout.decideTwoPane(
+                    windowWidthDp,
+                    com.voxmachinaaudio.player.ui.layout.TwoPaneSpecs.Playlists,
+                )
+            }
+            val isTwoPane = paneDecision is com.voxmachinaaudio.player.ui.layout.TwoPaneDecision.TwoPane
+
+            // Rotation/resize mapping (documented one-directional
+            // by design): the first frame a
+            // NavHost-driven single pane (portrait, OR a narrow-landscape
+            // multi-window collapse) transitions into two-pane, adopt
+            // whatever detail the back stack was sitting on as the pane
+            // selection, then pop the stack back to the list root so the
+            // left pane's own NavHost renders the list — selection now
+            // drives the right pane, not a pushed destination. The
+            // reverse transition (two-pane -> portrait/narrow) intentionally
+            // always resolves to the list: simplest-correct,
+            // and nothing is unreachable — the list still reaches
+            // every detail in one tap.
+            //
+            // This
+            // effect remains for the LIVE transition (a back-stack pop
+            // mid-composition, still on the nav-pushed destination this
+            // frame) — it is NOT the persistence mechanism. Persistence
+            // across process death / rotation now comes from write-on-tap
+            // (every PlaylistsRoute tap site writes
+            // playlistPaneSelectionKey directly, in both modes — see
+            // PlaylistsRoute's onRecordSelection), so a saved selection
+            // survives even when this effect never runs (e.g. app started
+            // directly into two-pane after a rotation, with no live
+            // single-pane->two-pane transition to observe).
+            //
+            // The route->selection mapping itself is the pure, JVM-testable
+            // adoptPaneSelection (see its KDoc, above PlaylistsNarrowNav).
+            LaunchedEffect(isTwoPane) {
+                if (!isTwoPane) return@LaunchedEffect
+                val entry = playlistsNavController.currentBackStackEntry
+                val route = entry?.destination?.route
+                val adopted = adoptPaneSelection(
+                    route = route,
+                    id = entry?.arguments?.getString("id"),
+                    slug = entry?.arguments?.getString(
+                        com.voxmachinaaudio.player.ui.navigation.Screen.AuguryDetail.ARG_SLUG,
+                    ),
+                    dayKey = entry?.arguments?.getString(
+                        com.voxmachinaaudio.player.ui.navigation.Screen.AuguryDetail.ARG_DAY_KEY,
+                    ),
+                    title = entry?.arguments?.getString(
+                        com.voxmachinaaudio.player.ui.navigation.Screen.AuguryDetail.ARG_TITLE,
+                    ),
+                )
+                if (adopted != null) {
+                    playlistPaneSelectionKey = adopted.encode()
+                }
+                if (route == Screen.PlaylistDetail.route ||
+                    route == Screen.RootedDetail.route ||
+                    route == com.voxmachinaaudio.player.ui.navigation.Screen.AuguryDetail.route
+                ) {
+                    playlistsNavController.popBackStack(Screen.Playlists.route, inclusive = false)
+                }
+            }
+
+            if (isTwoPane) {
+                val paneSelection = remember(playlistPaneSelectionKey) {
+                    PlaylistPaneSelection.decode(playlistPaneSelectionKey)
+                }
+                com.voxmachinaaudio.player.ui.layout.TwoPaneHost(
+                    spec = com.voxmachinaaudio.player.ui.layout.TwoPaneSpecs.Playlists,
+                    orientation = playlistsVoxDims.orientation,
+                    left = {
+                        PlaylistsRoute(
+                            viewModel = playbackVm,
+                            navController = playlistsNavController,
+                            onSelectBitPerfect = {
+                                playlistPaneSelectionKey = PlaylistPaneSelection.BitPerfect.encode()
+                            },
+                            onSelectManual = { playlistId ->
+                                playlistPaneSelectionKey = PlaylistPaneSelection.Manual(playlistId).encode()
+                            },
+                            onSelectRooted = { scrollId ->
+                                playlistPaneSelectionKey = PlaylistPaneSelection.Rooted(scrollId).encode()
+                            },
+                            onSelectAugury = { card ->
+                                playlistPaneSelectionKey =
+                                    PlaylistPaneSelection.Augury(card.slug, card.dayKey, card.title).encode()
+                            },
+                            exportSelection = exportSelection,
+                            onExportSelectionChange = { exportSelection = it },
+                            rootedFlow = rootedFlow,
+                        )
+                    },
+                    right = {
+                        PlaylistPaneDetailRoute(
+                            playbackVm = playbackVm,
+                            selection = paneSelection,
+                            playlistsNavController = playlistsNavController,
+                            onTabTap = { tab -> onTabTap(tab) },
+                            onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
+                            rootedFlow = rootedFlow,
+                            // A kept copy replaces the folder playlist in the pane; a missing one falls to DEFAULT.
+                            onSelectManual = { id ->
+                                playlistPaneSelectionKey = PlaylistPaneSelection.Manual(id).encode()
+                            },
+                            onSelectDefault = {
+                                playlistPaneSelectionKey = PlaylistPaneSelection.DEFAULT.encode()
+                            },
+                        )
+                    },
+                )
+            } else {
+                // Narrow-landscape multi-window collapse — same
+                // nav-push behavior as portrait, incl. write-on-tap.
+                PlaylistsNarrowNav(
+                    playbackVm = playbackVm,
+                    playlistsNavController = playlistsNavController,
+                    onTabTap = { tab -> onTabTap(tab) },
+                    onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) },
+                    onRecordSelection = { key -> playlistPaneSelectionKey = key },
+                    exportSelection = exportSelection,
+                    onExportSelectionChange = { exportSelection = it },
+                    rootedFlow = rootedFlow,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun PlaylistsNarrowNav(
     playbackVm: PlaybackViewModel,
@@ -6858,6 +6741,193 @@ private fun PlaylistsNarrowNav(
             )
         }
     } // end playlistsNavController NavHost
+}
+
+/** The standalone player, called from the `ShellOverlay.NowPlaying` arm of `MainActivity.onCreate`. */
+@Composable
+private fun NowPlayingOverlay(
+    playbackVm: PlaybackViewModel,
+    innerPadding: androidx.compose.foundation.layout.PaddingValues,
+    luminousReaching: Boolean,
+    luminousReachProgressState: androidx.compose.runtime.State<Float>,
+    goToTabRoute: (NavTab, String) -> Unit,
+) {
+    // Site 1 — true cross-tab navigate to specific Library destination. Clear-first via goToTabRoute. Library's prior depth is intentionally dropped.
+    // fourth host
+    // of the AddToPlaylistPickerWithPrompt pattern, mirroring
+    // the Artist Route host shape (manualPlaylists collect +
+    // songsToAddToPlaylist state + AddToPlaylistPickerWithPrompt
+    // mount; see ArtistDetailRoute for the precedent).
+    val manualPlaylists by playbackVm.manualPlaylists.collectAsStateWithLifecycle()
+    var songsToAddToPlaylist by remember { mutableStateOf<List<Song>?>(null) }
+    // S: the debug-only preview harness
+    // frames the standalone screen and supplies its fixture feed. With the
+    // harness gate false (always, in release) the frame just calls its
+    // content with a null feed. The embedded pane never gets one.
+    VerseHarnessFrame { verseFeed ->
+    NowPlayingScreen(
+        viewModel = playbackVm,
+        verse = verseFeed,
+        // The bar's footprint the content now reaches under (the Scaffold's own
+        // measurement, `innerPadding.bottom`); 0 everywhere but LUMINOUS (and a chevron
+        // exit's fade-out; on a player close it is 0 from the first frame).
+        bottomReach = if (luminousReaching) innerPadding.calculateBottomPadding() else 0.dp,
+        luminousProgressSource = luminousReachProgressState,
+        onNavigateToAlbum = { albumId ->
+            // Cantor Obscura library-icon navigation — ALBUM mode:
+            // opens the album detail page for the album currently
+            // displayed in the obscura. `goToTabRoute` clears Library
+            // to root first, then pushes the specific destination.
+            // Uri-encoding rationale: album_detail uses a
+            // numeric ID path segment — no encoding concern here.
+            goToTabRoute(NavTab.Library, "album_detail/$albumId")
+        },
+        onNavigateToArtist = { artistName ->
+            // Cantor Obscura library-icon navigation — ARTIST mode.
+            // `android.net.Uri.encode` is the path-segment-correct encoder;
+            // Nav-Compose decodes path segments via `Uri.decode` (percent-only),
+            // so the form-encoder `URLEncoder.encode` is WRONG here — it
+            // emits space→'+' and '+'→'%2B', and the percent-only decoder
+            // leaves the literal '+' chars in place, after which any further
+            // form-decode collapses them all to spaces ("Love Live Life+One"
+            // → "Love Live Life One"). Original Invariant 6 cohort (AC/DC,
+            // Sunn O))), Godspeed You! Black Emperor) remains correctly
+            // handled — both encoders percent-encode '/'. Path-segment vs
+            // query-param decoder asymmetry:
+            // path segment → `Uri.encode` (percent-only);
+            // query parameter → `URLEncoder.encode` OR `Uri.encode` (both
+            // round-trip via Nav's `Uri.getQueryParameter` form-decode).
+            // Mirror of the canonical caller at LibraryScreen onArtistTap.
+            goToTabRoute(NavTab.Library, "artist_detail/${android.net.Uri.encode(artistName)}")
+        },
+        onAddCurrentSongToPlaylist = { song ->
+            songsToAddToPlaylist = listOf(song)
+        },
+    )
+    } // close VerseHarnessFrame
+
+    AddToPlaylistPickerWithPrompt(
+        showFor = songsToAddToPlaylist,
+        playlists = manualPlaylists,
+        viewModel = playbackVm,
+        onDismiss = { songsToAddToPlaylist = null },
+    )
+}
+
+/** The Tuning Studio overlay, called from the `if (studioOpen)` block of `MainActivity.onCreate`. */
+@Composable
+private fun TuningStudioOverlay(
+    playbackVm: PlaybackViewModel,
+    studioOpenState: androidx.compose.runtime.MutableState<Boolean>,
+    studioIsPhoneFormFactor: Boolean,
+) {
+    var studioOpen by studioOpenState
+    // Tuning Studio — fullscreen/modal/takeover shell. Rendered
+    // OUTSIDE the ShellOverlay AnimatedContent/tab tree (same layering
+    // approach as VeilWelding in `onCreate`) so it survives independent of
+    // `shellOverlay`/`currentTab` and paints over everything, including the
+    // bottom nav bar. `studioOpen = false` here is the ONLY writer that
+    // triggers `DisposableEffect(studioOpen)`'s release path (guard lowered +
+    // `applyOrientationGate` re-invoked against current config) — see that
+    // effect in `onCreate` for why no orientation constant is hardcoded at release.
+    //
+    // The Studio reads/writes the SAME PlaybackViewModel-level
+    // EqConfiguration StateFlow / updateEqConfiguration / applyEqNow that
+    // EqContent (above, `DspRoute` -> `EqContent`) wires into EqScreen — no
+    // second `bands` writer, no second Apply path. Sample-rate
+    // derivation is a verbatim mirror of EqContent's own `sessionSampleRate`
+    // (staticDiag.render != null -> pipelineCardRowsState.dspStageProcessingRateHz,
+    // else lastKnownOutputRateHz) — same reuse-at-the-boundary, not a second
+    // rate-derivation path.
+    val studioEqConfig by playbackVm.eqConfiguration.collectAsStateWithLifecycle()
+    val studioDspMutationEnabled by playbackVm.dspMutationEnabled.collectAsStateWithLifecycle()
+    val studioStaticDiag by playbackVm.staticDiagnostics.collectAsStateWithLifecycle()
+    val studioPipelineCardRowsState by playbackVm.pipelineCardRowsState.collectAsStateWithLifecycle()
+    val studioLastKnownRate by playbackVm.lastKnownOutputRateHz.collectAsStateWithLifecycle()
+    val studioSampleRateHz = if (studioStaticDiag.render != null) {
+        studioPipelineCardRowsState.dspStageProcessingRateHz
+    } else {
+        studioLastKnownRate
+    }
+    // Fix 3 — the Studio has no reachability into EqScreen's
+    // local AutoEQ-lock state; read the ViewModel-level mirror instead
+    // (see PlaybackViewModel.autoEqProfile KDoc).
+    val studioAutoEqProfile by playbackVm.autoEqProfile.collectAsStateWithLifecycle()
+    // Fix 2 — presets threaded through so the Studio's mode-switch/
+    // band-count confirm dialogs can reuse the shipped isDirty(...) check.
+    val studioPresets by playbackVm.eqPresets.collectAsStateWithLifecycle()
+    // Honesty readout:
+    // the SAME `produceState(key1 = currentSong?.id)` idiom
+    // `AdvancedDiagnosticsScreen`'s `measuredSourceProvenance` read
+    // already uses (`MainActivity.kt:2118-2128`), reading the sibling
+    // `sourceTruePeakDbtp` suspend fn instead (dBTP, not LUFS — see
+    // that fn's own KDoc for why `measuredSourceProvenance`'s return
+    // shape doesn't carry the field this readout needs). Null when
+    // the current track is unassayed — never fabricated.
+    val studioCurrentSong by playbackVm.currentSong.collectAsStateWithLifecycle()
+    val studioDaoTruePeakDbtp by androidx.compose.runtime.produceState<Double?>(
+        initialValue = null,
+        key1 = studioCurrentSong?.id,
+    ) {
+        value = studioCurrentSong?.id?.let { playbackVm.sourceTruePeakDbtp(it) }
+    }
+    // Prefer the EXISTING live in-memory
+    // assay for the current track over the offline `LoudnessMeasurementDao`
+    // harvest, so the readout isn't null merely because the Charta assay
+    // hasn't been persisted yet. `assayResult` is track-scoped by
+    // construction (`observeAssayTrackChange` nulls it on track change,
+    // `AssayResult` carries no `songId` to gate on independently — see
+    // `AssayResult.kt` KDoc), so a non-null value here is already for
+    // `studioCurrentSong`. Gated on `sealed` (decode-complete —
+    // EI2, no interim data leak); `truePeakDbtp` is Tier-2 and
+    // null for DSD sources regardless, which correctly falls through to
+    // the DAO (also null) → "—". NEVER triggers `triggerAssay()` or any
+    // decode here — read-only preference between two existing sources.
+    val studioAssayResult by playbackVm.assayResult.collectAsStateWithLifecycle()
+    val studioSourceTruePeakDbtp: Double? =
+        studioAssayResult
+            ?.takeIf { it.sealed }
+            ?.truePeakDbtp
+            ?: studioDaoTruePeakDbtp
+    // Same shipped diagnostic field `AdvancedDiagnosticsScreen.kt:683`
+    // reads (`diag.eq.peakGainDb`); 0f when `eq` is null (EQ not
+    // instantiated — no active gain to estimate against).
+    val studioEqPeakGainDb = studioStaticDiag.eq?.peakGainDb ?: 0f
+    // Alteration Forbidden parity:
+    // the EXACT SAME derivation the EQ screen's own isBitPerfect param
+    // uses at every other call site in this file (the session lock base,
+    // `StaticDiagnostics.sessionPolicy`) — no second BP-derivation path.
+    // The lock base also holds under the MODULATED_DSD creed
+    // (processor chain refused) - refusesProcessorChain, the one posture predicate. The
+    // WORDS the lockout drives follow the holder (LocalLockedByCreed, provided at the root).
+    val studioIsBitPerfect = studioStaticDiag.sessionPolicy?.refusesProcessorChain() == true
+    com.voxmachinaaudio.player.ui.screens.studio.TuningStudioShell(
+        config = studioEqConfig,
+        onConfigChanged = { config, immediate -> playbackVm.updateEqConfiguration(config, immediate) },
+        sampleRateHz = studioSampleRateHz,
+        dspMutationEnabled = studioDspMutationEnabled,
+        isAutoEqLocked = studioAutoEqProfile != null,
+        presets = studioPresets,
+        isPhoneFormFactor = studioIsPhoneFormFactor,
+        isBitPerfect = studioIsBitPerfect,
+        onApplyEq = { playbackVm.applyEqNow() },
+        // Paint-loop responsiveness. Mid-stroke pushes
+        // now go through `previewEqConfiguration` — engine-only, coalesced,
+        // as before — WITHOUT writing `_eqConfiguration` (that StateFlow
+        // drives THIS composable's `config` param, so every raw motion
+        // sample would recompose the entire Studio shell + palette). The
+        // Studio renders the in-progress stroke from its own local
+        // `liveBands` override (StudioPaintCanvas); config only needs the
+        // committed value, which arrives once at stroke-end below.
+        onPaintConfigChanged = { config -> playbackVm.previewEqConfiguration(config) },
+        onPaintStrokeEnd = { config ->
+            playbackVm.updateEqConfiguration(config, immediate = true, deferMarkDirty = false)
+        },
+        sourceTruePeakDbtp = studioSourceTruePeakDbtp,
+        eqPeakGainDb = studioEqPeakGainDb,
+        modifier = Modifier.fillMaxSize(),
+        onClose = { studioOpen = false },
+    )
 }
 
 /**
@@ -7878,7 +7948,7 @@ private fun PlaylistDetailRoute(
         // multi-select bulk actions. All four
         // callbacks receive selectedIds: List<Long>. MainActivity owns the
         // Song → OneFilePlaybackRequest conversion seam (mirrors onSongTap /
-        // onPlayAll wiring at :7906-7926). Remove path wired only for manual
+        // onPlayAll wiring at :7976-7996). Remove path wired only for manual
         // playlists; bit-perfect passes onRemoveSongs = null so the Remove
         // TextButton is conditionally absent in PlaylistSelectionHeader.
         onPlaySelected = { selectedIds ->

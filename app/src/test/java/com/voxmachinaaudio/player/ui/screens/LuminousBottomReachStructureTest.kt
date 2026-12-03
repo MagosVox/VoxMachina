@@ -67,6 +67,30 @@ class LuminousBottomReachStructureTest {
         "private fun AdvancedDiagnosticsRoute(", "private fun ArtificersAnnexRoute(",
     ).joinToString("\n") { functionText(main, it) }
 
+    /**
+     * The Library tab, the Playlists tab and the standalone player are likewise composed by functions outside
+     * `onCreate` (`LibraryTabContent`, `PlaylistsTabContent`, `NowPlayingOverlay`). An absence check that spans the
+     * shell's `when (overlay)` takes all three in as well.
+     */
+    private fun shellArms(): String = listOf(
+        "private fun LibraryTabContent(", "private fun PlaylistsTabContent(", "private fun NowPlayingOverlay(",
+    ).joinToString("\n") { functionText(main, it) }
+
+    /**
+     * The shell's own stretch from the Library arm's call to the player arm's call (the Settings and Playlists arms'
+     * call sites lie in it). The slice between the two `NowPlayingScreen(` calls runs from the embedded call inside
+     * `LibraryTabContent` to the standalone call inside `NowPlayingOverlay`; `PlaylistsTabContent` is declared between
+     * those two functions, so that slice holds it whole. It does not hold this stretch of the shell, which lay between
+     * the two calls when both were written in the shell, so an absence check over that slice adds it.
+     */
+    private fun betweenThePlayerCalls(): String {
+        val libraryCall = main.indexOf("LibraryTabContent(")
+        val playerCall = main.indexOf("NowPlayingOverlay(")
+        assertTrue("the shell calls the Library arm, then the player arm", libraryCall > 0 && playerCall > libraryCall)
+        assertTrue("both are the shell's calls, above the functions they call", playerCall < main.indexOf("private fun LibraryTabContent("))
+        return main.substring(libraryCall, playerCall)
+    }
+
     /** The body of the  `VoxBottomBar` composable (from its declaration to the next top-level close). */
     private fun barBody(): String {
         val at = main.indexOf("internal fun VoxBottomBar(")
@@ -246,7 +270,7 @@ class LuminousBottomReachStructureTest {
         )
         assertFalse(
             "the cover is keyed on the transition's target, never `currentState` (that would cover the incoming player)",
-            (mainText.substring(mainText.indexOf("{ overlay ->", mainText.indexOf("shellTransition.AnimatedContent(")), wrapperClose) + settingsGraph()).contains("currentState"),
+            (mainText.substring(mainText.indexOf("{ overlay ->", mainText.indexOf("shellTransition.AnimatedContent(")), wrapperClose) + settingsGraph() + shellArms()).contains("currentState"),
         )
         // The swallow is the LuminousChrome helper, imported, not a new loop. Pre-wave counts (HEAD `d605aea03` plus the
         // gate's own diff, comments removed): ONE `.consume()` and ONE `awaitPointerEvent(` in MainActivity, both the bar's
@@ -263,7 +287,7 @@ class LuminousBottomReachStructureTest {
         val first = main.indexOf("NowPlayingScreen(")
         val second = main.indexOf("NowPlayingScreen(", first + 1)
         assertTrue(first > 0 && second > first)
-        assertFalse("the first (embedded pane) call passes no reach", (main.substring(first, second) + settingsGraph()).contains("bottomReach"))
+        assertFalse("the first (embedded pane) call passes no reach", (main.substring(first, second) + betweenThePlayerCalls() + settingsGraph()).contains("bottomReach"))
         assertTrue("and it is the embedded one", main.substring(first, second).contains("embedded = true"))
         assertTrue("the standalone call after it carries the reach", main.substring(second).substringBefore("onNavigateToAlbum").contains("bottomReach"))
     }

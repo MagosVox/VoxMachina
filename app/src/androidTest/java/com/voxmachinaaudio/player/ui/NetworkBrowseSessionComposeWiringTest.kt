@@ -66,7 +66,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * MainActivity ContentDirectoryBrowse wiring shape verbatim —
  * `DisposableEffect(browseSessionModule)` keyed on a nullable module holder,
  * resolving `module?.browseSession` inside the effect body (MainActivity.kt
- * ~:6698) — driving the same real [NetworkBrowseSession]. The production
+ * ~:6397) — driving the same real [NetworkBrowseSession]. The production
  * MainActivity composable cannot be composed in isolation: it is a `composable`
  * route body inside the activity's NavHost, dependent on the VoxMachinaApplication
  * application context and nav back-stack arguments. The route-level
@@ -200,7 +200,7 @@ class NetworkBrowseSessionComposeWiringTest {
 
     /**
      * Exact-shape mirror of MainActivity's ContentDirectoryBrowse wiring
-     * (MainActivity.kt ~:6698): DisposableEffect keyed on the nullable module,
+     * (MainActivity.kt ~:6397): DisposableEffect keyed on the nullable module,
      * session resolved INSIDE the effect body, release in onDispose.
      */
     @Composable

@@ -100,7 +100,7 @@ class ShellPlayerReturnStructureTest {
      *   arm (its first statement), five `onShowNowPlaying = { onShellTap(ShellOverlay.NowPlaying) }` lambdas, and the
      *   bottom bar's `Screen.NowPlaying -> onShellTap(ShellOverlay.NowPlaying)` dispatch (pre-existing, inside
      *   `VoxBottomBar`, whose `onShellTap` is the host's function handed down); every other `onShowNowPlaying = { ... }`
-     *   lambda in the file is empty (`{}`, one today, in the Library two-pane left pane, `MainActivity.kt` ~:1756).
+     *   lambda in the file is empty (`{}`, one today, in the Library two-pane left pane, `MainActivity.kt` ~:6241).
      * TA2 (user-observable): however the player is opened (its tab, a song tap, the home-screen widget), Back returns to
      *   DSP if DSP was showing at that moment, and to the tab otherwise; no entry bypasses the record.
      * TA3 (semantics): campaign document §1d, "onShellTap becomes the ONE door into the player" and "Every NowPlaying
