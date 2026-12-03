@@ -6197,9 +6197,9 @@ class PlaybackViewModel : ViewModel() {
             }
         }
 
-        // Two writers to _queueSnapshot exist (engine diagnostics collector in [observeEngineDiagnostics], this
+        // Two writers to _queueSnapshot exist (engine diagnostics collector above, this
         // heretical collector). They are mutually exclusive on a SINGLE edge:
-        //   - Engine collector (in [observeEngineDiagnostics]): writes only when activePipeline !is HereticalPipeline.
+        //   - Engine collector (above): writes only when activePipeline !is HereticalPipeline.
         //   - This collector: subscribes to heretical mediaSyncState (live only when
         //     activePipeline IS HereticalPipeline) and writes currentSharedQueueSnapshot().
         //   Both guards are the flip-atomic pipeline identity, so exactly one writer is live
