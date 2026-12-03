@@ -231,4 +231,34 @@ class PlayerVisualizerWiringStructureTest {
         assertTrue("after Text Contrast", pv > body.indexOf("\"Text Contrast\""))
         assertTrue("before the closing rule", pv < body.lastIndexOf("HorizontalDivider("))
     }
+
+    /** The declared seed of the view model's `_playerVisualizer` and the store's fallback for `KEY_PLAYER_VISUALIZER`, each as written (every occurrence). */
+    private fun seedAndFallback(viewModel: String, store: String): Pair<List<String>, List<String>> =
+        Regex("""private val _playerVisualizer = MutableStateFlow\((\w+)\)""").findAll(viewModel).map { it.groupValues[1] }.toList() to
+            Regex("""it\[KEY_PLAYER_VISUALIZER]\s*\?:\s*(\w+)""").findAll(store).map { it.groupValues[1] }.toList()
+
+    /**
+     * TA1 (what tested): in `PlaybackViewModel.kt` the one declaration of `_playerVisualizer` is seeded
+     *   `MutableStateFlow(false)`; in `PlaybackStateStore.kt` the one read of `KEY_PLAYER_VISUALIZER` falls back with
+     *   `?: true`. Mutations (in memory): the seed flipped to `true`, and the fallback flipped to `false`; each must be seen.
+     * TA2 (user-observable): a listener who never chose gets the Player Visualizer on; a listener who switched it off never
+     *   sees the band in the moment before the stored choice is read after a launch.
+     * TA3 (semantics): the owner's order (enabled by default; a stored choice is kept). The two values differ on purpose:
+     *   the store's fallback is the default for nothing stored, the seed is only what the screen reads before the store
+     *   has answered, and `false` there shows nothing to anyone, which is the one value that wrongs no stored choice. A text
+     *   pin; it does not prove the view model collects the store (the screen's read of the toggle is pinned above).
+     */
+    @Test
+    fun theViewModelsSeedIsOff_whileTheStoresFallbackIsOn() {
+        val vm = MainSource.read("ui/viewmodel/PlaybackViewModel.kt").lf().codeOnly()
+        val store = MainSource.read("persistence/PlaybackStateStore.kt").lf().codeOnly()
+        assertEquals(listOf("false") to listOf("true"), seedAndFallback(vm, store))
+
+        val seedLine = "private val _playerVisualizer = MutableStateFlow(false)"
+        val seedFlipped = vm.replace(seedLine, seedLine.replace("false", "true"))
+        assertEquals(listOf("true") to listOf("true"), seedAndFallback(seedFlipped, store))
+        val fallback = "it[KEY_PLAYER_VISUALIZER] ?: true"
+        val fallbackFlipped = store.replace(fallback, fallback.replace("true", "false"))
+        assertEquals(listOf("false") to listOf("false"), seedAndFallback(vm, fallbackFlipped))
+    }
 }

@@ -74,7 +74,7 @@ class PlaybackStateStore(private val context: Context) {
         private val KEY_WIDE_MIGRATED_TO_SOURCE_MATCHING = booleanPreferencesKey("wide_migrated_to_source_matching")
         private val KEY_AUTO_PLAY = booleanPreferencesKey("auto_play_on_connect")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
-        // The opt-in live thread on the player's seekbar; absent reads false.
+        // The live thread on the player's seekbar, on by default; absent reads true.
         private val KEY_PLAYER_VISUALIZER = booleanPreferencesKey("player_visualizer")
         private val KEY_LIBRARY_SORT = stringPreferencesKey("library_sort_mode")
         // The playlist sort chip the listener last tapped, absent until the first tap.
@@ -377,7 +377,7 @@ class PlaybackStateStore(private val context: Context) {
     }
 
     val playerVisualizer: kotlinx.coroutines.flow.Flow<Boolean> =
-        context.dataStore.data.map { it[KEY_PLAYER_VISUALIZER] ?: false }
+        context.dataStore.data.map { it[KEY_PLAYER_VISUALIZER] ?: true }
 
     suspend fun setPlayerVisualizer(enabled: Boolean) {
         try {

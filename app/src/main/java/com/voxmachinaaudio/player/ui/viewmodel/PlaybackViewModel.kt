@@ -823,7 +823,9 @@ class PlaybackViewModel : ViewModel() {
     private val _keepScreenOn = MutableStateFlow(false)
     val keepScreenOn: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
 
-    // The opt-in live thread on the player's seekbar (Settings > Display), off by default.
+    // The live thread on the player's seekbar (Settings > Display), on by default (the store's fallback when nothing is
+    // stored). This seed is the value before the store has loaded and stays off, so a listener who switched it off never
+    // sees the band flash on at launch.
     private val _playerVisualizer = MutableStateFlow(false)
     val playerVisualizer: StateFlow<Boolean> = _playerVisualizer.asStateFlow()
 

@@ -87,7 +87,7 @@ internal fun SettingsDisplaySection(
         }
     }
 
-    // Last in the section, off by default.
+    // Last in the section, on by default (the store's fallback).
     ToggleSetting(
         title = "Player Visualizer",
         checked = playerVisualizer,
