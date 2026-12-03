@@ -4605,6 +4605,290 @@ class PlaybackViewModel : ViewModel() {
         // Different service object (rare warm-restart path) → reseat the mirror.
         if (playbackService === service) return
 
+        reseatServiceMirrors(service)
+
+        // Engine init remains one-shot — protected by its own narrower guard. A rebind to a new service still seats the room's
+        // intent for the NEW engine instance (its own seed, mirror and write-behind), above that guard, as the mirrors above.
+        if (engine != null) {
+            bindRoomIntentTo(service.engine)
+            return
+        }
+        val eng = service.engine
+        engine = eng
+
+        // Seed last-known rate from engine's persisted truth (covers cold launch)
+        _lastKnownOutputRateHz.value = eng.lastKnownOutputRateHz
+
+        // Initialize library cache (Room + diff sync, Android-edge, Charter §I.6)
+        val db = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(context)
+        val upgradeStateStore = com.voxmachinaaudio.player.data.preferences.LibraryUpgradeStateStore(context.applicationContext)
+        val runtimeStore = com.voxmachinaaudio.player.data.preferences.LibrarySyncRuntimeStore(context.applicationContext)
+        // Wire coordinator from service to LSM and VM.
+        val coordinator = service.mountWitnessCoordinator
+        mountWitnessCoordinator = coordinator
+        val syncMgr = com.voxmachinaaudio.player.data.LibrarySyncManager(
+            context, db.songDao(), upgradeStateStore = upgradeStateStore,
+            librarySyncRuntimeStore = runtimeStore,
+            mountWitnessCoordinator = coordinator,
+            // THE production sync
+            // instance that actually prunes (sync()/fullRescan()/the
+            // ContentObserver path all converge here). MUST be the shared
+            // singleton — see WriteBackLock.shared's own KDoc.
+            writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock.shared,
+        )
+        librarySyncManager = syncMgr
+        libraryRootDao = db.libraryRootDao()
+        // StorageVolumeProvider wired for grant-time
+        // UUID resolution. Production wrapper; tests may override via the @VisibleForTesting field.
+        storageVolumeProvider = com.voxmachinaaudio.player.data.saf.AndroidStorageVolumeProvider(context.applicationContext)
+        val logicalDao = db.logicalSongDao()
+        val repo = MusicRepository(syncMgr, logicalDao)
+        musicRepository = repo
+
+        // Sanctum-writer binding. The
+        // writer is a process singleton (idempotent bindService via
+        // AtomicBoolean.CAS) so calling this on subsequent ViewModel
+        // reconstructions is safe.
+        val writer = com.voxmachinaaudio.player.data.sanctum.SanctumWriter.getInstance(context)
+        sanctumWriter = writer
+        // Direct call — bindService is non-suspend:
+        // it launches its seed-then-collectors on the writer's own
+        // process-lifetime scope so viewModelScope cancellation cannot
+        // leave the writer permanently bound-but-dead between the CAS and
+        // the collector launches.
+        writer.bindEngine(eng)
+
+        // Library scan tail → three library_scan_* event rows. Total uses
+        // countAll(); the two ratios are basis points (parts per 10_000)
+        // so the existing LOSSLESS_CATALOG / DSD_RICH_CATALOG threshold
+        // constants (also in basis points) can be compared directly.
+        val songDaoRef = db.songDao()
+        songDao = songDaoRef
+        // Held for triggerAssay's
+        // harvest wiring (see loudnessMeasurementDaoForHarvest KDoc).
+        loudnessMeasurementDaoForHarvest = db.loudnessMeasurementDao()
+        syncMgr.setSanctumHook {
+            val total = songDaoRef.countAll()
+            val lossless = songDaoRef.countLossless()
+            val dsd = songDaoRef.countDsd()
+            val losslessBp = if (total > 0L) ((lossless * 10_000L) / total).toInt() else 0
+            val dsdBp = if (total > 0L) ((dsd * 10_000L) / total).toInt() else 0
+            writer.recordLibraryScan(total, losslessBp, dsdBp)
+        }
+
+        startScanReconcilers(db, logicalDao, songDaoRef, syncMgr)
+
+        // BP-streak forwarder — collect the writer's published flow into
+        // the ViewModel's [_bpStreakCurrent] so NowPlaying's existing
+        // collector (TransportControls Kindled Cog) sees the live value
+        // without rewiring its consumption seam.
+        viewModelScope.launch {
+            writer.bpStreakCurrentFlow.collect { _bpStreakCurrent.value = it }
+        }
+
+        // Logical-view toggle preference store + live DAO collectors.
+        val logicalPrefStore = com.voxmachinaaudio.player.persistence.LogicalViewPreferenceStore(context, viewModelScope)
+        logicalViewPreferenceStore = logicalPrefStore
+        viewModelScope.launch { logicalPrefStore.userSet.collect { _logicalViewUserSet.value = it } }
+        viewModelScope.launch { logicalPrefStore.userChoice.collect { _logicalViewUserChoice.value = it } }
+        viewModelScope.launch { logicalDao.membershipCountFlow().collect { _logicalViewMembershipCount.value = it } }
+        viewModelScope.launch { logicalDao.allMembershipsFlow().collect { _logicalMemberships.value = it } }
+        viewModelScope.launch { logicalDao.allUserDedupOverridesFlow().collect { _logicalOverrides.value = it } }
+        viewModelScope.launch { logicalDao.pendingSplitsCountFlow().collect { _pendingSplitsCount.value = it } }
+        viewModelScope.launch { logicalDao.allSplitOverridesFlow().collect { _splitOverrides.value = it } }
+
+        // Canonical Preference store + reactive flow.
+        val canonPrefStore = com.voxmachinaaudio.player.data.preferences.CanonicalPreferenceStore(context.applicationContext)
+        canonicalPreferenceStore = canonPrefStore
+        viewModelScope.launch { canonPrefStore.preference.collect { _canonicalPreference.value = it } }
+
+        // Loudness Normalization
+        // activation wiring. Consent-gated — the controller's
+        // start()/stop() are driven SOLELY by the acquisitionEnabled
+        // collector below (never called from anywhere else). This whole
+        // block sits BELOW the `if (engine != null) return` one-shot guard
+        // above, so it runs exactly ONCE per ViewModel lifetime — `engine` is
+        // written only after that guard and nulled only in onCleared, and a
+        // warm-restart rebind (new PlaybackService) passes the
+        // `playbackService === service` identity check but is turned away at
+        // the engine guard before reaching here. There is therefore no
+        // rebind path that re-constructs the controller within one VM
+        // lifetime (contrast the reseat mirrors ABOVE the guard, which
+        // genuinely do re-run and legitimately carry cancel-prior). It is a
+        // plain one-shot construction, exactly like its siblings below.
+        val lnPrefStore = com.voxmachinaaudio.player.persistence.LoudnessAcquisitionPreferenceStore(context, viewModelScope)
+        loudnessAcquisitionPreferenceStore = lnPrefStore
+        viewModelScope.launch { lnPrefStore.fullSpeedEnabled.collect { _fullSpeedEnabled.value = it } }
+        viewModelScope.launch { lnPrefStore.consentAcknowledged.collect { _lnConsentAcknowledged.value = it } }
+
+        // One-shot disclosure-dialog persistence + ViewModel plumbing ONLY. Constructed once,
+        // mirroring lnPrefStore immediately above. The trigger effect + dialog
+        // + in-memory latch are not constructed here.
+        val quietSurfaceStore = com.voxmachinaaudio.player.persistence.QuietSurfacePreferenceStore(context, viewModelScope)
+        quietSurfacePreferenceStore = quietSurfaceStore
+        viewModelScope.launch { quietSurfaceStore.seen.collect { _quietSurfaceSeen.value = it } }
+        viewModelScope.launch { quietSurfaceStore.seenHydrated.collect { _quietSurfaceSeenHydrated.value = it } }
+
+        // The Pressing Sheet witness read path — mirror the engine's live
+        // NormalizationSource selector for NowPlayingScreen's consumption.
+        viewModelScope.launch { eng.normalizationSourceFlow.collect { _normalizationSource.value = it } }
+        viewModelScope.launch { eng.rgSinkFlow.collect { _rgSink.value = it } }
+        viewModelScope.launch { eng.digitalLeverMaxFlow.collect { _digitalLeverMax.value = it } }
+
+        bindBenediction(context, eng, db)
+
+        launchLoudnessAcquisition(context, eng, db, songDaoRef, lnPrefStore)
+
+        launchEnrichmentProgressPolls(context, eng)
+
+        // Artist-preface preference store + reactive flow.
+        // Two-phase pattern: store constructed here (NOT at property-init time — properties
+        // evaluate before init runs). Mirror of canonPrefStore pattern above.
+        val artistPrefStore = com.voxmachinaaudio.player.data.preferences.ArtistPrefacePreferenceStore(context.applicationContext)
+        artistPrefacePreferenceStore = artistPrefStore
+        viewModelScope.launch { artistPrefStore.stripArticle.collect { _stripArticleOnArtistSort.value = it } }
+
+        bindLibrarySync(context, syncMgr)
+
+        // Initialize state store for settings persistence
+        val store = com.voxmachinaaudio.player.persistence.PlaybackStateStore(context)
+        stateStore = store
+
+        observeStoredSettings(store)
+        observeEngineDiagnostics(eng)
+        observeResamplerAndDisplaySettings(store)
+
+        // Initialize EQ persistence
+        val eqStore = com.voxmachinaaudio.player.persistence.EqConfigStore(context)
+        eqConfigStore = eqStore
+        val presetStore = com.voxmachinaaudio.player.persistence.EqPresetStore(context)
+        eqPresetStore = presetStore
+
+        // Mirror the saved EQ configuration from DataStore. The engine was seeded with it when the service started
+        // and every writer pushes the engine itself, so nothing is pushed here: an equal-config push would
+        // rebuild processors or flip an EQ stage under a playing song.
+        viewModelScope.launch {
+            eqStore.configuration.collect { config -> _eqConfiguration.value = config }
+        }
+        // The idle EQ readout is refreshed once at bind, as the bind-time EQ push refreshed it before the service seeded the engine
+        // (a diagnostics publish only, no audio effect).
+        eng.republishEqDiagnostics()
+        // Collect user presets
+        viewModelScope.launch {
+            presetStore.presets.collect { _eqPresets.value = it }
+        }
+
+
+        appContext = context.applicationContext
+
+        // One-shot wiring of the assay
+        // track-change cancellation collector — guarded by the enclosing
+        // `if (engine != null) return` one-shot block above, so this never
+        // double-launches across rebind.
+        observeAssayTrackChange()
+
+        val convolverStore = com.voxmachinaaudio.player.persistence.ConvolverConfigStore(context)
+        convolverConfigStore = convolverStore
+        convolverIrLoader = com.voxmachinaaudio.player.engine.dsp.ConvolverIrLoader.create()
+
+        // The room's desired state is the ENGINE's. The service seeded it from the store when it started, and
+        // opened the saved file again (the startup restore); the ViewModel only mirrors the engine's intent,
+        // its IR and its restore failure, and the store follows the intent write-behind. There is no store-to-engine echo. The IR
+        // sample buffer is NOT persisted (only the URI): a file that cannot be opened is stated on the card, and the stored URI and
+        // name are kept.
+        bindRoomIntentTo(eng)
+
+
+        val crossfeedStore = com.voxmachinaaudio.player.persistence.CrossfeedConfigStore(context)
+        crossfeedConfigStore = crossfeedStore
+
+        // Mirror only: the engine was seeded when the service started, and every writer pushes the engine itself (see the EQ mirror above).
+        viewModelScope.launch {
+            crossfeedStore.configuration.collect { config -> _crossfeedConfiguration.value = config }
+        }
+
+
+        val auditoryCompStore = com.voxmachinaaudio.player.persistence.AuditoryCompConfigStore(context)
+        auditoryCompConfigStore = auditoryCompStore
+
+        // Mirror only: the engine was seeded when the service started, and every writer pushes the engine itself (see the EQ mirror above).
+        viewModelScope.launch {
+            auditoryCompStore.configuration.collect { config -> _auditoryCompConfiguration.value = config }
+        }
+
+        // Initialize playlist infrastructure
+        val scanner = com.voxmachinaaudio.player.data.BitPerfectScanner(context, eng)
+        bitPerfectScanner = scanner
+        val plRepo = com.voxmachinaaudio.player.data.PlaylistRepository(context)
+        playlistRepository = plRepo
+
+        // Forward bit-perfect scanner results to stable backing flows
+        viewModelScope.launch {
+            scanner.results.collect { _bitPerfectTracks.value = it }
+        }
+        viewModelScope.launch {
+            scanner.scanProgress.collect { _bitPerfectScanProgress.value = it }
+        }
+
+        // Collect manual playlists from DataStore
+        observeManualPlaylists(plRepo)
+
+        // Collect the Rooted Scroll rules from their own DataStore
+        bindRootedScrollStore(RootedScrollStore(context))
+
+        // Track DAC connection state reactively — clears bit-perfect list on disconnect.
+        // Derived from coordinator hardwareState, NOT session-scoped device diagnostics.
+        // Coordinator state persists across session resets (Law D1).
+        viewModelScope.launch {
+            eng.playbackDiagnostics
+                .map { it.coordinator?.hardwareState }
+                .distinctUntilChanged()
+                .collect { hwState ->
+                    val connected = hwState != null &&
+                        hwState != HardwareState.NO_DEVICE
+                    _hasDacConnected.value = connected
+                    if (!connected) scanner.clear()
+                }
+        }
+
+        bindLibraryFeed(db, coordinator, syncMgr)
+
+        observeControlLocks(eng)
+
+        // Engine error surface (charter.§I.1: errors must reach the UI, not be silenced).
+        // The four error-surface collectors (coordinator merge, heretical append,
+        // download append, heretical clear-on-flip) live in
+        // [launchErrorSurfaceCollectors] so their LIVE wiring is exercisable from JVM
+        // tests with injected flows.
+        launchErrorSurfaceCollectors(
+            diagnostics = eng.playbackDiagnostics,
+            downloadErrors = service.downloadErrorFlow,
+            hereticalErrors = service.hereticalErrorFlow,
+            clearHereticalErrors = service.clearHereticalErrorsFlow,
+        )
+
+        // Active session server-id for server-departure cross-reference.
+        viewModelScope.launch {
+            eng.playbackDiagnostics
+                .map { it.queue?.currentTrack?.sourceServerId }
+                .distinctUntilChanged()
+                .collect { serverId -> _activeSessionServerId.value = serverId }
+        }
+        // Static tier. Extracted to launchStaticDiagnosticsCollector so a JVM wiring
+        // test can inject a torn PlaybackDiagnostics and prove the identity gate holds at
+        // the boundary (mirrors launchErrorSurfaceCollectors / its wiring-proof test).
+        launchStaticDiagnosticsCollector(
+            diagnostics = eng.playbackDiagnostics,
+            // The session policy witness reads the build's policy from the classification snapshot.
+            structural = eng.classificationInputFlow.map { it?.structural }.distinctUntilChanged(),
+        )
+
+        observeDeviceState(eng)
+
+        observeTransport(service, eng)
+    }
+
+    private fun reseatServiceMirrors(service: PlaybackService) {
         // (Re)seat service reference + sleep-timer mirror — ALWAYS, even if engine init was
         // already done. Cancel prior mirror collector so it doesn't leak onto a dead service.
         playbackService = service
@@ -4751,76 +5035,9 @@ class PlaybackViewModel : ViewModel() {
                 }
             }
         }
+    }
 
-        // Engine init remains one-shot — protected by its own narrower guard. A rebind to a new service still seats the room's
-        // intent for the NEW engine instance (its own seed, mirror and write-behind), above that guard, as the mirrors above.
-        if (engine != null) {
-            bindRoomIntentTo(service.engine)
-            return
-        }
-        val eng = service.engine
-        engine = eng
-
-        // Seed last-known rate from engine's persisted truth (covers cold launch)
-        _lastKnownOutputRateHz.value = eng.lastKnownOutputRateHz
-
-        // Initialize library cache (Room + diff sync, Android-edge, Charter §I.6)
-        val db = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(context)
-        val upgradeStateStore = com.voxmachinaaudio.player.data.preferences.LibraryUpgradeStateStore(context.applicationContext)
-        val runtimeStore = com.voxmachinaaudio.player.data.preferences.LibrarySyncRuntimeStore(context.applicationContext)
-        // Wire coordinator from service to LSM and VM.
-        val coordinator = service.mountWitnessCoordinator
-        mountWitnessCoordinator = coordinator
-        val syncMgr = com.voxmachinaaudio.player.data.LibrarySyncManager(
-            context, db.songDao(), upgradeStateStore = upgradeStateStore,
-            librarySyncRuntimeStore = runtimeStore,
-            mountWitnessCoordinator = coordinator,
-            // THE production sync
-            // instance that actually prunes (sync()/fullRescan()/the
-            // ContentObserver path all converge here). MUST be the shared
-            // singleton — see WriteBackLock.shared's own KDoc.
-            writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock.shared,
-        )
-        librarySyncManager = syncMgr
-        libraryRootDao = db.libraryRootDao()
-        // StorageVolumeProvider wired for grant-time
-        // UUID resolution. Production wrapper; tests may override via the @VisibleForTesting field.
-        storageVolumeProvider = com.voxmachinaaudio.player.data.saf.AndroidStorageVolumeProvider(context.applicationContext)
-        val logicalDao = db.logicalSongDao()
-        val repo = MusicRepository(syncMgr, logicalDao)
-        musicRepository = repo
-
-        // Sanctum-writer binding. The
-        // writer is a process singleton (idempotent bindService via
-        // AtomicBoolean.CAS) so calling this on subsequent ViewModel
-        // reconstructions is safe.
-        val writer = com.voxmachinaaudio.player.data.sanctum.SanctumWriter.getInstance(context)
-        sanctumWriter = writer
-        // Direct call — bindService is non-suspend:
-        // it launches its seed-then-collectors on the writer's own
-        // process-lifetime scope so viewModelScope cancellation cannot
-        // leave the writer permanently bound-but-dead between the CAS and
-        // the collector launches.
-        writer.bindEngine(eng)
-
-        // Library scan tail → three library_scan_* event rows. Total uses
-        // countAll(); the two ratios are basis points (parts per 10_000)
-        // so the existing LOSSLESS_CATALOG / DSD_RICH_CATALOG threshold
-        // constants (also in basis points) can be compared directly.
-        val songDaoRef = db.songDao()
-        songDao = songDaoRef
-        // Held for triggerAssay's
-        // harvest wiring (see loudnessMeasurementDaoForHarvest KDoc).
-        loudnessMeasurementDaoForHarvest = db.loudnessMeasurementDao()
-        syncMgr.setSanctumHook {
-            val total = songDaoRef.countAll()
-            val lossless = songDaoRef.countLossless()
-            val dsd = songDaoRef.countDsd()
-            val losslessBp = if (total > 0L) ((lossless * 10_000L) / total).toInt() else 0
-            val dsdBp = if (total > 0L) ((dsd * 10_000L) / total).toInt() else 0
-            writer.recordLibraryScan(total, losslessBp, dsdBp)
-        }
-
+    private fun startScanReconcilers(db: com.voxmachinaaudio.player.data.db.AppDatabase, logicalDao: com.voxmachinaaudio.player.data.db.LogicalSongDao, songDaoRef: com.voxmachinaaudio.player.data.db.SongDao, syncMgr: com.voxmachinaaudio.player.data.LibrarySyncManager) {
         // SanctumReconciler. Scan-driven
         // loss-detection substrate. Observes syncMgr.scanGeneration (with
         // .drop(1)) and maintains sanctum_reconciler_memo state. Runs on its
@@ -4869,64 +5086,9 @@ class PlaybackViewModel : ViewModel() {
             songDao = songDaoRef,
             enrichmentDao = db.enrichmentDao(),
         ).start()
+    }
 
-        // BP-streak forwarder — collect the writer's published flow into
-        // the ViewModel's [_bpStreakCurrent] so NowPlaying's existing
-        // collector (TransportControls Kindled Cog) sees the live value
-        // without rewiring its consumption seam.
-        viewModelScope.launch {
-            writer.bpStreakCurrentFlow.collect { _bpStreakCurrent.value = it }
-        }
-
-        // Logical-view toggle preference store + live DAO collectors.
-        val logicalPrefStore = com.voxmachinaaudio.player.persistence.LogicalViewPreferenceStore(context, viewModelScope)
-        logicalViewPreferenceStore = logicalPrefStore
-        viewModelScope.launch { logicalPrefStore.userSet.collect { _logicalViewUserSet.value = it } }
-        viewModelScope.launch { logicalPrefStore.userChoice.collect { _logicalViewUserChoice.value = it } }
-        viewModelScope.launch { logicalDao.membershipCountFlow().collect { _logicalViewMembershipCount.value = it } }
-        viewModelScope.launch { logicalDao.allMembershipsFlow().collect { _logicalMemberships.value = it } }
-        viewModelScope.launch { logicalDao.allUserDedupOverridesFlow().collect { _logicalOverrides.value = it } }
-        viewModelScope.launch { logicalDao.pendingSplitsCountFlow().collect { _pendingSplitsCount.value = it } }
-        viewModelScope.launch { logicalDao.allSplitOverridesFlow().collect { _splitOverrides.value = it } }
-
-        // Canonical Preference store + reactive flow.
-        val canonPrefStore = com.voxmachinaaudio.player.data.preferences.CanonicalPreferenceStore(context.applicationContext)
-        canonicalPreferenceStore = canonPrefStore
-        viewModelScope.launch { canonPrefStore.preference.collect { _canonicalPreference.value = it } }
-
-        // Loudness Normalization
-        // activation wiring. Consent-gated — the controller's
-        // start()/stop() are driven SOLELY by the acquisitionEnabled
-        // collector below (never called from anywhere else). This whole
-        // block sits BELOW the `if (engine != null) return` one-shot guard
-        // above, so it runs exactly ONCE per ViewModel lifetime — `engine` is
-        // written only after that guard and nulled only in onCleared, and a
-        // warm-restart rebind (new PlaybackService) passes the
-        // `playbackService === service` identity check but is turned away at
-        // the engine guard before reaching here. There is therefore no
-        // rebind path that re-constructs the controller within one VM
-        // lifetime (contrast the reseat mirrors ABOVE the guard, which
-        // genuinely do re-run and legitimately carry cancel-prior). It is a
-        // plain one-shot construction, exactly like its siblings below.
-        val lnPrefStore = com.voxmachinaaudio.player.persistence.LoudnessAcquisitionPreferenceStore(context, viewModelScope)
-        loudnessAcquisitionPreferenceStore = lnPrefStore
-        viewModelScope.launch { lnPrefStore.fullSpeedEnabled.collect { _fullSpeedEnabled.value = it } }
-        viewModelScope.launch { lnPrefStore.consentAcknowledged.collect { _lnConsentAcknowledged.value = it } }
-
-        // One-shot disclosure-dialog persistence + ViewModel plumbing ONLY. Constructed once,
-        // mirroring lnPrefStore immediately above. The trigger effect + dialog
-        // + in-memory latch are not constructed here.
-        val quietSurfaceStore = com.voxmachinaaudio.player.persistence.QuietSurfacePreferenceStore(context, viewModelScope)
-        quietSurfacePreferenceStore = quietSurfaceStore
-        viewModelScope.launch { quietSurfaceStore.seen.collect { _quietSurfaceSeen.value = it } }
-        viewModelScope.launch { quietSurfaceStore.seenHydrated.collect { _quietSurfaceSeenHydrated.value = it } }
-
-        // The Pressing Sheet witness read path — mirror the engine's live
-        // NormalizationSource selector for NowPlayingScreen's consumption.
-        viewModelScope.launch { eng.normalizationSourceFlow.collect { _normalizationSource.value = it } }
-        viewModelScope.launch { eng.rgSinkFlow.collect { _rgSink.value = it } }
-        viewModelScope.launch { eng.digitalLeverMaxFlow.collect { _digitalLeverMax.value = it } }
-
+    private fun bindBenediction(context: Context, eng: PlaybackEngine, db: com.voxmachinaaudio.player.data.db.AppDatabase) {
         // One-shot, below the engine guard.
         //  - The store and the mirror seed: the engine already holds the stored setting (PlaybackService.onCreate); the mirror
         //    is filled from the one-shot readers, and a commit that lands before the seed wins (PassageSliderMirror's rule).
@@ -5099,7 +5261,9 @@ class PlaybackViewModel : ViewModel() {
                 .flowOn(Dispatchers.Default)
                 .collect { _benedictionReadout.value = it }
         }
+    }
 
+    private fun launchLoudnessAcquisition(context: Context, eng: PlaybackEngine, db: com.voxmachinaaudio.player.data.db.AppDatabase, songDaoRef: com.voxmachinaaudio.player.data.db.SongDao, lnPrefStore: com.voxmachinaaudio.player.persistence.LoudnessAcquisitionPreferenceStore) {
         // Consent-gated activation controller (thermal listener + scanner +
         // backfill scheduling). One-shot: constructed below the engine guard,
         // so there is no prior instance to stop — a plain local, exactly like
@@ -5222,7 +5386,9 @@ class PlaybackViewModel : ViewModel() {
                 kotlinx.coroutines.delay(LOUDNESS_COVERAGE_POLL_MS)
             }
         }
+    }
 
+    private fun launchEnrichmentProgressPolls(context: Context, eng: PlaybackEngine) {
         // The AcoustID/Discogs per-source progress witness polls. Two independent
         // viewModelScope loops (never one mega-loop) — one per source, since
         // EITHER can be enabled independently of the other (Discogs egress
@@ -5411,14 +5577,9 @@ class PlaybackViewModel : ViewModel() {
                 }
             }
         }
+    }
 
-        // Artist-preface preference store + reactive flow.
-        // Two-phase pattern: store constructed here (NOT at property-init time — properties
-        // evaluate before init runs). Mirror of canonPrefStore pattern above.
-        val artistPrefStore = com.voxmachinaaudio.player.data.preferences.ArtistPrefacePreferenceStore(context.applicationContext)
-        artistPrefacePreferenceStore = artistPrefStore
-        viewModelScope.launch { artistPrefStore.stripArticle.collect { _stripArticleOnArtistSort.value = it } }
-
+    private fun bindLibrarySync(context: Context, syncMgr: com.voxmachinaaudio.player.data.LibrarySyncManager) {
         // Forward the scan-completed signal from the sync manager to the UI layer.
         viewModelScope.launch {
             syncMgr.syncCompletedAtLeastOnce.collect { _libraryScanCompleted.value = it }
@@ -5498,11 +5659,9 @@ class PlaybackViewModel : ViewModel() {
         syncMgr.registerObserver {
             launchRecoveredSync(context) { syncMgr.syncAndResolveArt() }
         }
+    }
 
-        // Initialize state store for settings persistence
-        val store = com.voxmachinaaudio.player.persistence.PlaybackStateStore(context)
-        stateStore = store
-
+    private fun observeStoredSettings(store: com.voxmachinaaudio.player.persistence.PlaybackStateStore) {
         // Collect settings toggles from DataStore
         viewModelScope.launch {
             store.autoPlayOnConnect.collect { _autoPlayOnConnect.value = it }
@@ -5546,6 +5705,9 @@ class PlaybackViewModel : ViewModel() {
         viewModelScope.launch {
             store.channelBalanceRightDb.collect { _channelBalanceRightDb.value = it }
         }
+    }
+
+    private fun observeEngineDiagnostics(eng: PlaybackEngine) {
         // Project the engine's ClassificationInputSnapshot
         // into the pipeline card row states. Single collector; splits the
         // snapshot into the two row flows so RenderPipelineCard never touches
@@ -5656,6 +5818,9 @@ class PlaybackViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    private fun observeResamplerAndDisplaySettings(store: com.voxmachinaaudio.player.persistence.PlaybackStateStore) {
         viewModelScope.launch {
             // The stored preference echoes back; the picker is DERIVED from it and the running mode.
             store.resampleFilterMode.collect { raw ->
@@ -5715,100 +5880,9 @@ class PlaybackViewModel : ViewModel() {
             try { libraryViewMode.value = LibraryViewMode.valueOf(persisted) } catch (_: IllegalArgumentException) {}
             libraryViewMode.collect { store.setLibraryViewMode(it.name) }
         }
+    }
 
-        // Initialize EQ persistence
-        val eqStore = com.voxmachinaaudio.player.persistence.EqConfigStore(context)
-        eqConfigStore = eqStore
-        val presetStore = com.voxmachinaaudio.player.persistence.EqPresetStore(context)
-        eqPresetStore = presetStore
-
-        // Mirror the saved EQ configuration from DataStore. The engine was seeded with it when the service started
-        // and every writer pushes the engine itself, so nothing is pushed here: an equal-config push would
-        // rebuild processors or flip an EQ stage under a playing song.
-        viewModelScope.launch {
-            eqStore.configuration.collect { config -> _eqConfiguration.value = config }
-        }
-        // The idle EQ readout is refreshed once at bind, as the bind-time EQ push refreshed it before the service seeded the engine
-        // (a diagnostics publish only, no audio effect).
-        eng.republishEqDiagnostics()
-        // Collect user presets
-        viewModelScope.launch {
-            presetStore.presets.collect { _eqPresets.value = it }
-        }
-
-
-        appContext = context.applicationContext
-
-        // One-shot wiring of the assay
-        // track-change cancellation collector — guarded by the enclosing
-        // `if (engine != null) return` one-shot block above, so this never
-        // double-launches across rebind.
-        observeAssayTrackChange()
-
-        val convolverStore = com.voxmachinaaudio.player.persistence.ConvolverConfigStore(context)
-        convolverConfigStore = convolverStore
-        convolverIrLoader = com.voxmachinaaudio.player.engine.dsp.ConvolverIrLoader.create()
-
-        // The room's desired state is the ENGINE's. The service seeded it from the store when it started, and
-        // opened the saved file again (the startup restore); the ViewModel only mirrors the engine's intent,
-        // its IR and its restore failure, and the store follows the intent write-behind. There is no store-to-engine echo. The IR
-        // sample buffer is NOT persisted (only the URI): a file that cannot be opened is stated on the card, and the stored URI and
-        // name are kept.
-        bindRoomIntentTo(eng)
-
-
-        val crossfeedStore = com.voxmachinaaudio.player.persistence.CrossfeedConfigStore(context)
-        crossfeedConfigStore = crossfeedStore
-
-        // Mirror only: the engine was seeded when the service started, and every writer pushes the engine itself (see the EQ mirror above).
-        viewModelScope.launch {
-            crossfeedStore.configuration.collect { config -> _crossfeedConfiguration.value = config }
-        }
-
-
-        val auditoryCompStore = com.voxmachinaaudio.player.persistence.AuditoryCompConfigStore(context)
-        auditoryCompConfigStore = auditoryCompStore
-
-        // Mirror only: the engine was seeded when the service started, and every writer pushes the engine itself (see the EQ mirror above).
-        viewModelScope.launch {
-            auditoryCompStore.configuration.collect { config -> _auditoryCompConfiguration.value = config }
-        }
-
-        // Initialize playlist infrastructure
-        val scanner = com.voxmachinaaudio.player.data.BitPerfectScanner(context, eng)
-        bitPerfectScanner = scanner
-        val plRepo = com.voxmachinaaudio.player.data.PlaylistRepository(context)
-        playlistRepository = plRepo
-
-        // Forward bit-perfect scanner results to stable backing flows
-        viewModelScope.launch {
-            scanner.results.collect { _bitPerfectTracks.value = it }
-        }
-        viewModelScope.launch {
-            scanner.scanProgress.collect { _bitPerfectScanProgress.value = it }
-        }
-
-        // Collect manual playlists from DataStore
-        observeManualPlaylists(plRepo)
-
-        // Collect the Rooted Scroll rules from their own DataStore
-        bindRootedScrollStore(RootedScrollStore(context))
-
-        // Track DAC connection state reactively — clears bit-perfect list on disconnect.
-        // Derived from coordinator hardwareState, NOT session-scoped device diagnostics.
-        // Coordinator state persists across session resets (Law D1).
-        viewModelScope.launch {
-            eng.playbackDiagnostics
-                .map { it.coordinator?.hardwareState }
-                .distinctUntilChanged()
-                .collect { hwState ->
-                    val connected = hwState != null &&
-                        hwState != HardwareState.NO_DEVICE
-                    _hasDacConnected.value = connected
-                    if (!connected) scanner.clear()
-                }
-        }
-
+    private fun bindLibraryFeed(db: com.voxmachinaaudio.player.data.db.AppDatabase, coordinator: com.voxmachinaaudio.player.data.saf.MountWitnessCoordinator, syncMgr: com.voxmachinaaudio.player.data.LibrarySyncManager) {
         // Single-cursor library collapse.
         //
         // ONE availableSongs() cursor drives BOTH _allSongs and _filteredSongs.
@@ -5867,7 +5941,9 @@ class PlaybackViewModel : ViewModel() {
             rebuilding = syncMgr.tableRebuilding,
             epoch = { syncMgr.tableRebuildEpoch },
         )
+    }
 
+    private fun observeControlLocks(eng: PlaybackEngine) {
         // Fidelity policy mirror lives in bindService (selectedPolicyMirrorJob) —
         // service.selectedPolicy is the 4-value authoritative source.
         // The engine's 3-value fidelityPolicy is not mirrored here.
@@ -5928,35 +6004,9 @@ class PlaybackViewModel : ViewModel() {
         viewModelScope.launch {
             eng.sessionAdopting.collect { adopting -> _dspMutationEnabled.value = !adopting }
         }
+    }
 
-        // Engine error surface (charter.§I.1: errors must reach the UI, not be silenced).
-        // The four error-surface collectors (coordinator merge, heretical append,
-        // download append, heretical clear-on-flip) live in
-        // [launchErrorSurfaceCollectors] so their LIVE wiring is exercisable from JVM
-        // tests with injected flows.
-        launchErrorSurfaceCollectors(
-            diagnostics = eng.playbackDiagnostics,
-            downloadErrors = service.downloadErrorFlow,
-            hereticalErrors = service.hereticalErrorFlow,
-            clearHereticalErrors = service.clearHereticalErrorsFlow,
-        )
-
-        // Active session server-id for server-departure cross-reference.
-        viewModelScope.launch {
-            eng.playbackDiagnostics
-                .map { it.queue?.currentTrack?.sourceServerId }
-                .distinctUntilChanged()
-                .collect { serverId -> _activeSessionServerId.value = serverId }
-        }
-        // Static tier. Extracted to launchStaticDiagnosticsCollector so a JVM wiring
-        // test can inject a torn PlaybackDiagnostics and prove the identity gate holds at
-        // the boundary (mirrors launchErrorSurfaceCollectors / its wiring-proof test).
-        launchStaticDiagnosticsCollector(
-            diagnostics = eng.playbackDiagnostics,
-            // The session policy witness reads the build's policy from the classification snapshot.
-            structural = eng.classificationInputFlow.map { it?.structural }.distinctUntilChanged(),
-        )
-
+    private fun observeDeviceState(eng: PlaybackEngine) {
         // Device name — reactive to attach/detach, independent of session lifecycle
         viewModelScope.launch {
             eng.connectedDeviceName.collect { _deviceName.value = it }
@@ -5982,7 +6032,9 @@ class PlaybackViewModel : ViewModel() {
                 wasReady = ready
             }
         }
+    }
 
+    private fun observeTransport(service: PlaybackService, eng: PlaybackEngine) {
         // Position: framesEmitted at engine's emission cadence.
         // When pacing is null (session dead, recovery in flight), HOLD the
         // last known position — do not drop to 0. Prevents seekbar flicker
