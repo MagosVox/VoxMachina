@@ -271,7 +271,7 @@ Every site this inventory listed has migrated to the canon; none remains.
 ## §N — Navigation bar
 
 ### registry.N1 — VoxBottomBar (DECLARED)
-The single canonical bottom-navigation surface is `VoxBottomBar` at `MainActivity.kt:8160`, wrapping Material's `NavigationBar` + `NavigationBarItem`. It is plumbed once at the app root via `Scaffold.bottomBar`.
+The single canonical bottom-navigation surface is `VoxBottomBar` at `MainActivity.kt:8263`, wrapping Material's `NavigationBar` + `NavigationBarItem`. It is plumbed once at the app root via `Scaffold.bottomBar`.
 
 ### registry.N2 — Single-source discipline (CANON)
 No second `bottomBar = { ... }` site may build its own nav surface. Any future Scaffold that needs a bottom nav must use `VoxBottomBar` or extend it via amendment. Reinvention is a P1 finding.

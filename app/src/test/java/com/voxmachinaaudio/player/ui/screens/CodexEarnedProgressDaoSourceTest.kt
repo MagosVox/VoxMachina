@@ -65,11 +65,11 @@ class CodexEarnedProgressDaoSourceTest {
      */
     private fun auguryWiringLines(): String {
         val source = mainActivityFile.readText()
-        // Narrow to the Codex route composable block: from the Screen.Codex route marker
-        // to the closing brace of its composable { } lambda. We extract the text between
-        // the Codex route declaration and the Heretika route declaration (the next sibling).
+        // Narrow to the Codex route's body, which lives in the top-level `CodexRoute` function:
+        // from its signature to its own closing brace (the first `}` at column 0 after it), so
+        // the sibling routes that carry the same DAO calls stay outside the slice.
         val codexBlock = Regex(
-            """composable\(Screen\.Codex\.route\).*?composable\(Screen\.Heretika\.route\)""",
+            """private fun CodexRoute\(.*?\r?\n\}\r?\n""",
             setOf(RegexOption.DOT_MATCHES_ALL),
         ).find(source)?.value ?: error("Could not locate Codex composable block in MainActivity.kt")
 
@@ -137,7 +137,7 @@ class CodexEarnedProgressDaoSourceTest {
         // Codex composable block. Check for the full chain:
         //   AppDatabase.getInstance → sanctumEventDao() → auguryUnlockedFlow()
         val codexBlock = Regex(
-            """composable\(Screen\.Codex\.route\).*?composable\(Screen\.Heretika\.route\)""",
+            """private fun CodexRoute\(.*?\r?\n\}\r?\n""",
             setOf(RegexOption.DOT_MATCHES_ALL),
         ).find(source)?.value ?: error("Could not locate Codex composable block in MainActivity.kt")
 

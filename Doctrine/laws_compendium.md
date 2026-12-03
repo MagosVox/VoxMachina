@@ -736,7 +736,7 @@ Anchors the standing decision:
 Every future codex/heretika reveal gate records its source and class.
 
 **Anchored at:**
-- `MainActivity.kt` — Codex composable block (`auguryUnlockedFlow` wiring; `codexFirstAuguryFired`).
+- `MainActivity.kt` — the `CodexRoute` function (`auguryUnlockedFlow` wiring; `firstAuguryFiredFlow`).
 - `SanctumEventDao.kt` — `auguryUnlockedFlow()` (carried-fact source) + the `codexXxviiReadFlow()` precedent.
 - `SanctumPreferenceStore.kt` — "Backup posture" KDoc (sentinel-vs-record split; install-bound exclusion).
 

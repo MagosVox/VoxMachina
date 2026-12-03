@@ -1595,7 +1595,7 @@ fun NowPlayingScreen(
         }
 
         // BoxWithConstraints reads post-inset canvas (insets are consumed UPSTREAM at
-        // Scaffold.innerPadding in MainActivity.kt:1596; do NOT add windowInsetsPadding
+        // Scaffold.innerPadding in MainActivity.kt:1611; do NOT add windowInsetsPadding
         // here — would double-consume). Typography line heights are sp-derived (fontScale-
         // correct via LocalDensity); diag panel uses doctrinal default until Sub-Pass C
         // measurement wire-up lands. resolveNowPlayingBudget returns scaled play-button-

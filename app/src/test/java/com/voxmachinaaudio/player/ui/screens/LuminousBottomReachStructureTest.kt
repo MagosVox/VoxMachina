@@ -48,6 +48,25 @@ class LuminousBottomReachStructureTest {
     private val screen: String get() = MainSource.read("ui/screens/NowPlayingScreen.kt").lf().codeOnly()
     private val main: String get() = MainSource.read("MainActivity.kt").lf().codeOnly()
 
+    /** Text of the one function declared by [sig], from the signature through its closing brace (the `}` at the signature line's indent). */
+    private fun functionText(src: String, sig: String): String {
+        val at = src.indexOf(sig)
+        assertTrue("$sig is declared once", at > 0 && src.indexOf(sig, at + 1) < 0)
+        val indent = src.substring(src.lastIndexOf('\n', at) + 1, at).takeWhile { it == ' ' }
+        val close = src.indexOf("\n$indent}\n", at)
+        assertTrue("$sig closes", close > at)
+        return src.substring(at, close + indent.length + 2)
+    }
+
+    /**
+     * The Settings graph is composed by functions outside `onCreate` (`SettingsNav` and its four route functions), so a
+     * slice of the shell no longer holds that text. An absence check that spans the shell takes these in as well.
+     */
+    private fun settingsGraph(): String = listOf(
+        "private fun SettingsNav(", "private fun CodexRoute(", "private fun SanctumRoute(",
+        "private fun AdvancedDiagnosticsRoute(", "private fun ArtificersAnnexRoute(",
+    ).joinToString("\n") { functionText(main, it) }
+
     /** The body of the  `VoxBottomBar` composable (from its declaration to the next top-level close). */
     private fun barBody(): String {
         val at = main.indexOf("internal fun VoxBottomBar(")
@@ -227,7 +246,7 @@ class LuminousBottomReachStructureTest {
         )
         assertFalse(
             "the cover is keyed on the transition's target, never `currentState` (that would cover the incoming player)",
-            mainText.substring(mainText.indexOf("{ overlay ->", mainText.indexOf("shellTransition.AnimatedContent(")), wrapperClose).contains("currentState"),
+            (mainText.substring(mainText.indexOf("{ overlay ->", mainText.indexOf("shellTransition.AnimatedContent(")), wrapperClose) + settingsGraph()).contains("currentState"),
         )
         // The swallow is the LuminousChrome helper, imported, not a new loop. Pre-wave counts (HEAD `d605aea03` plus the
         // gate's own diff, comments removed): ONE `.consume()` and ONE `awaitPointerEvent(` in MainActivity, both the bar's
@@ -244,7 +263,7 @@ class LuminousBottomReachStructureTest {
         val first = main.indexOf("NowPlayingScreen(")
         val second = main.indexOf("NowPlayingScreen(", first + 1)
         assertTrue(first > 0 && second > first)
-        assertFalse("the first (embedded pane) call passes no reach", main.substring(first, second).contains("bottomReach"))
+        assertFalse("the first (embedded pane) call passes no reach", (main.substring(first, second) + settingsGraph()).contains("bottomReach"))
         assertTrue("and it is the embedded one", main.substring(first, second).contains("embedded = true"))
         assertTrue("the standalone call after it carries the reach", main.substring(second).substringBefore("onNavigateToAlbum").contains("bottomReach"))
     }

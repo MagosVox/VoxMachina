@@ -490,7 +490,7 @@ class MainActivity : ComponentActivity() {
                 // NOT the synchronous LocalConfiguration shape LocalVoxDimensions/
                 // LocalReduceMotion use — the persisted level lives in DataStore,
                 // not a sync OS read. The Text Contrast subpage commits through
-                // this same store instance (reused by the NavHost destination below),
+                // this same store instance (reused by the NavHost destination in `SettingsNav`),
                 // so read and write share one DataStore-backed source of truth.
                 val textContrastStore = remember {
                     com.voxmachinaaudio.player.persistence.PlaybackStateStore(this@MainActivity)
@@ -1423,10 +1423,12 @@ class MainActivity : ComponentActivity() {
                 // callback; we store it as `veilWeldingFacade` so VeilWelding can render
                 // a frozen Settings facade through phases 1–2 and split it apart in
                 // phase 3 to reveal the freshly-composed Sanctum behind.
-                var veilWeldingActive by remember { mutableStateOf(false) }
-                var veilWeldingFacade by remember {
+                val veilWeldingActiveState = remember { mutableStateOf(false) }
+                var veilWeldingActive by veilWeldingActiveState
+                val veilWeldingFacadeState = remember {
                     mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
                 }
+                var veilWeldingFacade by veilWeldingFacadeState
 
                 // ── Tuning Studio shell state ──
                 // Hoisted at the same scope as `veilWeldingActive` above, mirroring its
@@ -1803,622 +1805,18 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             } // end NavTab.Library
-                                            NavTab.Settings -> NavHost(
-                                                navController = settingsNavController,
-                                                startDestination = Screen.Settings.route,
-                                            ) {
-                                                composable(Screen.Settings.route) {
-                                                    SettingsRoute(
-                                                        viewModel = playbackVm,
-                                                        witnessVm = witnessVm,
-                                                        settingsVm = settingsVm,
-                                                        navController = settingsNavController,
-                                                        onTriggerVeilWelding = { facade ->
-                                                            veilWeldingFacade = facade
-                                                            veilWeldingActive = true
-                                                            // Pre-arm race: the guard field is
-                                                            // written HERE, synchronously, rather than left to arrive
-                                                            // only when the DisposableEffect(veilWeldingActive) below
-                                                            // runs on Compose's next effect pass. In that sub-frame gap
-                                                            // an onConfigurationChanged -> applyOrientationGate could
-                                                            // fire unguarded. This is a plain Activity field write with
-                                                            // no Compose scheduling dependency, so it closes the gap
-                                                            // immediately; the DisposableEffect's own set below is now
-                                                            // a redundant (idempotent) re-affirmation, not the sole
-                                                            // arm point — it remains the SOLE release path.
-                                                            weldOrientationPinActive = true
-                                                        },
-                                                    )
-                                                }
-                                                composable(Screen.Legal.route) {
-                                                    LegalRoute(settingsNavController)
-                                                }
-                                                composable(Screen.LibraryManagement.route) {
-                                                    LibraryManagementRoute(playbackVm, settingsNavController)
-                                                }
-                                                // House pattern
-                                                // (Route-local store + collect, see
-                                                // TextContrastRoute KDoc) — same underlying
-                                                // DataStore source as the root provider.
-                                                composable(Screen.TextContrast.route) {
-                                                    TextContrastRoute(navController = settingsNavController)
-                                                }
-                                                composable(Screen.LoudnessManagement.route) {
-                                                    LoudnessManagementRoute(playbackVm, settingsNavController)
-                                                }
-                                                composable(Screen.Licenses.route) {
-                                                    LicensesScreen(
-                                                        onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Licenses.route) settingsNavController.popBackStack() },
-                                                    )
-                                                }
-                                                composable(Screen.PrivacyPolicy.route) {
-                                                    PrivacyPolicyScreen(
-                                                        onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.PrivacyPolicy.route) settingsNavController.popBackStack() },
-                                                    )
-                                                }
-                                                composable(Screen.Permissions.route) {
-                                                    PermissionsScreen(
-                                                        onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Permissions.route) settingsNavController.popBackStack() },
-                                                    )
-                                                }
-                                                composable(Screen.Codex.route) {
-                                                    val codexContext = androidx.compose.ui.platform.LocalContext.current
-                                                    val codexSanctumStore = remember {
-                                                        com.voxmachinaaudio.player.data.preferences.SanctumPreferenceStore.from(codexContext)
-                                                    }
-                                                    // codexSanctumUnlocked was previously collected here individually;
-                                                    // it is now threaded as codexSanctumStore.sanctumUnlocked into
-                                                    // codexGatesFlow below.
-                                                    // source the "first Augury ever
-                                                    // conferred" gate from the carried sanctum_events row
-                                                    // (axis='augury_unlock') rather than the install-bound
-                                                    // RediscoveryPreferenceStore.auguryUnlockAnnounced preference.
-                                                    // The row travels in the .vox-annal archive; the preference does
-                                                    // not. Both precise (value=slug) and approximate (value='approximate')
-                                                    // rows satisfy the axis-only EXISTS predicate. The DAO instance is
-                                                    // remembered to avoid Flow re-subscription on every recomposition
-                                                    // The Heretika announcer below takes
-                                                    // codexSanctumStore (a SanctumPreferenceStore), not Rediscovery.
-                                                    val codexDb = remember { com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(codexContext.applicationContext) }
-                                                    val codexDao = remember(codexDb) { codexDb.sanctumEventDao() }
-                                                    // fourth reveal-gate source — the loss
-                                                    // ledger's own whole-table EXISTS sentinel. Remembered alongside the other
-                                                    // DAO accessors above (same avoid-resubscription rationale).
-                                                    val codexLossLedgerDao = remember(codexDb) { codexDb.sanctumLossLedgerDao() }
-                                                    // Consolidate sanctum, augury, reliquarium, and loss-ledger unlock flows into a
-                                                    // single CodexGates snapshot via codexGatesFlow combiner. The sanctumUnlocked
-                                                    // source is codexSanctumStore.sanctumUnlocked (a SanctumPreferenceStore
-                                                    // Flow<Boolean>); threaded directly as the Flow (not collected individually) so
-                                                    // the combiner can de-duplicate structurally.
-                                                    val codexGates by remember(codexSanctumStore, codexDao, codexLossLedgerDao) {
-                                                        com.voxmachinaaudio.player.data.sanctum.codexGatesFlow(
-                                                            sanctumUnlockedFlow = codexSanctumStore.sanctumUnlocked,
-                                                            firstAuguryFiredFlow = codexDao.auguryUnlockedFlow(),
-                                                            reliquariumUnlockedFlow = codexDao.reliquariumUnlockedFlow(),
-                                                            firstLossGraduatedFlow = codexLossLedgerDao.firstLossGraduatedFlow(),
-                                                        )
-                                                    }.collectAsStateWithLifecycle(
-                                                        initialValue = com.voxmachinaaudio.player.data.sanctum.CodexGates(
-                                                            sanctumUnlocked = false,
-                                                            firstAuguryFired = false,
-                                                            reliquariumUnlocked = false,
-                                                            firstLossGraduated = false,
-                                                        ),
-                                                    )
-                                                    // reactive read of every graduated loss,
-                                                    // mapped to the UI-layer MementoLoss model (screen layer stays free of the
-                                                    // Room entity import). Threaded into CodexScreen as data, not a gate.
-                                                    val mementoLosses by remember(codexLossLedgerDao) {
-                                                        codexLossLedgerDao.observeAll()
-                                                    }.collectAsStateWithLifecycle(initialValue = emptyList())
-                                                    val mementoLossUiRows = remember(mementoLosses) {
-                                                        mementoLosses.map {
-                                                            com.voxmachinaaudio.player.ui.screens.MementoLoss(
-                                                                title = it.title,
-                                                                artist = it.artist,
-                                                                firstHeldTs = it.firstHeldTs,
-                                                                detectedTs = it.detectedTs,
-                                                            )
-                                                        }
-                                                    }
-                                                    // Heretika
-                                                    // Frontispiece summons announcer. Single instance per Codex
-                                                    // composable lifecycle (screen-scoped via `remember`); preference
-                                                    // guard at `heretikaSummonsAnnounced` makes re-creation across
-                                                    // navigation harmless — each new announcer reads the persisted
-                                                    // guard and no-ops if already announced. Both writer-fire
-                                                    // (onXxviiRead below) and UI-collect (CodexScreen LaunchedEffect)
-                                                    // are within this single composable scope; same instance reached
-                                                    // by both. Matches Vox's `remember`-DI pattern used above for
-                                                    // codexSanctumStore / codexDb / codexDao.
-                                                    val heretikaAnnouncer = remember {
-                                                        com.voxmachinaaudio.player.data.heretika.threshold
-                                                            .HeretikaFrontispieceUnlockAnnouncer(codexSanctumStore)
-                                                    }
-                                                    val codexScope = androidx.compose.runtime.rememberCoroutineScope()
-                                                    CodexScreen(
-                                                        onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Codex.route) settingsNavController.popBackStack() },
-                                                        // Notify SanctumWriter on Codex entry expand — the
-                                                        // axis='ui_gesture' value='codex_view' row drives the
-                                                        // Codex Machina listener-laurel count.
-                                                        onEntryViewed = { playbackVm.notifyCodexEntryViewed() },
-                                                        // All four Codex gate signals
-                                                        // flow through the CodexGates combiner (sanctumUnlocked, firstAuguryFired,
-                                                        // reliquariumUnlocked, firstLossGraduated). sanctumUnlocked is sourced from
-                                                        // codexGates (same underlying Flow as codexSanctumStore.sanctumUnlocked);
-                                                        // it gates XXXIV (Sanctum) directly and is conjoined into XXXV and XXXVII.
-                                                        sanctumUnlocked = codexGates.sanctumUnlocked,
-                                                        // drives XXXV's gate
-                                                        // (composed with sanctumUnlocked inside CodexScreen).
-                                                        firstAuguryFired = codexGates.firstAuguryFired,
-                                                        // drives XXXVI's gate.
-                                                        reliquariumUnlocked = codexGates.reliquariumUnlocked,
-                                                        // drives XXXVII's gate (conjoined with
-                                                        // sanctumUnlocked inside CodexScreen as mementoMoriUnlocked).
-                                                        firstLossGraduated = codexGates.firstLossGraduated,
-                                                        // The graduated-loss rows for XXXVII's
-                                                        // unlocked body scroll.
-                                                        mementoLosses = mementoLossUiRows,
-                                                        // 3-second viewport-dwell
-                                                        // sentinel on XXXIV's unlocked body.
-                                                        // recordCodexXxviiRead is now suspend Boolean (returns true ⇔
-                                                        // row newly inserted); on true-branch, fire the announcer's
-                                                        // checkAndAnnounce which guards on the persisted
-                                                        // heretikaSummonsAnnounced preference and emits the toast +
-                                                        // haptic signal at most once per device install.
-                                                        onXxviiRead = {
-                                                            codexScope.launch {
-                                                                val newlyInserted = com.voxmachinaaudio.player.data.sanctum.SanctumWriter
-                                                                    .getInstance(codexContext.applicationContext)
-                                                                    .recordCodexXxviiRead()
-                                                                if (newlyInserted) {
-                                                                    heretikaAnnouncer.checkAndAnnounce()
-                                                                }
-                                                            }
-                                                        },
-                                                        // SharedFlow<Unit> emitted by the announcer
-                                                        // at the false→true transition of the preference guard.
-                                                        // CodexScreen's LaunchedEffect consumes this to deliver the
-                                                        // narrated-modality summons (toast + 1s rolling rumble).
-                                                        frontispieceUnlockFlow = heretikaAnnouncer.announcementSignal,
-                                                    )
-                                                }
-                                                // ── Codex Heretika ───────────────────────────────────────────────────
-                                                // Content is gated inside HeretikaScreen by HeretikaGates; the
-                                                // navigation destination is always reachable (entry in Settings ABOUT
-                                                // is always visible per §The Gating Ladder).
-                                                composable(Screen.Heretika.route) {
-                                                    val heretikaContext = androidx.compose.ui.platform.LocalContext.current
-                                                    val heretikaDb = remember {
-                                                        com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(heretikaContext.applicationContext)
-                                                    }
-                                                    val heretikaStore = remember {
-                                                        com.voxmachinaaudio.player.data.preferences.SanctumPreferenceStore.from(heretikaContext)
-                                                    }
-                                                    // remember the source flows so the Heretika gate subscription is not
-                                                    // torn down + re-created on every recomposition (
-                                                    // un-remembered DAO calls minted new Flow instances each recompose →
-                                                    // produceState re-subscribe churn; value never flashed but the churn is waste).
-                                                    val heretikaDao = remember(heretikaDb) { heretikaDb.sanctumEventDao() }
-                                                    val sanctumUnlockedFlow = remember(heretikaStore) { heretikaStore.sanctumUnlocked }
-                                                    val xxviiReadFlow = remember(heretikaDao) { heretikaDao.codexXxviiReadFlow() }
-                                                    val hereticalCompletionsFlow = remember(heretikaDao) { heretikaDao.hereticalCompletionsCount() }
-                                                    com.voxmachinaaudio.player.ui.screens.HeretikaScreen(
-                                                        onBack = {
-                                                            if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Heretika.route) {
-                                                                settingsNavController.popBackStack()
-                                                            }
-                                                        },
-                                                        sanctumUnlockedFlow = sanctumUnlockedFlow,
-                                                        xxviiReadFlow = xxviiReadFlow,
-                                                        hereticalCompletionsFlow = hereticalCompletionsFlow,
-                                                    )
-                                                }
-                                                composable(Screen.ForgeConnect.route) {
-                                                    ForgeConnectScreen(
-                                                        onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.ForgeConnect.route) settingsNavController.popBackStack() },
-                                                    )
-                                                }
-                                                composable(Screen.ManageDuplicates.route) {
-                                                    ManageDuplicatesRoute(
-                                                        viewModel = playbackVm,
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                // ── Enrichment wiring ──────────
-                                                // Nav-splice: hub -> queue -> detail, + Recent Updates.
-                                                composable(Screen.MetadataArtwork.route) {
-                                                    MetadataArtworkRoute(
-                                                        enrichmentPreferenceStore = enrichmentPreferenceStore,
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                composable(Screen.AcoustIdSettings.route) {
-                                                    AcoustIdSettingsRoute(
-                                                        enrichmentPreferenceStore = enrichmentPreferenceStore,
-                                                        playbackVm = playbackVm,
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                composable(Screen.DiscogsSettings.route) {
-                                                    DiscogsSettingsRoute(
-                                                        enrichmentPreferenceStore = enrichmentPreferenceStore,
-                                                        playbackVm = playbackVm,
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                composable(Screen.DiscogsReviewQueue.route) {
-                                                    DiscogsReviewPaneHost(
-                                                        vm = discogsReviewVm,
-                                                        enrichmentPreferenceStore = enrichmentPreferenceStore,
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                // Full-parity build — Discogs' own master→detail drill-in,
-                                                // mirroring the AcoustID ReviewQueueDetail composable() entry
-                                                // below verbatim.
-                                                composable(
-                                                    route = Screen.DiscogsReviewDetail.route,
-                                                    arguments = listOf(
-                                                        androidx.navigation.navArgument(Screen.DiscogsReviewDetail.ARG_SONG_ID) {
-                                                            type = androidx.navigation.NavType.LongType
-                                                        },
-                                                    ),
-                                                ) { backStackEntry ->
-                                                    val songId = backStackEntry.arguments?.getLong(Screen.DiscogsReviewDetail.ARG_SONG_ID) ?: 0L
-                                                    DiscogsReviewDetailRoute(
-                                                        vm = discogsReviewVm,
-                                                        songId = songId,
-                                                        navController = settingsNavController,
-                                                        enrichmentPreferenceStore = enrichmentPreferenceStore,
-                                                    )
-                                                }
-                                                composable(Screen.DiscogsFolderScope.route) {
-                                                    DiscogsFolderScopeRoute(
-                                                        playbackVm = playbackVm,
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                composable(Screen.AcoustIdSubmission.route) {
-                                                    AcoustIdSubmissionRoute(
-                                                        vm = acoustIdSubmissionVm,
-                                                        navController = settingsNavController,
-                                                        enrichmentPreferenceStore = enrichmentPreferenceStore,
-                                                    )
-                                                }
-                                                composable(Screen.FingerprintScope.route) {
-                                                    FingerprintScopeRoute(
-                                                        playbackVm = playbackVm,
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                composable(Screen.ReviewQueue.route) {
-                                                    ReviewQueuePaneHost(
-                                                        vm = enrichmentReviewVm,
-                                                        enrichmentPreferenceStore = enrichmentPreferenceStore,
-                                                        songDao = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(applicationContext).songDao(),
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                composable(
-                                                    route = Screen.ReviewQueueDetail.route,
-                                                    arguments = listOf(
-                                                        androidx.navigation.navArgument(Screen.ReviewQueueDetail.ARG_SONG_ID) {
-                                                            type = androidx.navigation.NavType.LongType
-                                                        },
-                                                    ),
-                                                ) { backStackEntry ->
-                                                    val songId = backStackEntry.arguments?.getLong(Screen.ReviewQueueDetail.ARG_SONG_ID) ?: 0L
-                                                    ReviewQueueDetailRoute(
-                                                        vm = enrichmentReviewVm,
-                                                        songId = songId,
-                                                        songDao = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(applicationContext).songDao(),
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                composable(Screen.RecentUpdates.route) {
-                                                    RecentUpdatesRoute(
-                                                        vm = enrichmentReviewVm,
-                                                        songDao = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(applicationContext).songDao(),
-                                                        navController = settingsNavController,
-                                                    )
-                                                }
-                                                composable(Screen.LibraryRoots.route) {
-                                                    LibraryRootsScreen(
-                                                        onBack = { settingsNavController.popBackStack() },
-                                                        onGrantedTree = { uri, displayName, authority -> playbackVm.onLibraryRootGranted(uri, displayName, authority) },
-                                                        onRevokeTree = { uri -> playbackVm.onLibraryRootRevoked(uri) },
-                                                    )
-                                                }
-                                                // ── Sanctum Anamnesium ───────────────────────────────────────────────
-                                                // Entry point for the 10-tap unlock.
-                                                // Optional `showWelcome` nav arg — when true,
-                                                // the welcome AlertDialog fades in after the Sanctum composes.
-                                                // Silent re-entry navigates to ROUTE_SILENT (no arg).
-                                                composable(
-                                                    route = Screen.Sanctum.route,
-                                                    arguments = listOf(
-                                                        androidx.navigation.navArgument(Screen.Sanctum.ARG_SHOW_WELCOME) {
-                                                            type = androidx.navigation.NavType.BoolType
-                                                            defaultValue = false
-                                                        }
-                                                    ),
-                                                ) { backStackEntry ->
-                                                    val showWelcome = backStackEntry.arguments
-                                                        ?.getBoolean(Screen.Sanctum.ARG_SHOW_WELCOME) ?: false
-
-                                                    // ── Gate signal plumbing ──
-                                                    // SanctumScreen requires four gate signals for the page-7 Threshold
-                                                    // Page. sanctumUnlocked, firstAuguryFired, dots bitmap.
-                                                    // reliquariumUnlocked (EXISTS one_shot sentinel) + onSealJoined.
-                                                    // NOTE: the CodexGates combiner consolidates only the CODEX block's
-                                                    // gate flows (above). This SanctumScreen block is deliberately NOT
-                                                    // folded in — it needs reliquariumUnlocked as a separate named value
-                                                    // for ChapterThresholdPage, plus the onSealJoined write callback, which
-                                                    // have no place in a read-only CodexGates snapshot.
-                                                    val sanctumCtx = androidx.compose.ui.platform.LocalContext.current
-                                                    val sanctumStore = remember {
-                                                        com.voxmachinaaudio.player.data.preferences.SanctumPreferenceStore.from(sanctumCtx)
-                                                    }
-                                                    val sanctumUnlockedForPage7 by sanctumStore.sanctumUnlocked
-                                                        .collectAsStateWithLifecycle(initialValue = false)
-                                                    val sanctumDb = remember {
-                                                        com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(sanctumCtx.applicationContext)
-                                                    }
-                                                    val sanctumDao = remember(sanctumDb) { sanctumDb.sanctumEventDao() }
-                                                    val auguryFlowForPage7 = remember(sanctumDao) { sanctumDao.auguryUnlockedFlow() }
-                                                    val firstAuguryFiredForPage7 by auguryFlowForPage7.collectAsStateWithLifecycle(initialValue = false)
-                                                    // §SF1-carried reliquarium unlock sentinel — sourced from
-                                                    // sanctum_events (carried table) via reliquariumUnlockedFlow.
-                                                    val reliquariumUnlockedFlow = remember(sanctumDao) { sanctumDao.reliquariumUnlockedFlow() }
-                                                    val reliquariumUnlocked by reliquariumUnlockedFlow.collectAsStateWithLifecycle(initialValue = false)
-                                                    // ReliquariumPreferenceStore: dot-discovery bitmap for page VII.
-                                                    val reliquariumStore = remember {
-                                                        com.voxmachinaaudio.player.data.reliquarium.ReliquariumPreferenceStore.from(sanctumCtx)
-                                                    }
-                                                    val reliquariumDotsFound by reliquariumStore.reliquariumDotsFoundBitmap
-                                                        .collectAsStateWithLifecycle(initialValue = 0)
-                                                    // SanctumWriter singleton — drives the join-completion unlock sentinel write.
-                                                    val sanctumWriter = remember {
-                                                        com.voxmachinaaudio.player.data.sanctum.SanctumWriter.getInstance(sanctumCtx.applicationContext)
-                                                    }
-
-                                                    com.voxmachinaaudio.player.ui.screens.SanctumScreen(
-                                                        onBack = {
-                                                            if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Sanctum.route) {
-                                                                settingsNavController.popBackStack()
-                                                            }
-                                                        },
-                                                        showWelcomeDialog = showWelcome,
-                                                        // Suppress the welcome AlertDialog while the Veil-Welding
-                                                        // overlay is still splitting — otherwise it floats above
-                                                        // the parting facade halves in its own platform Window.
-                                                        weldActive = veilWeldingActive,
-                                                        // previewMode left at default `false`. 
-                                                        // the BuildConfig.DEBUG-gated fake-data render created a
-                                                        // doctrinal mismatch — debug listeners saw FakeSanctumData
-                                                        // on screen but Unfurl / Preserve sealed against REAL
-                                                        // (often empty) DAO state. "What you see is not what you
-                                                        // sign" was a footgun. FakeSanctumData itself is kept in
-                                                        // source as cold-storage for ad-hoc layout review — flip
-                                                        // this to `true` manually in a one-off branch if needed.
-                                                        //
-                                                        sanctumUnlocked = sanctumUnlockedForPage7,
-                                                        firstAuguryFired = firstAuguryFiredForPage7,
-                                                        reliquariumDotsFoundBitmap = reliquariumDotsFound,
-                                                        // Suspend lambda — invoked via scope.launch {} inside ChapterThresholdPage.
-                                                        onDotFound = { bitIndex ->
-                                                            reliquariumStore.setDotFound(bitIndex)
-                                                        },
-                                                        // §SF1-carried unlock sentinel.
-                                                        reliquariumUnlocked = reliquariumUnlocked,
-                                                        // Tap-join-complete callback — writes the one-shot sentinel via
-                                                        // SanctumWriter (idempotent; TOCTOU-safe via db.withTransaction).
-                                                        // The DB sentinel retains the name `reliquarium_traced` for
-                                                        // schema stability.
-                                                        onSealJoined = {
-                                                            sanctumWriter.recordReliquariumTraced()
-                                                        },
-                                                        // DEBUG-only re-arm affordance — deletes the reliquarium sentinel so the
-                                                        // join puzzle and glow can be retested without a fresh install.
-                                                        // The BuildConfig.DEBUG guard in ChapterThresholdPage ensures the
-                                                        // long-press that calls this is never composed in a release build —
-                                                        // this lambda is wired but structurally unreachable in release.
-                                                        // debug re-arm affordance.
-                                                        onDebugRearm = {
-                                                            sanctumWriter.debugRearmReliquarium()
-                                                        },
-                                                    )
-                                                }
-                                                composable(Screen.AdvancedDiagnostics.route) {
-                                                    serviceConnection.service?.engine?.let { eng ->
-                                                        // This screen
-                                                        // holds playbackVm (unlike AdvancedDiagnosticsScreen itself),
-                                                        // so the suspend measuredSourceProvenance(id, source) call is
-                                                        // hosted here and threaded down as a pure-input param —
-                                                        // mirrors the loudnessCoverageSnapshot precedent below.
-                                                        val currentSongForLufs by playbackVm.currentSong.collectAsStateWithLifecycle()
-                                                        val normSourceForLufs by playbackVm.normalizationSource.collectAsStateWithLifecycle()
-                                                        val rgSinkForLufs by playbackVm.rgSink.collectAsStateWithLifecycle()
-                                                        val leverMaxForLufs by playbackVm.digitalLeverMax.collectAsStateWithLifecycle()
-                                                        val measuredSourceProvenanceForLufs by androidx.compose.runtime.produceState<com.voxmachinaaudio.player.data.loudness.MeasuredSourceProvenance?>(
-                                                            initialValue = null,
-                                                            currentSongForLufs?.id,
-                                                            normSourceForLufs,
-                                                            rgSinkForLufs,
-                                                            leverMaxForLufs,
-                                                        ) {
-                                                            value = currentSongForLufs?.id?.let {
-                                                                playbackVm.measuredSourceProvenance(it, normSourceForLufs)
-                                                            }
-                                                        }
-                                                        AdvancedDiagnosticsScreen(
-                                                            diagnosticsFlow = eng.playbackDiagnostics,
-                                                            // The build's own policy for the "Session policy" line (the witness).
-                                                            sessionStructural = playbackVm.staticDiagnostics.collectAsStateWithLifecycle().value.structural,
-                                                            // Merged pipeline-diag flow for heretical sections.
-                                                            pipelineDiagFlow = playbackVm.pipelineDiagnosticsFlow,
-                                                            hereticalActive = playbackVm.fidelityPolicy.collectAsStateWithLifecycle().value.isHeretical(),
-                                                            hereticalClipCounts = playbackVm.hereticalClipCounts.collectAsStateWithLifecycle().value,
-                                                            // Non-DSD envelope
-                                                            // hydration source for the two-path Elvis derivation in
-                                                            // the SOURCE / RENDER section (§Mixed Provenance).
-                                                            currentSongFlow = playbackVm.currentSong,
-                                                            onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.AdvancedDiagnostics.route) settingsNavController.popBackStack() },
-                                                            onExport = {
-                                                                val diag = eng.playbackDiagnostics.value
-                                                                val diagText = buildDiagnosticsText(
-                                                                    diag,
-                                                                    eng.postSetCurDelayOverrideMs,
-                                                                    eng.hvcSetCurLogFlow.value,
-                                                                    eng.postSetInterfaceDelayOverrideMs,
-                                                                    useLiveClipCounts = playbackVm.fidelityPolicy.value.isHeretical(),
-                                                                    liveClipCounts = playbackVm.hereticalClipCounts.value,
-                                                                    hereticalTemperedStage = if (playbackVm.fidelityPolicy.value.isHeretical()) {
-                                                                        com.voxmachinaaudio.player.ui.viewmodel.hereticalStageExportSummary(
-                                                                            com.voxmachinaaudio.player.ui.viewmodel.hereticalStageTruthOf(playbackVm.pipelineDiagnosticsFlow.value),
-                                                                        )
-                                                                    } else null,
-                                                                )
-                                                                val crashLog = readCrashLog(this@MainActivity)
-                                                                val text = if (crashLog != null) {
-                                                                    diagText + "\n\n[CRASH LOG]\n" + crashLog
-                                                                } else {
-                                                                    diagText + "\n\n[CRASH LOG]\nNo crash data captured."
-                                                                }
-                                                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                                                    type = "text/plain"
-                                                                    putExtra(Intent.EXTRA_SUBJECT, "Vox Machina Diagnostics")
-                                                                    putExtra(Intent.EXTRA_TEXT, text)
-                                                                }
-                                                                startActivity(Intent.createChooser(intent, "Export Diagnostics"))
-                                                            },
-                                                            loudnessCoverageSnapshot = playbackVm.loudnessCoverageSnapshot.collectAsStateWithLifecycle().value,
-                                                            loudnessAcquisitionEnabled = playbackVm.acquisitionEnabled.collectAsStateWithLifecycle().value,
-                                                            measuredSourceProvenance = measuredSourceProvenanceForLufs,
-                                                            // SNC: SSDP discovery status row — visible only when the
-                                                            // network module is configured (params non-null).
-                                                            // This section is an OBSERVER, not a
-                                                            // session consumer — it reads scanStatus/count StateFlows
-                                                            // passively and must NOT acquire a NetworkBrowseSession
-                                                            // (opening diagnostics must never start discovery).
-                                                            ssdpScanStatus = (application as? VoxMachinaApplication)
-                                                                ?.networkModule?.discoveryManager?.scanStatus,
-                                                            ssdpSourceCount = (application as? VoxMachinaApplication)
-                                                                ?.networkModule?.sourceCoordinator?.networkSourceCountFlow,
-                                                        )
-                                                    }
-                                                }
-                                                // State sourced from the same stores as AdvancedDiagnostics.
-                                                composable(Screen.ArtificersAnnex.route) {
-                                                    serviceConnection.service?.engine?.let { eng ->
-                                                        val forgeStore = remember { com.voxmachinaaudio.player.persistence.PlaybackStateStore(this@MainActivity) }
-                                                        val dsdOverrideStore = remember { com.voxmachinaaudio.player.persistence.DsdOverrideStore(this@MainActivity) }
-
-                                                        val whetstoneOverrideStore = remember { com.voxmachinaaudio.player.persistence.WhetstoneOverrideStore(this@MainActivity) }
-                                                        val daemonConfigStore = remember { com.voxmachinaaudio.player.persistence.BoundMaledictionConfigStore(this@MainActivity, this@MainActivity.lifecycleScope) }
-                                                        val forgeScope = rememberCoroutineScope()
-                                                        val forgeDelay by forgeStore.postSetCurDelayMs
-                                                            .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_POST_SET_CUR_DELAY_MS)
-                                                        val forgeReservoir by forgeStore.reservoirSizeMb
-                                                            .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_RESERVOIR_SIZE_MB)
-                                                        val forgePostSetIfaceDelay by forgeStore.postSetInterfaceDelayMs
-                                                            .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_POST_SET_INTERFACE_DELAY_MS)
-                                                        val forgeSetIfaceRetry by forgeStore.setInterfaceRetryCount
-                                                            .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_SET_INTERFACE_RETRY_COUNT)
-                                                        val forgeForceIfaceReset by forgeStore.forceIfaceReset
-                                                            .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_FORCE_IFACE_RESET)
-                                                        val daemonEnabled by daemonConfigStore.enabled.collectAsStateWithLifecycle()
-                                                        val diagnosticsState = eng.playbackDiagnostics.collectAsStateWithLifecycle()
-                                                        val deviceVid = diagnosticsState.value.device?.vendorId
-                                                        val devicePid = diagnosticsState.value.device?.productId
-                                                        val dsdOverrideState = if (deviceVid != null && devicePid != null) {
-                                                            dsdOverrideStore.observeOverride(deviceVid, devicePid)
-                                                                .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.audio.device.DsdTransportOverride.DEFAULT)
-                                                        } else {
-                                                            remember { mutableStateOf(com.voxmachinaaudio.player.audio.device.DsdTransportOverride.DEFAULT) }
-                                                        }
-
-                                                        // Whetstone mode (The Burr = no dither) — per-DAC, false (Honed) when no DAC.
-                                                        val whetstoneRawTruncation: Boolean = if (deviceVid != null && devicePid != null) {
-                                                            whetstoneOverrideStore.observe(deviceVid, devicePid)
-                                                                .collectAsStateWithLifecycle(initialValue = false).value
-                                                        } else false
-                                                        // The Movement: playback state from the shared PlaybackViewModel.
-                                                        // Zero coupling to NowPlayingScreen — same VM, different observer.
-                                                        // collectAsStateWithLifecycle matches NowPlayingScreen convention:
-                                                        // suspends collection when the lifecycle drops below STARTED.
-                                                        val annexIsSessionActive by playbackVm.isSessionActive.collectAsStateWithLifecycle()
-                                                        val annexIsPaused by playbackVm.isPaused.collectAsStateWithLifecycle()
-                                                        val annexPositionMs by playbackVm.positionMs.collectAsStateWithLifecycle()
-                                                        val annexDurationMs by playbackVm.durationMs.collectAsStateWithLifecycle()
-                                                        val annexWideInputs by settingsVm.wideTargetInputs.collectAsStateWithLifecycle()
-                                                        // The build's own policy for the Annex's witnesses (the reel): the classification snapshot, via the one channel.
-                                                        val annexStructural = playbackVm.staticDiagnostics.collectAsStateWithLifecycle().value.structural
-                                                        ArtificersAnnexScreen(
-                                                            diagnosticsFlow = eng.playbackDiagnostics,
-                                                            onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.ArtificersAnnex.route) settingsNavController.popBackStack() },
-                                                            isPlaying = annexIsSessionActive && !annexIsPaused,
-                                                            positionMs = annexPositionMs,
-                                                            durationMs = annexDurationMs,
-                                                            onPlayPause = { playbackVm.togglePlayPause() },
-                                                            postSetCurDelayMs = forgeDelay,
-                                                            onPostSetCurDelayChanged = { newDelay ->
-                                                                forgeScope.launch { forgeStore.setPostSetCurDelayMs(newDelay) }
-                                                            },
-                                                            reservoirSizeMb = forgeReservoir,
-                                                            onReservoirSizeChanged = { sizeMb ->
-                                                                forgeScope.launch { forgeStore.setReservoirSizeMb(sizeMb) }
-                                                            },
-                                                            postSetInterfaceDelayMs = forgePostSetIfaceDelay,
-                                                            onPostSetInterfaceDelayChanged = { newDelay ->
-                                                                forgeScope.launch { forgeStore.setPostSetInterfaceDelayMs(newDelay) }
-                                                            },
-                                                            setInterfaceRetryCount = forgeSetIfaceRetry,
-                                                            onSetInterfaceRetryCountChanged = { newCount ->
-                                                                forgeScope.launch { forgeStore.setSetInterfaceRetryCount(newCount) }
-                                                            },
-                                                            forceIfaceReset = forgeForceIfaceReset,
-                                                            onForceIfaceResetChanged = { enabled ->
-                                                                forgeScope.launch { forgeStore.setForceIfaceReset(enabled) }
-                                                            },
-                                                            dsdOverride = dsdOverrideState.value,
-                                                            onDsdOverrideChanged = { newOverride ->
-                                                                if (deviceVid != null && devicePid != null) {
-                                                                    forgeScope.launch {
-                                                                        dsdOverrideStore.saveOverride(deviceVid, devicePid, newOverride)
-                                                                    }
-                                                                }
-                                                            },
-                                                            daemonEnabled = daemonEnabled,
-                                                            onDaemonEnabledChanged = { enabled ->
-                                                                forgeScope.launch { daemonConfigStore.setEnabled(enabled) }
-                                                            },
-                                                            whetstoneRawTruncation = whetstoneRawTruncation,
-                                                            // ── Strike — the Whetstone ──
-                                                            // Synchronous live-push BEFORE rebuild (no stale-snapshot
-                                                            // race on the dominant classify path).
-                                                            onAnnexStrike = { rawTruncation ->
-                                                                // 1. Whetstone live-push (synchronous).
-                                                                eng.setWhetstoneRawTruncation(rawTruncation)
-                                                                // 2. Persist to the per-DAC store (async).
-                                                                if (deviceVid != null && devicePid != null) {
-                                                                    forgeScope.launch {
-                                                                        whetstoneOverrideStore.save(deviceVid, devicePid, rawTruncation)
-                                                                    }
-                                                                }
-                                                                // 3. Regime rebuild (rides the Patient-Teardown path).
-                                                                val whetstoneLabel = if (rawTruncation) "Burr" else "Honed"
-                                                                eng.requestRegimeRebuild("Annex Strike → $whetstoneLabel")
-                                                            },
-                                                            // ── The Wide output choice: the depth the Whetstone's Burr acts on under Wide ──
-                                                            wideTarget = annexWideInputs.takeIf { it.ready }?.stored?.target,
-                                                            wideRefusedRatesHz = annexWideInputs.refusedRatesHz,
-                                                            sessionStructural = annexStructural,
-                                                        )
-                                                    }
-                                                }
-                                            } // end settingsNavController NavHost
+                                            NavTab.Settings -> SettingsNav(
+                                                settingsNavController = settingsNavController,
+                                                playbackVm = playbackVm,
+                                                witnessVm = witnessVm,
+                                                settingsVm = settingsVm,
+                                                enrichmentPreferenceStore = enrichmentPreferenceStore,
+                                                enrichmentReviewVm = enrichmentReviewVm,
+                                                discogsReviewVm = discogsReviewVm,
+                                                acoustIdSubmissionVm = acoustIdSubmissionVm,
+                                                veilWeldingActiveState = veilWeldingActiveState,
+                                                veilWeldingFacadeState = veilWeldingFacadeState,
+                                            )
                                             NavTab.Playlists -> {
                                                 // orientation-gated two-pane. Portrait
                                                 // (and narrow-landscape, e.g. a small multi-window split on a
@@ -2685,7 +2083,7 @@ class MainActivity : ComponentActivity() {
                                         // Tuning Studio —
                                         // arm the guard SYNCHRONOUSLY here, at the
                                         // entry trigger, mirroring `onTriggerVeilWelding`'s pre-arm
-                                        // (the comment above) —
+                                        // (the comment in `SettingsNav`) —
                                         // this closes the sub-frame gap before
                                         // `DisposableEffect(studioOpen)` gets its first run. A plain
                                         // Activity field write has no Compose scheduling dependency,
@@ -2766,7 +2164,7 @@ class MainActivity : ComponentActivity() {
                     // Honesty readout:
                     // the SAME `produceState(key1 = currentSong?.id)` idiom
                     // `AdvancedDiagnosticsScreen`'s `measuredSourceProvenance` read
-                    // already uses (`MainActivity.kt:2238-2240`), reading the sibling
+                    // already uses (`MainActivity.kt:2552-2562`), reading the sibling
                     // `sourceTruePeakDbtp` suspend fn instead (dBTP, not LUFS — see
                     // that fn's own KDoc for why `measuredSourceProvenance`'s return
                     // shape doesn't carry the field this readout needs). Null when
@@ -2865,6 +2263,473 @@ class MainActivity : ComponentActivity() {
                 } // end Box
                 } // CompositionLocalProvider
             }
+        }
+    }
+
+    /**
+     * The Settings tab's navigation graph, called from the `NavTab.Settings` arm of [onCreate].
+     * A member of the Activity because its routes read Activity members.
+     */
+    @Composable
+    private fun SettingsNav(
+        settingsNavController: androidx.navigation.NavHostController,
+        playbackVm: PlaybackViewModel,
+        witnessVm: com.voxmachinaaudio.player.ui.viewmodel.WitnessViewModel,
+        settingsVm: com.voxmachinaaudio.player.ui.viewmodel.SettingsViewModel,
+        enrichmentPreferenceStore: com.voxmachinaaudio.player.persistence.EnrichmentPreferenceStore,
+        enrichmentReviewVm: com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel,
+        discogsReviewVm: com.voxmachinaaudio.player.ui.viewmodel.DiscogsReviewViewModel,
+        acoustIdSubmissionVm: com.voxmachinaaudio.player.ui.viewmodel.AcoustIdSubmissionViewModel,
+        veilWeldingActiveState: androidx.compose.runtime.MutableState<Boolean>,
+        veilWeldingFacadeState: androidx.compose.runtime.MutableState<androidx.compose.ui.graphics.ImageBitmap?>,
+    ) {
+        var veilWeldingActive by veilWeldingActiveState
+        var veilWeldingFacade by veilWeldingFacadeState
+        NavHost(
+            navController = settingsNavController,
+            startDestination = Screen.Settings.route,
+        ) {
+            composable(Screen.Settings.route) {
+                SettingsRoute(
+                    viewModel = playbackVm,
+                    witnessVm = witnessVm,
+                    settingsVm = settingsVm,
+                    navController = settingsNavController,
+                    onTriggerVeilWelding = { facade ->
+                        veilWeldingFacade = facade
+                        veilWeldingActive = true
+                        // Pre-arm race: the guard field is
+                        // written HERE, synchronously, rather than left to arrive
+                        // only when the DisposableEffect(veilWeldingActive) in `onCreate`
+                        // runs on Compose's next effect pass. In that sub-frame gap
+                        // an onConfigurationChanged -> applyOrientationGate could
+                        // fire unguarded. This is a plain Activity field write with
+                        // no Compose scheduling dependency, so it closes the gap
+                        // immediately; the DisposableEffect's own set in `onCreate` is now
+                        // a redundant (idempotent) re-affirmation, not the sole
+                        // arm point — it remains the SOLE release path.
+                        weldOrientationPinActive = true
+                    },
+                )
+            }
+            composable(Screen.Legal.route) {
+                LegalRoute(settingsNavController)
+            }
+            composable(Screen.LibraryManagement.route) {
+                LibraryManagementRoute(playbackVm, settingsNavController)
+            }
+            // House pattern
+            // (Route-local store + collect, see
+            // TextContrastRoute KDoc) — same underlying
+            // DataStore source as the root provider.
+            composable(Screen.TextContrast.route) {
+                TextContrastRoute(navController = settingsNavController)
+            }
+            composable(Screen.LoudnessManagement.route) {
+                LoudnessManagementRoute(playbackVm, settingsNavController)
+            }
+            composable(Screen.Licenses.route) {
+                LicensesScreen(
+                    onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Licenses.route) settingsNavController.popBackStack() },
+                )
+            }
+            composable(Screen.PrivacyPolicy.route) {
+                PrivacyPolicyScreen(
+                    onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.PrivacyPolicy.route) settingsNavController.popBackStack() },
+                )
+            }
+            composable(Screen.Permissions.route) {
+                PermissionsScreen(
+                    onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Permissions.route) settingsNavController.popBackStack() },
+                )
+            }
+            composable(Screen.Codex.route) {
+                CodexRoute(
+                    playbackVm = playbackVm,
+                    settingsNavController = settingsNavController,
+                )
+            }
+            // ── Codex Heretika ───────────────────────────────────────────────────
+            // Content is gated inside HeretikaScreen by HeretikaGates; the
+            // navigation destination is always reachable (entry in Settings ABOUT
+            // is always visible per §The Gating Ladder).
+            composable(Screen.Heretika.route) {
+                val heretikaContext = androidx.compose.ui.platform.LocalContext.current
+                val heretikaDb = remember {
+                    com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(heretikaContext.applicationContext)
+                }
+                val heretikaStore = remember {
+                    com.voxmachinaaudio.player.data.preferences.SanctumPreferenceStore.from(heretikaContext)
+                }
+                // remember the source flows so the Heretika gate subscription is not
+                // torn down + re-created on every recomposition (
+                // un-remembered DAO calls minted new Flow instances each recompose →
+                // produceState re-subscribe churn; value never flashed but the churn is waste).
+                val heretikaDao = remember(heretikaDb) { heretikaDb.sanctumEventDao() }
+                val sanctumUnlockedFlow = remember(heretikaStore) { heretikaStore.sanctumUnlocked }
+                val xxviiReadFlow = remember(heretikaDao) { heretikaDao.codexXxviiReadFlow() }
+                val hereticalCompletionsFlow = remember(heretikaDao) { heretikaDao.hereticalCompletionsCount() }
+                com.voxmachinaaudio.player.ui.screens.HeretikaScreen(
+                    onBack = {
+                        if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Heretika.route) {
+                            settingsNavController.popBackStack()
+                        }
+                    },
+                    sanctumUnlockedFlow = sanctumUnlockedFlow,
+                    xxviiReadFlow = xxviiReadFlow,
+                    hereticalCompletionsFlow = hereticalCompletionsFlow,
+                )
+            }
+            composable(Screen.ForgeConnect.route) {
+                ForgeConnectScreen(
+                    onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.ForgeConnect.route) settingsNavController.popBackStack() },
+                )
+            }
+            composable(Screen.ManageDuplicates.route) {
+                ManageDuplicatesRoute(
+                    viewModel = playbackVm,
+                    navController = settingsNavController,
+                )
+            }
+            // ── Enrichment wiring ──────────
+            // Nav-splice: hub -> queue -> detail, + Recent Updates.
+            composable(Screen.MetadataArtwork.route) {
+                MetadataArtworkRoute(
+                    enrichmentPreferenceStore = enrichmentPreferenceStore,
+                    navController = settingsNavController,
+                )
+            }
+            composable(Screen.AcoustIdSettings.route) {
+                AcoustIdSettingsRoute(
+                    enrichmentPreferenceStore = enrichmentPreferenceStore,
+                    playbackVm = playbackVm,
+                    navController = settingsNavController,
+                )
+            }
+            composable(Screen.DiscogsSettings.route) {
+                DiscogsSettingsRoute(
+                    enrichmentPreferenceStore = enrichmentPreferenceStore,
+                    playbackVm = playbackVm,
+                    navController = settingsNavController,
+                )
+            }
+            composable(Screen.DiscogsReviewQueue.route) {
+                DiscogsReviewPaneHost(
+                    vm = discogsReviewVm,
+                    enrichmentPreferenceStore = enrichmentPreferenceStore,
+                    navController = settingsNavController,
+                )
+            }
+            // Full-parity build — Discogs' own master→detail drill-in,
+            // mirroring the AcoustID ReviewQueueDetail composable() entry
+            // below verbatim.
+            composable(
+                route = Screen.DiscogsReviewDetail.route,
+                arguments = listOf(
+                    androidx.navigation.navArgument(Screen.DiscogsReviewDetail.ARG_SONG_ID) {
+                        type = androidx.navigation.NavType.LongType
+                    },
+                ),
+            ) { backStackEntry ->
+                val songId = backStackEntry.arguments?.getLong(Screen.DiscogsReviewDetail.ARG_SONG_ID) ?: 0L
+                DiscogsReviewDetailRoute(
+                    vm = discogsReviewVm,
+                    songId = songId,
+                    navController = settingsNavController,
+                    enrichmentPreferenceStore = enrichmentPreferenceStore,
+                )
+            }
+            composable(Screen.DiscogsFolderScope.route) {
+                DiscogsFolderScopeRoute(
+                    playbackVm = playbackVm,
+                    navController = settingsNavController,
+                )
+            }
+            composable(Screen.AcoustIdSubmission.route) {
+                AcoustIdSubmissionRoute(
+                    vm = acoustIdSubmissionVm,
+                    navController = settingsNavController,
+                    enrichmentPreferenceStore = enrichmentPreferenceStore,
+                )
+            }
+            composable(Screen.FingerprintScope.route) {
+                FingerprintScopeRoute(
+                    playbackVm = playbackVm,
+                    navController = settingsNavController,
+                )
+            }
+            composable(Screen.ReviewQueue.route) {
+                ReviewQueuePaneHost(
+                    vm = enrichmentReviewVm,
+                    enrichmentPreferenceStore = enrichmentPreferenceStore,
+                    songDao = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(applicationContext).songDao(),
+                    navController = settingsNavController,
+                )
+            }
+            composable(
+                route = Screen.ReviewQueueDetail.route,
+                arguments = listOf(
+                    androidx.navigation.navArgument(Screen.ReviewQueueDetail.ARG_SONG_ID) {
+                        type = androidx.navigation.NavType.LongType
+                    },
+                ),
+            ) { backStackEntry ->
+                val songId = backStackEntry.arguments?.getLong(Screen.ReviewQueueDetail.ARG_SONG_ID) ?: 0L
+                ReviewQueueDetailRoute(
+                    vm = enrichmentReviewVm,
+                    songId = songId,
+                    songDao = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(applicationContext).songDao(),
+                    navController = settingsNavController,
+                )
+            }
+            composable(Screen.RecentUpdates.route) {
+                RecentUpdatesRoute(
+                    vm = enrichmentReviewVm,
+                    songDao = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(applicationContext).songDao(),
+                    navController = settingsNavController,
+                )
+            }
+            composable(Screen.LibraryRoots.route) {
+                LibraryRootsScreen(
+                    onBack = { settingsNavController.popBackStack() },
+                    onGrantedTree = { uri, displayName, authority -> playbackVm.onLibraryRootGranted(uri, displayName, authority) },
+                    onRevokeTree = { uri -> playbackVm.onLibraryRootRevoked(uri) },
+                )
+            }
+            // ── Sanctum Anamnesium ───────────────────────────────────────────────
+            // Entry point for the 10-tap unlock.
+            // Optional `showWelcome` nav arg — when true,
+            // the welcome AlertDialog fades in after the Sanctum composes.
+            // Silent re-entry navigates to ROUTE_SILENT (no arg).
+            composable(
+                route = Screen.Sanctum.route,
+                arguments = listOf(
+                    androidx.navigation.navArgument(Screen.Sanctum.ARG_SHOW_WELCOME) {
+                        type = androidx.navigation.NavType.BoolType
+                        defaultValue = false
+                    }
+                ),
+            ) { backStackEntry ->
+                SanctumRoute(
+                    backStackEntry = backStackEntry,
+                    settingsNavController = settingsNavController,
+                    veilWeldingActiveState = veilWeldingActiveState,
+                )
+            }
+            composable(Screen.AdvancedDiagnostics.route) {
+                AdvancedDiagnosticsRoute(
+                    playbackVm = playbackVm,
+                    settingsNavController = settingsNavController,
+                )
+            }
+            // State sourced from the same stores as AdvancedDiagnostics.
+            composable(Screen.ArtificersAnnex.route) {
+                ArtificersAnnexRoute(
+                    playbackVm = playbackVm,
+                    settingsVm = settingsVm,
+                    settingsNavController = settingsNavController,
+                )
+            }
+        } // end settingsNavController NavHost
+    }
+
+    /** The Advanced Diagnostics route of [SettingsNav]. */
+    @Composable
+    private fun AdvancedDiagnosticsRoute(
+        playbackVm: PlaybackViewModel,
+        settingsNavController: androidx.navigation.NavHostController,
+    ) {
+        serviceConnection.service?.engine?.let { eng ->
+            // This screen
+            // holds playbackVm (unlike AdvancedDiagnosticsScreen itself),
+            // so the suspend measuredSourceProvenance(id, source) call is
+            // hosted here and threaded down as a pure-input param —
+            // mirrors the loudnessCoverageSnapshot precedent below.
+            val currentSongForLufs by playbackVm.currentSong.collectAsStateWithLifecycle()
+            val normSourceForLufs by playbackVm.normalizationSource.collectAsStateWithLifecycle()
+            val rgSinkForLufs by playbackVm.rgSink.collectAsStateWithLifecycle()
+            val leverMaxForLufs by playbackVm.digitalLeverMax.collectAsStateWithLifecycle()
+            val measuredSourceProvenanceForLufs by androidx.compose.runtime.produceState<com.voxmachinaaudio.player.data.loudness.MeasuredSourceProvenance?>(
+                initialValue = null,
+                currentSongForLufs?.id,
+                normSourceForLufs,
+                rgSinkForLufs,
+                leverMaxForLufs,
+            ) {
+                value = currentSongForLufs?.id?.let {
+                    playbackVm.measuredSourceProvenance(it, normSourceForLufs)
+                }
+            }
+            AdvancedDiagnosticsScreen(
+                diagnosticsFlow = eng.playbackDiagnostics,
+                // The build's own policy for the "Session policy" line (the witness).
+                sessionStructural = playbackVm.staticDiagnostics.collectAsStateWithLifecycle().value.structural,
+                // Merged pipeline-diag flow for heretical sections.
+                pipelineDiagFlow = playbackVm.pipelineDiagnosticsFlow,
+                hereticalActive = playbackVm.fidelityPolicy.collectAsStateWithLifecycle().value.isHeretical(),
+                hereticalClipCounts = playbackVm.hereticalClipCounts.collectAsStateWithLifecycle().value,
+                // Non-DSD envelope
+                // hydration source for the two-path Elvis derivation in
+                // the SOURCE / RENDER section (§Mixed Provenance).
+                currentSongFlow = playbackVm.currentSong,
+                onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.AdvancedDiagnostics.route) settingsNavController.popBackStack() },
+                onExport = {
+                    val diag = eng.playbackDiagnostics.value
+                    val diagText = buildDiagnosticsText(
+                        diag,
+                        eng.postSetCurDelayOverrideMs,
+                        eng.hvcSetCurLogFlow.value,
+                        eng.postSetInterfaceDelayOverrideMs,
+                        useLiveClipCounts = playbackVm.fidelityPolicy.value.isHeretical(),
+                        liveClipCounts = playbackVm.hereticalClipCounts.value,
+                        hereticalTemperedStage = if (playbackVm.fidelityPolicy.value.isHeretical()) {
+                            com.voxmachinaaudio.player.ui.viewmodel.hereticalStageExportSummary(
+                                com.voxmachinaaudio.player.ui.viewmodel.hereticalStageTruthOf(playbackVm.pipelineDiagnosticsFlow.value),
+                            )
+                        } else null,
+                    )
+                    val crashLog = readCrashLog(this@MainActivity)
+                    val text = if (crashLog != null) {
+                        diagText + "\n\n[CRASH LOG]\n" + crashLog
+                    } else {
+                        diagText + "\n\n[CRASH LOG]\nNo crash data captured."
+                    }
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Vox Machina Diagnostics")
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    startActivity(Intent.createChooser(intent, "Export Diagnostics"))
+                },
+                loudnessCoverageSnapshot = playbackVm.loudnessCoverageSnapshot.collectAsStateWithLifecycle().value,
+                loudnessAcquisitionEnabled = playbackVm.acquisitionEnabled.collectAsStateWithLifecycle().value,
+                measuredSourceProvenance = measuredSourceProvenanceForLufs,
+                // SNC: SSDP discovery status row — visible only when the
+                // network module is configured (params non-null).
+                // This section is an OBSERVER, not a
+                // session consumer — it reads scanStatus/count StateFlows
+                // passively and must NOT acquire a NetworkBrowseSession
+                // (opening diagnostics must never start discovery).
+                ssdpScanStatus = (application as? VoxMachinaApplication)
+                    ?.networkModule?.discoveryManager?.scanStatus,
+                ssdpSourceCount = (application as? VoxMachinaApplication)
+                    ?.networkModule?.sourceCoordinator?.networkSourceCountFlow,
+            )
+        }
+    }
+
+    /** The Artificer's Annex route of [SettingsNav]. */
+    @Composable
+    private fun ArtificersAnnexRoute(
+        playbackVm: PlaybackViewModel,
+        settingsVm: com.voxmachinaaudio.player.ui.viewmodel.SettingsViewModel,
+        settingsNavController: androidx.navigation.NavHostController,
+    ) {
+        serviceConnection.service?.engine?.let { eng ->
+            val forgeStore = remember { com.voxmachinaaudio.player.persistence.PlaybackStateStore(this@MainActivity) }
+            val dsdOverrideStore = remember { com.voxmachinaaudio.player.persistence.DsdOverrideStore(this@MainActivity) }
+
+            val whetstoneOverrideStore = remember { com.voxmachinaaudio.player.persistence.WhetstoneOverrideStore(this@MainActivity) }
+            val daemonConfigStore = remember { com.voxmachinaaudio.player.persistence.BoundMaledictionConfigStore(this@MainActivity, this@MainActivity.lifecycleScope) }
+            val forgeScope = rememberCoroutineScope()
+            val forgeDelay by forgeStore.postSetCurDelayMs
+                .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_POST_SET_CUR_DELAY_MS)
+            val forgeReservoir by forgeStore.reservoirSizeMb
+                .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_RESERVOIR_SIZE_MB)
+            val forgePostSetIfaceDelay by forgeStore.postSetInterfaceDelayMs
+                .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_POST_SET_INTERFACE_DELAY_MS)
+            val forgeSetIfaceRetry by forgeStore.setInterfaceRetryCount
+                .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_SET_INTERFACE_RETRY_COUNT)
+            val forgeForceIfaceReset by forgeStore.forceIfaceReset
+                .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.persistence.PlaybackStateStore.DEFAULT_FORCE_IFACE_RESET)
+            val daemonEnabled by daemonConfigStore.enabled.collectAsStateWithLifecycle()
+            val diagnosticsState = eng.playbackDiagnostics.collectAsStateWithLifecycle()
+            val deviceVid = diagnosticsState.value.device?.vendorId
+            val devicePid = diagnosticsState.value.device?.productId
+            val dsdOverrideState = if (deviceVid != null && devicePid != null) {
+                dsdOverrideStore.observeOverride(deviceVid, devicePid)
+                    .collectAsStateWithLifecycle(initialValue = com.voxmachinaaudio.player.audio.device.DsdTransportOverride.DEFAULT)
+            } else {
+                remember { mutableStateOf(com.voxmachinaaudio.player.audio.device.DsdTransportOverride.DEFAULT) }
+            }
+
+            // Whetstone mode (The Burr = no dither) — per-DAC, false (Honed) when no DAC.
+            val whetstoneRawTruncation: Boolean = if (deviceVid != null && devicePid != null) {
+                whetstoneOverrideStore.observe(deviceVid, devicePid)
+                    .collectAsStateWithLifecycle(initialValue = false).value
+            } else false
+            // The Movement: playback state from the shared PlaybackViewModel.
+            // Zero coupling to NowPlayingScreen — same VM, different observer.
+            // collectAsStateWithLifecycle matches NowPlayingScreen convention:
+            // suspends collection when the lifecycle drops below STARTED.
+            val annexIsSessionActive by playbackVm.isSessionActive.collectAsStateWithLifecycle()
+            val annexIsPaused by playbackVm.isPaused.collectAsStateWithLifecycle()
+            val annexPositionMs by playbackVm.positionMs.collectAsStateWithLifecycle()
+            val annexDurationMs by playbackVm.durationMs.collectAsStateWithLifecycle()
+            val annexWideInputs by settingsVm.wideTargetInputs.collectAsStateWithLifecycle()
+            // The build's own policy for the Annex's witnesses (the reel): the classification snapshot, via the one channel.
+            val annexStructural = playbackVm.staticDiagnostics.collectAsStateWithLifecycle().value.structural
+            ArtificersAnnexScreen(
+                diagnosticsFlow = eng.playbackDiagnostics,
+                onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.ArtificersAnnex.route) settingsNavController.popBackStack() },
+                isPlaying = annexIsSessionActive && !annexIsPaused,
+                positionMs = annexPositionMs,
+                durationMs = annexDurationMs,
+                onPlayPause = { playbackVm.togglePlayPause() },
+                postSetCurDelayMs = forgeDelay,
+                onPostSetCurDelayChanged = { newDelay ->
+                    forgeScope.launch { forgeStore.setPostSetCurDelayMs(newDelay) }
+                },
+                reservoirSizeMb = forgeReservoir,
+                onReservoirSizeChanged = { sizeMb ->
+                    forgeScope.launch { forgeStore.setReservoirSizeMb(sizeMb) }
+                },
+                postSetInterfaceDelayMs = forgePostSetIfaceDelay,
+                onPostSetInterfaceDelayChanged = { newDelay ->
+                    forgeScope.launch { forgeStore.setPostSetInterfaceDelayMs(newDelay) }
+                },
+                setInterfaceRetryCount = forgeSetIfaceRetry,
+                onSetInterfaceRetryCountChanged = { newCount ->
+                    forgeScope.launch { forgeStore.setSetInterfaceRetryCount(newCount) }
+                },
+                forceIfaceReset = forgeForceIfaceReset,
+                onForceIfaceResetChanged = { enabled ->
+                    forgeScope.launch { forgeStore.setForceIfaceReset(enabled) }
+                },
+                dsdOverride = dsdOverrideState.value,
+                onDsdOverrideChanged = { newOverride ->
+                    if (deviceVid != null && devicePid != null) {
+                        forgeScope.launch {
+                            dsdOverrideStore.saveOverride(deviceVid, devicePid, newOverride)
+                        }
+                    }
+                },
+                daemonEnabled = daemonEnabled,
+                onDaemonEnabledChanged = { enabled ->
+                    forgeScope.launch { daemonConfigStore.setEnabled(enabled) }
+                },
+                whetstoneRawTruncation = whetstoneRawTruncation,
+                // ── Strike — the Whetstone ──
+                // Synchronous live-push BEFORE rebuild (no stale-snapshot
+                // race on the dominant classify path).
+                onAnnexStrike = { rawTruncation ->
+                    // 1. Whetstone live-push (synchronous).
+                    eng.setWhetstoneRawTruncation(rawTruncation)
+                    // 2. Persist to the per-DAC store (async).
+                    if (deviceVid != null && devicePid != null) {
+                        forgeScope.launch {
+                            whetstoneOverrideStore.save(deviceVid, devicePid, rawTruncation)
+                        }
+                    }
+                    // 3. Regime rebuild (rides the Patient-Teardown path).
+                    val whetstoneLabel = if (rawTruncation) "Burr" else "Honed"
+                    eng.requestRegimeRebuild("Annex Strike → $whetstoneLabel")
+                },
+                // ── The Wide output choice: the depth the Whetstone's Burr acts on under Wide ──
+                wideTarget = annexWideInputs.takeIf { it.ready }?.stored?.target,
+                wideRefusedRatesHz = annexWideInputs.refusedRatesHz,
+                sessionStructural = annexStructural,
+            )
         }
     }
 
@@ -3215,7 +3080,7 @@ private fun LibraryRoute(
     // Toggle-aware full library feed for sibling-tab
     // Play All actions (Artists, Albums). Distinct from `songs` (Tracks-tab post-funnel list).
     // UX-consistency: Play All on an artist yields the complete artist catalogue regardless of
-    // any Tracks-tab filter. Naming follows existing convention at line 7923.
+    // any Tracks-tab filter. Naming follows existing convention at line 8026.
     val libraryFeedSongs by viewModel.libraryFeed.collectAsStateWithLifecycle()
     // Filter state + dialog state.
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
@@ -4076,7 +3941,7 @@ private fun SettingsRoute(
         normalizationSource = settingsVm.normalizationSource.collectAsStateWithLifecycle().value,
         onLoudnessNormalizationToggle = { sink -> settingsVm.setLoudnessNormalizationToggle(sink) },
         // Dedicated Heretical LN
-        // callback, mirroring onReplayGainEnabledChanged (:4030-4040) EXACTLY.
+        // callback, mirroring onReplayGainEnabledChanged (:3908-3919) EXACTLY.
         // The Heretical LN gesture claims normalizationSource only; decision.rgSink
         // is deliberately DISCARDED (never applied via settingsVm.setRgSink) — the
         // Heretical gain path is rgSink-blind, so writing the global rgSink selector
@@ -4358,7 +4223,7 @@ private fun LegalRoute(navController: NavController) {
 
 // ---- Text Contrast Route ----
 //
-// House pattern (mirrors SettingsRoute, MainActivity.kt ~:3452/:3435): a
+// House pattern (mirrors SettingsRoute, MainActivity.kt ~:3330/:3303): a
 // Route-local `remember { PlaybackStateStore(context) }` + a fresh
 // `collectAsStateWithLifecycle` read, rather than threading the store/level
 // down from the setContent root. `PlaybackStateStore` wraps a process-wide
@@ -5234,7 +5099,7 @@ private fun DiscogsReviewQueueContent(
         //
         // This closure captures
         // `applyMode` LIVE via the `collectAsStateWithLifecycle()` `by`
-        // delegate above (:5196), so every recomposition reads whatever
+        // delegate above (:5074), so every recomposition reads whatever
         // mode is pinned at THAT moment; it is not a one-time snapshot
         // frozen at composition. This is implicit-capture wiring — a future
         // refactor that hoists `applyMode` into a `remember { }` (or any
@@ -6004,6 +5869,231 @@ private fun ManageDuplicatesRoute(
             if (navController.currentBackStackEntry?.destination?.route == Screen.ManageDuplicates.route) {
                 navController.popBackStack()
             }
+        },
+    )
+}
+
+// ---- Codex Route ----
+
+@Composable
+private fun CodexRoute(
+    playbackVm: PlaybackViewModel,
+    settingsNavController: androidx.navigation.NavHostController,
+) {
+    val codexContext = androidx.compose.ui.platform.LocalContext.current
+    val codexSanctumStore = remember {
+        com.voxmachinaaudio.player.data.preferences.SanctumPreferenceStore.from(codexContext)
+    }
+    // codexSanctumUnlocked was previously collected here individually;
+    // it is now threaded as codexSanctumStore.sanctumUnlocked into
+    // codexGatesFlow below.
+    // source the "first Augury ever
+    // conferred" gate from the carried sanctum_events row
+    // (axis='augury_unlock') rather than the install-bound
+    // RediscoveryPreferenceStore.auguryUnlockAnnounced preference.
+    // The row travels in the .vox-annal archive; the preference does
+    // not. Both precise (value=slug) and approximate (value='approximate')
+    // rows satisfy the axis-only EXISTS predicate. The DAO instance is
+    // remembered to avoid Flow re-subscription on every recomposition
+    // The Heretika announcer below takes
+    // codexSanctumStore (a SanctumPreferenceStore), not Rediscovery.
+    val codexDb = remember { com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(codexContext.applicationContext) }
+    val codexDao = remember(codexDb) { codexDb.sanctumEventDao() }
+    // fourth reveal-gate source — the loss
+    // ledger's own whole-table EXISTS sentinel. Remembered alongside the other
+    // DAO accessors above (same avoid-resubscription rationale).
+    val codexLossLedgerDao = remember(codexDb) { codexDb.sanctumLossLedgerDao() }
+    // Consolidate sanctum, augury, reliquarium, and loss-ledger unlock flows into a
+    // single CodexGates snapshot via codexGatesFlow combiner. The sanctumUnlocked
+    // source is codexSanctumStore.sanctumUnlocked (a SanctumPreferenceStore
+    // Flow<Boolean>); threaded directly as the Flow (not collected individually) so
+    // the combiner can de-duplicate structurally.
+    val codexGates by remember(codexSanctumStore, codexDao, codexLossLedgerDao) {
+        com.voxmachinaaudio.player.data.sanctum.codexGatesFlow(
+            sanctumUnlockedFlow = codexSanctumStore.sanctumUnlocked,
+            firstAuguryFiredFlow = codexDao.auguryUnlockedFlow(),
+            reliquariumUnlockedFlow = codexDao.reliquariumUnlockedFlow(),
+            firstLossGraduatedFlow = codexLossLedgerDao.firstLossGraduatedFlow(),
+        )
+    }.collectAsStateWithLifecycle(
+        initialValue = com.voxmachinaaudio.player.data.sanctum.CodexGates(
+            sanctumUnlocked = false,
+            firstAuguryFired = false,
+            reliquariumUnlocked = false,
+            firstLossGraduated = false,
+        ),
+    )
+    // reactive read of every graduated loss,
+    // mapped to the UI-layer MementoLoss model (screen layer stays free of the
+    // Room entity import). Threaded into CodexScreen as data, not a gate.
+    val mementoLosses by remember(codexLossLedgerDao) {
+        codexLossLedgerDao.observeAll()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val mementoLossUiRows = remember(mementoLosses) {
+        mementoLosses.map {
+            com.voxmachinaaudio.player.ui.screens.MementoLoss(
+                title = it.title,
+                artist = it.artist,
+                firstHeldTs = it.firstHeldTs,
+                detectedTs = it.detectedTs,
+            )
+        }
+    }
+    // Heretika
+    // Frontispiece summons announcer. Single instance per Codex
+    // composable lifecycle (screen-scoped via `remember`); preference
+    // guard at `heretikaSummonsAnnounced` makes re-creation across
+    // navigation harmless — each new announcer reads the persisted
+    // guard and no-ops if already announced. Both writer-fire
+    // (onXxviiRead below) and UI-collect (CodexScreen LaunchedEffect)
+    // are within this single composable scope; same instance reached
+    // by both. Matches Vox's `remember`-DI pattern used above for
+    // codexSanctumStore / codexDb / codexDao.
+    val heretikaAnnouncer = remember {
+        com.voxmachinaaudio.player.data.heretika.threshold
+            .HeretikaFrontispieceUnlockAnnouncer(codexSanctumStore)
+    }
+    val codexScope = androidx.compose.runtime.rememberCoroutineScope()
+    CodexScreen(
+        onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Codex.route) settingsNavController.popBackStack() },
+        // Notify SanctumWriter on Codex entry expand — the
+        // axis='ui_gesture' value='codex_view' row drives the
+        // Codex Machina listener-laurel count.
+        onEntryViewed = { playbackVm.notifyCodexEntryViewed() },
+        // All four Codex gate signals
+        // flow through the CodexGates combiner (sanctumUnlocked, firstAuguryFired,
+        // reliquariumUnlocked, firstLossGraduated). sanctumUnlocked is sourced from
+        // codexGates (same underlying Flow as codexSanctumStore.sanctumUnlocked);
+        // it gates XXXIV (Sanctum) directly and is conjoined into XXXV and XXXVII.
+        sanctumUnlocked = codexGates.sanctumUnlocked,
+        // drives XXXV's gate
+        // (composed with sanctumUnlocked inside CodexScreen).
+        firstAuguryFired = codexGates.firstAuguryFired,
+        // drives XXXVI's gate.
+        reliquariumUnlocked = codexGates.reliquariumUnlocked,
+        // drives XXXVII's gate (conjoined with
+        // sanctumUnlocked inside CodexScreen as mementoMoriUnlocked).
+        firstLossGraduated = codexGates.firstLossGraduated,
+        // The graduated-loss rows for XXXVII's
+        // unlocked body scroll.
+        mementoLosses = mementoLossUiRows,
+        // 3-second viewport-dwell
+        // sentinel on XXXIV's unlocked body.
+        // recordCodexXxviiRead is now suspend Boolean (returns true ⇔
+        // row newly inserted); on true-branch, fire the announcer's
+        // checkAndAnnounce which guards on the persisted
+        // heretikaSummonsAnnounced preference and emits the toast +
+        // haptic signal at most once per device install.
+        onXxviiRead = {
+            codexScope.launch {
+                val newlyInserted = com.voxmachinaaudio.player.data.sanctum.SanctumWriter
+                    .getInstance(codexContext.applicationContext)
+                    .recordCodexXxviiRead()
+                if (newlyInserted) {
+                    heretikaAnnouncer.checkAndAnnounce()
+                }
+            }
+        },
+        // SharedFlow<Unit> emitted by the announcer
+        // at the false→true transition of the preference guard.
+        // CodexScreen's LaunchedEffect consumes this to deliver the
+        // narrated-modality summons (toast + 1s rolling rumble).
+        frontispieceUnlockFlow = heretikaAnnouncer.announcementSignal,
+    )
+}
+
+// ---- Sanctum Route ----
+
+@Composable
+private fun SanctumRoute(
+    backStackEntry: androidx.navigation.NavBackStackEntry,
+    settingsNavController: androidx.navigation.NavHostController,
+    veilWeldingActiveState: androidx.compose.runtime.MutableState<Boolean>,
+) {
+    val veilWeldingActive by veilWeldingActiveState
+    val showWelcome = backStackEntry.arguments
+        ?.getBoolean(Screen.Sanctum.ARG_SHOW_WELCOME) ?: false
+
+    // ── Gate signal plumbing ──
+    // SanctumScreen requires four gate signals for the page-7 Threshold
+    // Page. sanctumUnlocked, firstAuguryFired, dots bitmap.
+    // reliquariumUnlocked (EXISTS one_shot sentinel) + onSealJoined.
+    // NOTE: the CodexGates combiner consolidates only the CODEX block's
+    // gate flows (in `CodexRoute`). This SanctumScreen block is deliberately NOT
+    // folded in — it needs reliquariumUnlocked as a separate named value
+    // for ChapterThresholdPage, plus the onSealJoined write callback, which
+    // have no place in a read-only CodexGates snapshot.
+    val sanctumCtx = androidx.compose.ui.platform.LocalContext.current
+    val sanctumStore = remember {
+        com.voxmachinaaudio.player.data.preferences.SanctumPreferenceStore.from(sanctumCtx)
+    }
+    val sanctumUnlockedForPage7 by sanctumStore.sanctumUnlocked
+        .collectAsStateWithLifecycle(initialValue = false)
+    val sanctumDb = remember {
+        com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(sanctumCtx.applicationContext)
+    }
+    val sanctumDao = remember(sanctumDb) { sanctumDb.sanctumEventDao() }
+    val auguryFlowForPage7 = remember(sanctumDao) { sanctumDao.auguryUnlockedFlow() }
+    val firstAuguryFiredForPage7 by auguryFlowForPage7.collectAsStateWithLifecycle(initialValue = false)
+    // §SF1-carried reliquarium unlock sentinel — sourced from
+    // sanctum_events (carried table) via reliquariumUnlockedFlow.
+    val reliquariumUnlockedFlow = remember(sanctumDao) { sanctumDao.reliquariumUnlockedFlow() }
+    val reliquariumUnlocked by reliquariumUnlockedFlow.collectAsStateWithLifecycle(initialValue = false)
+    // ReliquariumPreferenceStore: dot-discovery bitmap for page VII.
+    val reliquariumStore = remember {
+        com.voxmachinaaudio.player.data.reliquarium.ReliquariumPreferenceStore.from(sanctumCtx)
+    }
+    val reliquariumDotsFound by reliquariumStore.reliquariumDotsFoundBitmap
+        .collectAsStateWithLifecycle(initialValue = 0)
+    // SanctumWriter singleton — drives the join-completion unlock sentinel write.
+    val sanctumWriter = remember {
+        com.voxmachinaaudio.player.data.sanctum.SanctumWriter.getInstance(sanctumCtx.applicationContext)
+    }
+
+    com.voxmachinaaudio.player.ui.screens.SanctumScreen(
+        onBack = {
+            if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.Sanctum.route) {
+                settingsNavController.popBackStack()
+            }
+        },
+        showWelcomeDialog = showWelcome,
+        // Suppress the welcome AlertDialog while the Veil-Welding
+        // overlay is still splitting — otherwise it floats above
+        // the parting facade halves in its own platform Window.
+        weldActive = veilWeldingActive,
+        // previewMode left at default `false`. 
+        // the BuildConfig.DEBUG-gated fake-data render created a
+        // doctrinal mismatch — debug listeners saw FakeSanctumData
+        // on screen but Unfurl / Preserve sealed against REAL
+        // (often empty) DAO state. "What you see is not what you
+        // sign" was a footgun. FakeSanctumData itself is kept in
+        // source as cold-storage for ad-hoc layout review — flip
+        // this to `true` manually in a one-off branch if needed.
+        //
+        sanctumUnlocked = sanctumUnlockedForPage7,
+        firstAuguryFired = firstAuguryFiredForPage7,
+        reliquariumDotsFoundBitmap = reliquariumDotsFound,
+        // Suspend lambda — invoked via scope.launch {} inside ChapterThresholdPage.
+        onDotFound = { bitIndex ->
+            reliquariumStore.setDotFound(bitIndex)
+        },
+        // §SF1-carried unlock sentinel.
+        reliquariumUnlocked = reliquariumUnlocked,
+        // Tap-join-complete callback — writes the one-shot sentinel via
+        // SanctumWriter (idempotent; TOCTOU-safe via db.withTransaction).
+        // The DB sentinel retains the name `reliquarium_traced` for
+        // schema stability.
+        onSealJoined = {
+            sanctumWriter.recordReliquariumTraced()
+        },
+        // DEBUG-only re-arm affordance — deletes the reliquarium sentinel so the
+        // join puzzle and glow can be retested without a fresh install.
+        // The BuildConfig.DEBUG guard in ChapterThresholdPage ensures the
+        // long-press that calls this is never composed in a release build —
+        // this lambda is wired but structurally unreachable in release.
+        // debug re-arm affordance.
+        onDebugRearm = {
+            sanctumWriter.debugRearmReliquarium()
         },
     )
 }
@@ -7788,7 +7878,7 @@ private fun PlaylistDetailRoute(
         // multi-select bulk actions. All four
         // callbacks receive selectedIds: List<Long>. MainActivity owns the
         // Song → OneFilePlaybackRequest conversion seam (mirrors onSongTap /
-        // onPlayAll wiring at :7803-7822). Remove path wired only for manual
+        // onPlayAll wiring at :7906-7926). Remove path wired only for manual
         // playlists; bit-perfect passes onRemoveSongs = null so the Remove
         // TextButton is conditionally absent in PlaylistSelectionHeader.
         onPlaySelected = { selectedIds ->

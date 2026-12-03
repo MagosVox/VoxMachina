@@ -78,7 +78,7 @@ type: project
   `if (weldOrientationPinActive || studioOrientationPinActive) return` — a guard field alone
   is insufficient. The guard MUST be armed **synchronously at the entry trigger**, not solely
   in `DisposableEffect`, closing the sub-frame pre-arm race already fixed for Veil-Welding
-  (`MainActivity.kt:1816`). Release MUST re-invoke `applyOrientationGate`, never write a
+  (`MainActivity.kt:2298`). Release MUST re-invoke `applyOrientationGate`, never write a
   hardcoded constant.
 - **Re-entrancy:** the Studio pin is long-lived and re-entrant (unlike Veil-Welding's
   10.15s once-per-install pin). The fold-during-session case resolves on exit re-evaluation
