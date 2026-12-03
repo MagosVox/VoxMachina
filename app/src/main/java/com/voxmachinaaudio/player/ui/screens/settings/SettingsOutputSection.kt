@@ -152,7 +152,7 @@ internal fun SettingsOutputSection(
 ) {
     val voxDims = LocalVoxDimensions.current
 
-    SectionHeader("OUTPUT")
+    SectionHeader("OUTPUT AND VOLUME")
 
     // The Row lets the pulsing ◈ glyph occupy the trailing edge without disturbing the Column's layout.
     // USB-witness row is USB-only — hidden under HERETICAL

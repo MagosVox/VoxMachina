@@ -125,7 +125,7 @@ The 48.dp on each side reserves space for the back glyph (`CenterStart`) and/or 
 - Top inset: caller's responsibility (typically `WindowInsets.statusBars` or a `Scaffold` padding parameter); the component itself does not add status-bar spacing.
 - Below the lux underline before content begins:
   - **Screen-title header** (top-of-screen, navigation destination): `voxDims.spacerLg` — generous breathing before content begins.
-  - **In-screen section divider** (in-content section header used as a list/scroll divider, e.g., `SettingsScreen.SectionHeader` for FIDELITY PATHS/OUTPUT/LIBRARY/DISPLAY/SCROBBLING/ABOUT): `voxDims.spacerSm` — denser context, smaller breathing before section content. Section dividers serving the same scroll context as adjacent content read more naturally with the smaller token; `spacerLg` would create visual discontinuities that fight the scroll register.
+  - **In-screen section divider** (in-content section header used as a list/scroll divider, e.g., `SettingsScreen.SectionHeader` for FIDELITY PATHS/OUTPUT AND VOLUME/LIBRARY/DISPLAY/SCROBBLING/ABOUT): `voxDims.spacerSm` — denser context, smaller breathing before section content. Section dividers serving the same scroll context as adjacent content read more naturally with the smaller token; `spacerLg` would create visual discontinuities that fight the scroll register.
 - Inside the header (between title row and lux underline): `2.dp` per `registry.H5`.
 
 ### registry.H10 — Drift inventory (CLOSED)

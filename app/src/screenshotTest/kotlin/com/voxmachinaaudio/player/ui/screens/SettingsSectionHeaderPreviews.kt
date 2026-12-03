@@ -44,19 +44,19 @@ import com.voxmachinaaudio.player.ui.util.VoxDimensions
  *   The migrated SectionHeader helper: [VoxScreenHeader] wrapped in a Column with
  *   `padding(bottom = voxDims.spacerSm)` below-lux spacing per registry.H9
  *   in-screen-section-divider amendment. **All six section labels** (FIDELITY PATHS /
- *   OUTPUT / LIBRARY / DISPLAY / SCROBBLING / ABOUT) × three portrait-phone screen
+ *   OUTPUT AND VOLUME / LIBRARY / DISPLAY / SCROBBLING / ABOUT) × three portrait-phone screen
  *   classes (Compact 320dp / Regular 390dp / Large 430dp) = 18 previews.
  *
  *   Compact bucket uses widthDp = 320 (narrowest Compact end) for tier-escalation
- *   stringency. FIDELITY PATHS is the longest label (14 chars + flanks; the section was PLAYBACK until
- *   the Rite of the Parted Ways, 2026-11-09), then SCROBBLING (10). Whether any label reaches
+ *   stringency. OUTPUT AND VOLUME is the longest label (17 chars + flanks), then FIDELITY PATHS
+ *   (14; the section was PLAYBACK until 2026-11-09), then SCROBBLING (10). Whether any label reaches
  *   Tier 1 compression at the Compact bucket is what these previews witness.
  *
  * TA2 — User-observable behavior protected:
  *   - Each section header renders the canonical `+ LABEL +` glyph form with lux
  *     underline at every bucket, with no drift-era inline Text visible.
  *   - Typography applies FontWeight.SemiBold + letterSpacing 4.6.sp (Tier 0) for
- *     the six labels at every bucket where they fit at Tier 0 (FIDELITY PATHS at Compact is
+ *     the six labels at every bucket where they fit at Tier 0 (OUTPUT AND VOLUME at Compact is
  *     witnessed, not assumed).
  *   - Below-lux breathing room is proportional (8/12/16dp Compact/Regular/Large)
  *     via voxDims.spacerSm — not a flat 12.dp constant. Per registry.H9 amendment
@@ -68,7 +68,7 @@ import com.voxmachinaaudio.player.ui.util.VoxDimensions
  *   - `registry.H1` / `registry.H2` / `registry.H3` / `registry.H5` / `registry.H9`
  *     (in-screen section divider clause) canonical header form at every bucket.
  *   - TM-H-010 closed: no inline `+ $title +` Text; no hardcoded `padding(bottom=12.dp)`.
- *   - All six SettingsScreen call sites (FIDELITY PATHS / OUTPUT / LIBRARY / DISPLAY /
+ *   - All six SettingsScreen call sites (FIDELITY PATHS / OUTPUT AND VOLUME / LIBRARY / DISPLAY /
  *     SCROBBLING / ABOUT) covered.
  *
  * Run: ./gradlew :app:updateDebugScreenshotTest
@@ -97,27 +97,29 @@ private fun SectionHeaderFidelityPathsLarge() {
     SectionHeaderPreviewScaffold(VoxDimensions.from(430, 932), "FIDELITY PATHS")
 }
 
-// ── OUTPUT × Compact / Regular / Large ───────────────────────────────────────
+// ── OUTPUT AND VOLUME × Compact / Regular / Large (longest label — tier-stress test) ─
+// The preview names and function names below keep the word OUTPUT alone: the
+// reference image file names are derived from them.
 
 @PreviewTest
 @Preview(name = "Settings SectionHeader — OUTPUT — Compact 320×600", widthDp = 320, heightDp = 600)
 @Composable
 private fun SectionHeaderOutputCompact() {
-    SectionHeaderPreviewScaffold(VoxDimensions.from(320, 600), "OUTPUT")
+    SectionHeaderPreviewScaffold(VoxDimensions.from(320, 600), "OUTPUT AND VOLUME")
 }
 
 @PreviewTest
 @Preview(name = "Settings SectionHeader — OUTPUT — Regular 390×844", widthDp = 390, heightDp = 844)
 @Composable
 private fun SectionHeaderOutputRegular() {
-    SectionHeaderPreviewScaffold(VoxDimensions.from(390, 844), "OUTPUT")
+    SectionHeaderPreviewScaffold(VoxDimensions.from(390, 844), "OUTPUT AND VOLUME")
 }
 
 @PreviewTest
 @Preview(name = "Settings SectionHeader — OUTPUT — Large 430×932", widthDp = 430, heightDp = 932)
 @Composable
 private fun SectionHeaderOutputLarge() {
-    SectionHeaderPreviewScaffold(VoxDimensions.from(430, 932), "OUTPUT")
+    SectionHeaderPreviewScaffold(VoxDimensions.from(430, 932), "OUTPUT AND VOLUME")
 }
 
 // ── LIBRARY × Compact / Regular / Large ──────────────────────────────────────
@@ -166,7 +168,7 @@ private fun SectionHeaderDisplayLarge() {
     SectionHeaderPreviewScaffold(VoxDimensions.from(430, 932), "DISPLAY")
 }
 
-// ── SCROBBLING × Compact / Regular / Large (longest label — tier-stress test) ─
+// ── SCROBBLING × Compact / Regular / Large ───────────────────────────────────
 
 @PreviewTest
 @Preview(name = "Settings SectionHeader — SCROBBLING — Compact 320×600", widthDp = 320, heightDp = 600)
@@ -224,8 +226,14 @@ private fun SectionHeaderPreviewScaffold(dims: VoxDimensions, label: String) {
                     .background(MatteBlack)
                     .padding(horizontal = dims.horizontalPadding, vertical = dims.spacerMd),
             ) {
-                // Mirrors the SectionHeader private helper post-Gate-3 migration:
-                //   Column(padding(bottom = voxDims.spacerSm)) { VoxScreenHeader(title) }
+                // Follows the layout of the production SectionHeader helper, with one
+                // difference in sizing:
+                //   here:       Column(padding(bottom = spacerSm)) { VoxScreenHeader(title) }
+                //   production: Column(padding(bottom = spacerSm)) { VoxScreenHeader(title, lockAtFloor = true) }
+                // This scaffold does not pass lockAtFloor = true, so these previews render
+                // the header through the unlocked size ladder: at Compact the longest label
+                // draws at a smaller size than its siblings. Production locks every section
+                // header at the floor size, so all six draw at one size there.
                 // No onBack — Settings section headers are in-screen dividers, not
                 // screen roots; back affordance is absent per registry.H8 (null = omit).
                 // spacerSm below-lux per registry.H9 in-screen-section-divider amendment

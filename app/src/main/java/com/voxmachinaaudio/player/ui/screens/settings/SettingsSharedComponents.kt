@@ -38,18 +38,18 @@ import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 
 /**
  * Shared [SectionHeader] and [ToggleSetting] helpers, used across
- * every extracted section file (FIDELITY PATHS / OUTPUT / LIBRARY / DISPLAY /
- * SCROBBLING / ABOUT all call [SectionHeader]; OUTPUT and DISPLAY call
+ * every extracted section file (FIDELITY PATHS / OUTPUT AND VOLUME / LIBRARY / DISPLAY /
+ * SCROBBLING / SERVERS / ABOUT all call [SectionHeader]; OUTPUT AND VOLUME and DISPLAY call
  * [ToggleSetting]). `internal` for cross-file visibility within this package only.
  */
 @Composable
 internal fun SectionHeader(title: String) {
-    // Renders the canonical VoxScreenHeader (registry.H1); all six call sites (FIDELITY PATHS /
-    // OUTPUT / LIBRARY / DISPLAY / SCROBBLING / ABOUT) take it from this helper alone.
+    // Renders the canonical VoxScreenHeader (registry.H1); all seven call sites (FIDELITY PATHS /
+    // OUTPUT AND VOLUME / LIBRARY / DISPLAY / SCROBBLING / SERVERS / ABOUT) take it from this helper alone.
     //
     // padding(bottom = voxDims.spacerSm) is the below-lux breathing room. registry.H9 declares
     // below-lux spacing the caller's responsibility; keeping it here in the wrapping Column covers
-    // all six call sites uniformly. voxDims.spacerSm = 8/12/16dp (C/R/L).
+    // all seven call sites uniformly. voxDims.spacerSm = 8/12/16dp (C/R/L).
     val voxDims = LocalVoxDimensions.current
     Column(
         modifier = Modifier
@@ -68,7 +68,7 @@ internal fun ToggleSetting(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
-    titleColor: Color = SoftWhite,   // section-local title color override — defaults to canonical SoftWhite (FIDELITY PATHS/DISPLAY/OUTPUT/SCROBBLING register). LIBRARY section passes WarmWhiteAccent to match its existing clickable-row convention (Refresh / Rescan / Manage Duplicates / Library Roots all use WarmWhiteAccent at title-tier).
+    titleColor: Color = SoftWhite,   // section-local title color override — defaults to canonical SoftWhite (FIDELITY PATHS/DISPLAY/OUTPUT AND VOLUME/SCROBBLING register). LIBRARY section passes WarmWhiteAccent to match its existing clickable-row convention (Refresh / Rescan / Manage Duplicates / Library Roots all use WarmWhiteAccent at title-tier).
 ) {
     Row(
         modifier = Modifier

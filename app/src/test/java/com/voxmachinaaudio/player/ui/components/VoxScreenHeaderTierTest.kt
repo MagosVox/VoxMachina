@@ -728,8 +728,8 @@ class VoxScreenHeaderTierTest {
      *   reduceMotion=false. Asserts (sizeSp=14, tier=Tier0) — lockAtFloor short-circuits
      *   before the greedy search runs.
      *
-     * TA2 (user-observable): In-list section dividers (e.g., "FIDELITY PATHS", "OUTPUT",
-     *   "MY PLAYLISTS") always render at the same 14sp floor size regardless of screen
+     * TA2 (user-observable): In-list section dividers (e.g., "FIDELITY PATHS",
+     *   "OUTPUT AND VOLUME", "MY PLAYLISTS") always render at the same 14sp floor size regardless of screen
      *   bucket. All section headers in a single list share a visually uniform size —
      *   no header is larger than its peers, preserving the expected list rhythm.
      *
