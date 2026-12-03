@@ -105,10 +105,10 @@ private val QueueRowArtCueMaxWidth = 120.dp
  * [com.voxmachinaaudio.player.data.enrichment.review.EnrichmentReviewRepository.observeQueueRows]
  * `Flow` (NO Paging-3). Master→detail single-pane nav
  * (C8, mirrors [com.voxmachinaaudio.player.ui.screens.ManageDuplicatesScreen]
- * shape); this screen is hosted by `ReviewQueuePaneHost` (MainActivity.kt:5107),
+ * shape); this screen is hosted by `ReviewQueuePaneHost` (MainActivity.kt:5144),
  * which two-panes it on tablet-landscape via `TwoPaneHost` and collapses to
  * this single-pane rendering below the width floor; `DiscogsReviewPaneHost`
- * (MainActivity.kt:4542) mirrors the same treatment for its own queue.
+ * (MainActivity.kt:4579) mirrors the same treatment for its own queue.
  *
  * **Reachability.** This screen does not
  * gate its own rendering on egress consent, so the review queue is

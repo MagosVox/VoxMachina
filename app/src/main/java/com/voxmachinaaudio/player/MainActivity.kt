@@ -708,16 +708,7 @@ class MainActivity : ComponentActivity() {
                 // cancel on Settings dismiss, aborting in-flight DataStore writes).
                 // WitnessViewModel takes WorkManager via constructor injection for
                 // testability; the custom factory wires the production instance.
-                val witnessVm: com.voxmachinaaudio.player.ui.viewmodel.WitnessViewModel = viewModel(
-                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                        @Suppress("UNCHECKED_CAST")
-                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
-                            com.voxmachinaaudio.player.ui.viewmodel.WitnessViewModel(
-                                application = application,
-                                workManager = androidx.work.WorkManager.getInstance(applicationContext),
-                            ) as T
-                    }
-                )
+                val witnessVm: com.voxmachinaaudio.player.ui.viewmodel.WitnessViewModel = rememberWitnessViewModel()
 
                 // ── Enrichment wiring ──────────────
                 // Enrichment feature DI + cross-tab handler.
@@ -842,140 +833,10 @@ class MainActivity : ComponentActivity() {
                             .schedulePeriodic(enrichmentContext)
                     }
                 }
-                val enrichmentReviewVm: com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel = viewModel(
-                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                        @Suppress("UNCHECKED_CAST")
-                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                            val db = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(enrichmentContext)
-                            // TagWorkerClientAdapter/SafDocumentWritePort/AudioPayloadWitness.Real/
-                            // LibraryReReadPort.Real/EnrichmentApplyEncoder.Real — all now REAL
-                            // (see EnrichmentReviewViewModel's own class KDoc "Fail-closed pipeline"
-                            // section); construction here is this wave's own scope, per that class's
-                            // "Integration note (NOT wired here)" carry.
-                            val tagWorkerClient = com.voxmachinaaudio.player.audio.tagworker.TagWorkerClient(enrichmentContext)
-                            // Dedicated LibrarySyncManager instance for the write-back re-read seam
-                            // only — mirrors PlaybackViewModel.bindService's own construction
-                            // shape, minus the service-bound mountWitnessCoordinator/runtimeStore
-                            // (both optional/null-safe; reReadSingleDocument does not need them —
-                            // that method constructs its own SafFilesystemScanner when unset, per its
-                            // own KDoc). Deliberately NOT playbackVm.librarySyncManager — that field is
-                            // nullable pre-service-bind, and this factory must construct a working VM
-                            // even before the service connects.
-                            val librarySyncManagerForReRead = com.voxmachinaaudio.player.data.LibrarySyncManager(
-                                enrichmentContext,
-                                db.songDao(),
-                                upgradeStateStore = com.voxmachinaaudio.player.data.preferences.LibraryUpgradeStateStore(enrichmentContext),
-                            )
-                            val writeBackOrchestrator = com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator(
-                                tagWorkerPort = com.voxmachinaaudio.player.data.enrichment.writeback.TagWorkerClientAdapter(tagWorkerClient),
-                                enrichmentDao = db.enrichmentDao(),
-                                loudnessMeasurementDao = db.loudnessMeasurementDao(),
-                                documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
-                                audioPayloadWitness = com.voxmachinaaudio.player.data.enrichment.writeback.AudioPayloadWitness.Real(enrichmentContext.contentResolver),
-                                libraryReReadPort = com.voxmachinaaudio.player.data.enrichment.writeback.LibraryReReadPort.Real(librarySyncManagerForReRead),
-                                // MUST be the process-wide
-                                // WriteBackLock.shared singleton, not a fresh caller-local instance
-                                // (a fresh instance is invisible to LibrarySyncManager's own prune
-                                // guard — see that class's own writeBackLock KDoc and
-                                // WriteBackLock.shared's own KDoc for the full account).
-                                writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock.shared,
-                                // Durable in-flight-swap marker ledger — see
-                                // PendingSwapStore's own class KDoc + TagWriteBackOrchestrator's
-                                // step-6 wiring for the full record/clear lifecycle. The SAME
-                                // underlying DataStore file SwapMarkerRecoveryGate's own
-                                // self-constructed PendingSwapStore reads at startup (DataStore's
-                                // preferencesDataStore delegate is a process-wide single-instance-
-                                // per-file-name cache, so two independently-constructed instances
-                                // pointed at the same Context safely converge).
-                                pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(enrichmentContext),
-                                // Data-safety hardening ("rebind
-                                // sibling-collision surfacing") — the real, durable ledger; see
-                                // StrandedRebindStore's own class KDoc for the "DataStore, not
-                                // Room" rationale.
-                                strandedRebindStore = com.voxmachinaaudio.player.data.enrichment.writeback.StrandedRebindStore(enrichmentContext),
-                                // [U6] enrichment-generation staleness marker.
-                                // Real wiring so the marker this
-                                // gate's Discogs re-query staleness check reads actually
-                                // fires in production, not just in a construction-site test
-                                // fake — see TagWriteBackOrchestrator's own
-                                // songEnrichmentGenerationDao KDoc.
-                                songEnrichmentGenerationDao = db.songEnrichmentGenerationDao(),
-                                // Post-write art re-bake,
-                                // relocated to the orchestrator tail (the prior
-                                // VM-level hook covered only the
-                                // accept path, leaving revertOrchestrator/fieldRevertOrchestrator
-                                // below — both constructed over THIS SAME writeBackOrchestrator
-                                // instance — re-armed-but-unbaked on revert). The SAME dedicated
-                                // `librarySyncManagerForReRead` instance `libraryReReadPort` above
-                                // already wraps — never a second, independently-constructed
-                                // LibrarySyncManager within this factory.
-                                artResolvePort = com.voxmachinaaudio.player.data.enrichment.writeback.ArtResolvePort.Real(librarySyncManagerForReRead),
-                            )
-                            return com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel(
-                                repository = com.voxmachinaaudio.player.data.enrichment.review.EnrichmentReviewRepository(
-                                    db.pendingEnrichmentDao(),
-                                    db.reviewProjectionDao(),
-                                ),
-                                enrichmentDao = db.enrichmentDao(),
-                                songDao = db.songDao(),
-                                writeBackOrchestrator = writeBackOrchestrator,
-                                revertOrchestrator = com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator(
-                                    db.enrichmentDao(),
-                                    db.songDao(),
-                                    writeBackOrchestrator,
-                                ),
-                                fieldRevertOrchestrator = com.voxmachinaaudio.player.data.enrichment.revert.FieldRevertOrchestrator(
-                                    db.enrichmentDao(),
-                                    db.songDao(),
-                                    writeBackOrchestrator,
-                                ),
-                                applyEncoder = com.voxmachinaaudio.player.data.enrichment.review.EnrichmentApplyEncoder.Real,
-                                // AW-N3 art-write arc — real production wiring.
-                                // ArtCarrierDetector reuses the SAME tagWorkerClient/
-                                // SafDocumentWritePort primitives the tag-write leg
-                                // above already uses (no new native/IPC surface).
-                                artCarrierDetector = com.voxmachinaaudio.player.data.enrichment.writeback.ArtCarrierDetector(
-                                    documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
-                                    tagWorkerPort = com.voxmachinaaudio.player.data.enrichment.writeback.TagWorkerClientAdapter(tagWorkerClient),
-                                ),
-                                // Connection-pool consistency: the
-                                // process-wide shared instance, matching every other
-                                // CoverArtArchiveClient call site (rate-limiting is a
-                                // process-wide object either way; this is consistency only).
-                                coverArtArchiveClient = com.voxmachinaaudio.player.data.enrichment.network.CoverArtArchiveClient.shared,
-                                sidecarArtWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtWritePort(
-                                    documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
-                                    sidecarArtBackupDao = db.sidecarArtBackupDao(),
-                                    writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock.shared,
-                                    pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(enrichmentContext),
-                                ),
-                                sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocatorImpl(
-                                    context = enrichmentContext,
-                                    folderArtFinder = com.voxmachinaaudio.player.data.FolderArtFinder(enrichmentContext),
-                                ),
-                                // `librarySyncManagerForReRead::resolveTreeUriFor`
-                                // (widened private→internal on LibrarySyncManager for this reuse; body
-                                // unchanged) is now wired as the resolver's coordinate-fallback leg, so
-                                // MediaStore-origin rows (coords, no document-shaped `uri`) resolve
-                                // a parent too, not just the SAF-origin cohort.
-                                parentDocumentUriFor = com.voxmachinaaudio.player.data.enrichment.writeback.SongDaoParentDocumentUriResolver(
-                                    db.songDao(),
-                                    librarySyncManagerForReRead::resolveTreeUriFor,
-                                )::resolve,
-                                // B4 activation gate — the SAME EnrichmentPreferenceStore
-                                // instance MetadataArtworkRoute reads/writes below; never a second,
-                                // independently-constructed DataStore reader.
-                                activation = enrichmentPreferenceStore.egressConsentEnabled,
-                                // Data-safety hardening ("do not swap a
-                                // file that is currently being played") — playbackVm.currentSong is
-                                // THIS activity's own already-constructed, activity-scoped playback
-                                // state (see playbackVm's own construction immediately above this
-                                // factory); a POINT-IN-TIME `.value` read at dispatch time, never a
-                                // collected stream, mirrors this ViewModel's own `clock` shape.
-                                activePlaybackSongId = { playbackVm.currentSong.value?.id },
-                            ) as T
-                        }
-                    },
+                val enrichmentReviewVm: com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel = rememberEnrichmentReviewViewModel(
+                    enrichmentContext = enrichmentContext,
+                    enrichmentPreferenceStore = enrichmentPreferenceStore,
+                    playbackVm = playbackVm,
                 )
 
                 // ── Discogs apply/review ──
@@ -990,55 +851,9 @@ class MainActivity : ComponentActivity() {
                 // shared ROW/table, not a shared object identity (mirrors how
                 // acoustIdSubmissionVm above is its own instance sharing the
                 // SAME `db` without sharing enrichmentReviewVm's objects).
-                val discogsReviewVm: com.voxmachinaaudio.player.ui.viewmodel.DiscogsReviewViewModel = viewModel(
-                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                        @Suppress("UNCHECKED_CAST")
-                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                            val db = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(enrichmentContext)
-                            val tagWorkerClient = com.voxmachinaaudio.player.audio.tagworker.TagWorkerClient(enrichmentContext)
-                            val librarySyncManagerForReRead = com.voxmachinaaudio.player.data.LibrarySyncManager(
-                                enrichmentContext,
-                                db.songDao(),
-                                upgradeStateStore = com.voxmachinaaudio.player.data.preferences.LibraryUpgradeStateStore(enrichmentContext),
-                            )
-                            val writeBackOrchestrator = com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator(
-                                tagWorkerPort = com.voxmachinaaudio.player.data.enrichment.writeback.TagWorkerClientAdapter(tagWorkerClient),
-                                enrichmentDao = db.enrichmentDao(),
-                                loudnessMeasurementDao = db.loudnessMeasurementDao(),
-                                documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
-                                audioPayloadWitness = com.voxmachinaaudio.player.data.enrichment.writeback.AudioPayloadWitness.Real(enrichmentContext.contentResolver),
-                                libraryReReadPort = com.voxmachinaaudio.player.data.enrichment.writeback.LibraryReReadPort.Real(librarySyncManagerForReRead),
-                                writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock.shared,
-                                pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(enrichmentContext),
-                                strandedRebindStore = com.voxmachinaaudio.player.data.enrichment.writeback.StrandedRebindStore(enrichmentContext),
-                                songEnrichmentGenerationDao = db.songEnrichmentGenerationDao(),
-                                // Post-write art re-bake,
-                                // relocated to the orchestrator tail. This
-                                // factory's own `librarySyncManagerForReRead` — never a second,
-                                // independently-constructed LibrarySyncManager within this factory.
-                                artResolvePort = com.voxmachinaaudio.player.data.enrichment.writeback.ArtResolvePort.Real(librarySyncManagerForReRead),
-                            )
-                            return com.voxmachinaaudio.player.ui.viewmodel.DiscogsReviewViewModel(
-                                repository = com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsReviewRepository(
-                                    db.pendingDiscogsEnrichmentDao(),
-                                    db.reviewProjectionDao(),
-                                ),
-                                enrichmentDao = db.enrichmentDao(),
-                                songDao = db.songDao(),
-                                discogsCandidateDao = db.discogsCandidateDao(),
-                                writeBackOrchestrator = writeBackOrchestrator,
-                                applyEncoder = com.voxmachinaaudio.player.data.enrichment.review.EnrichmentApplyEncoder.Real,
-                                parentDocumentUriFor = com.voxmachinaaudio.player.data.enrichment.writeback.SongDaoParentDocumentUriResolver(
-                                    db.songDao(),
-                                    librarySyncManagerForReRead::resolveTreeUriFor,
-                                )::resolve,
-                                // Sibling-parity completion: same provider as the AcoustID
-                                // factory immediately above (playbackVm is already in scope
-                                // here, activity-scoped for the same reason both review VMs are).
-                                activePlaybackSongId = { playbackVm.currentSong.value?.id },
-                            ) as T
-                        }
-                    },
+                val discogsReviewVm: com.voxmachinaaudio.player.ui.viewmodel.DiscogsReviewViewModel = rememberDiscogsReviewViewModel(
+                    enrichmentContext = enrichmentContext,
+                    playbackVm = playbackVm,
                 )
 
                 // ── activation ──────────
@@ -1050,34 +865,8 @@ class MainActivity : ComponentActivity() {
                 // AcoustIdSubmissionClient and the FIRST production caller of
                 // PendingEnrichmentDao.submittableFingerprintCandidates:
                 // dormancy ends here, at activation.
-                val acoustIdSubmissionVm: com.voxmachinaaudio.player.ui.viewmodel.AcoustIdSubmissionViewModel = viewModel(
-                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                        @Suppress("UNCHECKED_CAST")
-                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                            val db = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(enrichmentContext)
-                            return com.voxmachinaaudio.player.ui.viewmodel.AcoustIdSubmissionViewModel(
-                                repository = com.voxmachinaaudio.player.data.enrichment.submission.AcoustIdSubmissionRepository(
-                                    dao = db.pendingEnrichmentDao(),
-                                ),
-                                loadKey = { com.voxmachinaaudio.player.data.enrichment.submission.AcoustIdKeystore.load(enrichmentContext) },
-                                storeKey = { key -> com.voxmachinaaudio.player.data.enrichment.submission.AcoustIdKeystore.store(enrichmentContext, key) },
-                                clearKey = { com.voxmachinaaudio.player.data.enrichment.submission.AcoustIdKeystore.delete(enrichmentContext) },
-                                // Boundary-level
-                                // consent backstop, mirroring
-                                // EnrichmentFetchWorker.doWork's own
-                                // readEgressConsentEnabledOnce re-check for
-                                // the sibling egress-consent flag.
-                                submissionConsentEnabled = {
-                                    com.voxmachinaaudio.player.persistence.EnrichmentPreferenceStore.readSubmissionConsentEnabledOnce(enrichmentContext)
-                                },
-                                // "Contribute ENQUEUES only". The
-                                // Context-free lambda seam production caller.
-                                enqueueContribution = {
-                                    com.voxmachinaaudio.player.data.enrichment.submission.ContributionWorker.enqueueOnce(enrichmentContext)
-                                },
-                            ) as T
-                        }
-                    },
+                val acoustIdSubmissionVm: com.voxmachinaaudio.player.ui.viewmodel.AcoustIdSubmissionViewModel = rememberAcoustIdSubmissionViewModel(
+                    enrichmentContext = enrichmentContext,
                 )
 
                 // Re-bind on config change if service already connected
@@ -1831,6 +1620,22 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * The Activity's `WitnessViewModel`, called from [onCreate].
+     * A member of the Activity because its factory reads `application` and `applicationContext`.
+     */
+    @Composable
+    private fun rememberWitnessViewModel(): com.voxmachinaaudio.player.ui.viewmodel.WitnessViewModel = viewModel(
+        factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                com.voxmachinaaudio.player.ui.viewmodel.WitnessViewModel(
+                    application = application,
+                    workManager = androidx.work.WorkManager.getInstance(applicationContext),
+                ) as T
+        }
+    )
 
     /**
      * The Settings tab's navigation graph, called from the `NavTab.Settings` arm of [onCreate].
@@ -2614,6 +2419,238 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** The Activity's `EnrichmentReviewViewModel`, called from `MainActivity.onCreate`. */
+@Composable
+private fun rememberEnrichmentReviewViewModel(
+    enrichmentContext: Context,
+    enrichmentPreferenceStore: com.voxmachinaaudio.player.persistence.EnrichmentPreferenceStore,
+    playbackVm: PlaybackViewModel,
+): com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel = viewModel(
+    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+            val db = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(enrichmentContext)
+            // TagWorkerClientAdapter/SafDocumentWritePort/AudioPayloadWitness.Real/
+            // LibraryReReadPort.Real/EnrichmentApplyEncoder.Real — all now REAL
+            // (see EnrichmentReviewViewModel's own class KDoc "Fail-closed pipeline"
+            // section); construction here is this wave's own scope, per that class's
+            // "Integration note (NOT wired here)" carry.
+            val tagWorkerClient = com.voxmachinaaudio.player.audio.tagworker.TagWorkerClient(enrichmentContext)
+            // Dedicated LibrarySyncManager instance for the write-back re-read seam
+            // only — mirrors PlaybackViewModel.bindService's own construction
+            // shape, minus the service-bound mountWitnessCoordinator/runtimeStore
+            // (both optional/null-safe; reReadSingleDocument does not need them —
+            // that method constructs its own SafFilesystemScanner when unset, per its
+            // own KDoc). Deliberately NOT playbackVm.librarySyncManager — that field is
+            // nullable pre-service-bind, and this factory must construct a working VM
+            // even before the service connects.
+            val librarySyncManagerForReRead = com.voxmachinaaudio.player.data.LibrarySyncManager(
+                enrichmentContext,
+                db.songDao(),
+                upgradeStateStore = com.voxmachinaaudio.player.data.preferences.LibraryUpgradeStateStore(enrichmentContext),
+            )
+            val writeBackOrchestrator = com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator(
+                tagWorkerPort = com.voxmachinaaudio.player.data.enrichment.writeback.TagWorkerClientAdapter(tagWorkerClient),
+                enrichmentDao = db.enrichmentDao(),
+                loudnessMeasurementDao = db.loudnessMeasurementDao(),
+                documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
+                audioPayloadWitness = com.voxmachinaaudio.player.data.enrichment.writeback.AudioPayloadWitness.Real(enrichmentContext.contentResolver),
+                libraryReReadPort = com.voxmachinaaudio.player.data.enrichment.writeback.LibraryReReadPort.Real(librarySyncManagerForReRead),
+                // MUST be the process-wide
+                // WriteBackLock.shared singleton, not a fresh caller-local instance
+                // (a fresh instance is invisible to LibrarySyncManager's own prune
+                // guard — see that class's own writeBackLock KDoc and
+                // WriteBackLock.shared's own KDoc for the full account).
+                writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock.shared,
+                // Durable in-flight-swap marker ledger — see
+                // PendingSwapStore's own class KDoc + TagWriteBackOrchestrator's
+                // step-6 wiring for the full record/clear lifecycle. The SAME
+                // underlying DataStore file SwapMarkerRecoveryGate's own
+                // self-constructed PendingSwapStore reads at startup (DataStore's
+                // preferencesDataStore delegate is a process-wide single-instance-
+                // per-file-name cache, so two independently-constructed instances
+                // pointed at the same Context safely converge).
+                pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(enrichmentContext),
+                // Data-safety hardening ("rebind
+                // sibling-collision surfacing") — the real, durable ledger; see
+                // StrandedRebindStore's own class KDoc for the "DataStore, not
+                // Room" rationale.
+                strandedRebindStore = com.voxmachinaaudio.player.data.enrichment.writeback.StrandedRebindStore(enrichmentContext),
+                // [U6] enrichment-generation staleness marker.
+                // Real wiring so the marker this
+                // gate's Discogs re-query staleness check reads actually
+                // fires in production, not just in a construction-site test
+                // fake — see TagWriteBackOrchestrator's own
+                // songEnrichmentGenerationDao KDoc.
+                songEnrichmentGenerationDao = db.songEnrichmentGenerationDao(),
+                // Post-write art re-bake,
+                // relocated to the orchestrator tail (the prior
+                // VM-level hook covered only the
+                // accept path, leaving revertOrchestrator/fieldRevertOrchestrator
+                // below — both constructed over THIS SAME writeBackOrchestrator
+                // instance — re-armed-but-unbaked on revert). The SAME dedicated
+                // `librarySyncManagerForReRead` instance `libraryReReadPort` above
+                // already wraps — never a second, independently-constructed
+                // LibrarySyncManager within this factory.
+                artResolvePort = com.voxmachinaaudio.player.data.enrichment.writeback.ArtResolvePort.Real(librarySyncManagerForReRead),
+            )
+            return com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel(
+                repository = com.voxmachinaaudio.player.data.enrichment.review.EnrichmentReviewRepository(
+                    db.pendingEnrichmentDao(),
+                    db.reviewProjectionDao(),
+                ),
+                enrichmentDao = db.enrichmentDao(),
+                songDao = db.songDao(),
+                writeBackOrchestrator = writeBackOrchestrator,
+                revertOrchestrator = com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator(
+                    db.enrichmentDao(),
+                    db.songDao(),
+                    writeBackOrchestrator,
+                ),
+                fieldRevertOrchestrator = com.voxmachinaaudio.player.data.enrichment.revert.FieldRevertOrchestrator(
+                    db.enrichmentDao(),
+                    db.songDao(),
+                    writeBackOrchestrator,
+                ),
+                applyEncoder = com.voxmachinaaudio.player.data.enrichment.review.EnrichmentApplyEncoder.Real,
+                // AW-N3 art-write arc — real production wiring.
+                // ArtCarrierDetector reuses the SAME tagWorkerClient/
+                // SafDocumentWritePort primitives the tag-write leg
+                // above already uses (no new native/IPC surface).
+                artCarrierDetector = com.voxmachinaaudio.player.data.enrichment.writeback.ArtCarrierDetector(
+                    documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
+                    tagWorkerPort = com.voxmachinaaudio.player.data.enrichment.writeback.TagWorkerClientAdapter(tagWorkerClient),
+                ),
+                // Connection-pool consistency: the
+                // process-wide shared instance, matching every other
+                // CoverArtArchiveClient call site (rate-limiting is a
+                // process-wide object either way; this is consistency only).
+                coverArtArchiveClient = com.voxmachinaaudio.player.data.enrichment.network.CoverArtArchiveClient.shared,
+                sidecarArtWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtWritePort(
+                    documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
+                    sidecarArtBackupDao = db.sidecarArtBackupDao(),
+                    writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock.shared,
+                    pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(enrichmentContext),
+                ),
+                sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocatorImpl(
+                    context = enrichmentContext,
+                    folderArtFinder = com.voxmachinaaudio.player.data.FolderArtFinder(enrichmentContext),
+                ),
+                // `librarySyncManagerForReRead::resolveTreeUriFor`
+                // (widened private→internal on LibrarySyncManager for this reuse; body
+                // unchanged) is now wired as the resolver's coordinate-fallback leg, so
+                // MediaStore-origin rows (coords, no document-shaped `uri`) resolve
+                // a parent too, not just the SAF-origin cohort.
+                parentDocumentUriFor = com.voxmachinaaudio.player.data.enrichment.writeback.SongDaoParentDocumentUriResolver(
+                    db.songDao(),
+                    librarySyncManagerForReRead::resolveTreeUriFor,
+                )::resolve,
+                // B4 activation gate — the SAME EnrichmentPreferenceStore
+                // instance MetadataArtworkRoute reads/writes below; never a second,
+                // independently-constructed DataStore reader.
+                activation = enrichmentPreferenceStore.egressConsentEnabled,
+                // Data-safety hardening ("do not swap a
+                // file that is currently being played") — playbackVm.currentSong is
+                // THIS activity's own already-constructed, activity-scoped playback
+                // state (see playbackVm's own construction in `MainActivity.onCreate`, passed to this
+                // factory); a POINT-IN-TIME `.value` read at dispatch time, never a
+                // collected stream, mirrors this ViewModel's own `clock` shape.
+                activePlaybackSongId = { playbackVm.currentSong.value?.id },
+            ) as T
+        }
+    },
+)
+
+/** The Activity's `DiscogsReviewViewModel`, called from `MainActivity.onCreate`. */
+@Composable
+private fun rememberDiscogsReviewViewModel(
+    enrichmentContext: Context,
+    playbackVm: PlaybackViewModel,
+): com.voxmachinaaudio.player.ui.viewmodel.DiscogsReviewViewModel = viewModel(
+    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+            val db = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(enrichmentContext)
+            val tagWorkerClient = com.voxmachinaaudio.player.audio.tagworker.TagWorkerClient(enrichmentContext)
+            val librarySyncManagerForReRead = com.voxmachinaaudio.player.data.LibrarySyncManager(
+                enrichmentContext,
+                db.songDao(),
+                upgradeStateStore = com.voxmachinaaudio.player.data.preferences.LibraryUpgradeStateStore(enrichmentContext),
+            )
+            val writeBackOrchestrator = com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator(
+                tagWorkerPort = com.voxmachinaaudio.player.data.enrichment.writeback.TagWorkerClientAdapter(tagWorkerClient),
+                enrichmentDao = db.enrichmentDao(),
+                loudnessMeasurementDao = db.loudnessMeasurementDao(),
+                documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
+                audioPayloadWitness = com.voxmachinaaudio.player.data.enrichment.writeback.AudioPayloadWitness.Real(enrichmentContext.contentResolver),
+                libraryReReadPort = com.voxmachinaaudio.player.data.enrichment.writeback.LibraryReReadPort.Real(librarySyncManagerForReRead),
+                writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock.shared,
+                pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(enrichmentContext),
+                strandedRebindStore = com.voxmachinaaudio.player.data.enrichment.writeback.StrandedRebindStore(enrichmentContext),
+                songEnrichmentGenerationDao = db.songEnrichmentGenerationDao(),
+                // Post-write art re-bake,
+                // relocated to the orchestrator tail. This
+                // factory's own `librarySyncManagerForReRead` — never a second,
+                // independently-constructed LibrarySyncManager within this factory.
+                artResolvePort = com.voxmachinaaudio.player.data.enrichment.writeback.ArtResolvePort.Real(librarySyncManagerForReRead),
+            )
+            return com.voxmachinaaudio.player.ui.viewmodel.DiscogsReviewViewModel(
+                repository = com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsReviewRepository(
+                    db.pendingDiscogsEnrichmentDao(),
+                    db.reviewProjectionDao(),
+                ),
+                enrichmentDao = db.enrichmentDao(),
+                songDao = db.songDao(),
+                discogsCandidateDao = db.discogsCandidateDao(),
+                writeBackOrchestrator = writeBackOrchestrator,
+                applyEncoder = com.voxmachinaaudio.player.data.enrichment.review.EnrichmentApplyEncoder.Real,
+                parentDocumentUriFor = com.voxmachinaaudio.player.data.enrichment.writeback.SongDaoParentDocumentUriResolver(
+                    db.songDao(),
+                    librarySyncManagerForReRead::resolveTreeUriFor,
+                )::resolve,
+                // Sibling-parity completion: same provider as the AcoustID
+                // factory immediately above (playbackVm is already in scope
+                // here, activity-scoped for the same reason both review VMs are).
+                activePlaybackSongId = { playbackVm.currentSong.value?.id },
+            ) as T
+        }
+    },
+)
+
+/** The Activity's `AcoustIdSubmissionViewModel`, called from `MainActivity.onCreate`. */
+@Composable
+private fun rememberAcoustIdSubmissionViewModel(
+    enrichmentContext: Context,
+): com.voxmachinaaudio.player.ui.viewmodel.AcoustIdSubmissionViewModel = viewModel(
+    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+            val db = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(enrichmentContext)
+            return com.voxmachinaaudio.player.ui.viewmodel.AcoustIdSubmissionViewModel(
+                repository = com.voxmachinaaudio.player.data.enrichment.submission.AcoustIdSubmissionRepository(
+                    dao = db.pendingEnrichmentDao(),
+                ),
+                loadKey = { com.voxmachinaaudio.player.data.enrichment.submission.AcoustIdKeystore.load(enrichmentContext) },
+                storeKey = { key -> com.voxmachinaaudio.player.data.enrichment.submission.AcoustIdKeystore.store(enrichmentContext, key) },
+                clearKey = { com.voxmachinaaudio.player.data.enrichment.submission.AcoustIdKeystore.delete(enrichmentContext) },
+                // Boundary-level
+                // consent backstop, mirroring
+                // EnrichmentFetchWorker.doWork's own
+                // readEgressConsentEnabledOnce re-check for
+                // the sibling egress-consent flag.
+                submissionConsentEnabled = {
+                    com.voxmachinaaudio.player.persistence.EnrichmentPreferenceStore.readSubmissionConsentEnabledOnce(enrichmentContext)
+                },
+                // "Contribute ENQUEUES only". The
+                // Context-free lambda seam production caller.
+                enqueueContribution = {
+                    com.voxmachinaaudio.player.data.enrichment.submission.ContributionWorker.enqueueOnce(enrichmentContext)
+                },
+            ) as T
+        }
+    },
+)
+
 
 @Composable
 private fun LibraryRoute(
@@ -2646,7 +2683,7 @@ private fun LibraryRoute(
     // Toggle-aware full library feed for sibling-tab
     // Play All actions (Artists, Albums). Distinct from `songs` (Tracks-tab post-funnel list).
     // UX-consistency: Play All on an artist yields the complete artist catalogue regardless of
-    // any Tracks-tab filter. Naming follows existing convention at line 8096.
+    // any Tracks-tab filter. Naming follows existing convention at line 8133.
     val libraryFeedSongs by viewModel.libraryFeed.collectAsStateWithLifecycle()
     // Filter state + dialog state.
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
@@ -3507,7 +3544,7 @@ private fun SettingsRoute(
         normalizationSource = settingsVm.normalizationSource.collectAsStateWithLifecycle().value,
         onLoudnessNormalizationToggle = { sink -> settingsVm.setLoudnessNormalizationToggle(sink) },
         // Dedicated Heretical LN
-        // callback, mirroring onReplayGainEnabledChanged (:3474-3485) EXACTLY.
+        // callback, mirroring onReplayGainEnabledChanged (:3511-3522) EXACTLY.
         // The Heretical LN gesture claims normalizationSource only; decision.rgSink
         // is deliberately DISCARDED (never applied via settingsVm.setRgSink) — the
         // Heretical gain path is rgSink-blind, so writing the global rgSink selector
@@ -3789,7 +3826,7 @@ private fun LegalRoute(navController: NavController) {
 
 // ---- Text Contrast Route ----
 //
-// House pattern (mirrors SettingsRoute, MainActivity.kt ~:2896/:2869): a
+// House pattern (mirrors SettingsRoute, MainActivity.kt ~:2933/:2906): a
 // Route-local `remember { PlaybackStateStore(context) }` + a fresh
 // `collectAsStateWithLifecycle` read, rather than threading the store/level
 // down from the setContent root. `PlaybackStateStore` wraps a process-wide
@@ -4665,7 +4702,7 @@ private fun DiscogsReviewQueueContent(
         //
         // This closure captures
         // `applyMode` LIVE via the `collectAsStateWithLifecycle()` `by`
-        // delegate above (:4640), so every recomposition reads whatever
+        // delegate above (:4677), so every recomposition reads whatever
         // mode is pinned at THAT moment; it is not a one-time snapshot
         // frozen at composition. This is implicit-capture wiring — a future
         // refactor that hoists `applyMode` into a `remember { }` (or any
@@ -6859,7 +6896,7 @@ private fun TuningStudioOverlay(
     // Honesty readout:
     // the SAME `produceState(key1 = currentSong?.id)` idiom
     // `AdvancedDiagnosticsScreen`'s `measuredSourceProvenance` read
-    // already uses (`MainActivity.kt:2118-2128`), reading the sibling
+    // already uses (`MainActivity.kt:1923-1933`), reading the sibling
     // `sourceTruePeakDbtp` suspend fn instead (dBTP, not LUFS — see
     // that fn's own KDoc for why `measuredSourceProvenance`'s return
     // shape doesn't carry the field this readout needs). Null when
@@ -7948,7 +7985,7 @@ private fun PlaylistDetailRoute(
         // multi-select bulk actions. All four
         // callbacks receive selectedIds: List<Long>. MainActivity owns the
         // Song → OneFilePlaybackRequest conversion seam (mirrors onSongTap /
-        // onPlayAll wiring at :7976-7996). Remove path wired only for manual
+        // onPlayAll wiring at :8013-8033). Remove path wired only for manual
         // playlists; bit-perfect passes onRemoveSongs = null so the Remove
         // TextButton is conditionally absent in PlaylistSelectionHeader.
         onPlaySelected = { selectedIds ->

@@ -105,7 +105,7 @@ import kotlinx.coroutines.flow.first
  * [announcementSignal]).
  *
  * **DO NOT replicate the Augury two-site-instantiation pattern**
- * (`MainActivity:2500` for `maybeRunInstallFixup` + `:7194` for runtime).
+ * (`MainActivity:2305` for `maybeRunInstallFixup` + `:7231` for runtime).
  * That works for Augury only because the install-fixup instance never
  * calls `checkAndAnnounce()` — its `SharedFlow` is never read. The
  * Heretika rumble beat has no install-fixup analog; splitting the

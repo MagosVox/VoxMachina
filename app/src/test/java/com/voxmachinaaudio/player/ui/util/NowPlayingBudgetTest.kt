@@ -811,7 +811,7 @@ private const val RT_TABLET_CHROME_3BUTTON_DP = TABLET_CHROME_3BUTTON_DP
  *    depths). **Fixup 2's rationale for excluding it here was FALSE** (Logis
  *    P0, Fixup 2 Veritas): the pane composes inside the SAME
  *    `Scaffold(bottomBar = VoxBottomBar)` / `innerPadding` as the standalone
- *    route (`MainActivity.kt:1598/1614/6216/6576`; `TwoPaneHost.kt` measures
+ *    route (`MainActivity.kt:1387/1403/6253/6613`; `TwoPaneHost.kt` measures
  *    inside it), so "not a full-Scaffold standalone route" does not hold.
  *    Restricted here to `insets = {0, 48, 72}` for the TRUE reason instead:
  *    this grid asserts `assertFalse`, and at 137/161 the cell is genuinely
@@ -1571,7 +1571,7 @@ private fun wholePaneFractionFor(
  *
  * Canvas = window height − chrome (600 − 137, 640 − 137) because nothing sits between
  * the two-pane host's right-pane Box and `NowPlayingScreen`'s own `BoxWithConstraints`
- * (`TwoPaneHost.kt` ~:354-361 → `MainActivity.kt` ~:6245 → `NowPlayingScreen.kt`
+ * (`TwoPaneHost.kt` ~:354-361 → `MainActivity.kt` ~:6282 → `NowPlayingScreen.kt`
  * ~:1604); that coupling is implicit in production (Scrutator, Whole Pane gate close,
  * P2) — if a host-level inset is ever inserted there, these canvas literals go stale.
  */

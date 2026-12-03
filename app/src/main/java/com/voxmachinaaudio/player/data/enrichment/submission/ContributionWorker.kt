@@ -274,7 +274,7 @@ class ContributionWorker(
          * Unlike [com.voxmachinaaudio.player.data.enrichment.EnrichmentFetchWorker]
          * and [com.voxmachinaaudio.player.data.enrichment.EnrichmentFingerprintWorker]
          * (both re-armed by a `MainActivity` startup `LaunchedEffect(Unit)`
-         * block, `MainActivity.kt:749-760` / `:794-805`), [schedulePeriodic]
+         * block, `MainActivity.kt:740-751` / `:785-796`), [schedulePeriodic]
          * fires ONLY from the `onSubmissionConsentChanged` toggle
          * callback — after an OS force-stop mid-drain, an attested-but-unsent
          * batch (`attestedAtMs` set, `submittedAtMs` null) would never resume
