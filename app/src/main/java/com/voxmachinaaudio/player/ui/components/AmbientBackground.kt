@@ -61,9 +61,10 @@ import java.util.zip.CRC32
  *
  * Image-based styles (Coil-backed) — BLUR, DUAL_PARALLAX, PRISMATIC — use a Coil
  * two-layer crossfade against the current artwork.
- * Video-based / CINEMATIC styles (MediaPlayer-backed) — SINGULARITY, GLASS_VIGIL —
+ * Video-based / CINEMATIC styles (MediaPlayer-backed) — SINGULARITY, GLASS_VIGIL, VESPER_SMOKE —
  * wrap a `TextureView` carrying a hardware-decoded looped H.264/HEVC asset, optionally
- * layered beneath a per-style overlay (Glass Vigil's top-crush graduated vignette).
+ * layered beneath a per-style overlay (Glass Vigil's top-crush graduated vignette; Vesper Smoke's
+ * palette tint).
  * NowPlayingScreen's central album art renders above the video substrate; no
  * Coil crossfade drives the substrate. Future video entries (Quasar, Pillars per RAF)
  * share the MediaPlayer-backed pattern.
@@ -80,7 +81,7 @@ import java.util.zip.CRC32
  *   AGSL-rendered MATERIAL entries (AURAMITE_SHIMMER, LANTERN_OBSIDIAN, ETCHED_COGITATOR,
  *   STAINED_GLASS, TARNISHED_BRONZE) require `minSdk = 33`
  *   — picker greys out on sub-Tiramisu devices and the sealed entry has no
- *   legacy render path. The video-baked CINEMATIC entries (SINGULARITY, GLASS_VIGIL) keep
+ *   legacy render path. The video-baked CINEMATIC entries (SINGULARITY, GLASS_VIGIL, VESPER_SMOKE) keep
  *   `minSdk = 29`: the framed motion is
  *   pre-rendered into the video source, so there is no AGSL render path to gate and no
  *   archeotech-grey on any device.
@@ -118,6 +119,11 @@ enum class AmbientStyle(val label: String, val minSdk: Int = 29) {
     // minSdk left at project default (29): MediaPlayer + TextureView + Compose
     // Brush.verticalGradient are all pre-API-33. Appended at end.
     GLASS_VIGIL("Glass Vigil"),
+    // Third MediaPlayer-backed CINEMATIC entry: a 3840x2160 HEVC smoke clip on Glass Vigil's
+    // video layer (same drift, same player discipline), tinted by the album's accent and
+    // dominant palette colours with a multiply draw. minSdk left at project default (29).
+    // Appended at end.
+    VESPER_SMOKE("Vesper Smoke"),
 }
 
 /**
@@ -390,6 +396,11 @@ fun AmbientBackground(
                         // naturally via fillMaxSize + this scrim's bottom lerp —
                         // matches Singularity's bottom-extension behavior.
                         GlassVigilAmbient()
+                    }
+                    AmbientStyle.VESPER_SMOKE -> {
+                        // Third CINEMATIC ambient: Glass Vigil's video layer on the smoke film,
+                        // tinted by the album palette (which already crossfades on track change).
+                        VesperSmokeAmbient(palette)
                     }
                     AmbientStyle.SINGULARITY -> {
                         // Video-backed ambient — drifting Kerr black hole video, no overlay.

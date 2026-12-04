@@ -4963,7 +4963,7 @@ private fun TrackTitleArtistPanel(
  *
  * **Alpha-only mask.** [fadingEdges] draws a [Brush.horizontalGradient] under
  * [BlendMode.DstIn], so only the source alpha affects the destination. The Now Playing
- * hero sits over ambient backgrounds (Glass Vigil, Singularity, Stained Glass, Chapel,
+ * hero sits over ambient backgrounds (Glass Vigil, Vesper Smoke, Singularity, Stained Glass, Chapel,
  * Obsidian, Auramite) that tint the album-art bleed-through; the H12 scrim at
  * [NowPlayingScreen.kt:1531-1550] does NOT control color underneath the title. A color
  * blend would clash with whatever surface is currently lit; alpha-only dissolves into
@@ -7000,7 +7000,7 @@ internal fun AmbientStyleMenu(
             // specular (Etched Cogitator), patinated metal (Tarnished Bronze). Category
             // bound is by wiring (Convention #11: AGSL Paint.shader + nativeCanvas.drawRect,
             // NO graphicsLayer{renderEffect}), not by physical model. The video-hybrid
-            // entries (Singularity, Glass Vigil) live under the sibling CINEMATIC
+            // entries (Singularity, Glass Vigil, Vesper Smoke) live under the sibling CINEMATIC
             // accordion below, since their substrate is a pre-rendered video not AGSL.
             AmbientCategoryRow(
                 label = "Material",
@@ -7057,7 +7057,8 @@ internal fun AmbientStyleMenu(
             // Cinematic accordion.
             // Houses the video-hybrid ambient cohort: pre-rendered HEVC motion clips
             // carried by `MediaPlayer` on `TextureView`, optionally layered beneath
-            // per-style overlays (Glass Vigil's top-crush graduated vignette). The
+            // per-style overlays (Glass Vigil's top-crush graduated vignette, Vesper Smoke's
+            // palette tint). The
             // 3D-looking quality is baked into the source clip, not synthesised at
             // runtime via AGSL — so the Sealed Archeotech sub-doctrine (no animated
             // fallback / minSdk=33 / archeotech-grey) does NOT bind these entries.
@@ -7085,6 +7086,13 @@ internal fun AmbientStyleMenu(
                     )
                     AmbientStyleMenuItem(
                         AmbientStyle.GLASS_VIGIL, currentStyle, onStyleSelected,
+                        textStyle = MaterialTheme.typography.bodySmall,
+                        indent = true,
+                        unselectedColor = DimWhite,
+                        onDismiss = { expanded = false },
+                    )
+                    AmbientStyleMenuItem(
+                        AmbientStyle.VESPER_SMOKE, currentStyle, onStyleSelected,
                         textStyle = MaterialTheme.typography.bodySmall,
                         indent = true,
                         unselectedColor = DimWhite,
@@ -7145,13 +7153,15 @@ internal fun categoryOf(style: AmbientStyle): AmbientCategory? = when (style) {
     // pre-rendered H.264/HEVC loop; the "3D" or "photographic" quality is baked
     // into the source clip rather than synthesised at runtime. NO AGSL render path
     // means the Sealed Archeotech sub-doctrine (no animated fallback / minSdk=33 /
-    // archeotech-grey) does NOT bind these entries — both keep `minSdk = 29` and
-    // neither is grey-out on any device.
+    // archeotech-grey) does NOT bind these entries — all keep `minSdk = 29` and
+    // none is grey-out on any device.
     //
     // Singularity: Kerr black-hole cosmos loop.
     // Glass Vigil: rainy-window cityscape loop.
+    // Vesper Smoke: smoke loop tinted by the album palette.
     AmbientStyle.SINGULARITY -> AmbientCategory.CINEMATIC
     AmbientStyle.GLASS_VIGIL -> AmbientCategory.CINEMATIC
+    AmbientStyle.VESPER_SMOKE -> AmbientCategory.CINEMATIC
     // All remaining procedurals (Chromatic Drift, Bokeh Orbs, Forge Hearth,
     // Topographic, Aurora, Noise Wash) → PROCEDURAL.
     //
@@ -7268,7 +7278,7 @@ private fun LuminousVariantMenuItem(
  * **Doctrinal scope clarification:**
  * the no-animated-fallback / minSdk=33 /
  * archeotech-grey rules apply to *AGSL-rendered* MATERIAL entries specifically. The
- * CINEMATIC entries (SINGULARITY, GLASS_VIGIL — pre-rendered HEVC source decoded
+ * CINEMATIC entries (SINGULARITY, GLASS_VIGIL, VESPER_SMOKE — pre-rendered HEVC source decoded
  * via MediaPlayer + TextureView) do not synthesise 3D at runtime, have no AGSL
  * render path to fall back from, and run on the project's `minSdk = 29`. They appear
  * under the Cinematic accordion (sibling to Material) without archeotech-grey.

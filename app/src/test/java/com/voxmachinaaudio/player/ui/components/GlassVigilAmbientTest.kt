@@ -81,13 +81,43 @@ class GlassVigilAmbientTest {
             "GLASS_VIGIL ordinal ($glassVigilOrdinal) must be greater than SINGULARITY ($singularityOrdinal) — tail-append discipline",
             glassVigilOrdinal > singularityOrdinal,
         )
-        // GLASS_VIGIL must be the FINAL entry (rev3.1 doc has it as the last enum
-        // value; future rites tail-append behind it).
-        val lastOrdinal = AmbientStyle.values().maxOf { it.ordinal }
+        // GLASS_VIGIL precedes VESPER_SMOKE, which is the FINAL entry; future
+        // entries tail-append behind it.
         assertEquals(
-            "GLASS_VIGIL must be the final AmbientStyle entry",
-            lastOrdinal,
+            "GLASS_VIGIL must sit immediately before VESPER_SMOKE",
+            AmbientStyle.VESPER_SMOKE.ordinal - 1,
             glassVigilOrdinal,
+        )
+    }
+
+    /**
+     * TA1 (what tested): Calls `AmbientStyle.valueOf("VESPER_SMOKE")` and asserts it returns
+     *   `AmbientStyle.VESPER_SMOKE` with label "Vesper Smoke"; asserts it is the last element of
+     *   `AmbientStyle.values()` and that its `minSdk` equals `GLASS_VIGIL`'s. A pure enum check;
+     *   no composable runs and no video plays.
+     * TA2 (user-observable): A listener who chose Vesper Smoke keeps it after an app update or
+     *   restart (the choice is stored by name), and the picker shows it under its proper name. If
+     *   the entry were renamed, reordered ahead of an older entry, or given a higher SDK floor,
+     *   a stored choice could fall back to another style or the style could vanish from phones
+     *   that run the other filmed styles. This test does not witness the picture itself.
+     * TA3 (semantics): Preserves the name-based persistence and tail-append rule for
+     *   `AmbientStyle` (AmbientBackground.kt KDoc) and the filmed styles' shared SDK floor
+     *   (`Doctrine/now_playing_conventions.md`, CINEMATIC scope clarification).
+     */
+    @Test
+    fun vesperSmokeEnumEntryExists_persistsByName_andIsTheFinalEntry() {
+        val byName = AmbientStyle.valueOf("VESPER_SMOKE")
+        assertEquals(AmbientStyle.VESPER_SMOKE, byName)
+        assertEquals("Vesper Smoke", byName.label)
+        assertEquals(
+            "VESPER_SMOKE must be the final AmbientStyle entry",
+            AmbientStyle.values().last(),
+            AmbientStyle.VESPER_SMOKE,
+        )
+        assertEquals(
+            "VESPER_SMOKE must keep the project minSdk like the other filmed entries",
+            AmbientStyle.GLASS_VIGIL.minSdk,
+            AmbientStyle.VESPER_SMOKE.minSdk,
         )
     }
 
@@ -240,35 +270,122 @@ class GlassVigilAmbientTest {
 
     // ── G1-T10: render-purity grep ───────────────────────────────────────────
 
+    /**
+     * TA1 (what tested): Reads `AmbientStyleGlassVigil.kt` and `AmbientStyleVesperSmoke.kt` as
+     *   text, drops comment lines (those starting with a double slash, a star or a slash-star), and asserts the remaining code contains none of
+     *   that file's forbidden tokens (Glass Vigil: runtime-shader, render-effect, GLES and Vulkan
+     *   names and `OnFrameAvailable`; Vesper Smoke: those plus `graphicsLayer`,
+     *   `CompositingStrategy`, `saveLayer`, `AGSL`, `LocalConfiguration`, `MediaPlayer(`). A source
+     *   text check; nothing is rendered or played.
+     * TA2 (user-observable): The filmed ambient styles stay light on the GPU and keep one video
+     *   player: a listener keeps smooth playback and battery life with these backgrounds, and no
+     *   second player appears for Vesper Smoke. This test cannot show the frame rate; it only
+     *   catches the code returning to a shader, offscreen layer or second player, which is the
+     *   change that would put that at risk.
+     * TA3 (semantics): Preserves the filmed-style rule that CINEMATIC entries are plain video plus
+     *   a compositing draw with no runtime shader (`Doctrine/now_playing_conventions.md`, CINEMATIC
+     *   scope clarification), and `charter.PE2` (ambient layer): Vesper Smoke adds no
+     *   `MediaPlayer` construction site, so the speaker pin stays in the one reused allocator.
+     */
     @Test
-    fun sourceFile_containsNoForbiddenRenderEffectTokens() {
-        val candidates = listOf(
-            File("src/main/java/com/voxmachinaaudio/player/ui/components/AmbientStyleGlassVigil.kt"),
-            File("app/src/main/java/com/voxmachinaaudio/player/ui/components/AmbientStyleGlassVigil.kt"),
-        )
-        val src = (candidates.firstOrNull { it.exists() }
-            ?: error("AmbientStyleGlassVigil.kt not found; cwd=${File(".").absolutePath}"))
-            .readText()
-        val forbidden = listOf(
+    fun filmedStyleSourceFiles_containNoForbiddenRenderTokens() {
+        val glassVigilTokens = listOf(
             "RuntimeShader",
             "RenderEffect",
             "GLES20", "GLES30", "GLES31", "GLES32",
             "Vulkan",
             "OnFrameAvailable",
         )
-        // Strip KDoc / `//` comments before grep so the documentation may reference
-        // these tokens (the KDoc names them to forbid them).
-        val codeOnly = src.lineSequence()
-            .filterNot { it.trimStart().startsWith("//") }
-            .filterNot { it.trimStart().startsWith("*") }
-            .filterNot { it.trimStart().startsWith("/*") }
-            .joinToString("\n")
-        for (token in forbidden) {
-            assertFalse(
-                "AmbientStyleGlassVigil.kt code (non-comment) must not contain forbidden token '$token' per I8",
-                codeOnly.contains(token),
-            )
+        val vesperSmokeTokens = listOf(
+            "graphicsLayer", "CompositingStrategy", "saveLayer",
+            "RuntimeShader", "RenderEffect", "AGSL",
+            "GLES", "Vulkan", "OnFrameAvailable",
+            "LocalConfiguration", "MediaPlayer(",
+        )
+        for ((fileName, forbidden) in listOf(
+            "AmbientStyleGlassVigil.kt" to glassVigilTokens,
+            "AmbientStyleVesperSmoke.kt" to vesperSmokeTokens,
+        )) {
+            // Comments are stripped so the documentation may name the tokens it forbids.
+            val codeOnly = stripCommentLines(readComponentSource(fileName))
+            for (token in forbidden) {
+                assertFalse(
+                    "$fileName code (non-comment) must not contain forbidden token '$token'",
+                    codeOnly.contains(token),
+                )
+            }
         }
+    }
+
+    /**
+     * TA1 (what tested): Reads `AmbientStyleVesperSmoke.kt` as text with comments stripped; asserts
+     *   the `GlassVigilAmbient(...)` call passes `assetPath = VESPER_SMOKE_ASSET_PATH` and
+     *   `logTag = VESPER_SMOKE_LOG_TAG`; reads the string literal of `VESPER_SMOKE_ASSET_PATH` from
+     *   the same source and asserts a non-empty file exists at that path under `app/src/main/assets/`.
+     *   A source text and file check; no composable runs.
+     * TA2 (user-observable): Choosing Vesper Smoke shows the smoke film, not the Glass Vigil film.
+     *   The video layer's asset parameter has a default, so dropping the argument would still
+     *   compile and play the wrong film; a constant that points at no file would show a blank
+     *   background. This test catches both; it does not witness the picture or the tint.
+     * TA3 (semantics): Preserves the reuse of the Glass Vigil video layer under its own asset and
+     *   log tag (`charter.PE2`, ambient layer: no second `MediaPlayer` construction site), and
+     *   `Doctrine/now_playing_conventions.md` (CINEMATIC entries are pre-rendered video).
+     */
+    @Test
+    fun vesperSmoke_passesItsOwnAssetAndLogTagToTheVideoLayer_andTheAssetExists() {
+        val code = stripCommentLines(readComponentSource("AmbientStyleVesperSmoke.kt"))
+
+        val callArgs = Regex("""GlassVigilAmbient\(([^)]*)\)""").find(code)?.groupValues?.get(1)
+            ?: error("AmbientStyleVesperSmoke.kt must call GlassVigilAmbient(...)")
+        assertTrue(
+            "Vesper Smoke must pass assetPath = VESPER_SMOKE_ASSET_PATH to GlassVigilAmbient; call args: $callArgs",
+            Regex("""\bassetPath\s*=\s*VESPER_SMOKE_ASSET_PATH\b""").containsMatchIn(callArgs),
+        )
+        assertTrue(
+            "Vesper Smoke must pass logTag = VESPER_SMOKE_LOG_TAG to GlassVigilAmbient; call args: $callArgs",
+            Regex("""\blogTag\s*=\s*VESPER_SMOKE_LOG_TAG\b""").containsMatchIn(callArgs),
+        )
+
+        val assetPath = Regex("""VESPER_SMOKE_ASSET_PATH\s*:\s*String\s*=\s*"([^"]+)"""")
+            .find(code)?.groupValues?.get(1)
+            ?: error("VESPER_SMOKE_ASSET_PATH string literal not found in AmbientStyleVesperSmoke.kt")
+        val asset = listOf(File("src/main/assets/$assetPath"), File("app/src/main/assets/$assetPath"))
+            .firstOrNull { it.exists() }
+        assertNotNull("VESPER_SMOKE_ASSET_PATH \"$assetPath\" must name a file under app/src/main/assets/", asset)
+        assertTrue("Shipped asset $assetPath must be non-empty", (asset?.length() ?: 0L) > 0L)
+    }
+
+    /**
+     * TA1 (what tested): Reads `AmbientStyleGlassVigil.kt` as text; asserts it still declares
+     *   `GLASS_VIGIL_ASSET_PATH` as "ambient/glass_vigil/glass_vigil_compound.mp4", the log tag
+     *   "GlassVigilPlaybackHolder", and that the video layer's `assetPath` and `logTag`
+     *   parameters default to the Glass Vigil constant and tag. A source text check; nothing runs.
+     * TA2 (user-observable): Choosing Glass Vigil still shows the Glass Vigil film. The video layer
+     *   is now shared with Vesper Smoke through those two parameters; if the defaults drifted,
+     *   Glass Vigil would play the wrong film or a missing file (blank background). This test does
+     *   not witness the picture.
+     * TA3 (semantics): Preserves the Glass Vigil style's behaviour while its video layer is reused
+     *   by another style (`charter.PE2`, ambient layer: one shared allocator, one speaker pin).
+     */
+    @Test
+    fun glassVigilDefaults_assetPathAndLogTagAreUnchanged() {
+        val src = readComponentSource("AmbientStyleGlassVigil.kt")
+        assertTrue(
+            "Glass Vigil must keep its asset path constant",
+            src.contains("""GLASS_VIGIL_ASSET_PATH: String = "ambient/glass_vigil/glass_vigil_compound.mp4""""),
+        )
+        assertTrue(
+            "Glass Vigil must keep its log tag string",
+            src.contains("""= "GlassVigilPlaybackHolder""""),
+        )
+        assertTrue(
+            "Glass Vigil's asset path parameter must default to the Glass Vigil constant",
+            Regex("""assetPath\s*:\s*String\s*=\s*GLASS_VIGIL_ASSET_PATH""").containsMatchIn(src),
+        )
+        assertTrue(
+            "Glass Vigil's log tag parameter must default to the Glass Vigil tag",
+            Regex("""logTag\s*:\s*String\s*=\s*TAG""").containsMatchIn(src),
+        )
     }
 
     // ── G1-T12 + G1-T13: attributions + provenance ──────────────────────────
@@ -310,32 +427,48 @@ class GlassVigilAmbientTest {
         )
     }
 
+    /**
+     * TA1 (what tested): For each of the Singularity, Glass Vigil and Vesper Smoke films, hashes the
+     *   shipped mp4 under `app/src/main/assets/ambient/` with SHA-256 and asserts the hex digest
+     *   appears in that film's `attributions/<film>/PROVENANCE.txt`. A file and text check; no
+     *   video is decoded or played.
+     * TA2 (user-observable): The film a listener sees is the film the attribution record
+     *   describes. If a clip is re-encoded or swapped without the record being updated, the
+     *   licence and source statement shipped with the app no longer matches the video on screen.
+     *   This test does not witness the picture.
+     * TA3 (semantics): Preserves the rule that each shipped film carries a provenance record
+     *   naming its source, licence and SHA-256 (the attributions folder convention); no
+     *   governing-document clause is cited because none states this rule beyond that convention.
+     */
     @Test
-    fun provenanceRecordsSha256OfShippedAsset() {
-        val asset = listOf(
-            File("src/main/assets/ambient/glass_vigil/glass_vigil_compound.mp4"),
-            File("app/src/main/assets/ambient/glass_vigil/glass_vigil_compound.mp4"),
-        ).first { it.exists() }
-        val provenance = listOf(
-            File("attributions/glass_vigil/PROVENANCE.txt"),
-            File("../attributions/glass_vigil/PROVENANCE.txt"),
-        ).first { it.exists() }
-
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        asset.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                digest.update(buffer, 0, n)
-            }
-        }
-        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-
-        assertTrue(
-            "PROVENANCE.txt must contain the SHA-256 of the shipped asset ($sha256)",
-            provenance.readText().contains(sha256),
+    fun provenanceRecordsSha256OfEachShippedFilm() {
+        val films = listOf(
+            Triple("singularity", "ambient/singularity/singularity_compound.mp4", "attributions/singularity/PROVENANCE.txt"),
+            Triple("glass_vigil", "ambient/glass_vigil/glass_vigil_compound.mp4", "attributions/glass_vigil/PROVENANCE.txt"),
+            Triple("vesper_smoke", "ambient/vesper_smoke/vesper_smoke_compound.mp4", "attributions/vesper_smoke/PROVENANCE.txt"),
         )
+        for ((film, assetPath, provenancePath) in films) {
+            val asset = listOf(File("src/main/assets/$assetPath"), File("app/src/main/assets/$assetPath"))
+                .firstOrNull { it.exists() } ?: error("$film: shipped asset $assetPath not found")
+            val provenance = listOf(File(provenancePath), File("../$provenancePath"))
+                .firstOrNull { it.exists() } ?: error("$film: $provenancePath not found")
+
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            asset.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+            val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+
+            assertTrue(
+                "$film: PROVENANCE.txt must contain the SHA-256 of the shipped asset ($sha256)",
+                provenance.readText().contains(sha256),
+            )
+        }
     }
 
     // ── G1-T14: category enum integrity ─────────────────────────────────────
@@ -396,6 +529,11 @@ class GlassVigilAmbientTest {
             AmbientCategory.CINEMATIC,
             categoryOf(AmbientStyle.GLASS_VIGIL),
         )
+        assertEquals(
+            "VESPER_SMOKE must route to CINEMATIC",
+            AmbientCategory.CINEMATIC,
+            categoryOf(AmbientStyle.VESPER_SMOKE),
+        )
         // Photographic register (Coil-backed).
         for (style in listOf(
             AmbientStyle.BLUR,
@@ -417,7 +555,7 @@ class GlassVigilAmbientTest {
             AmbientStyle.AURAMITE_SHIMMER, AmbientStyle.LANTERN_OBSIDIAN,
             AmbientStyle.STAINED_GLASS, AmbientStyle.ETCHED_COGITATOR,
             AmbientStyle.TARNISHED_BRONZE,
-            AmbientStyle.SINGULARITY, AmbientStyle.GLASS_VIGIL,
+            AmbientStyle.SINGULARITY, AmbientStyle.GLASS_VIGIL, AmbientStyle.VESPER_SMOKE,
         )
         for (style in AmbientStyle.values()) {
             if (style in nonProcedural) continue
@@ -443,4 +581,19 @@ class GlassVigilAmbientTest {
             assertEquals("drift at t=$t must match pure-sine formula", expected, tx, 1e-9)
         }
     }
+
+    private fun readComponentSource(fileName: String): String {
+        val dir = "src/main/java/com/voxmachinaaudio/player/ui/components"
+        val file = listOf(File("$dir/$fileName"), File("app/$dir/$fileName"))
+            .firstOrNull { it.exists() }
+            ?: error("$fileName not found; cwd=${File(".").absolutePath}")
+        return file.readText()
+    }
+
+    /** Drops KDoc and `//` comment lines so a grep sees code only. */
+    private fun stripCommentLines(src: String): String = src.lineSequence()
+        .filterNot { it.trimStart().startsWith("//") }
+        .filterNot { it.trimStart().startsWith("*") }
+        .filterNot { it.trimStart().startsWith("/*") }
+        .joinToString("\n")
 }

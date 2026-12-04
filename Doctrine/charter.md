@@ -168,7 +168,9 @@ in this list or not.
   One UI 8 / Android 16 BP2A.250605.031.A3.
 - **Ambient/UI layer — extended by AudioRouting contract**
   (CANDIDATE → CANONICAL on verification): `AmbientStyleSingularity` and
-  `AmbientStyleGlassVigil` apply the same pin to their `MediaPlayer` instances. The mechanism is AOSP-traced through
+  `AmbientStyleGlassVigil` apply the same pin to their `MediaPlayer` instances.
+  `AmbientStyleVesperSmoke` plays through `AmbientStyleGlassVigil`'s holder and so carries
+  the same pin; it adds no `MediaPlayer` construction site. The mechanism is AOSP-traced through
   `MediaPlayer.setPreferredDevice → mediaserver IPC → AudioOutput::mSelectedDeviceId
   → AudioTrack created with pin baked in`; field witness exists at sibling class
   but not at MediaPlayer class directly. Process-death logcat
@@ -193,6 +195,11 @@ the per-component pattern SHALL be reviewed for migration to a centralized
 applies the pin at construction time. The per-component pattern's value is its
 verbatim mirror of the daemon's surface shape; that value erodes once the cohort
 exceeds the comfortable scan radius of a single review pass.
+The cohort this trigger counts is the allocators that carry the per-component speaker
+pin: the daemon, Singularity and Glass Vigil. The Vesper Smoke ambient plays through the
+Glass Vigil allocator, so the count stays at three. The two `AudioTrack` builders of the
+heretical sinks are not in this cohort: they route to the session's chosen output device
+at the session factory.
 
 Lint enforcement (forward watch): a detector flagging `MediaPlayer` instantiation
 in `app/src/main` without an immediately-adjacent `setPreferredDevice` call is

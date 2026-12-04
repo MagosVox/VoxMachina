@@ -182,6 +182,8 @@ internal fun glassVigilDriftOffsetAt(tSeconds: Double, ax: Int): Pair<Double, Do
 
 /**
  * Glass Vigil ambient composable. See KDoc at top of file for full invariant list.
+ * [assetPath] and [logTag] default to the Glass Vigil film and tag; [VesperSmokeAmbient]
+ * passes its own to reuse this video layer.
  *
  * Drift `t` is locally `remember`-d (I10a) — resets on config change and on
  * ambient-style-away-and-back. NOT ViewModel-hoisted (deviation from Singularity
@@ -190,6 +192,8 @@ internal fun glassVigilDriftOffsetAt(tSeconds: Double, ax: Int): Pair<Double, Do
 @Composable
 fun GlassVigilAmbient(
     modifier: Modifier = Modifier,
+    assetPath: String = GLASS_VIGIL_ASSET_PATH,
+    logTag: String = TAG,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -216,7 +220,7 @@ fun GlassVigilAmbient(
 
     // Holder for the live MediaPlayer + TextureView. Survives recomposition where
     // possible; bounced on TextureView re-creation.
-    val holder = remember { GlassVigilPlaybackHolder() }
+    val holder = remember(assetPath, logTag) { GlassVigilPlaybackHolder(assetPath, logTag) }
 
     // I10a — drift `t` is LOCAL `remember`. ViewModel does NOT host this anchor;
     // rotation / style-away-and-back resets `t` to 0. Acceptable for single-axis
@@ -354,7 +358,10 @@ fun GlassVigilAmbient(
  * amplitude pair, and (b) no transit / overlay state. Single-threaded — all
  * access from the main thread.
  */
-internal class GlassVigilPlaybackHolder {
+internal class GlassVigilPlaybackHolder(
+    private val assetPath: String = GLASS_VIGIL_ASSET_PATH,
+    private val logTag: String = TAG,
+) {
     private var mediaPlayer: MediaPlayer? = null
     private var textureView: TextureView? = null
     private var surface: Surface? = null
@@ -397,7 +404,7 @@ internal class GlassVigilPlaybackHolder {
 
         val mp = MediaPlayer().apply {
             try {
-                val afd = context.assets.openFd(GLASS_VIGIL_ASSET_PATH)
+                val afd = context.assets.openFd(assetPath)
                 afd.use {
                     setDataSource(it.fileDescriptor, it.startOffset, it.length)
                 }
@@ -416,11 +423,11 @@ internal class GlassVigilPlaybackHolder {
                 if (speakerCandidate != null) {
                     val pinned = setPreferredDevice(speakerCandidate)
                     if (!pinned) {
-                        Log.w(TAG, "Ward II pin returned false — device may be unavailable; " +
+                        Log.w(logTag, "Ward II pin returned false — device may be unavailable; " +
                             "logcat will show mis-routing if it occurs")
                     }
                 } else {
-                    Log.w(TAG, "Ward II pin skipped: no BUILTIN_SPEAKER device on this Android target")
+                    Log.w(logTag, "Ward II pin skipped: no BUILTIN_SPEAKER device on this Android target")
                 }
                 // I1: silent at three layers — attenuation here, no audio focus, route-pin above.
                 setVolume(0f, 0f)

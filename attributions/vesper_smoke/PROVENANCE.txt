@@ -1,0 +1,29 @@
+Vesper Smoke ambient — asset provenance
+========================================
+
+Source platform : Pixabay (https://pixabay.com/)
+Uploader        : doktorkleinmusic
+Uploader URL    : https://pixabay.com/users/doktorkleinmusic-5871510/
+Asset URL       : https://pixabay.com/videos/smoke-smoking-cigarette-smoke-trail-345357/
+
+Download date   : 2026-12-04
+Shipped path    : app/src/main/assets/ambient/vesper_smoke/vesper_smoke_compound.mp4
+Shipped SHA-256 : 1c36fc79f57a8ecd2b84a9d6d0f5af092931d912b81ce131f70e354ee85fc2d4
+Original SHA-256: c2d087ff23be05d3b9c2211ad3defd4caaa8863a3a629ab0aef10ec5062a21a6
+                  (the Pixabay download, 44,875,410 bytes)
+
+Format          : HEVC (H.265) Main profile, High tier, 8-bit, 3840x2160,
+                  313 frames at 30 fps (~10.43 s), 15,570,670 bytes
+                  (~11.94 Mbps), no audio track. The original download is H.264,
+                  3840x2160, about 44.9 MB, with an audio track.
+Modifications   : one re-encode, H.264 to HEVC, in DaVinci Resolve (2026-12),
+                  audio track removed; picture size, frame count and length
+                  unchanged. The album tint is
+                  applied at display time and is not in the file. Loop relies
+                  on MediaPlayer looping.
+
+License         : Pixabay Content License (post-2019-01-09). Commercial use
+                  permitted, modification permitted, embedding in published
+                  applications permitted. Attribution legally optional;
+                  credited on the Licenses and Attributions screen. The Pixabay page for the
+                  clip states that it is AI-generated.

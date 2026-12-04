@@ -73,24 +73,24 @@ private const val ORB_LIGHTNESS_FLOOR = 0.50f
 private fun orbAlpha(authored: Float): Float = (authored * ORB_ALPHA_GAIN).coerceAtMost(1f)
 
 /**
- * Raises [c]'s HSL lightness to at least [ORB_LIGHTNESS_FLOOR], preserving hue and saturation.
+ * Raises [c]'s HSL lightness to at least [floor] (default [ORB_LIGHTNESS_FLOOR]), preserving hue and saturation.
  * Colours already at or above the floor pass through unchanged. Pure arithmetic
  * (no `ColorUtils`), so it behaves identically under JVM tests.
  */
-private fun liftToLightnessFloor(c: Color): Color {
+internal fun liftToLightnessFloor(c: Color, floor: Float = ORB_LIGHTNESS_FLOOR): Color {
     val r = c.red; val g = c.green; val b = c.blue
     val max = maxOf(r, g, b); val min = minOf(r, g, b)
     val l = (max + min) / 2f
-    if (l >= ORB_LIGHTNESS_FLOOR) return c
+    if (l >= floor) return c
     val d = max - min
-    if (d == 0f) return Color.hsl(0f, 0f, ORB_LIGHTNESS_FLOOR, c.alpha)
+    if (d == 0f) return Color.hsl(0f, 0f, floor, c.alpha)
     val s = d / (1f - abs(2f * l - 1f))
     val hue = when (max) {
         r -> 60f * (((g - b) / d) % 6f)
         g -> 60f * ((b - r) / d + 2f)
         else -> 60f * ((r - g) / d + 4f)
     }.let { if (it < 0f) it + 360f else it }
-    return Color.hsl(hue, s.coerceIn(0f, 1f), ORB_LIGHTNESS_FLOOR, c.alpha)
+    return Color.hsl(hue, s.coerceIn(0f, 1f), floor, c.alpha)
 }
 
 /** The palette with every role lifted to [ORB_LIGHTNESS_FLOOR]. */
