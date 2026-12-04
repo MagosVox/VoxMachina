@@ -31,6 +31,10 @@ import org.junit.Test
  * ends the swap only because the routing `when` is the last statement of `executeQueueSwapSource` and each arm is
  * nothing but its call. These pins hold exactly those facts.
  *
+ * The commit callback those arms are handed is built by one more member function, `buildDrainSwapCommit`, called
+ * once in `executeQueueSwapSource` above the routing `when`. The last pin holds that call line and the order of the
+ * function's parameters.
+ *
  * Attestation standard: `Doctrine/test_attestation_charter.md`. Declared fake (TA3): none; the production
  * `QueueEventBridge.kt` text is read (line endings normalised). Each pin is a function of the text that returns the
  * faults it finds; every test runs it on the real text (no faults) and on in-memory copies with one fact broken
@@ -44,6 +48,11 @@ class QueueEventBridgeSwapRoutingTest {
     private val routingOpen = "        when (pendingPayload) {"
     private val commonArgs = "command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked"
     private val joinArgs = "command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, commitCallback, stageLocked, ::stageLegacyDsdPcm"
+    private val commitArgs = "session, attemptEpoch, inDrainPhase, pendingFromTrack, pendingFromEntryId, pendingTrackName, pendingRequest, " +
+        "pendingGen, pendingPayload, pendingSourceMeta, pendingFileDurationMs, pendingDecoderPath, pendingWideOutputTarget"
+    private val commitCallOpen = "        val commitCallback = buildDrainSwapCommit("
+    private val commitCall = "$commitCallOpen$commitArgs)"
+    private val commitHeaderEnd = "    ): (Long) -> Unit {"
     private val stageFunctions = listOf("stageFloatSwap", "stageIntegerSwap", "stageDsdJoinSwap", "stageDopSwap", "stageNativeSwap", "stageModulatedSwap")
     private val expectedArms = listOf(
         "            is SessionPayload.FloatPayload -> stageFloatSwap($commonArgs)",
@@ -105,12 +114,12 @@ class QueueEventBridgeSwapRoutingTest {
         }
     }
 
-    /** The declared parameter names of `private fun [name](`, in order: one per line between the header line and its `    ) {` line. Null when not found. */
-    private fun declaredNames(src: String, name: String): List<String>? {
+    /** The declared parameter names of `private fun [name](`, in order: one per line between the header line and its [closing] line. Null when not found. */
+    private fun declaredNames(src: String, name: String, closing: String = "    ) {"): List<String>? {
         val lines = src.lines()
         val start = lines.indexOf("    private fun $name(")
         if (start < 0) return null
-        val end = (start + 1 until lines.size).firstOrNull { lines[it] == "    ) {" } ?: return null
+        val end = (start + 1 until lines.size).firstOrNull { lines[it] == closing } ?: return null
         return lines.subList(start + 1, end).map { it.trim().substringBefore(":") }.takeIf { it.isNotEmpty() }
     }
 
@@ -131,6 +140,38 @@ class QueueEventBridgeSwapRoutingTest {
         (0 until maxOf(expected.size, declared.size, called.size)).mapNotNull { i ->
             val e = expected.getOrNull(i); val d = declared.getOrNull(i); val c = called.getOrNull(i)
             "$name position ${i + 1}: parameter $d, argument $c, expected $e".takeIf { d != e || c != d }
+        }
+    }
+
+    /**
+     * Pin 5: `executeQueueSwapSource` takes its commit callback by one line, `val commitCallback = buildDrainSwapCommit(...)`,
+     * above the routing `when`; `buildDrainSwapCommit` is declared once and called once in the file (comments blanked);
+     * its declared parameter names are the expected thirteen and equal, position by position, the argument names of
+     * that line.
+     */
+    private fun commitCallFaults(src: String): List<String> {
+        val lines = src.lines()
+        val start = lines.indexOf(header)
+        val end = (start + 1 until lines.size).firstOrNull { start >= 0 && lines[it] == "    }" }
+            ?: return listOf("executeQueueSwapSource was not found")
+        val code = ShapedBitSources.code(src)
+        val declared = Regex("""\bfun\s+buildDrainSwapCommit\s*\(""").findAll(code).count()
+        val called = Regex("""(?<![\w.])buildDrainSwapCommit\s*\(""").findAll(code).count() - declared
+        val counts = listOfNotNull(
+            "buildDrainSwapCommit is declared $declared times".takeIf { declared != 1 },
+            "buildDrainSwapCommit is called $called times".takeIf { called != 1 },
+        )
+        val at = (start until end).singleOrNull { lines[it].startsWith(commitCallOpen) && lines[it].endsWith(")") }
+            ?: return counts + "the line that takes the commit callback was not found"
+        val routingAt = (start until end).lastOrNull { lines[it] == routingOpen }
+        val order = listOfNotNull("the commit callback is not taken above the routing when".takeIf { routingAt == null || at > routingAt })
+        val called13 = lines[at].removePrefix(commitCallOpen).removeSuffix(")").split(", ")
+        val declared13 = declaredNames(src, "buildDrainSwapCommit", commitHeaderEnd)
+            ?: return counts + order + "buildDrainSwapCommit: the parameter list was not found"
+        val expected = commitArgs.split(", ")
+        return counts + order + (0 until maxOf(expected.size, declared13.size, called13.size)).mapNotNull { i ->
+            val e = expected.getOrNull(i); val d = declared13.getOrNull(i); val c = called13.getOrNull(i)
+            "buildDrainSwapCommit position ${i + 1}: parameter $d, argument $c, expected $e".takeIf { d != e || c != d }
         }
     }
 
@@ -283,5 +324,62 @@ class QueueEventBridgeSwapRoutingTest {
 
         val noHeader = mutated(bridge, "    private fun stageDsdJoinSwap(", "    private fun stageDsdJoinSwap (")
         assertEquals(listOf("stageDsdJoinSwap: the parameter list was not found"), parameterFaults(noHeader))
+    }
+
+    /**
+     * TA1: Reads `executeQueueSwapSource` and `buildDrainSwapCommit` from the file text and asserts: the commit
+     *   callback is taken by the one line `val commitCallback = buildDrainSwapCommit(...)`, above the routing `when`;
+     *   the function is declared once and called once; its thirteen parameter names are the expected ones and equal,
+     *   position by position, the argument names of that line. Mutations: the two `Long?` names exchanged in the call,
+     *   the same two exchanged in the header, a second call, the call moved below the routing `when`, the call line
+     *   given a trailing call, and the header renamed away; each must be reported (the first two with their exact faults).
+     * TA2: What this protects: the crossing to the next track commits with that swap's own values. With
+     *   `pendingFromEntryId` and `pendingFileDurationMs` exchanged (both `Long?`, so it compiles), the file duration
+     *   carried to the audible boundary would be a queue entry id, and the outgoing entry would be resolved by a duration.
+     * TA3: Arguments are passed by position; the names in the call are the parameter names of the function, in the
+     *   same order. Serves queue.TR6(a) (the causal commit of a drain-swap) and queue.TR6(b) (the values deferred to
+     *   the audible boundary). LIMITS (declared): a text pin on names and on the one call line; it does not read how
+     *   the callback uses a parameter, and types are the compiler's.
+     */
+    @Test
+    fun `the commit callback is built by one call that passes each value to the parameter of its name`() {
+        assertEquals(emptyList<String>(), commitCallFaults(bridge))
+        assertEquals(13, declaredNames(bridge, "buildDrainSwapCommit", commitHeaderEnd)!!.size)
+
+        val exchangedPair = commitCall
+            .replace("pendingFromEntryId, pendingTrackName", "pendingFileDurationMs, pendingTrackName")
+            .replace("pendingFileDurationMs, pendingDecoderPath", "pendingFromEntryId, pendingDecoderPath")
+        val callSwapped = mutated(bridge, commitCall, exchangedPair)
+        assertEquals(
+            listOf(
+                "buildDrainSwapCommit position 5: parameter pendingFromEntryId, argument pendingFileDurationMs, expected pendingFromEntryId",
+                "buildDrainSwapCommit position 11: parameter pendingFileDurationMs, argument pendingFromEntryId, expected pendingFileDurationMs",
+            ),
+            commitCallFaults(callSwapped),
+        )
+
+        val headerSwapped = mutated(
+            mutated(bridge, "        pendingFromEntryId: Long?,\n        pendingTrackName: String,", "        pendingFileDurationMs: Long?,\n        pendingTrackName: String,"),
+            "        pendingFileDurationMs: Long?,\n        pendingDecoderPath: DecoderPath?,", "        pendingFromEntryId: Long?,\n        pendingDecoderPath: DecoderPath?,",
+        )
+        assertEquals(
+            listOf(
+                "buildDrainSwapCommit position 5: parameter pendingFileDurationMs, argument pendingFromEntryId, expected pendingFromEntryId",
+                "buildDrainSwapCommit position 11: parameter pendingFromEntryId, argument pendingFileDurationMs, expected pendingFileDurationMs",
+            ),
+            commitCallFaults(headerSwapped),
+        )
+
+        val secondCall = withLinesBeforeFunctionEnd(bridge, "        buildDrainSwapCommit($commitArgs)")
+        assertEquals(listOf("buildDrainSwapCommit is called 2 times"), commitCallFaults(secondCall))
+
+        val takenBelow = withLinesBeforeFunctionEnd(mutated(bridge, commitCall + "\n", ""), commitCall)
+        assertEquals(listOf("the commit callback is not taken above the routing when"), commitCallFaults(takenBelow))
+
+        val trailing = mutated(bridge, commitCall, "$commitCall.also { session.signalDrainSwapPending() }")
+        assertEquals(listOf("the line that takes the commit callback was not found"), commitCallFaults(trailing))
+
+        val noHeader = mutated(bridge, "    private fun buildDrainSwapCommit(", "    private fun buildDrainSwapCommit (")
+        assertEquals(listOf("buildDrainSwapCommit: the parameter list was not found"), commitCallFaults(noHeader))
     }
 }

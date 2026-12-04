@@ -4341,6 +4341,129 @@ internal class QueueEventBridge(
         // Display-surface state (seek bar, scrobble, snapshot/transition-event) is registered
         // as a PendingTransition and applied only when the boundary marker is wire-deployed
         // (native reservoir consumes the marked byte → handleBoundaryEvent → applyBoundaryTransition).
+        val commitCallback = buildDrainSwapCommit(session, attemptEpoch, inDrainPhase, pendingFromTrack, pendingFromEntryId, pendingTrackName, pendingRequest, pendingGen, pendingPayload, pendingSourceMeta, pendingFileDurationMs, pendingDecoderPath, pendingWideOutputTarget)
+
+        // Every arm below stages through this, so the target check,
+        // `prepareSwap`, the drain-phase extension and its record are ONE queueLock hold (see [stageSwapLocked]). The
+        // long waits (fill, ready latch) stay outside it. `false` means nothing was staged and the arm releases its payload.
+        val stageLocked: (() -> Unit) -> Boolean = { prepare ->
+            stageSwapLocked(command, session, attemptEpoch, inDrainPhase, trackBDurationFrames, prepare)
+        }
+
+        // The LEGACY DSD→PCM staging: a decimator pipeline of its own, swapped in when the live ring ends. Two arms
+        // reach it: the DsdPcmFloatPayload arm, and the DsdJoinPayload arm's fallback when its stage is refused at stage
+        // time (a refused late stage builds the legacy handle; it is never
+        // released to a cold start). Nothing follows the routing `when`, so a `return` here ends the swap as it did in the arm.
+        fun stageLegacyDsdPcm(payload: SessionPayload.DsdPcmFloatPayload) {
+            val swappable = getActiveSwappableSource()
+            if (swappable != null) {
+                val pendingDsdPcm = payload.pipeline
+                // Conformed (Wide) and shape-checked before any side effect - see the float arm above.
+                val swapTarget = conformedSwapTarget(swappable, pendingDsdPcm.source, "Queue SwapSource (DSD→PCM)")
+                if (swapTarget == null) {
+                    Log.w(TAG, "Queue SwapSource (DSD→PCM): shape refused - cold-start at end-of-track " +
+                        "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
+                    payload.release()
+                    return
+                }
+                // DSD→PCM remains in the float domain after its sovereign decimator.
+                // Build the next ratio while track A still plays so the pacing-thread
+                // commit can install it without an inline construction.
+                getSessionResampler()?.stageForRate(pendingDsdPcm.source.sampleRateHz)
+                if (!stageLocked { swappable.prepareSwap(
+                    newSource = swapTarget,
+                    newDurationFrames = trackBDurationFrames,
+                    expectedGeneration = pendingGen,
+                    generationFn = generationFn,
+                    onSwapCommitted = { durationFrames ->
+                        // The outgoing track has ended: a PCM track's decoder may have ended at a change of shape.
+                        noticeDecodeEndOf(getActiveSessionPipeline()?.upstream)
+                        // DSD→PCM lifecycle: install the decimator pipeline on commit. The
+                        // installer (SessionLifecycleManager.installDsdPcmPipeline) stops the
+                        // outgoing decimator, publishes the new one, and stops and nulls a
+                        // stale float pointer (PCM→DSD), keeping exactly one pointer installed.
+                        setActiveDsdPcmPipeline(pendingDsdPcm)
+                        // §SC6: Update buffer reference so Phase 2 seek clears the new track's buffer.
+                        (getActiveSession() as? com.voxmachinaaudio.player.engine.session.PacedStreamingSession)
+                            ?.let { it.activeFloatPipelineBuffer = pendingDsdPcm.buffer }
+                        // No seek rebind needed: onSeekRequested reads the installed pointers
+                        // live (SeekRouting) and maps at the rate the reconfigure below rewrites.
+                        // The DSD preamble deliberately classifies tracks with a shared
+                        // PCM-fallback transport regime. That identity does not imply a
+                        // shared decimator-output rate: reconfigure before the queue commit
+                        // so the incoming frames use their own ratio from their first sample.
+                        val newSourceRateHz = pendingDsdPcm.source.sampleRateHz
+                        getSessionResampler()?.reconfigure(newSourceRateHz)
+                        commitCallback(durationFrames)
+                        // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
+                        // commitCallback returns (pendingLock already released by §PS3).
+                        drainPostCallbackCommands()
+                        // The observer refreshes the fidelity readout and diagnostics for the
+                        // installed DSD→PCM input rate after the causal swap completes. DSP
+                        // is rate-invariant and is not rebuilt here.
+                        scope.launch(Dispatchers.IO) {
+                            onDrainSwapResamplerCommitted?.invoke(newSourceRateHz)
+                        }
+                    },
+                    onStaleGenDiscard = if (inDrainPhase) {
+                        { session.signalDrainSwapPending() }
+                    } else null,
+                ) }) {
+                    payload.release()
+                    return
+                }
+                declareLiveDsdNoSuccessor()  // a legacy swap over a live decimator pipeline: its HOLD (if any) ends in a flush
+                Log.i(TAG, "Queue SwapSource (DSD→PCM): prepared drain-swap to '$pendingTrackName'")
+            } else {
+                Log.e(TAG, "Queue SwapSource: DSD→PCM payload but no activeSwappableSource")
+                payload.release()
+            }
+        }
+
+        // Route to the correct swappable domain based on payload type
+        when (pendingPayload) {
+            is SessionPayload.FloatPayload -> stageFloatSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
+
+            is SessionPayload.IntegerPayload -> stageIntegerSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
+
+            is SessionPayload.DsdJoinPayload -> stageDsdJoinSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, commitCallback, stageLocked, ::stageLegacyDsdPcm)
+
+            is SessionPayload.DsdPcmFloatPayload -> stageLegacyDsdPcm(pendingPayload)
+
+            is SessionPayload.DopPayload -> stageDopSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
+
+            is SessionPayload.NativePayload -> stageNativeSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
+
+            is SessionPayload.ModulatedPayload -> stageModulatedSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
+        }
+
+        // §SC4: The stale-gen recheck and the drain-wake run INSIDE [stageSwapLocked], in the same queueLock hold as `prepareSwap`, so a
+        // T14 skip that bumped the generation (or a cancel that bumped the epoch) during the arm's async work is seen
+        // before anything is staged or extended. (Only SwappablePcmSource.prepareSwap can refuse a target, on channel
+        // count; its arms pre-check admission through conformedSwapTarget before reaching the hold.)
+    }
+
+    /**
+     * Builds the commit step of a drain-swap: the causal commit of the crossing and the placement of its
+     * boundary. It is built on the command thread, before any payload family stages, and handed to the
+     * staged swap; the lambda it returns runs later on the pacing thread, when the outgoing source has
+     * drained. Every parameter is a value fixed at dispatch.
+     */
+    private fun buildDrainSwapCommit(
+        session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
+        attemptEpoch: Int,
+        inDrainPhase: Boolean,
+        pendingFromTrack: OneFilePlaybackRequest?,
+        pendingFromEntryId: Long?,
+        pendingTrackName: String,
+        pendingRequest: OneFilePlaybackRequest,
+        pendingGen: Long,
+        pendingPayload: SessionPayload,
+        pendingSourceMeta: SourceMetadata?,
+        pendingFileDurationMs: Long?,
+        pendingDecoderPath: DecoderPath?,
+        pendingWideOutputTarget: com.voxmachinaaudio.player.common.WideOutputTarget?,
+    ): (Long) -> Unit {
         val commitCallback: (Long) -> Unit = commitCallback@{ durationFrames ->
             // Clear trampoline slot — any stale value from a prior swap must not survive.
             pendingPostCallbackCommands = null
@@ -4731,105 +4854,7 @@ internal class QueueEventBridge(
             Log.i(TAG, "§TR6(a) causal commit: '${pendingTrackName}' " +
                 "(gen=$pendingGen, epoch=$epoch) — display deferred to §TR6(b)")
         }
-
-        // Every arm below stages through this, so the target check,
-        // `prepareSwap`, the drain-phase extension and its record are ONE queueLock hold (see [stageSwapLocked]). The
-        // long waits (fill, ready latch) stay outside it. `false` means nothing was staged and the arm releases its payload.
-        val stageLocked: (() -> Unit) -> Boolean = { prepare ->
-            stageSwapLocked(command, session, attemptEpoch, inDrainPhase, trackBDurationFrames, prepare)
-        }
-
-        // The LEGACY DSD→PCM staging: a decimator pipeline of its own, swapped in when the live ring ends. Two arms
-        // reach it: the DsdPcmFloatPayload arm, and the DsdJoinPayload arm's fallback when its stage is refused at stage
-        // time (a refused late stage builds the legacy handle; it is never
-        // released to a cold start). Nothing follows the routing `when`, so a `return` here ends the swap as it did in the arm.
-        fun stageLegacyDsdPcm(payload: SessionPayload.DsdPcmFloatPayload) {
-            val swappable = getActiveSwappableSource()
-            if (swappable != null) {
-                val pendingDsdPcm = payload.pipeline
-                // Conformed (Wide) and shape-checked before any side effect - see the float arm above.
-                val swapTarget = conformedSwapTarget(swappable, pendingDsdPcm.source, "Queue SwapSource (DSD→PCM)")
-                if (swapTarget == null) {
-                    Log.w(TAG, "Queue SwapSource (DSD→PCM): shape refused - cold-start at end-of-track " +
-                        "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
-                    payload.release()
-                    return
-                }
-                // DSD→PCM remains in the float domain after its sovereign decimator.
-                // Build the next ratio while track A still plays so the pacing-thread
-                // commit can install it without an inline construction.
-                getSessionResampler()?.stageForRate(pendingDsdPcm.source.sampleRateHz)
-                if (!stageLocked { swappable.prepareSwap(
-                    newSource = swapTarget,
-                    newDurationFrames = trackBDurationFrames,
-                    expectedGeneration = pendingGen,
-                    generationFn = generationFn,
-                    onSwapCommitted = { durationFrames ->
-                        // The outgoing track has ended: a PCM track's decoder may have ended at a change of shape.
-                        noticeDecodeEndOf(getActiveSessionPipeline()?.upstream)
-                        // DSD→PCM lifecycle: install the decimator pipeline on commit. The
-                        // installer (SessionLifecycleManager.installDsdPcmPipeline) stops the
-                        // outgoing decimator, publishes the new one, and stops and nulls a
-                        // stale float pointer (PCM→DSD), keeping exactly one pointer installed.
-                        setActiveDsdPcmPipeline(pendingDsdPcm)
-                        // §SC6: Update buffer reference so Phase 2 seek clears the new track's buffer.
-                        (getActiveSession() as? com.voxmachinaaudio.player.engine.session.PacedStreamingSession)
-                            ?.let { it.activeFloatPipelineBuffer = pendingDsdPcm.buffer }
-                        // No seek rebind needed: onSeekRequested reads the installed pointers
-                        // live (SeekRouting) and maps at the rate the reconfigure below rewrites.
-                        // The DSD preamble deliberately classifies tracks with a shared
-                        // PCM-fallback transport regime. That identity does not imply a
-                        // shared decimator-output rate: reconfigure before the queue commit
-                        // so the incoming frames use their own ratio from their first sample.
-                        val newSourceRateHz = pendingDsdPcm.source.sampleRateHz
-                        getSessionResampler()?.reconfigure(newSourceRateHz)
-                        commitCallback(durationFrames)
-                        // §TR6(a) step 2 trampoline: drain commitDrainSwap commands after
-                        // commitCallback returns (pendingLock already released by §PS3).
-                        drainPostCallbackCommands()
-                        // The observer refreshes the fidelity readout and diagnostics for the
-                        // installed DSD→PCM input rate after the causal swap completes. DSP
-                        // is rate-invariant and is not rebuilt here.
-                        scope.launch(Dispatchers.IO) {
-                            onDrainSwapResamplerCommitted?.invoke(newSourceRateHz)
-                        }
-                    },
-                    onStaleGenDiscard = if (inDrainPhase) {
-                        { session.signalDrainSwapPending() }
-                    } else null,
-                ) }) {
-                    payload.release()
-                    return
-                }
-                declareLiveDsdNoSuccessor()  // a legacy swap over a live decimator pipeline: its HOLD (if any) ends in a flush
-                Log.i(TAG, "Queue SwapSource (DSD→PCM): prepared drain-swap to '$pendingTrackName'")
-            } else {
-                Log.e(TAG, "Queue SwapSource: DSD→PCM payload but no activeSwappableSource")
-                payload.release()
-            }
-        }
-
-        // Route to the correct swappable domain based on payload type
-        when (pendingPayload) {
-            is SessionPayload.FloatPayload -> stageFloatSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
-
-            is SessionPayload.IntegerPayload -> stageIntegerSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
-
-            is SessionPayload.DsdJoinPayload -> stageDsdJoinSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, commitCallback, stageLocked, ::stageLegacyDsdPcm)
-
-            is SessionPayload.DsdPcmFloatPayload -> stageLegacyDsdPcm(pendingPayload)
-
-            is SessionPayload.DopPayload -> stageDopSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
-
-            is SessionPayload.NativePayload -> stageNativeSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
-
-            is SessionPayload.ModulatedPayload -> stageModulatedSwap(command, session, pendingPayload, trackBDurationFrames, pendingGen, pendingTrackName, generationFn, inDrainPhase, commitCallback, stageLocked)
-        }
-
-        // §SC4: The stale-gen recheck and the drain-wake run INSIDE [stageSwapLocked], in the same queueLock hold as `prepareSwap`, so a
-        // T14 skip that bumped the generation (or a cancel that bumped the epoch) during the arm's async work is seen
-        // before anything is staged or extended. (Only SwappablePcmSource.prepareSwap can refuse a target, on channel
-        // count; its arms pre-check admission through conformedSwapTarget before reaching the hold.)
+        return commitCallback
     }
 
     private fun stageFloatSwap(

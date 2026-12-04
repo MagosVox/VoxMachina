@@ -1789,6 +1789,19 @@ class QueueEventBridgeTest {
     // per-scenario level.
 
     /**
+     * The stretch of `executeQueueSwapSource` from the line that takes the commit callback from
+     * `buildDrainSwapCommit` up to the statement-level `when (pendingPayload)` routing. The three Phase A
+     * scans below read it together with the callback's lambda.
+     */
+    private fun swapStretchBelowCommitCallback(normalized: String): String {
+        val taken = normalized.indexOf("val commitCallback = buildDrainSwapCommit(")
+        assertTrue("executeQueueSwapSource must take its commit callback from buildDrainSwapCommit", taken >= 0)
+        val routing = normalized.indexOf("\n        when (pendingPayload) {", taken)
+        assertTrue("commitCallback must be followed by the swappable-domain `when (pendingPayload)` routing", routing > taken)
+        return normalized.substring(taken, routing)
+    }
+
+    /**
      * (a) Rate-mismatch drain-swap (44.1 kHz → 48 kHz, WIDE):
      * `updateSourceMetadata` must fire at Phase B (audible boundary), not Phase A
      * (causal commit inside commitCallback). Pre-fix, the format strip would update
@@ -1802,14 +1815,14 @@ class QueueEventBridgeTest {
         )
         val normalized = source.replace("\r\n", "\n")
 
-        // Locate commitCallback body — ends at the next top-level val/var/fun at the
-        // same nesting level. The reliable end sentinel is the closing of the lambda
-        // registration block followed by the statement-level `when (pendingPayload)` routing.
+        // Locate commitCallback body. The lambda stands in `buildDrainSwapCommit` and ends at that
+        // function's `return commitCallback`. The scan also keeps the stretch of `executeQueueSwapSource`
+        // that follows the line taking the callback, up to the statement-level `when (pendingPayload)` routing.
         val cbStart = normalized.indexOf("val commitCallback: (Long) -> Unit = commitCallback@{")
         assertTrue("commitCallback lambda must exist in QueueEventBridge", cbStart >= 0)
-        val cbEnd = normalized.indexOf("\n        when (pendingPayload) {", cbStart)
-        assertTrue("commitCallback must be followed by the swappable-domain `when (pendingPayload)` routing", cbEnd > cbStart)
-        val cbBody = normalized.substring(cbStart, cbEnd)
+        val cbEnd = normalized.indexOf("\n        return commitCallback\n", cbStart)
+        assertTrue("commitCallback lambda must be followed by its function's `return commitCallback`", cbEnd > cbStart)
+        val cbBody = normalized.substring(cbStart, cbEnd) + swapStretchBelowCommitCallback(normalized)
 
         // Invariant 1: commitCallback must NOT call updateSourceMetadata.
         // Pre-fix it contained:
@@ -1860,8 +1873,8 @@ class QueueEventBridgeTest {
         // The structural invariants are identical to (a) — one fix covers all drain-swap
         // scenarios. Verify again from the same source to pin the same-rate regression path.
         val cbStart = normalized.indexOf("val commitCallback: (Long) -> Unit = commitCallback@{")
-        val cbEnd = normalized.indexOf("\n        when (pendingPayload) {", cbStart)
-        val cbBody = normalized.substring(cbStart, cbEnd)
+        val cbEnd = normalized.indexOf("\n        return commitCallback\n", cbStart)
+        val cbBody = normalized.substring(cbStart, cbEnd) + swapStretchBelowCommitCallback(normalized)
         assertFalse(
             "Gate 1b: commitCallback must NOT call updateSourceMetadata for same-rate bit-depth swap",
             cbBody.contains("diagnosticsPublisher.updateSourceMetadata"),
@@ -1902,8 +1915,8 @@ class QueueEventBridgeTest {
         // Structural invariants are identical across all swap types — verify absence from
         // Phase A and presence with correct ordering in Phase B.
         val cbStart = normalized.indexOf("val commitCallback: (Long) -> Unit = commitCallback@{")
-        val cbEnd = normalized.indexOf("\n        when (pendingPayload) {", cbStart)
-        val cbBody = normalized.substring(cbStart, cbEnd)
+        val cbEnd = normalized.indexOf("\n        return commitCallback\n", cbStart)
+        val cbBody = normalized.substring(cbStart, cbEnd) + swapStretchBelowCommitCallback(normalized)
         assertFalse(
             "Gate 1c: commitCallback must NOT call updateSourceMetadata for codec-change swap",
             cbBody.contains("diagnosticsPublisher.updateSourceMetadata"),

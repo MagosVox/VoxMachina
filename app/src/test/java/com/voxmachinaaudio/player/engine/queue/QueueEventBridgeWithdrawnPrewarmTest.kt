@@ -1060,11 +1060,11 @@ class QueueEventBridgeWithdrawnPrewarmTest {
     }
 
     /**
-     * `executeQueueSwapSource` together with the six member functions its routing arms call (each holds one arm's body),
-     * each taken by [memberBody].
+     * `executeQueueSwapSource` together with `buildDrainSwapCommit` (which holds its commit callback) and the six member
+     * functions its routing arms call (each holds one arm's body), each taken by [memberBody].
      */
     private fun swapSourceWithArmBodies(src: String): String =
-        (listOf("private fun executeQueueSwapSource(") +
+        (listOf("private fun executeQueueSwapSource(", "private fun buildDrainSwapCommit(") +
             listOf("Float", "Integer", "DsdJoin", "Dop", "Native", "Modulated").map { "private fun stage${it}Swap(" })
             .joinToString("\n") { memberBody(src, it) }
 
@@ -1511,8 +1511,8 @@ class QueueEventBridgeWithdrawnPrewarmTest {
     }
 
     /**
-     * TA1 (what tested): Source pins on `executeQueueSwapSource` and the six member functions its routing arms call
-     *   (`stageFloatSwap` ... `stageModulatedSwap`; "the method" below means all seven), comments stripped: exactly six `stageLocked {` call sites
+     * TA1 (what tested): Source pins on `executeQueueSwapSource`, `buildDrainSwapCommit` (its commit callback) and the six member functions its routing arms call
+     *   (`stageFloatSwap` ... `stageModulatedSwap`; "the method" below means all eight), comments stripped: exactly six `stageLocked {` call sites
      *   (the float, byte, DoP, native, DSD-to-PCM and modulated arms), and every `prepareSwap(` in the method sits
      *   directly inside one of them (the count of `stageLocked { x.prepareSwap(` equals the count of `prepareSwap(`), so no
      *   arm stages outside the one hold.
@@ -1537,8 +1537,8 @@ class QueueEventBridgeWithdrawnPrewarmTest {
     }
 
     /**
-     * TA1 (what tested): Source pins on `executeQueueSwapSource` (with the six member functions its routing arms call;
-     *   "the method" below means all seven) and `releaseUnstagedDsd`, comments stripped. (1) In each of
+     * TA1 (what tested): Source pins on `executeQueueSwapSource` (with `buildDrainSwapCommit`, which holds its commit callback, and the six member functions its routing arms call;
+     *   "the method" below means all eight) and `releaseUnstagedDsd`, comments stripped. (1) In each of
      *   the three DSD-family arms the claim `pendingStagedDsdPipeline.getAndSet(newDsdPipeline)` appears exactly three times
      *   in the method, each directly after a `stageLocked {` and before the next `prepareSwap(`; (2) no call site claims the slot
      *   as `getAndSet(newDsdPipeline)?.stopAndJoin()` (the old, pre-hold claim that stopped a newer pipeline); (3) each claim's
