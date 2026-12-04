@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
  *
  * TA1: on a fresh store the flow is NULL (never chosen: `LuminousVariant.parse` reads it as the Emblem, R12); after
  *   `setLuminousVariant("FILAMENT_COG")` it reads that and parses to the Filament and Cog; the user's `ambientStyle`
- *   (default "BLUR") and the LUMINOUS photograph slot (null, unseeded) are untouched by it; writing either of those leaves
+ *   (default "VESPER_SMOKE") and the LUMINOUS photograph slot (null, unseeded) are untouched by it; writing either of those leaves
  *   the variant where it was; a second store over the same file reads all three; a stored junk value parses as the Emblem.
  * TA2: the form the listener chose survives a restart and is not disturbed by changing either background (nor the reverse).
  * TA3: L11 / R12 / V3 ("its own key, defaulting to the Emblem; a pick writes only that slot"). NOT covered: the key's
@@ -58,13 +58,13 @@ class PlaybackStateStoreLuminousVariantTest {
         val store = newStore()
         assertNull(store.luminousVariant.first())
         assertEquals(LuminousVariant.EMBLEM, LuminousVariant.parse(store.luminousVariant.first()))
-        assertEquals("BLUR", store.ambientStyle.first())
+        assertEquals("VESPER_SMOKE", store.ambientStyle.first())
         assertNull(store.luminousAmbientStyle.first())
 
         store.setLuminousVariant(LuminousVariant.FILAMENT_COG.name)
         assertEquals("FILAMENT_COG", store.luminousVariant.first())
         assertEquals(LuminousVariant.FILAMENT_COG, LuminousVariant.parse(store.luminousVariant.first()))
-        assertEquals("a variant write leaves the user's style", "BLUR", store.ambientStyle.first())
+        assertEquals("a variant write leaves the user's style", "VESPER_SMOKE", store.ambientStyle.first())
         assertNull("and the photograph slot", store.luminousAmbientStyle.first())
 
         store.setAmbientStyle("PRISMATIC")

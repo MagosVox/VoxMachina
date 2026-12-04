@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.persistence
 
+import com.voxmachinaaudio.player.ui.components.AmbientStyle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -48,8 +49,8 @@ class PlaybackStateStoreLuminousSlotTest {
 
     /**
      * TA1 (what tested): on a fresh store the slot flow is NULL (unseeded: the view model seeds it once) while the
-     *   user's `ambientStyle` flow reads its own default "BLUR"; after `setLuminousAmbientStyle("DUAL_PARALLAX")`
-     *   the slot reads it and `ambientStyle` still reads "BLUR"; after `setAmbientStyle("PRISMATIC")` the user's
+     *   user's `ambientStyle` flow reads its own default "VESPER_SMOKE"; after `setLuminousAmbientStyle("DUAL_PARALLAX")`
+     *   the slot reads it and `ambientStyle` still reads "VESPER_SMOKE"; after `setAmbientStyle("PRISMATIC")` the user's
      *   style reads PRISMATIC and the slot still reads DUAL_PARALLAX; a second store over the same file reads both.
      * TA2 (user-observable): the immersive background the listener chose survives an app restart and is not
      *   disturbed by changing their normal ambient (nor the reverse).
@@ -60,11 +61,11 @@ class PlaybackStateStoreLuminousSlotTest {
     fun `the slot persists under its own key, independent of the user's style`() = runBlocking {
         val store = newStore()
         assertNull(store.luminousAmbientStyle.first())
-        assertEquals("BLUR", store.ambientStyle.first())
+        assertEquals("VESPER_SMOKE", store.ambientStyle.first())
 
         store.setLuminousAmbientStyle("DUAL_PARALLAX")
         assertEquals("DUAL_PARALLAX", store.luminousAmbientStyle.first())
-        assertEquals("the user's style is untouched by a slot write", "BLUR", store.ambientStyle.first())
+        assertEquals("the user's style is untouched by a slot write", "VESPER_SMOKE", store.ambientStyle.first())
 
         store.setAmbientStyle("PRISMATIC")
         assertEquals("PRISMATIC", store.ambientStyle.first())
@@ -86,7 +87,27 @@ class PlaybackStateStoreLuminousSlotTest {
         val store = newStore()
         store.setLuminousAmbientStyle("CHROMATIC_DRIFT")
         assertEquals("CHROMATIC_DRIFT", store.luminousAmbientStyle.first())
-        assertEquals("BLUR", store.ambientStyle.first())
+        assertEquals("VESPER_SMOKE", store.ambientStyle.first())
         assertEquals("CHROMATIC_DRIFT", newStore().luminousAmbientStyle.first())
+    }
+
+    /**
+     * TA1 (what tested): on a fresh store `ambientStyle` reads "VESPER_SMOKE" and that name parses with
+     *   `AmbientStyle.valueOf`; after `setAmbientStyle("BLUR")` it reads "BLUR", and a second store over the same file
+     *   reads "BLUR" too (a stored choice is kept, not replaced by the default).
+     * TA2 (user-observable): a listener who never chose a style gets Vesper Smoke; one who chose Blur keeps Blur
+     *   after a restart.
+     * TA3 (semantics): the absent-key fallback of the ambient style flow. NOT covered: the view model's use of the value.
+     */
+    @Test
+    fun `a fresh store reads Vesper Smoke and a stored Blur is kept`() = runBlocking {
+        val store = newStore()
+        val fresh = store.ambientStyle.first()
+        assertEquals("VESPER_SMOKE", fresh)
+        assertEquals(AmbientStyle.VESPER_SMOKE, AmbientStyle.valueOf(fresh))
+
+        store.setAmbientStyle("BLUR")
+        assertEquals("BLUR", store.ambientStyle.first())
+        assertEquals("BLUR", newStore().ambientStyle.first())
     }
 }

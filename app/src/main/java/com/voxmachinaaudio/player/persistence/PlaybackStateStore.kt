@@ -583,8 +583,10 @@ class PlaybackStateStore(private val context: Context) {
         }
     }
 
+    // Nothing stored reads as Vesper Smoke, the default ambient style (the name of AmbientStyle.VESPER_SMOKE);
+    // a stored choice is kept.
     val ambientStyle: kotlinx.coroutines.flow.Flow<String> =
-        context.dataStore.data.map { it[KEY_AMBIENT_STYLE] ?: "BLUR" }
+        context.dataStore.data.map { it[KEY_AMBIENT_STYLE] ?: "VESPER_SMOKE" }
 
     suspend fun setAmbientStyle(style: String) {
         try {
