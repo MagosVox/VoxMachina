@@ -310,6 +310,34 @@ class GlassVigilAmbientTest {
         )
     }
 
+    @Test
+    fun provenanceRecordsSha256OfShippedAsset() {
+        val asset = listOf(
+            File("src/main/assets/ambient/glass_vigil/glass_vigil_compound.mp4"),
+            File("app/src/main/assets/ambient/glass_vigil/glass_vigil_compound.mp4"),
+        ).first { it.exists() }
+        val provenance = listOf(
+            File("attributions/glass_vigil/PROVENANCE.txt"),
+            File("../attributions/glass_vigil/PROVENANCE.txt"),
+        ).first { it.exists() }
+
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        asset.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+
+        assertTrue(
+            "PROVENANCE.txt must contain the SHA-256 of the shipped asset ($sha256)",
+            provenance.readText().contains(sha256),
+        )
+    }
+
     // ── G1-T14: category enum integrity ─────────────────────────────────────
 
     @Test

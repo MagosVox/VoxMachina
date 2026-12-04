@@ -390,7 +390,7 @@ fun LicensesScreen(
                 onSourceTap = { uriHandler.openUri("https://pixabay.com/videos/black-hole-space-universe-galaxy-238264/") },
                 extraNote = "Rendered by Pixabay user “u_l0oiolyzfi” " +
                     "(https://pixabay.com/users/u_l0oiolyzfi-46727768/). " +
-                    "Used ship-as-is per the Pixabay Content License.",
+                    "Re-encoded to HEVC, picture otherwise unmodified, per the Pixabay Content License.",
             )
 
             Spacer(modifier = Modifier.height(voxDims.spacerSm))
@@ -411,7 +411,7 @@ fun LicensesScreen(
                 licenseText = PEXELS_FREE_LICENSE_NOTICE,
                 onSourceTap = { uriHandler.openUri("https://www.pexels.com/video/raindrops-flowing-on-glass-15161525/") },
                 extraNote = "Created by Phil Desforges (https://www.pexels.com/@storybyphil/). " +
-                    "Source seamlessly looped + audio track stripped in DaVinci Resolve " +
+                    "Source seamlessly looped, audio track stripped and re-encoded to HEVC in DaVinci Resolve " +
                     "prior to ingestion. Pexels Free License is attribution-optional; we " +
                     "credit doctrinally. See attributions/glass_vigil/PROVENANCE.txt for " +
                     "SHA-256.",

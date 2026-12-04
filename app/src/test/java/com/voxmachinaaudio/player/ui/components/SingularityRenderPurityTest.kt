@@ -99,6 +99,32 @@ class SingularityRenderPurityTest {
     }
 
     @Test
+    fun provenance_records_sha256_of_shipped_asset() {
+        val asset = listOf(
+            File("src/main/assets/ambient/singularity/singularity_compound.mp4"),
+            File("app/src/main/assets/ambient/singularity/singularity_compound.mp4"),
+        ).first { it.exists() }
+        val provenance = listOf(
+            File("attributions/singularity/PROVENANCE.txt"),
+            File("../attributions/singularity/PROVENANCE.txt"),
+        ).first { it.exists() }
+
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        asset.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+
+        assertTrue("PROVENANCE.txt must contain the SHA-256 of the shipped asset ($sha256)",
+            provenance.readText().contains(sha256))
+    }
+
+    @Test
     fun shipped_asset_exists_at_expected_path() {
         // Supports G1-T10's host-side prerequisite (the androidTest assertion that
         // `context.assets.open(…)` succeeds requires the file to actually be present

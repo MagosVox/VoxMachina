@@ -82,7 +82,7 @@ import java.util.zip.CRC32
  *   — picker greys out on sub-Tiramisu devices and the sealed entry has no
  *   legacy render path. The video-baked CINEMATIC entries (SINGULARITY, GLASS_VIGIL) keep
  *   `minSdk = 29`: the framed motion is
- *   pre-rendered into the H.264 source, so there is no AGSL render path to gate and no
+ *   pre-rendered into the video source, so there is no AGSL render path to gate and no
  *   archeotech-grey on any device.
  */
 enum class AmbientStyle(val label: String, val minSdk: Int = 29) {
@@ -111,7 +111,7 @@ enum class AmbientStyle(val label: String, val minSdk: Int = 29) {
     // project default (29): MediaPlayer + TextureView are core-API since pre-21. Appended at
     // the end: new entries tail-append, never reuse an ordinal.
     SINGULARITY("Singularity"),
-    // Rainy-window ambient: second MediaPlayer-backed CINEMATIC entry. 3840x2160 (4K) H.264
+    // Rainy-window ambient: second MediaPlayer-backed CINEMATIC entry. 3840x2160 (4K) HEVC
     // rain-on-glass loop (Pexels Free License, contributor Phil Desforges; seamlessly looped +
     // audio stripped upstream in DaVinci Resolve) + X-only single-sine drift + top-crush-
     // only graduated vignette (no plinth: the 4K master renders the bottom band crisp enough to show).

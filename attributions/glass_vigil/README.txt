@@ -5,10 +5,10 @@ This folder carries dispute-defense provenance for the Glass Vigil ambient's
 underlying video asset.
 
 Files:
-- PROVENANCE.txt — download date, source URL, single SHA-256 covering the
-  byte-identical source/shipped pair, format spec, license summary, and a
-  note recording that the seamless loop was authored upstream in DaVinci
-  Resolve by the Regent prior to ingestion plus the audio-strip pass.
+- PROVENANCE.txt — download date, source URL, SHA-256 of the shipped file,
+  the format spec, license summary, and a note recording that the seamless
+  loop was authored upstream in DaVinci Resolve prior to ingestion, plus the
+  audio-strip pass and the HEVC re-encode.
 - pexels_phil_desforges_page.png — screenshot of the Pexels asset page
   (showing Phil Desforges as the contributor + Pexels Free License badge
   + URL + date-of-download). Captured manually before commit; the file

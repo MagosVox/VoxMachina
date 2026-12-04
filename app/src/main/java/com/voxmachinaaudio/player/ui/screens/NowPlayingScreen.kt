@@ -7001,7 +7001,7 @@ internal fun AmbientStyleMenu(
             // bound is by wiring (Convention #11: AGSL Paint.shader + nativeCanvas.drawRect,
             // NO graphicsLayer{renderEffect}), not by physical model. The video-hybrid
             // entries (Singularity, Glass Vigil) live under the sibling CINEMATIC
-            // accordion below, since their substrate is pre-rendered H.264 not AGSL.
+            // accordion below, since their substrate is a pre-rendered video not AGSL.
             AmbientCategoryRow(
                 label = "Material",
                 isOpen = openCategory == AmbientCategory.MATERIAL,
@@ -7055,7 +7055,7 @@ internal fun AmbientStyleMenu(
                 }
             }
             // Cinematic accordion.
-            // Houses the video-hybrid ambient cohort: pre-rendered H.264 motion clips
+            // Houses the video-hybrid ambient cohort: pre-rendered HEVC motion clips
             // carried by `MediaPlayer` on `TextureView`, optionally layered beneath
             // per-style overlays (Glass Vigil's top-crush graduated vignette). The
             // 3D-looking quality is baked into the source clip, not synthesised at
@@ -7268,7 +7268,7 @@ private fun LuminousVariantMenuItem(
  * **Doctrinal scope clarification:**
  * the no-animated-fallback / minSdk=33 /
  * archeotech-grey rules apply to *AGSL-rendered* MATERIAL entries specifically. The
- * CINEMATIC entries (SINGULARITY, GLASS_VIGIL — pre-rendered H.264 source decoded
+ * CINEMATIC entries (SINGULARITY, GLASS_VIGIL — pre-rendered HEVC source decoded
  * via MediaPlayer + TextureView) do not synthesise 3D at runtime, have no AGSL
  * render path to fall back from, and run on the project's `minSdk = 29`. They appear
  * under the Cinematic accordion (sibling to Material) without archeotech-grey.

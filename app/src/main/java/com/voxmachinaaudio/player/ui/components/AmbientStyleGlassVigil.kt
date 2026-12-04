@@ -52,7 +52,7 @@ import kotlin.math.sin
 /**
  * Glass Vigil — Rainy-Window Ambient.
  *
- * Second video-hybrid ambient (sibling to [SingularityAmbient]). 1920x1080 H.264
+ * Second video-hybrid ambient (sibling to [SingularityAmbient]). 3840x2160 HEVC
  * rainy-night cityscape clip carried by `MediaPlayer` on a `TextureView`, layered
  * beneath an upper-graduated-to-solid-MatteBlack vignette. Aesthetic register:
  * watching a city through a rainy window while music plays.
@@ -132,9 +132,8 @@ internal const val GLASS_VIGIL_DRIFT_FLOOR_SRC_PX: Int = 80
 internal const val GLASS_VIGIL_SRC_WIDTH: Int = 3840
 internal const val GLASS_VIGIL_SRC_HEIGHT: Int = 2160
 
-/** Asset path inside `app/src/main/assets/`. Byte-identical to `ambients/Timeline 2.mp4`
- *  (the Pexels master, seamlessly looped, with the audio elementary stream
- *  removed). `MediaPlayer.setVolume(0f, 0f)`
+/** Asset path inside `app/src/main/assets/`. The Pexels master, seamlessly looped, with the audio
+ *  elementary stream removed, re-encoded to HEVC. `MediaPlayer.setVolume(0f, 0f)`
  *  and the route-pin (charter.PE2) remain as ceremonial defense-in-depth on
  *  this source but are load-bearing on Vox's transitive NuPlayer AudioTrack allocation
  *  (fires on prepareAsync regardless of source content). */
@@ -502,7 +501,7 @@ internal class GlassVigilPlaybackHolder {
     fun applyTransform(tSeconds: Double, ax: Int) {
         val tv = textureView ?: return
         if (viewWidthPx <= 0 || viewHeightPx <= 0) return
-        // ZOOM-fill: source 1920x1080 fills view; cropped axis is the one whose
+        // ZOOM-fill: source 3840x2160 fills view; cropped axis is the one whose
         // ratio is smaller relative to view.
         val viewAspect = viewWidthPx.toDouble() / viewHeightPx
         val srcAspect = GLASS_VIGIL_SRC_WIDTH.toDouble() / GLASS_VIGIL_SRC_HEIGHT
