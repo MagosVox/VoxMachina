@@ -403,8 +403,8 @@ object DsdStreamUtils {
      * surfaces the verdict for the four invocation sites:
      *  - [com.voxmachinaaudio.player.engine.session.SessionCreationDispatcher.buildDsdSourceMeta]
      *  - `QueueEventBridge.kt:2577` (event-bridge cold-start)
-     *  - `QueueEventBridge.kt:6195` (DSD decimator prewarm)
-     *  - `QueueEventBridge.kt:6481` (DoP and Native DSD payload)
+     *  - `QueueEventBridge.kt:6354` (DSD decimator prewarm)
+     *  - `QueueEventBridge.kt:6640` (DoP and Native DSD payload)
      *
      * Returns null when no parser has stamped the field (older construction
      * paths or future DSD-class containers without a parser update). Surface

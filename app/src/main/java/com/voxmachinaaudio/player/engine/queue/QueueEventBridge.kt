@@ -2419,7 +2419,7 @@ internal class QueueEventBridge(
                         //
                         // Pre-StartRequested site.
                         // dispatchCoordinatorEvent(CoordinatorEvent.StartRequested) fires
-                        // downstream at QEB:1058, so this site is pre-StartRequested. Mirror
+                        // downstream at QEB:2659, so this site is pre-StartRequested. Mirror
                         // sibling sites at QEB:689 (probe-fail) + QEB:750 (pipeline-fail):
                         // below-threshold arm dispatches QueueEvent SKIPPED only (sessionState
                         // == ABSENT — no Coordinator FSM to unwind); halt-threshold arm pairs
@@ -4249,7 +4249,7 @@ internal class QueueEventBridge(
         // warms the cache for a swap that will not commit. Still well ahead of
         // the eventual (later, asynchronous) commit callback.
         val attemptEpoch = cancellationEpoch.get()
-        // One stale fence for every swap-build site below: a cancelled attempt reads as no generation.
+        // One stale fence for every swap-build site, in stageLegacyDsdPcm below and in the stage functions that take it as a parameter: a cancelled attempt reads as no generation.
         val generationFn: () -> Long = { if (attemptEpoch == cancellationEpoch.get()) queueCoordinator.currentGeneration.get() else Long.MIN_VALUE }
         onDrainSwapSourcePrepared?.invoke(command.request.id) { attemptEpoch == cancellationEpoch.get() }
         onTemperedSwapPrepared?.invoke(command.request.id) { attemptEpoch == cancellationEpoch.get() }
@@ -4324,7 +4324,7 @@ internal class QueueEventBridge(
         // §SC4/§SC8: Detect drain phase before building callback.
         //
         // CRITICAL: captured to a val at dispatch time; MUST NOT be re-read live
-        // inside the `onStaleGenDiscard` closure below. The drain-wake signal's
+        // inside the `onStaleGenDiscard` closure of stageLegacyDsdPcm below or of a stage function. The drain-wake signal's
         // meaning depends on whether the pacing thread was in drain-wait at the
         // moment the SwapSource was dispatched, NOT at the moment tryCommitPending
         // eventually fires. By callback time the pacing thread may have advanced
@@ -4333,17 +4333,18 @@ internal class QueueEventBridge(
         // thread that is parked OR spuriously set `_drainSwapPending` on a pacing
         // thread that is already in Phase 1 emission (side effects at next Phase 2
         // entry). Same capture convention holds at the unconditional
-        // post-prepareSwap drain-wake dispatch below (`if (inDrainPhase)`).
+        // post-prepareSwap drain-wake dispatch in stageSwapLocked (`if (inDrainPhase)`).
         val inDrainPhase = session.emissionComplete
 
         // Build the commit callback — §TR6(a) single-phase causal commit + §TR6(b) display
-        // deferral registration. Causal state commits atomically here on the pacing thread.
+        // deferral registration. The callback is built here; its body is in buildDrainSwapCommit, where causal
+        // state commits atomically on the pacing thread.
         // Display-surface state (seek bar, scrobble, snapshot/transition-event) is registered
         // as a PendingTransition and applied only when the boundary marker is wire-deployed
         // (native reservoir consumes the marked byte → handleBoundaryEvent → applyBoundaryTransition).
         val commitCallback = buildDrainSwapCommit(session, attemptEpoch, inDrainPhase, pendingFromTrack, pendingFromEntryId, pendingTrackName, pendingRequest, pendingGen, pendingPayload, pendingSourceMeta, pendingFileDurationMs, pendingDecoderPath, pendingWideOutputTarget)
 
-        // Every arm below stages through this, so the target check,
+        // Every arm of the routing `when` below stages through this, in its stage function or in stageLegacyDsdPcm, so the target check,
         // `prepareSwap`, the drain-phase extension and its record are ONE queueLock hold (see [stageSwapLocked]). The
         // long waits (fill, ready latch) stay outside it. `false` means nothing was staged and the arm releases its payload.
         val stageLocked: (() -> Unit) -> Boolean = { prepare ->
@@ -4358,7 +4359,7 @@ internal class QueueEventBridge(
             val swappable = getActiveSwappableSource()
             if (swappable != null) {
                 val pendingDsdPcm = payload.pipeline
-                // Conformed (Wide) and shape-checked before any side effect - see the float arm above.
+                // Conformed (Wide) and shape-checked before any side effect - see stageFloatSwap.
                 val swapTarget = conformedSwapTarget(swappable, pendingDsdPcm.source, "Queue SwapSource (DSD→PCM)")
                 if (swapTarget == null) {
                     Log.w(TAG, "Queue SwapSource (DSD→PCM): shape refused - cold-start at end-of-track " +
@@ -4445,8 +4446,8 @@ internal class QueueEventBridge(
 
     /**
      * Builds the commit step of a drain-swap: the causal commit of the crossing and the placement of its
-     * boundary. It is built on the command thread, before any payload family stages, and handed to the
-     * staged swap; the lambda it returns runs later on the pacing thread, when the outgoing source has
+     * boundary. It is built on the command thread, before any payload family stages. It is not handed to a
+     * swappable source: the commit lambda each family stages captures the lambda it returns and calls it, later, on the pacing thread, when the outgoing source has
      * drained. Every parameter is a value fixed at dispatch.
      */
     private fun buildDrainSwapCommit(
@@ -4857,6 +4858,15 @@ internal class QueueEventBridge(
         return commitCallback
     }
 
+    /**
+     * Stages a drain-swap to a float pipeline. The target is conformed and shape-checked, the next
+     * resampler kernel is built off the pacing thread, and the swap is staged on the active float
+     * swappable through [stageLocked]. A refused shape, a refused stage or a missing swappable releases
+     * the payload.
+     *
+     * A bare `return` in this function ends the swap attempt: nothing executable follows the routing `when` in
+     * [executeQueueSwapSource]. `QueueEventBridgeSwapRoutingTest` pins that.
+     */
     private fun stageFloatSwap(
         command: QueueCommand.SwapSource,
         session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
@@ -4935,6 +4945,14 @@ internal class QueueEventBridge(
         }
     }
 
+    /**
+     * Stages a drain-swap to an integer pipeline on the active byte swappable, through [stageLocked].
+     * A payload whose channel shape is not lawful for the live swappable is refused; a refused shape,
+     * a refused stage or a missing swappable releases the payload.
+     *
+     * A bare `return` in this function ends the swap attempt: nothing executable follows the routing `when` in
+     * [executeQueueSwapSource]. `QueueEventBridgeSwapRoutingTest` pins that.
+     */
     private fun stageIntegerSwap(
         command: QueueCommand.SwapSource,
         session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
@@ -4992,6 +5010,17 @@ internal class QueueEventBridge(
         }
     }
 
+    /**
+     * Stages a same-format DSD join: no ring swap. The live decimator producer crosses to the payload
+     * reader, and the swappable commits the staged continuation when its read reaches the marker. A join
+     * refused at stage time falls back to the legacy handle built over the same reader. That fallback is
+     * staged by [stageLegacyDsdPcm], which arrives as a function reference to the local function of that
+     * name in [executeQueueSwapSource]. A stale generation or a stale target stages nothing and releases
+     * the payload.
+     *
+     * A bare `return` in this function ends the swap attempt: nothing executable follows the routing `when` in
+     * [executeQueueSwapSource]. `QueueEventBridgeSwapRoutingTest` pins that.
+     */
     private fun stageDsdJoinSwap(
         command: QueueCommand.SwapSource,
         session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
@@ -5121,6 +5150,15 @@ internal class QueueEventBridge(
         stageLegacyDsdPcm(legacy)
     }
 
+    /**
+     * Stages a drain-swap to a DoP stream. A payload the session does not admit and a bit-order flip are
+     * refused before any side effect. Otherwise a buffered pipeline is built and filled for the new
+     * track, then staged on the active DSD byte swappable through [stageLocked]. Every refusal releases
+     * the payload.
+     *
+     * A bare `return` in this function ends the swap attempt: nothing executable follows the routing `when` in
+     * [executeQueueSwapSource]. `QueueEventBridgeSwapRoutingTest` pins that.
+     */
     private fun stageDopSwap(
         command: QueueCommand.SwapSource,
         session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
@@ -5145,8 +5183,8 @@ internal class QueueEventBridge(
         // MUST precede teardown / setActiveDsdStreamInfo / pipeline build / prepareSwap.
         // Null-guard is load-bearing: first DSD drain-swap of a session has no active stream
         // info yet; null != newBitOrder is true in Kotlin and would spuriously fire the gate.
-        // Placement: this gate sits AFTER prewarmController?.consume() at the function-level
-        // pre-routing site — controller state is already cleared, so command.payload.release()
+        // Placement: this gate runs AFTER prewarmController?.consume() at the pre-routing site of
+        // executeQueueSwapSource — controller state is already cleared, so command.payload.release()
         // below is the sole remaining cleanup. Do NOT hoist this gate above prewarm-consume.
         val currentBitOrder = getActiveDsdStreamInfo()?.bitOrder
         val newBitOrder = pendingPayload.streamInfo.bitOrder
@@ -5288,6 +5326,15 @@ internal class QueueEventBridge(
         }
     }
 
+    /**
+     * Stages a drain-swap to a native DSD stream. A payload the session does not admit and a bit-order
+     * flip are refused before any side effect. Otherwise a buffered pipeline is built and filled for the
+     * new track, then staged on the active DSD byte swappable through [stageLocked]. Every refusal
+     * releases the payload.
+     *
+     * A bare `return` in this function ends the swap attempt: nothing executable follows the routing `when` in
+     * [executeQueueSwapSource]. `QueueEventBridgeSwapRoutingTest` pins that.
+     */
     private fun stageNativeSwap(
         command: QueueCommand.SwapSource,
         session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,
@@ -5301,7 +5348,7 @@ internal class QueueEventBridge(
         stageLocked: (() -> Unit) -> Boolean,
     ) {
         if (!session.admitsPayload(pendingPayload)) {
-            // Fail CLOSED: see the DoP arm above.
+            // Fail CLOSED: see stageDopSwap.
             Log.w(TAG, "Queue SwapSource (DSD Native): active session is a modulated DSD session — cold-start at end-of-track " +
                 "(gen=${command.generation}, awaiting natural advance to '${command.request.displayName}')")
             command.payload.release()
@@ -5326,11 +5373,11 @@ internal class QueueEventBridge(
         val swappable = getActiveSwappableDsdByteSource()
         if (swappable != null) {
             // Build a buffered pipeline for the new track's raw DSD source.
-            // See DopPayload arm above for the readyLatch.await rationale —
+            // See stageDopSwap for the readyLatch.await rationale —
             // identical surface for Native; both flow through swappableDsdByteSource.
             val newDsdPipeline = com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.wrap(
                 upstream = pendingPayload.dsdByteSource,
-                // See the DopPayload arm above for the full rationale: read the byte
+                // See stageDopSwap for the full rationale: read the byte
                 // source's OWN channelCount (native truth) rather than
                 // streamInfo.channelCount (probe truth), removing the implicit
                 // cross-file invariant instead of merely documenting it.
@@ -5391,6 +5438,15 @@ internal class QueueEventBridge(
         }
     }
 
+    /**
+     * Stages a drain-swap to a modulated DSD stream. The swap is refused when the active session is not
+     * a modulated one or when the payload density is not the session wire rate. Otherwise a buffered
+     * pipeline is built and filled for the new track, then staged on the active DSD byte swappable
+     * through [stageLocked]. Every refusal releases the payload.
+     *
+     * A bare `return` in this function ends the swap attempt: nothing executable follows the routing `when` in
+     * [executeQueueSwapSource]. `QueueEventBridgeSwapRoutingTest` pins that.
+     */
     private fun stageModulatedSwap(
         command: QueueCommand.SwapSource,
         session: com.voxmachinaaudio.player.engine.session.PacedStreamingSession,

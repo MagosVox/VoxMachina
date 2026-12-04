@@ -1512,8 +1512,9 @@ class QueueEventBridgeWithdrawnPrewarmTest {
 
     /**
      * TA1 (what tested): Source pins on `executeQueueSwapSource`, `buildDrainSwapCommit` (its commit callback) and the six member functions its routing arms call
-     *   (`stageFloatSwap` ... `stageModulatedSwap`; "the method" below means all eight), comments stripped: exactly six `stageLocked {` call sites
-     *   (the float, byte, DoP, native, DSD-to-PCM and modulated arms), and every `prepareSwap(` in the method sits
+     *   (`stageFloatSwap` ... `stageModulatedSwap`; "the method" below means all eight), comments stripped: exactly seven `stageLocked {` call sites
+     *   (the float, byte, DoP, native, DSD-to-PCM and modulated arms, each staging a `prepareSwap(`, and the DSD join arm,
+     *   which stages a continuation), and every `prepareSwap(` in the method sits
      *   directly inside one of them (the count of `stageLocked { x.prepareSwap(` equals the count of `prepareSwap(`), so no
      *   arm stages outside the one hold.
      *

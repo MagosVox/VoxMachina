@@ -3777,7 +3777,7 @@ internal class SessionCreationDispatcher(
                             // the active-track mirror (activeTrackMimeType()/
                             // activeTrackServerDeclaredTranscode() above), in parity
                             // with the QueueEventBridge prewarm sibling
-                            // (buildDsdStreamPayload, ~line 6246), so FidelityWitness
+                            // (buildDsdStreamPayload), so FidelityWitness
                             // Leg 1 (declared-transcode) and Leg 2 (header-MIME) both
                             // refuse a witnessed server transform at this door — under
                             // every policy, ordinary SOURCE_MATCHING/WIDE DSD-fallback

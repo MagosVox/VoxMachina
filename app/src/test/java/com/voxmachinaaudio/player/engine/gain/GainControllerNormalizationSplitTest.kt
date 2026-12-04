@@ -290,7 +290,7 @@ class GainControllerNormalizationSplitTest {
      * with nothing counted.
      * TA2: a failing tag read at a gapless commit cannot leave the player armed for a boundary that
      * will never come, which would freeze the card and misroute every later write.
-     * TA3: I-TB-3 (one entry per commit); count follows the push - queue_charter.md section TR6(a) item 5 / TR6(b) item 6 (F5); the §SC23 commit-site comment, QueueEventBridge.kt:4572.
+     * TA3: I-TB-3 (one entry per commit); count follows the push - queue_charter.md section TR6(a) item 5 / TR6(b) item 6 (F5); the §SC23 commit-site comment, QueueEventBridge.kt:4696.
      * Fails if: the bracket's `finally` is turned into a plain statement after `seed()`.
      */
     @Test
@@ -361,7 +361,7 @@ class GainControllerNormalizationSplitTest {
      * leaves the arm down and the count at 0; the next write is LIVE, not UPDATE_PENDING.
      * TA2: a commit that fails before its push leaves no phantom pending boundary, so a later
      * mode toggle re-levels what is actually playing instead of being parked forever.
-     * TA3: push, then count, then marker - queue_charter.md section TR6(a) item 5 / TR6(b) item 6 (F5); the §SC23 commit-site comment, QueueEventBridge.kt:4572; I-TB-3.
+     * TA3: push, then count, then marker - queue_charter.md section TR6(a) item 5 / TR6(b) item 6 (F5); the §SC23 commit-site comment, QueueEventBridge.kt:4696; I-TB-3.
      * Fails if: `commitCallback`'s `finally { boundaryPushed() }` contract (here `commit`'s) or the
      * controller's `boundaryPushed()` is removed - the arm would outlive the commit.
      */

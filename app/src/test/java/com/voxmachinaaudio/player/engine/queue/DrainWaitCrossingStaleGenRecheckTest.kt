@@ -25,7 +25,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Rite of the Hardened Witness — Compact Law XXVIII stale-gen recheck at post-prepareSwap
- * drain-wake in [QueueEventBridge.executeQueueSwapSource] (lines 5403–5421).
+ * drain-wake. Both now stand in `QueueEventBridge.stageSwapLocked` (lines 5562–5582), the one staging step
+ * the arms of [QueueEventBridge.executeQueueSwapSource] call.
  *
  * ## Context
  *
@@ -34,10 +35,14 @@ import java.util.concurrent.atomic.AtomicLong
  * `prewarmController.consume()`, `trackBDurationFrames` derivation, and `prepareSwap()` on
  * the domain-appropriate swappable. During that window a T14 cut can bump
  * `queueCoordinator.currentGeneration`, run the rite, and cancel the staged pending source.
- * Without the trailing recheck (lines 5403–5408) the code would call `extendTargetFrames`
+ * Without the recheck (lines 5562–5567) the code would call `extendTargetFrames`
  * and `signalDrainSwapPending` against the T14-loaded (newer) track, corrupting its
  * target-frame range and setting `_drainSwapPending` on a swappable whose `pendingSource`
  * is null.
+ *
+ * As the code stands, the recheck is the first step of the one `queueLock` hold of `stageSwapLocked`: it
+ * runs before the arm's `prepareSwap()` and before the drain-wake (`if (inDrainPhase)`, lines 5577–5582), so a
+ * stale command stages nothing and wakes nothing.
  *
  * The Council P1 finding (2026-04-29) identified this as a coverage gap. This file closes it.
  *
@@ -194,7 +199,8 @@ class DrainWaitCrossingStaleGenRecheckTest {
         // detection. Nesting the recheck inside the inDrainPhase block is the specific guard
         // form this test rules out.
         //
-        // The campaign doc and inline comment (lines 5380–5385) specify that the recheck
+        // The KDoc of `stageSwapLocked` (lines 5543 and 5550: the stale barrier is step 1 of the hold, the
+        // drain-phase extension step 4) specifies that the recheck
         // sits OUTSIDE the `if (inDrainPhase)` block. This means the recheck runs on
         // both the drain-phase and non-drain-phase paths, acting as a single trailing
         // barrier rather than being duplicated per code-path.
@@ -339,7 +345,8 @@ class DrainWaitCrossingStaleGenRecheckTest {
         var signalCalled = false
         var stalePath = false
 
-        // Mirror of lines 5403–5421.
+        // Mirror of the generation recheck and the drain-wake of `stageSwapLocked` (lines 5562–5582); its
+        // attempt-epoch and target checks and `prepare()` are not modelled.
         val currentGenNow = currentAtCheck
         if (commandGen != currentGenNow) {
             // stale — log warning (simulated), return without calling either operation
@@ -663,13 +670,14 @@ class DrainWaitCrossingStaleGenRecheckTest {
     }
 
     /**
-     * Entry-check and recheck both guard the same method — verify both exist.
+     * Entry-check and recheck both guard the same swap — verify both exist.
      *
-     * [executeQueueSwapSource] has two generation guards:
-     *   1. Entry check at the top of the method (line 4222): discards stale commands
+     * A drain-swap passes two generation guards:
+     *   1. Entry check at the top of [executeQueueSwapSource] (line 4222): discards stale commands
      *      before any work is done (fast-path discard + payload release).
-     *   2. Post-prepareSwap recheck (lines 5403–5408): discards commands whose generation
-     *      became stale during the `prepareSwap` window.
+     *   2. Staging recheck (lines 5562–5567, the first step of the hold of `stageSwapLocked`, which every
+     *      arm calls): discards commands whose generation became stale after the entry check, before
+     *      anything is staged.
      *
      * Both are necessary: the entry check handles the common case cheaply; the recheck
      * handles the narrow window where generation advances between entry-check and the

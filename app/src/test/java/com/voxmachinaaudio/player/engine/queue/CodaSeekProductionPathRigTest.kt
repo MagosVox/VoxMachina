@@ -639,9 +639,12 @@ class CodaSeekProductionPathRigTest {
     }
 
     /**
-     * TA1 (what tested): Arms the same real PCM drain-swap and, from the first act after the queue's own commit (the
-     *   active-track hook, before the callback's epoch+count transaction), runs the real `cancelSpeculation`; reads on
-     *   through the commit and to the outgoing end. Requires a zero count and no pending transition afterwards.
+     * TA1 (what tested): Arms the same real PCM drain-swap and, from the active-track hook, runs the real
+     *   `cancelSpeculation`. The hook runs inside the commit callback AFTER its `queueLock` hold, which has by then
+     *   checked the epoch, moved the pointer, raised the count to 1 and recorded the epoch for the placement; the
+     *   cancel zeroes the count and bumps the epoch. Reads on to the outgoing end; the callback runs to its end and
+     *   the placement's own epoch check finds the epoch moved and pushes nothing. Requires a zero count and no pending
+     *   transition afterwards.
      * TA2 (user-observable): A skip that lands in the same instant as a gapless change cannot leave the player believing
      *   a track change is forever pending, which would stall seeks and the next track's preparation.
      * TA3 (semantics): Second Coda W12 / P-G: the commit callback validates the epoch and raises the pending count in one

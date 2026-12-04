@@ -60,7 +60,7 @@ import java.lang.reflect.Method
  * [buildDsdStreamPayload] returns `null` on every HTTP failure class
  * (auth/4xx-5xx/network-error/transcoding-refused) — recording the typed
  * reason into the private `lastDsdParseFailure` field via
- * `recordDsdParseFailure` (the sole write path, QEB:599-607) before
+ * `recordDsdParseFailure` (the sole write path, QEB:977-988) before
  * returning. Refusal is distinguished from an ordinary failure by reading
  * that field back via reflection and asserting it is a
  * [ProbeFailureReason.TranscodingRejected].

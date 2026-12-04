@@ -121,7 +121,7 @@ class BitOrderDrainSwapGateTest {
 
     /**
      * Anchor scope to the swap-routing `when (pendingPayload)` block specifically. The
-     * function body contains an earlier `when (pendingPayload)` (around line 4258-4299
+     * function body contains an earlier `when (pendingPayload)` (around line 4258-4301
      * pre-rev1) for `trackBDurationFrames` derivation that ALSO has `is SessionPayload.DopPayload ->`
      * and `is SessionPayload.NativePayload ->` arms — but those compute frame counts, not the
      * swap-dispatch surface this test pins.
@@ -149,7 +149,8 @@ class BitOrderDrainSwapGateTest {
 
     /**
      * The member functions that hold the swap-routing arms' bodies: everything between the closing
-     * brace of `executeQueueSwapSource` and `private fun stageSwapLocked(`.
+     * brace of `executeQueueSwapSource` and `private fun stageSwapLocked(`. The span also holds
+     * `buildDrainSwapCommit`, which builds the commit callback and is no arm's body.
      */
     private fun liftedStageFunctions(): String {
         val src = readQebSource().replace("\r\n", "\n")
@@ -293,7 +294,7 @@ class BitOrderDrainSwapGateTest {
     fun `assertion 4 — gate return branch releases command_payload`() {
         // Release-before-return discipline: the prewarmed payload must be released
         // when the gate fires; otherwise the underlying DsdByteSource leaks. The
-        // existing convention at the latch-timeout early-return (~:5126) and the
+        // existing convention at the latch-timeout early-return (~:5252, in `stageDopSwap`) and the
         // gen-stale early-return (~:4224) is `command.payload.release()`; the gate
         // must match.
         val body = methodBody(readQebSource().replace("\r\n", "\n"))
@@ -334,7 +335,7 @@ class BitOrderDrainSwapGateTest {
         //      inside earlier early-return blocks, which would yield a wrong scope).
         //
         //  (b) The swap-routing scope EXCLUDES the earlier frame-count `when` block
-        //      (at ~:4258-4299) which ALSO has `is SessionPayload.DopPayload ->` and
+        //      (at ~:4258-4301) which ALSO has `is SessionPayload.DopPayload ->` and
         //      `is SessionPayload.NativePayload ->` arms computing trackBDurationFrames.
         //      If the helper accidentally pulled in those arms, the rest of the test
         //      suite would assert against the wrong surface.
@@ -347,7 +348,7 @@ class BitOrderDrainSwapGateTest {
             scope.startsWith("prewarmController?.consume()"),
         )
 
-        // (b) The earlier frame-count `when (pendingPayload)` block is at ~:4258-4299,
+        // (b) The earlier frame-count `when (pendingPayload)` block is at ~:4258-4301,
         //     BEFORE consume() at ~:4304. Its arms compute `command.targetFrames` and
         //     `payload.streamInfo.sampleCountPerChannel / 16` — neither expression
         //     appears in the swap-routing `when` block, which calls `prepareSwap`

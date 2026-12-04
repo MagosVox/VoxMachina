@@ -419,7 +419,7 @@ decode the file to PCM silently.
   container by its real magic (`DSD ` → DSF, `FRM8` → DFF, `wvpk` → WavPack-DSD; `SniffedKind`, `:311`).
   Magic is the whole witness when labels are silent or only the generic `audio/dsd` MIME is present.
 - **Provenance switch.** `trustPositiveLabels = false` is passed at ONE site — the HTTP branch of
-  `QueueEventBridge.tryParseDsdHeaderSuspending` (`:7190`) — because a server's MIME is an
+  `QueueEventBridge.tryParseDsdHeaderSuspending` (`:7366`) — because a server's MIME is an
   unauthenticated claim and must never suppress the sniff.
 - **Typed structural reject.** `rethrowStructuralReject = true` (opt-in; the default is byte-identical, so
   Assay and Loudness are untouched) rethrows a parser refusal made after the magic was recognised as
@@ -434,7 +434,7 @@ decode the file to PCM silently.
   (`:6753`) yields the tri-state `HereticalDsdWitness` (`Absent` / `Present` / `ContainerRefused`,
   `heretical/dsd/HereticalDsdWitness.kt:26`), memoized per URI; its marker exception crosses the heretical
   wall without importing engine types.
-- **One readout.** Keyed on the REASON, never the URI: `QueueEventBridge.dsdRefusalErrorCode` (`:313`) maps every
+- **One readout.** Keyed on the REASON, never the URI: `QueueEventBridge.dsdRefusalErrorCode` (`:330`) maps every
   `UnsupportedContainerVariant` to `ErrorCode.SKIP_DSD_CONTAINER_REFUSED` (E35, `engine/ErrorCode.kt:180`,
   inside the fold-exempt track-rejection range E20–E39); only true network reasons keep E15. Prewarm and
   immediate-cut refuse by throwing `NetworkPipelineOpenException` so that cold start shows ONE card.

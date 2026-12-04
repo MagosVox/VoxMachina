@@ -370,7 +370,7 @@ class PlaybackCoordinator(
         msg.contains("Audio focus") -> ErrorCode.AUDIO_FOCUS_DENIED
         // Fast-halt carve-out: DAC-disconnect halt messages
         // route to DAC_DISCONNECTED rather than falling through to generic PLAYBACK_ERROR.
-        // Three message forms emitted by QEB:600, SCD:484, SCD:485.
+        // Three message forms emitted by QEB:1936, SCD:484, SCD:485.
         msg.startsWith("Playback halted — connect a DAC") -> ErrorCode.DAC_DISCONNECTED
         msg.startsWith("Playback halted — DAC") -> ErrorCode.DAC_DISCONNECTED
         msg.contains("Track skipped") -> inferSkipCode(msg)

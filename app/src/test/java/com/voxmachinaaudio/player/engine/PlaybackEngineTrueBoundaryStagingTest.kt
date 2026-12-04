@@ -437,7 +437,7 @@ class PlaybackEngineTrueBoundaryStagingTest {
      * TA2: a mode toggle in the microseconds between a gapless commit's stage and its push never
      * steps the outgoing track early; a commit that fails before its push leaves no phantom
      * boundary for the next skip or seek to trip on.
-     * TA3: push, then count, then marker - queue_charter.md section TR6(a) item 5 / TR6(b) item 6 (F5); the §SC23 commit-site comment, QueueEventBridge.kt:4572; I-TB-3 / I-TB-4.
+     * TA3: push, then count, then marker - queue_charter.md section TR6(a) item 5 / TR6(b) item 6 (F5); the §SC23 commit-site comment, QueueEventBridge.kt:4696; I-TB-3 / I-TB-4.
      * Fails if: the arm is dropped by the bracket instead of by the pushed hook, or the pushed
      * hook is not called from the `finally`.
      */

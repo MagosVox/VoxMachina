@@ -709,7 +709,7 @@ class QueueEventBridgePassagePointerReturnTest {
      *   now playing, so a short track never causes the one after it to be skipped.
      *
      * TA3 (semantics; DECLARED fake: the commit callback is a closure inside the native session path and cannot run on the
-     *   JVM, so the pointer move and the increment are replayed in its order from `QueueEventBridge` ~:4344-4420; the
+     *   JVM, so the pointer move and the increment are replayed in its order from the commit hold of `QueueEventBridge.buildDrainSwapCommit`, ~:4548-4563; the
      *   coordinator, manager and bridge count are real): Preserves Rite of the Kept Sequence I1 and queue.TR6(a) (the pointer
      *   advances no later than the count; a count above zero means the pointer is on the committed track). Fails if the
      *   lookahead is offset by the count (it would name nothing here, then a skipped entry).

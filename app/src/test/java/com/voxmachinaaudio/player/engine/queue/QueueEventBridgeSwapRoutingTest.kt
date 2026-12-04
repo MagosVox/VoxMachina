@@ -69,7 +69,8 @@ class QueueEventBridgeSwapRoutingTest {
 
     /**
      * Finds the routing `when`: the LAST `when (pendingPayload) {` at statement indent inside `executeQueueSwapSource`
-     * (the function holds two others, for the track length and for the outgoing gate). Null when the shape is not found.
+     * (it is the only one there: the track-length `when` is written over `command.payload`, and the outgoing gate's
+     * stands in `buildDrainSwapCommit`). Null when the shape is not found.
      */
     private fun routing(src: String): Routing? {
         val lines = src.lines()

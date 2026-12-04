@@ -61,7 +61,7 @@ import java.lang.reflect.Method
  * `sun.misc.Unsafe.allocateInstance` + reflection. The ONE extra requirement
  * versus that file's DSD arm is that this HTTP arm reads
  * `appContext.applicationContext as? VoxMachinaApplication` for `VoxMachinaApplication.networkModule`
- * (QEB:3997-4002) before it will even attempt the network open — so this class
+ * (QEB:6760-6765) before it will even attempt the network open — so this class
  * is [RobolectricTestRunner]-driven and injects the `appContext` field with
  * [RuntimeEnvironment.getApplication] (the manifest's `.VoxMachinaApplication`
  * application class runs its real `onCreate`, which populates `networkModule`;
@@ -75,7 +75,7 @@ import java.lang.reflect.Method
  * instead via [ShadowLog] — the production code logs
  * `"Integer prewarm: transcoding refused (advertised=..., observed=...)"` on
  * the SAME [com.voxmachinaaudio.player.network.stream.StreamOpenOutcome.TranscodingRefused]
- * branch this file's Leg 1/Leg 2 exercise (QEB:4032-4037). Mirrors
+ * branch this file's Leg 1/Leg 2 exercise (QEB:6809-6814). Mirrors
  * [com.voxmachinaaudio.player.network.jellyfin.JellyfinPlaySessionReporterTest]'s
  * own `ShadowLog`-under-Robolectric idiom for inspecting captured log output.
  *
