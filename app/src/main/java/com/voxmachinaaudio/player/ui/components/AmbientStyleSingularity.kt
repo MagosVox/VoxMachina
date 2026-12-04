@@ -307,6 +307,9 @@ internal fun computeSingularityAmplitudes(
  * the perceptible "abrupt edge bounce" of pure-sine motion (which has zero velocity
  * at the extremum) by ensuring no moment of true zero velocity. Weights sum to 1.0
  * so the ±A amplitude bound is preserved.
+ *
+ * Vesper Smoke also calls this function for its horizontal pan (with zero vertical
+ * amplitude), so a change to the periods, weights or phase changes that style's pan too.
  */
 internal fun lissajousOffsetAt(
     tSeconds: Double,

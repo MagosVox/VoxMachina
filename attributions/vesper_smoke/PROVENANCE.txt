@@ -8,19 +8,28 @@ Asset URL       : https://pixabay.com/videos/smoke-smoking-cigarette-smoke-trail
 
 Download date   : 2026-12-04
 Shipped path    : app/src/main/assets/ambient/vesper_smoke/vesper_smoke_compound.mp4
-Shipped SHA-256 : 1c36fc79f57a8ecd2b84a9d6d0f5af092931d912b81ce131f70e354ee85fc2d4
+Shipped SHA-256 : 2298f03d2d5aaeddcf5ec62a2827ac76602b336f02630fb50e5761cf4bda2a2c
 Original SHA-256: c2d087ff23be05d3b9c2211ad3defd4caaa8863a3a629ab0aef10ec5062a21a6
                   (the Pixabay download, 44,875,410 bytes)
 
-Format          : HEVC (H.265) Main profile, High tier, 8-bit, 3840x2160,
-                  313 frames at 30 fps (~10.43 s), 15,570,670 bytes
-                  (~11.94 Mbps), no audio track. The original download is H.264,
-                  3840x2160, about 44.9 MB, with an audio track.
-Modifications   : one re-encode, H.264 to HEVC, in DaVinci Resolve (2026-12),
-                  audio track removed; picture size, frame count and length
-                  unchanged. The album tint is
-                  applied at display time and is not in the file. Loop relies
-                  on MediaPlayer looping.
+Format          : HEVC (H.265) Main profile, level 5.0, 8-bit, 3840x2160,
+                  624 frames at 30 fps (20.80 s), 15,136,175 bytes
+                  (~5.82 Mbps), no audio track. The original download is H.264,
+                  3840x2160, 313 frames at 30 fps (~10.43 s), about 44.9 MB,
+                  with an audio track.
+Modifications   : made from the original download with ffmpeg (2026-12):
+                  (1) sharp layer: the clip without its last frame (which
+                      repeats the first), run through twice (624 frames);
+                  (2) depth layer: the centre of the clip (1/1.9 of its width
+                      and height), Gaussian-blurred (sigma 21.6 px), enlarged
+                      to the full frame, at half brightness and half speed
+                      (intermediate frames blended), run through once;
+                  (3) the two combined by screen blend, sharp over depth;
+                  (4) brightness raised 1.3x;
+                  (5) encoded as HEVC (libx265, CRF 21), audio removed.
+                  Both layers end where they began, so the file loops; the
+                  loop relies on MediaPlayer looping. The album tint and the
+                  light are applied at display time and are not in the file.
 
 License         : Pixabay Content License (post-2019-01-09). Commercial use
                   permitted, modification permitted, embedding in published

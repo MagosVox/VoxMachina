@@ -1369,9 +1369,10 @@ class PlaybackViewModel : ViewModel() {
     // non-SINGULARITY ambient spans. Does NOT survive process kill — the StateFlow is
     // in-memory only; process restart restores the persisted style at :5678 but the
     // time anchor begins fresh at 0L. VM-hosting is
-    // required for cinematic continuity across track change (the Glass Vigil
-    // and Vesper Smoke siblings deviate because their single-axis sin path passes through 0 at
-    // t=0 — see `AmbientStyleGlassVigil.kt:79`).
+    // required for cinematic continuity across track change (the Glass Vigil sibling deviates
+    // because its single-axis sin path passes through 0 at t=0 — see
+    // `AmbientStyleGlassVigil.kt:79`; Vesper Smoke keeps its pan time locally and starts at a
+    // random time on each entry).
     private val _singularityTimeMs = MutableStateFlow(0L)
     val singularityTimeMs: StateFlow<Long> = _singularityTimeMs.asStateFlow()
 

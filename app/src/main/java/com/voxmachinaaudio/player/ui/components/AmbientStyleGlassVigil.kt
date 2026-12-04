@@ -183,7 +183,9 @@ internal fun glassVigilDriftOffsetAt(tSeconds: Double, ax: Int): Pair<Double, Do
 /**
  * Glass Vigil ambient composable. See KDoc at top of file for full invariant list.
  * [assetPath] and [logTag] default to the Glass Vigil film and tag; [VesperSmokeAmbient]
- * passes its own to reuse this video layer.
+ * passes its own to reuse this video layer. [driftOffsetAt] maps elapsed seconds and the
+ * X amplitude to the `(tx, ty)` drift offset in source pixels; it defaults to
+ * [glassVigilDriftOffsetAt], and [VesperSmokeAmbient] passes its own path.
  *
  * Drift `t` is locally `remember`-d (I10a) — resets on config change and on
  * ambient-style-away-and-back. NOT ViewModel-hoisted (deviation from Singularity
@@ -194,6 +196,7 @@ fun GlassVigilAmbient(
     modifier: Modifier = Modifier,
     assetPath: String = GLASS_VIGIL_ASSET_PATH,
     logTag: String = TAG,
+    driftOffsetAt: (tSec: Double, ax: Int) -> Pair<Double, Double> = ::glassVigilDriftOffsetAt,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -220,7 +223,9 @@ fun GlassVigilAmbient(
 
     // Holder for the live MediaPlayer + TextureView. Survives recomposition where
     // possible; bounced on TextureView re-creation.
-    val holder = remember(assetPath, logTag) { GlassVigilPlaybackHolder(assetPath, logTag) }
+    val holder = remember(assetPath, logTag) {
+        GlassVigilPlaybackHolder(assetPath, logTag, driftOffsetAt)
+    }
 
     // I10a — drift `t` is LOCAL `remember`. ViewModel does NOT host this anchor;
     // rotation / style-away-and-back resets `t` to 0. Acceptable for single-axis
@@ -302,6 +307,7 @@ fun GlassVigilAmbient(
             },
             update = { _ ->
                 holder.updateAmplitude(ax)
+                holder.driftOffsetAt = driftOffsetAt
             },
         )
 
@@ -361,6 +367,8 @@ fun GlassVigilAmbient(
 internal class GlassVigilPlaybackHolder(
     private val assetPath: String = GLASS_VIGIL_ASSET_PATH,
     private val logTag: String = TAG,
+    /** Drift path read by [applyTransform]; the composable refreshes it on each update. */
+    var driftOffsetAt: (tSec: Double, ax: Int) -> Pair<Double, Double> = ::glassVigilDriftOffsetAt,
 ) {
     private var mediaPlayer: MediaPlayer? = null
     private var textureView: TextureView? = null
@@ -490,11 +498,11 @@ internal class GlassVigilPlaybackHolder(
         activeFrameCallback = null
         // Consumer-side symmetry with the producer-side teardown above: drop the
         // TextureView reference so `applyTransform`'s `textureView ?: return`
-        // guard (L503) becomes load-bearing against any stale `applyTransform`
+        // guard becomes load-bearing against any stale `applyTransform`
         // call from outside the FrameCallback path (e.g. `onSizeChanged` arriving
-        // after release, or the DisposableEffect t-bridge at L307-310 firing
-        // post-release). Paired with the destruction-callback `return false` at
-        // L293: that flip cedes SurfaceTexture ownership to TextureView, so a
+        // after release, or the DisposableEffect t-bridge in `GlassVigilAmbient`
+        // firing post-release). Paired with the `return false` in
+        // `onSurfaceTextureDestroyed`: that flip cedes SurfaceTexture ownership to TextureView, so a
         // stale `setTransform` → `invalidate()` → redraw would otherwise reach a
         // released SurfaceTexture (vendor-undefined). This null closes that
         // sequencing window. No known production race in the FrameCallback path.
@@ -522,8 +530,8 @@ internal class GlassVigilPlaybackHolder(
             sy = viewAspect / srcAspect
         }
         // Lissajous translation in source-pixel space -> translate as fraction of
-        // view dimension. Single-axis: ty is always zero.
-        val (txSrc, _) = glassVigilDriftOffsetAt(tSeconds, ax)
+        // view dimension. The layer pans on X only; the Y component is ignored.
+        val (txSrc, _) = driftOffsetAt(tSeconds, ax)
         val txViewPx = (txSrc / GLASS_VIGIL_SRC_WIDTH) * viewWidthPx * sx
 
         frameMatrix.reset()

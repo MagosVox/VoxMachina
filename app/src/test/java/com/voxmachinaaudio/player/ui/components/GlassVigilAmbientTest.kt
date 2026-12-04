@@ -320,13 +320,14 @@ class GlassVigilAmbientTest {
     /**
      * TA1 (what tested): Reads `AmbientStyleVesperSmoke.kt` as text with comments stripped; asserts
      *   the `GlassVigilAmbient(...)` call passes `assetPath = VESPER_SMOKE_ASSET_PATH` and
-     *   `logTag = VESPER_SMOKE_LOG_TAG`; reads the string literal of `VESPER_SMOKE_ASSET_PATH` from
+     *   `logTag = VESPER_SMOKE_LOG_TAG` and a `driftOffsetAt = ...` argument; reads the string literal of `VESPER_SMOKE_ASSET_PATH` from
      *   the same source and asserts a non-empty file exists at that path under `app/src/main/assets/`.
      *   A source text and file check; no composable runs.
-     * TA2 (user-observable): Choosing Vesper Smoke shows the smoke film, not the Glass Vigil film.
-     *   The video layer's asset parameter has a default, so dropping the argument would still
-     *   compile and play the wrong film; a constant that points at no file would show a blank
-     *   background. This test catches both; it does not witness the picture or the tint.
+     * TA2 (user-observable): Choosing Vesper Smoke shows the smoke film, not the Glass Vigil film,
+     *   and pans it on its own path. The video layer's asset and drift parameters have defaults, so
+     *   dropping an argument would still compile and play the wrong film or pan it on Glass Vigil's
+     *   path; a constant that points at no file would show a blank background. This test catches
+     *   these; it does not witness the picture, the tint or the motion.
      * TA3 (semantics): Preserves the reuse of the Glass Vigil video layer under its own asset and
      *   log tag (`charter.PE2`, ambient layer: no second `MediaPlayer` construction site), and
      *   `Doctrine/now_playing_conventions.md` (CINEMATIC entries are pre-rendered video).
@@ -346,6 +347,11 @@ class GlassVigilAmbientTest {
             Regex("""\blogTag\s*=\s*VESPER_SMOKE_LOG_TAG\b""").containsMatchIn(callArgs),
         )
 
+        assertTrue(
+            "Vesper Smoke must pass its own pan (driftOffsetAt = ...) to GlassVigilAmbient; call args: $callArgs",
+            Regex("""\bdriftOffsetAt\s*=\s*\w+""").containsMatchIn(callArgs),
+        )
+
         val assetPath = Regex("""VESPER_SMOKE_ASSET_PATH\s*:\s*String\s*=\s*"([^"]+)"""")
             .find(code)?.groupValues?.get(1)
             ?: error("VESPER_SMOKE_ASSET_PATH string literal not found in AmbientStyleVesperSmoke.kt")
@@ -359,16 +365,18 @@ class GlassVigilAmbientTest {
      * TA1 (what tested): Reads `AmbientStyleGlassVigil.kt` as text; asserts it still declares
      *   `GLASS_VIGIL_ASSET_PATH` as "ambient/glass_vigil/glass_vigil_compound.mp4", the log tag
      *   "GlassVigilPlaybackHolder", and that the video layer's `assetPath` and `logTag`
-     *   parameters default to the Glass Vigil constant and tag. A source text check; nothing runs.
+     *   parameters default to the Glass Vigil constant and tag, and that both the video layer and its
+     *   playback holder declare `driftOffsetAt` with the default `::glassVigilDriftOffsetAt`. A
+     *   source text check; nothing runs.
      * TA2 (user-observable): Choosing Glass Vigil still shows the Glass Vigil film. The video layer
-     *   is now shared with Vesper Smoke through those two parameters; if the defaults drifted,
-     *   Glass Vigil would play the wrong film or a missing file (blank background). This test does
-     *   not witness the picture.
+     *   is now shared with Vesper Smoke through those parameters; if the defaults drifted,
+     *   Glass Vigil would play the wrong film or a missing file (blank background), or would pan on
+     *   another style's path. This test does not witness the picture or the motion.
      * TA3 (semantics): Preserves the Glass Vigil style's behaviour while its video layer is reused
      *   by another style (`charter.PE2`, ambient layer: one shared allocator, one speaker pin).
      */
     @Test
-    fun glassVigilDefaults_assetPathAndLogTagAreUnchanged() {
+    fun glassVigilDefaults_assetPathLogTagAndDriftPathAreUnchanged() {
         val src = readComponentSource("AmbientStyleGlassVigil.kt")
         assertTrue(
             "Glass Vigil must keep its asset path constant",
@@ -385,6 +393,74 @@ class GlassVigilAmbientTest {
         assertTrue(
             "Glass Vigil's log tag parameter must default to the Glass Vigil tag",
             Regex("""logTag\s*:\s*String\s*=\s*TAG""").containsMatchIn(src),
+        )
+        val driftDefault = Regex(
+            """driftOffsetAt\s*:\s*\(tSec\s*:\s*Double,\s*ax\s*:\s*Int\)\s*->\s*Pair<Double,\s*Double>\s*=\s*::glassVigilDriftOffsetAt""",
+        )
+        assertEquals(
+            "Both GlassVigilAmbient and GlassVigilPlaybackHolder must default driftOffsetAt to ::glassVigilDriftOffsetAt",
+            2,
+            driftDefault.findAll(src).count(),
+        )
+    }
+
+    // ── Vesper Smoke pan wiring ─────────────────────────────────────────────
+
+    /**
+     * TA1 (what tested): Reads `AmbientStyleGlassVigil.kt` and `AmbientStyleVesperSmoke.kt` as text
+     *   with comments stripped. Asserts (a) the body of `GlassVigilPlaybackHolder.applyTransform`
+     *   calls the injected `driftOffsetAt(` and does not call `glassVigilDriftOffsetAt(`; (b) the
+     *   Vesper Smoke pan calls `lissajousOffsetAt(` with `SingularityAmplitudes(ax = ax, ay = 0)`
+     *   and a time argument that adds a start value drawn by `Random.nextDouble(` over
+     *   `VESPER_SMOKE_PAN_START_SPAN_SEC`; (c) `GLASS_VIGIL_DRIFT_FLOOR_SRC_PX` equals
+     *   `SINGULARITY_DRIFT_FLOOR_SRC_PX`. A source text and constant check; nothing runs.
+     * TA2 (user-observable): Vesper Smoke pans sideways only, from a different place in its cycle
+     *   each time it is chosen, and never shows a film edge. If the video layer went back to
+     *   calling Glass Vigil's pan directly, the injected pan would be ignored and Vesper Smoke
+     *   would move like Glass Vigil with every other test still passing. If the two floors
+     *   disagreed, the video layer could run its per-frame pan where the pan function returns
+     *   no motion, or stop it where the function would move. This test does not witness motion.
+     * TA3 (semantics): Preserves the video layer's injected-pan seam (`charter.PE2`, ambient layer:
+     *   one shared video layer) and the `lissajousOffsetAt` contract (bounds and amplitude floor,
+     *   pinned in `SingularityAmbientMathTest`) as used with a zero vertical amplitude.
+     */
+    @Test
+    fun vesperSmokePan_isInjectedIntoTheVideoLayer_andUsesTheSingularityPanWithItsOwnStart() {
+        // (a) The video layer's per-frame transform must use the injected pan, not Glass Vigil's.
+        val glassCode = stripCommentLines(readComponentSource("AmbientStyleGlassVigil.kt"))
+        val afterSignature = glassCode.substringAfter("fun applyTransform(", missingDelimiterValue = "")
+        assertTrue("applyTransform must exist in AmbientStyleGlassVigil.kt", afterSignature.isNotEmpty())
+        // The function is a member: its body ends at the first line that is only a 4-space-indented brace.
+        val applyBody = afterSignature.split(Regex("""\r?\n {4}\}[ \t]*\r?\n""")).first()
+        assertTrue(
+            "applyTransform must call the injected driftOffsetAt(...)",
+            Regex("""(?<![\w:.])driftOffsetAt\s*\(""").containsMatchIn(applyBody),
+        )
+        assertFalse(
+            "applyTransform must not call glassVigilDriftOffsetAt(...) directly",
+            Regex("""glassVigilDriftOffsetAt\s*\(""").containsMatchIn(applyBody),
+        )
+
+        // (b) The Vesper Smoke pan is Singularity's X-only pan, read at the elapsed time plus a random start.
+        val vesperCode = stripCommentLines(readComponentSource("AmbientStyleVesperSmoke.kt"))
+        val startName = Regex(
+            """val\s+(\w+)\s*=\s*Random\.nextDouble\([^)]*\bVESPER_SMOKE_PAN_START_SPAN_SEC\b[^)]*\)""",
+        ).find(vesperCode)?.groupValues?.get(1)
+            ?: error("the Vesper Smoke pan must draw its start from Random.nextDouble(... VESPER_SMOKE_PAN_START_SPAN_SEC)")
+        assertTrue(
+            "the Vesper Smoke pan must call lissajousOffsetAt(<elapsed> + $startName, SingularityAmplitudes(ax = ax, ay = 0))",
+            Regex(
+                """lissajousOffsetAt\s*\(\s*\w+\s*\+\s*\b$startName\b\s*,\s*""" +
+                    """SingularityAmplitudes\s*\(\s*ax\s*=\s*ax\s*,\s*ay\s*=\s*0\s*,?\s*\)\s*,?\s*\)""",
+            ).containsMatchIn(vesperCode),
+        )
+
+        // (c) The video layer's tick gate and the pan function's own gate share one floor.
+        assertEquals(
+            "the video layer's tick gate (GLASS_VIGIL_DRIFT_FLOOR_SRC_PX) and the pan function's own " +
+                "gate (SINGULARITY_DRIFT_FLOOR_SRC_PX) must agree",
+            GLASS_VIGIL_DRIFT_FLOOR_SRC_PX,
+            SINGULARITY_DRIFT_FLOOR_SRC_PX,
         )
     }
 

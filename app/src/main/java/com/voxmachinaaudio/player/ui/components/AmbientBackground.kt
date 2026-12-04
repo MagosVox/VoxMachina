@@ -64,7 +64,7 @@ import java.util.zip.CRC32
  * Video-based / CINEMATIC styles (MediaPlayer-backed) — SINGULARITY, GLASS_VIGIL, VESPER_SMOKE —
  * wrap a `TextureView` carrying a hardware-decoded looped H.264/HEVC asset, optionally
  * layered beneath a per-style overlay (Glass Vigil's top-crush graduated vignette; Vesper Smoke's
- * palette tint).
+ * palette tint and breathing light).
  * NowPlayingScreen's central album art renders above the video substrate; no
  * Coil crossfade drives the substrate. Future video entries (Quasar, Pillars per RAF)
  * share the MediaPlayer-backed pattern.
@@ -120,8 +120,9 @@ enum class AmbientStyle(val label: String, val minSdk: Int = 29) {
     // Brush.verticalGradient are all pre-API-33. Appended at end.
     GLASS_VIGIL("Glass Vigil"),
     // Third MediaPlayer-backed CINEMATIC entry: a 3840x2160 HEVC smoke clip on Glass Vigil's
-    // video layer (same drift, same player discipline), tinted by the album's accent and
-    // dominant palette colours with a multiply draw. minSdk left at project default (29).
+    // video layer and player discipline, with its own horizontal pan, tinted by the album's
+    // accent and dominant palette colours and lit by a slowly breathing light, both drawn as
+    // multiply draws. minSdk left at project default (29).
     // Appended at end.
     VESPER_SMOKE("Vesper Smoke"),
 }

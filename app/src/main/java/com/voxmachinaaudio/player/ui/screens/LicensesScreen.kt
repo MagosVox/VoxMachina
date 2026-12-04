@@ -431,7 +431,8 @@ fun LicensesScreen(
                 onSourceTap = { uriHandler.openUri("https://pixabay.com/videos/smoke-smoking-cigarette-smoke-trail-345357/") },
                 extraNote = "Created by Pixabay user “doktorkleinmusic” " +
                     "(https://pixabay.com/users/doktorkleinmusic-5871510/); AI-generated per its Pixabay page. " +
-                    "Re-encoded to HEVC, tinted by the album’s colours at display time, per the Pixabay Content License.",
+                    "Layered over a blurred copy of itself, brightened and re-encoded to HEVC; " +
+                    "tinted by the album’s colours at display time, per the Pixabay Content License.",
             )
 
             Spacer(modifier = Modifier.height(voxDims.spacerSm))
