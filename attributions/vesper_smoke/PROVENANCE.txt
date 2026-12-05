@@ -8,13 +8,13 @@ Asset URL       : https://pixabay.com/videos/smoke-smoking-cigarette-smoke-trail
 
 Download date   : 2026-12-04
 Shipped path    : app/src/main/assets/ambient/vesper_smoke/vesper_smoke_compound.mp4
-Shipped SHA-256 : 2298f03d2d5aaeddcf5ec62a2827ac76602b336f02630fb50e5761cf4bda2a2c
+Shipped SHA-256 : 960de0cccd6add7b79925cfbbb385f3776dd9b0823df6f9ee8936a300260cffd
 Original SHA-256: c2d087ff23be05d3b9c2211ad3defd4caaa8863a3a629ab0aef10ec5062a21a6
                   (the Pixabay download, 44,875,410 bytes)
 
 Format          : HEVC (H.265) Main profile, level 5.0, 8-bit, 3840x2160,
-                  624 frames at 30 fps (20.80 s), 15,136,175 bytes
-                  (~5.82 Mbps), no audio track. The original download is H.264,
+                  624 frames at 30 fps (20.80 s), 4,482,514 bytes
+                  (~1.72 Mbps), no audio track. The original download is H.264,
                   3840x2160, 313 frames at 30 fps (~10.43 s), about 44.9 MB,
                   with an audio track.
 Modifications   : made from the original download with ffmpeg (2026-12):
@@ -26,7 +26,11 @@ Modifications   : made from the original download with ffmpeg (2026-12):
                       (intermediate frames blended), run through once;
                   (3) the two combined by screen blend, sharp over depth;
                   (4) brightness raised 1.3x;
-                  (5) encoded as HEVC (libx265, CRF 21), audio removed.
+                  (5) encoded as HEVC (libx265, CRF 21), audio removed;
+                  (6) that film (15,136,175 bytes, SHA-256
+                      2298f03d2d5aaeddcf5ec62a2827ac76602b336f02630fb50e5761cf4bda2a2c)
+                      re-encoded as HEVC (libx265 medium, CRF 30, one keyframe
+                      at the start), to reduce file size.
                   Both layers end where they began, so the file loops; the
                   loop relies on MediaPlayer looping. The album tint and the
                   light are applied at display time and are not in the file.

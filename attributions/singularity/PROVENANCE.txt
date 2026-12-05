@@ -8,17 +8,21 @@ Asset URL       : https://pixabay.com/videos/black-hole-space-universe-galaxy-23
 
 Download date   : 2026-05-19
 Shipped path    : app/src/main/assets/ambient/singularity/singularity_compound.mp4
-Shipped SHA-256 : 5488e928eeacfbf0bb1f4bf856ca15bd8f6f1a92202d084e6658d51a4428516b
+Shipped SHA-256 : 7bb0247ee7892865460fc70356a93aac574ebb4c9780670434d10c60cc7de01c
 Original SHA-256: d5ebea2233df4f237bdb12b53946d39d9846deb8e2438725ca04d5868833fdf4
                   (the Pixabay download, 25,733,339 bytes; the file first shipped
                   was byte-identical to it)
 
 Format          : HEVC (H.265) Main profile, High tier, level 5.1, 8-bit,
-                  3840x2160, 1001 frames at 60 fps (~16.68 s), 15,576,335 bytes
-                  (~7.47 Mbps), no audio track. The original download is H.264
+                  3840x2160, 1001 frames at 60 fps (~16.68 s), 4,601,582 bytes
+                  (~2.21 Mbps), no audio track. The original download is H.264
                   High profile, 3840x2160, 60 fps, ~25.7 MB.
-Modifications   : one re-encode, H.264 to HEVC, in DaVinci Resolve (2026-12),
-                  to reduce file size; picture size, loop and length unchanged.
+Modifications   : one re-encode, H.264 to HEVC, made from the original download
+                  with ffmpeg (libx265 medium, CRF 30, one keyframe at the start;
+                  2026-12), to reduce file size; picture size, frame rate, loop
+                  and length unchanged. It replaces an earlier DaVinci Resolve
+                  HEVC export (15,576,335 bytes, SHA-256
+                  5488e928eeacfbf0bb1f4bf856ca15bd8f6f1a92202d084e6658d51a4428516b).
                   Loop seam still relies on MediaPlayer setLooping.
 
 License         : Pixabay Content License (post-2019-01-09). Commercial use
