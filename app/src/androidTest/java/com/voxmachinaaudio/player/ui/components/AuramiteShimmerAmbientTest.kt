@@ -129,10 +129,10 @@ class AuramiteShimmerAmbientTest {
      *   the Glass Vigil).
      * - LANTERN_OBSIDIAN → MATERIAL (explicit branch; transmissive backlight; second
      *   MATERIAL member, added by Rite of the Lantern Obsidian 2026-05-17).
-     * - SINGULARITY / GLASS_VIGIL / VESPER_SMOKE / NOOSPHERICA → CINEMATIC (video-baked;
-     *   the category was introduced 2026-05-20 with GLASS_VIGIL, when SINGULARITY
+     * - SINGULARITY / GLASS_VIGIL / VESPER_SMOKE / NOOSPHERICA / AETHERIC_MOTES → CINEMATIC
+     *   (video-baked; the category was introduced 2026-05-20 with GLASS_VIGIL, when SINGULARITY
      *   and GLASS_VIGIL became its two members; VESPER_SMOKE is the third, NOOSPHERICA the
-     *   fourth).
+     *   fourth, AETHERIC_MOTES the fifth).
      * - All others → PROCEDURAL.
      */
     @Test
@@ -155,17 +155,18 @@ class AuramiteShimmerAmbientTest {
             AmbientStyle.LANTERN_OBSIDIAN to AmbientCategory.MATERIAL,
             AmbientStyle.ETCHED_COGITATOR to AmbientCategory.MATERIAL,
             AmbientStyle.TARNISHED_BRONZE to AmbientCategory.MATERIAL,
-            // SINGULARITY / GLASS_VIGIL / VESPER_SMOKE / NOOSPHERICA — video-baked CINEMATIC entries
+            // SINGULARITY / GLASS_VIGIL / VESPER_SMOKE / NOOSPHERICA / AETHERIC_MOTES — video-baked CINEMATIC entries
             // (rev4.2 recategorised SINGULARITY THREE_D 2026-05-19; Rite of the Glass
             // Vigil 2026-05-20 renamed THREE_D → MATERIAL and split the video
             // cohort into the sibling CINEMATIC category, moving SINGULARITY
-            // there alongside the new GLASS_VIGIL; VESPER_SMOKE and NOOSPHERICA joined later).
-            // All four are exempt from the AGSL Sealed Archeotech sub-doctrine;
+            // there alongside the new GLASS_VIGIL; VESPER_SMOKE, NOOSPHERICA and AETHERIC_MOTES joined later).
+            // All five are exempt from the AGSL Sealed Archeotech sub-doctrine;
             // minSdk = 29.
             AmbientStyle.SINGULARITY      to AmbientCategory.CINEMATIC,
             AmbientStyle.GLASS_VIGIL      to AmbientCategory.CINEMATIC,
             AmbientStyle.VESPER_SMOKE     to AmbientCategory.CINEMATIC,
             AmbientStyle.NOOSPHERICA      to AmbientCategory.CINEMATIC,
+            AmbientStyle.AETHERIC_MOTES   to AmbientCategory.CINEMATIC,
         )
 
         // Verify the mapping table covers every value in the enum (catches table omissions).

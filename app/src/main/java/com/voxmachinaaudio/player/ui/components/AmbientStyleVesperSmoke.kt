@@ -70,6 +70,8 @@ import kotlin.random.Random
  * The same composable draws Noospherica, a film of thin lines and nodes: the
  * NOOSPHERICA dispatch arm passes [NOOSPHERICA_ASSET_PATH] and [NOOSPHERICA_LOG_TAG] in
  * place of the smoke's defaults, and the tint, light, breath and pan are the same.
+ * It draws Aetheric Motes, a film of drifting dust, the same way: the AETHERIC_MOTES
+ * dispatch arm passes [AETHERIC_MOTES_ASSET_PATH] and [AETHERIC_MOTES_LOG_TAG].
  */
 
 /** Asset path inside `app/src/main/assets/`: the smoke clip, HEVC, no audio track. */
@@ -83,6 +85,12 @@ internal const val NOOSPHERICA_ASSET_PATH: String = "ambient/noospherica/noosphe
 
 /** Logcat tag for the Noospherica clip's player (route-pin diagnostics). */
 internal const val NOOSPHERICA_LOG_TAG: String = "NoosphericaPlaybackHolder"
+
+/** Asset path inside `app/src/main/assets/`: the Aetheric Motes clip, HEVC, no audio track. */
+internal const val AETHERIC_MOTES_ASSET_PATH: String = "ambient/aetheric_motes/aetheric_motes_compound.mp4"
+
+/** Logcat tag for the Aetheric Motes clip's player (route-pin diagnostics). */
+internal const val AETHERIC_MOTES_LOG_TAG: String = "AethericMotesPlaybackHolder"
 
 /** Minimum HSL lightness of either tint colour. */
 internal const val VESPER_SMOKE_LIGHTNESS_FLOOR: Float = 0.62f

@@ -170,9 +170,9 @@ in this list or not.
   (CANDIDATE → CANONICAL on verification): `AmbientStyleSingularity` and
   `AmbientStyleGlassVigil` apply the same pin to their `MediaPlayer` instances.
   `AmbientStyleVesperSmoke` plays through `AmbientStyleGlassVigil`'s holder and so carries
-  the same pin; it adds no `MediaPlayer` construction site. The Noospherica ambient is drawn
-  by the same composable with its own film and so carries the same pin; it adds no
-  `MediaPlayer` construction site either. The mechanism is AOSP-traced through
+  the same pin; it adds no `MediaPlayer` construction site. The Noospherica and Aetheric
+  Motes ambients are drawn by the same composable, each with its own film, and so carry the
+  same pin; they add no `MediaPlayer` construction site either. The mechanism is AOSP-traced through
   `MediaPlayer.setPreferredDevice → mediaserver IPC → AudioOutput::mSelectedDeviceId
   → AudioTrack created with pin baked in`; field witness exists at sibling class
   but not at MediaPlayer class directly. Process-death logcat
@@ -198,8 +198,8 @@ applies the pin at construction time. The per-component pattern's value is its
 verbatim mirror of the daemon's surface shape; that value erodes once the cohort
 exceeds the comfortable scan radius of a single review pass.
 The cohort this trigger counts is the allocators that carry the per-component speaker
-pin: the daemon, Singularity and Glass Vigil. The Vesper Smoke and Noospherica ambients play
-through the Glass Vigil allocator, so the count stays at three. The two `AudioTrack` builders of the
+pin: the daemon, Singularity and Glass Vigil. The Vesper Smoke, Noospherica and Aetheric Motes
+ambients play through the Glass Vigil allocator, so the count stays at three. The two `AudioTrack` builders of the
 heretical sinks are not in this cohort: they route to the session's chosen output device
 at the session factory.
 

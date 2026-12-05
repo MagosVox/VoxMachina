@@ -225,7 +225,7 @@ reconciler keeps picker + render in sync) close the gap.
 
 **Scope clarification (2026-05-19; reinforced 2026-05-20):** the no-animated-fallback / `minSdk=33` / gated-visual grey rules apply
 to **AGSL-rendered** MATERIAL entries specifically. The **CINEMATIC** entries
-(`SINGULARITY`, `GLASS_VIGIL`, `VESPER_SMOKE`, `NOOSPHERICA` — pre-rendered HEVC via MediaPlayer + TextureView) do not
+(`SINGULARITY`, `GLASS_VIGIL`, `VESPER_SMOKE`, `NOOSPHERICA`, `AETHERIC_MOTES` — pre-rendered HEVC via MediaPlayer + TextureView) do not
 synthesise 3D at runtime, have no AGSL path to fall back from, and run on the project
 `minSdk = 29`. They appear under the *Cinematic* accordion (sibling to *Material*) without
 the gated-visual grey-out. Future CINEMATIC entries follow the same pattern; future AGSL-rendered

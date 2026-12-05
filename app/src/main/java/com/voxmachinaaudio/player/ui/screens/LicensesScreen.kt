@@ -457,6 +457,25 @@ fun LicensesScreen(
             HorizontalDivider(color = DimWhite.copy(alpha = 0.15f))
             Spacer(modifier = Modifier.height(voxDims.spacerSm))
 
+            // ---- Aetheric Motes ambient (Pixabay) ----
+            LicenseEntry(
+                name = "Aetheric Motes ambient — drifting dust",
+                summary = "Dust loop used in the Aetheric Motes ambient picker entry",
+                licenseType = "Pixabay Content License",
+                sourceUrl = "https://pixabay.com/videos/dust-glitter-particles-space-138556/",
+                licenseText = PIXABAY_CONTENT_LICENSE_NOTICE,
+                onSourceTap = { uriHandler.openUri("https://pixabay.com/videos/dust-glitter-particles-space-138556/") },
+                extraNote = "Created by Pixabay user “Kabazjaka” " +
+                    "(https://pixabay.com/users/kabazjaka-23347765/). " +
+                    "Layered with flipped, mirrored and smaller copies of itself and an enlarged, blurred, slowed copy, " +
+                    "shortened to a 20-second loop, brightened and re-encoded to HEVC; " +
+                    "tinted by the album’s colours at display time, per the Pixabay Content License.",
+            )
+
+            Spacer(modifier = Modifier.height(voxDims.spacerSm))
+            HorizontalDivider(color = DimWhite.copy(alpha = 0.15f))
+            Spacer(modifier = Modifier.height(voxDims.spacerSm))
+
             // ---- MusicBrainz (data source, not a bundled library) ----
             // Core data is CC0, but MusicBrainz's own guidelines require attribution and
             // forbid implying endorsement.
@@ -687,8 +706,9 @@ limitations under the License.
 /**
  * Pixabay Content License notice, verbatim text covering the Singularity ambient's
  * Kerr black hole video asset (uploader: u_l0oiolyzfi) and the Vesper Smoke ambient's
- * smoke video asset (uploader: doktorkleinmusic) and the Noospherica ambient's network
- * video asset (uploader: NewHumanDesigns). Fetched
+ * smoke video asset (uploader: doktorkleinmusic), the Noospherica ambient's network
+ * video asset (uploader: NewHumanDesigns) and the Aetheric Motes ambient's dust video
+ * asset (uploader: Kabazjaka). Fetched
  * from https://pixabay.com/service/license-summary/.
  */
 private val PIXABAY_CONTENT_LICENSE_NOTICE = """

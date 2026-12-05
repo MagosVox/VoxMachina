@@ -36,6 +36,7 @@ class AmbientScrimFloorTest {
         AmbientStyle.VESPER_SMOKE,
         AmbientStyle.SINGULARITY,
         AmbientStyle.NOOSPHERICA,
+        AmbientStyle.AETHERIC_MOTES,
     )
 
     @Test

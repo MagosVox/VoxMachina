@@ -1,0 +1,41 @@
+Aetheric Motes ambient — asset provenance
+==========================================
+
+Source platform : Pixabay (https://pixabay.com/)
+Uploader        : Kabazjaka
+Uploader URL    : https://pixabay.com/users/kabazjaka-23347765/
+Asset URL       : https://pixabay.com/videos/dust-glitter-particles-space-138556/
+
+Download date   : 2026-12-05
+Shipped path    : app/src/main/assets/ambient/aetheric_motes/aetheric_motes_compound.mp4
+Shipped SHA-256 : 417f791caa2eb17a975e04da17ed7145c75d0d9f54b4358b18be35a568dbcc03
+Original SHA-256: f18ee1bbf0c777be41f3bc1b07131d60d169e49856b65a22874868e0e4ae6131
+                  (the Pixabay download, 41,943,539 bytes)
+
+Format          : HEVC (H.265) Main profile, level 5.0, 8-bit, 3840x2160,
+                  600 frames at 30 fps (20.00 s), 16,395,579 bytes
+                  (~6.56 Mbps), no audio track. The original download is H.264,
+                  1920x1072, 1800 frames at 30 fps (60.0 s), about 41.9 MB,
+                  with no audio track.
+Modifications   : made from the original download with ffmpeg (2026-12):
+                  (1) the clip enlarged to 3840x2160 and layered by screen
+                      blend in RGB with:
+                      (a) itself upside down;
+                      (b) five copies at 62% size with softly faded edges,
+                          two of them mirrored, each starting at a different
+                          moment;
+                      (c) its centre enlarged 1.9x, blurred, at 55% strength
+                          and half speed;
+                  (2) every layer brightened 1.6x;
+                  (3) the result cut to 20 s, with its last 3 s crossfaded
+                      into its start so the file loops; the loop relies on
+                      MediaPlayer looping;
+                  (4) encoded as HEVC (libx265 medium, CRF 35, one keyframe
+                      at the start).
+                  The album tint and the light are applied at display time
+                  and are not in the file.
+
+License         : Pixabay Content License (post-2019-01-09). Commercial use
+                  permitted, modification permitted, embedding in published
+                  applications permitted. Attribution legally optional;
+                  credited on the Licenses and Attributions screen.
