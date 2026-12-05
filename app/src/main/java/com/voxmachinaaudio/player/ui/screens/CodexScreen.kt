@@ -2170,7 +2170,7 @@ private fun LazyListScope.codexEntryItems(
         CodexEntry(
             "XXVII. On the Ambient Field",
             "The playing screen is a field, not a window. While the music plays, the background lives.\n\n" +
-                "Sixteen modes are offered, in four families, sorted by what the album is allowed to be.\n\n" +
+                "Twenty modes are offered, in four families, sorted by what the album is allowed to be.\n\n" +
                 "To the image-derived modes the album is the substance itself. Blur extends the artwork " +
                 "to fill the screen, heavily defocused. Dual Parallax doubles it in counter-motion at " +
                 "two depths. Prismatic fractures it into chromatic planes. The image is the field.\n\n" +
@@ -2185,8 +2185,11 @@ private fun LazyListScope.codexEntryItems(
                 "an engraved circuit. Tarnished Bronze takes its own light from elsewhere. Each is " +
                 "a material, not a place \u2014 a thing one could touch, not a setting one might enter.\n\n" +
                 "To the cinematic modes the album is held. Singularity is the field around a rotating " +
-                "black hole; Glass Vigil is rain on glass, watched from inside. The substrate runs " +
-                "whether the music plays or does not, and the album rests above as a single overlay. " +
+                "black hole; Glass Vigil is rain on glass, watched from inside; Vesper Smoke is smoke " +
+                "drifting through still air; Noospherica is a web of lines and nodes; Aetheric Motes " +
+                "is dust adrift at many depths; Lightfall is light falling in streaks. Over all six " +
+                "the album rests above; over the last four it also lends the field its colors, and " +
+                "the light falls from where the cover sits. Each runs whether the music plays or does not. " +
                 "The album is no longer the subject of the field \u2014 it is what is held while " +
                 "elsewhere is true.\n\n" +
                 "The shapes persist; the music gives them color. When the controls collapse the field " +
