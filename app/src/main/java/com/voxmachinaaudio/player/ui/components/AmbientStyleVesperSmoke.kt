@@ -72,6 +72,8 @@ import kotlin.random.Random
  * place of the smoke's defaults, and the tint, light, breath and pan are the same.
  * It draws Aetheric Motes, a film of drifting dust, the same way: the AETHERIC_MOTES
  * dispatch arm passes [AETHERIC_MOTES_ASSET_PATH] and [AETHERIC_MOTES_LOG_TAG].
+ * It draws Lightfall, a film of light streaks, the same way: the LIGHTFALL dispatch arm
+ * passes [LIGHTFALL_ASSET_PATH] and [LIGHTFALL_LOG_TAG].
  */
 
 /** Asset path inside `app/src/main/assets/`: the smoke clip, HEVC, no audio track. */
@@ -91,6 +93,12 @@ internal const val AETHERIC_MOTES_ASSET_PATH: String = "ambient/aetheric_motes/a
 
 /** Logcat tag for the Aetheric Motes clip's player (route-pin diagnostics). */
 internal const val AETHERIC_MOTES_LOG_TAG: String = "AethericMotesPlaybackHolder"
+
+/** Asset path inside `app/src/main/assets/`: the Lightfall clip, HEVC, no audio track. */
+internal const val LIGHTFALL_ASSET_PATH: String = "ambient/lightfall/lightfall_compound.mp4"
+
+/** Logcat tag for the Lightfall clip's player (route-pin diagnostics). */
+internal const val LIGHTFALL_LOG_TAG: String = "LightfallPlaybackHolder"
 
 /** Minimum HSL lightness of either tint colour. */
 internal const val VESPER_SMOKE_LIGHTNESS_FLOOR: Float = 0.62f

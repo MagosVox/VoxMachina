@@ -117,13 +117,14 @@ class GlassVigilAmbientTest {
     }
 
     /**
-     * TA1 (what tested): Calls `AmbientStyle.valueOf("NOOSPHERICA")` and
-     *   `AmbientStyle.valueOf("AETHERIC_MOTES")` and asserts each returns its entry with label
-     *   "Noospherica" and "Aetheric Motes" respectively and `minSdk` 29; asserts the last four names
-     *   of `AmbientStyle.values()` are, in order, GLASS_VIGIL, VESPER_SMOKE, NOOSPHERICA,
-     *   AETHERIC_MOTES. A pure enum check; no composable runs and no video plays.
-     * TA2 (user-observable): A listener who chooses Noospherica or Aetheric Motes keeps it after an
-     *   update or restart (stored by name), and the picker shows its name; the styles chosen before
+     * TA1 (what tested): Calls `AmbientStyle.valueOf("NOOSPHERICA")`,
+     *   `AmbientStyle.valueOf("AETHERIC_MOTES")` and `AmbientStyle.valueOf("LIGHTFALL")` and asserts
+     *   each returns its entry with label "Noospherica", "Aetheric Motes" and "Lightfall"
+     *   respectively and `minSdk` 29; asserts the last five names of `AmbientStyle.values()` are, in
+     *   order, GLASS_VIGIL, VESPER_SMOKE, NOOSPHERICA, AETHERIC_MOTES, LIGHTFALL. A pure enum check;
+     *   no composable runs and no video plays.
+     * TA2 (user-observable): A listener who chooses Noospherica, Aetheric Motes or Lightfall keeps it
+     *   after an update or restart (stored by name), and the picker shows its name; the styles chosen before
      *   them keep their stored choices because nothing was inserted ahead of them. A rename, an
      *   insertion ahead of the older filmed entries, a reorder of the filmed entries, or a higher
      *   SDK floor breaks this test. It does not witness the picture.
@@ -132,7 +133,11 @@ class GlassVigilAmbientTest {
      */
     @Test
     fun laterFilmedEntriesPersistByName_andTheCinematicTailIsInOrder() {
-        for ((name, label) in listOf("NOOSPHERICA" to "Noospherica", "AETHERIC_MOTES" to "Aetheric Motes")) {
+        for ((name, label) in listOf(
+            "NOOSPHERICA" to "Noospherica",
+            "AETHERIC_MOTES" to "Aetheric Motes",
+            "LIGHTFALL" to "Lightfall",
+        )) {
             val byName = AmbientStyle.valueOf(name)
             assertEquals("$name must round-trip by name", name, byName.name)
             assertEquals("$name label", label, byName.label)
@@ -140,10 +145,11 @@ class GlassVigilAmbientTest {
         }
         assertEquals(AmbientStyle.NOOSPHERICA, AmbientStyle.valueOf("NOOSPHERICA"))
         assertEquals(AmbientStyle.AETHERIC_MOTES, AmbientStyle.valueOf("AETHERIC_MOTES"))
+        assertEquals(AmbientStyle.LIGHTFALL, AmbientStyle.valueOf("LIGHTFALL"))
         assertEquals(
-            "the last four AmbientStyle entries must be GLASS_VIGIL, VESPER_SMOKE, NOOSPHERICA, AETHERIC_MOTES",
-            listOf("GLASS_VIGIL", "VESPER_SMOKE", "NOOSPHERICA", "AETHERIC_MOTES"),
-            AmbientStyle.values().takeLast(4).map { it.name },
+            "the last five AmbientStyle entries must be GLASS_VIGIL, VESPER_SMOKE, NOOSPHERICA, AETHERIC_MOTES, LIGHTFALL",
+            listOf("GLASS_VIGIL", "VESPER_SMOKE", "NOOSPHERICA", "AETHERIC_MOTES", "LIGHTFALL"),
+            AmbientStyle.values().takeLast(5).map { it.name },
         )
     }
 
@@ -348,13 +354,14 @@ class GlassVigilAmbientTest {
      *   (a) `VesperSmokeAmbient`'s parameters are, in order, `palette`, `modifier`, then
      *   `assetPath: String = VESPER_SMOKE_ASSET_PATH` and `logTag: String = VESPER_SMOKE_LOG_TAG`;
      *   (b) its `GlassVigilAmbient(...)` call forwards `assetPath = assetPath`, `logTag = logTag` and
-     *   a `driftOffsetAt = ...` argument, exactly once in its body. Then asserts the six
+     *   a `driftOffsetAt = ...` argument, exactly once in its body. Then asserts the eight
      *   constants equal their literal values and that a non-empty file exists at each asset path
      *   under `app/src/main/assets/`. A source text, constant and file check; no composable runs.
      * TA2 (user-observable): Each filmed style shows its own film: Vesper Smoke the smoke film,
-     *   Noospherica the network film and Aetheric Motes the dust film, never another style's film
-     *   or the Glass Vigil film. The video layer's asset and log tag have defaults, so a call that
-     *   dropped the forward would still compile and play the wrong film for all three styles; a default that
+     *   Noospherica the network film, Aetheric Motes the dust film and Lightfall the light-streak
+     *   film, never another style's film or the Glass Vigil film. The video layer's asset and log tag
+     *   have defaults, so a call that dropped the forward would still compile and play the wrong film
+     *   for all four styles; a default that
      *   drifted would change Vesper Smoke; a constant naming no file would show a blank
      *   background. This test does not witness the picture, the tint or the motion.
      * TA3 (semantics): Vesper Smoke is unchanged (the defaults reproduce its asset path and log
@@ -407,11 +414,14 @@ class GlassVigilAmbientTest {
         assertEquals("NoosphericaPlaybackHolder", NOOSPHERICA_LOG_TAG)
         assertEquals("ambient/aetheric_motes/aetheric_motes_compound.mp4", AETHERIC_MOTES_ASSET_PATH)
         assertEquals("AethericMotesPlaybackHolder", AETHERIC_MOTES_LOG_TAG)
+        assertEquals("ambient/lightfall/lightfall_compound.mp4", LIGHTFALL_ASSET_PATH)
+        assertEquals("LightfallPlaybackHolder", LIGHTFALL_LOG_TAG)
 
         for (assetPath in listOf(
             "ambient/vesper_smoke/vesper_smoke_compound.mp4",
             "ambient/noospherica/noospherica_compound.mp4",
             "ambient/aetheric_motes/aetheric_motes_compound.mp4",
+            "ambient/lightfall/lightfall_compound.mp4",
         )) {
             val asset = listOf(File("src/main/assets/$assetPath"), File("app/src/main/assets/$assetPath"))
                 .firstOrNull { it.exists() }
@@ -423,12 +433,13 @@ class GlassVigilAmbientTest {
     /**
      * TA1 (what tested): Reads `AmbientBackground.kt` as text with comments stripped; finds every
      *   `VesperSmokeAmbient(...)` call and the nearest `AmbientStyle.<NAME> ->` arm before it.
-     *   Asserts there are exactly three such calls, under `VESPER_SMOKE`, `NOOSPHERICA` and
-     *   `AETHERIC_MOTES`; the smoke call is `VesperSmokeAmbient(palette)` (defaults, no film named);
-     *   each of the other two passes exactly `palette`, `assetPath = <ITS>_ASSET_PATH` and
-     *   `logTag = <ITS>_LOG_TAG`, and nothing else. A source text check; no composable runs.
+     *   Asserts there are exactly four such calls, under `VESPER_SMOKE`, `NOOSPHERICA`,
+     *   `AETHERIC_MOTES` and `LIGHTFALL`; the smoke call is `VesperSmokeAmbient(palette)` (defaults,
+     *   no film named); each of the other three passes exactly `palette`, `assetPath = <ITS>_ASSET_PATH`
+     *   and `logTag = <ITS>_LOG_TAG`, and nothing else. A source text check; no composable runs.
      * TA2 (user-observable): Choosing Noospherica shows the network film, choosing Aetheric Motes
-     *   shows the dust film, and choosing Vesper Smoke still shows the smoke. If an arm dropped an
+     *   shows the dust film, choosing Lightfall shows the light-streak film, and choosing Vesper
+     *   Smoke still shows the smoke. If an arm dropped an
      *   argument it would compile and play the smoke film (or log under the smoke's tag); if an arm
      *   named another style's constant it would play that style's film; if the smoke arm named a
      *   film, the default style would change for every listener who never chose one. This test does
@@ -448,8 +459,8 @@ class GlassVigilAmbientTest {
             armName to splitTopLevel(args)
         }.toList()
         assertEquals(
-            "AmbientBackground.kt must call VesperSmokeAmbient exactly under VESPER_SMOKE, NOOSPHERICA and AETHERIC_MOTES: $calls",
-            listOf("AETHERIC_MOTES", "NOOSPHERICA", "VESPER_SMOKE"),
+            "AmbientBackground.kt must call VesperSmokeAmbient exactly under VESPER_SMOKE, NOOSPHERICA, AETHERIC_MOTES and LIGHTFALL: $calls",
+            listOf("AETHERIC_MOTES", "LIGHTFALL", "NOOSPHERICA", "VESPER_SMOKE"),
             calls.map { it.first }.sorted(),
         )
         assertEquals(
@@ -466,6 +477,11 @@ class GlassVigilAmbientTest {
             "the Aetheric Motes arm must pass only palette and its own film and tag",
             setOf("palette", "assetPath = AETHERIC_MOTES_ASSET_PATH", "logTag = AETHERIC_MOTES_LOG_TAG"),
             calls.single { it.first == "AETHERIC_MOTES" }.second.toSet(),
+        )
+        assertEquals(
+            "the Lightfall arm must pass only palette and its own film and tag",
+            setOf("palette", "assetPath = LIGHTFALL_ASSET_PATH", "logTag = LIGHTFALL_LOG_TAG"),
+            calls.single { it.first == "LIGHTFALL" }.second.toSet(),
         )
     }
 
@@ -612,8 +628,8 @@ class GlassVigilAmbientTest {
     }
 
     /**
-     * TA1 (what tested): For each of the Singularity, Glass Vigil, Vesper Smoke, Noospherica and
-     *   Aetheric Motes films, hashes the shipped mp4 under `app/src/main/assets/ambient/` with SHA-256 and asserts
+     * TA1 (what tested): For each of the Singularity, Glass Vigil, Vesper Smoke, Noospherica,
+     *   Aetheric Motes and Lightfall films, hashes the shipped mp4 under `app/src/main/assets/ambient/` with SHA-256 and asserts
      *   the hex digest appears in that film's `attributions/<film>/PROVENANCE.txt`. A file and text
      *   check; no video is decoded or played.
      * TA2 (user-observable): The film a listener sees is the film the attribution record
@@ -632,6 +648,7 @@ class GlassVigilAmbientTest {
             Triple("vesper_smoke", "ambient/vesper_smoke/vesper_smoke_compound.mp4", "attributions/vesper_smoke/PROVENANCE.txt"),
             Triple("noospherica", "ambient/noospherica/noospherica_compound.mp4", "attributions/noospherica/PROVENANCE.txt"),
             Triple("aetheric_motes", "ambient/aetheric_motes/aetheric_motes_compound.mp4", "attributions/aetheric_motes/PROVENANCE.txt"),
+            Triple("lightfall", "ambient/lightfall/lightfall_compound.mp4", "attributions/lightfall/PROVENANCE.txt"),
         )
         for ((film, assetPath, provenancePath) in films) {
             val asset = listOf(File("src/main/assets/$assetPath"), File("app/src/main/assets/$assetPath"))
@@ -730,6 +747,11 @@ class GlassVigilAmbientTest {
             AmbientCategory.CINEMATIC,
             categoryOf(AmbientStyle.AETHERIC_MOTES),
         )
+        assertEquals(
+            "LIGHTFALL must route to CINEMATIC",
+            AmbientCategory.CINEMATIC,
+            categoryOf(AmbientStyle.LIGHTFALL),
+        )
         // Photographic register (Coil-backed).
         for (style in listOf(
             AmbientStyle.BLUR,
@@ -752,7 +774,7 @@ class GlassVigilAmbientTest {
             AmbientStyle.STAINED_GLASS, AmbientStyle.ETCHED_COGITATOR,
             AmbientStyle.TARNISHED_BRONZE,
             AmbientStyle.SINGULARITY, AmbientStyle.GLASS_VIGIL, AmbientStyle.VESPER_SMOKE,
-            AmbientStyle.NOOSPHERICA, AmbientStyle.AETHERIC_MOTES,
+            AmbientStyle.NOOSPHERICA, AmbientStyle.AETHERIC_MOTES, AmbientStyle.LIGHTFALL,
         )
         for (style in AmbientStyle.values()) {
             if (style in nonProcedural) continue
@@ -762,6 +784,78 @@ class GlassVigilAmbientTest {
                 categoryOf(style),
             )
         }
+    }
+
+    /**
+     * TA1 (what tested): Derives the Cinematic set as every `AmbientStyle.entries` member whose
+     *   `categoryOf` is CINEMATIC and asserts it is non-empty with 6 members. Reads
+     *   `NowPlayingScreen.kt` as text with comments stripped, takes the body of `AmbientStyleMenu`,
+     *   finds its one `AnimatedVisibility(visible = openCategory == AmbientCategory.CINEMATIC, ...)`
+     *   and the content lambda that follows it, and collects every `AmbientStyleMenuItem(
+     *   AmbientStyle.<NAME>, ...` row inside that lambda. Asserts the rows name each Cinematic style
+     *   exactly once and name no other style. A source text check; no composable runs.
+     * TA2 (user-observable): Opening the Cinematic section of the ambient picker lists every filmed
+     *   style (Singularity, Glass Vigil, Vesper Smoke, Noospherica, Aetheric Motes, Lightfall), each
+     *   once. A deleted, duplicated or misplaced row would leave a style that can never be chosen,
+     *   or chosen from the wrong section, while every other test stays green. This test does not
+     *   witness the menu's layout or its open and close motion.
+     * TA3 (semantics): `categoryOf` is the one source of each style's picker section, and the
+     *   picker offers every style in the section `categoryOf` names (AmbientStyleMenu accordion).
+     */
+    @Test
+    fun cinematicAccordion_listsEveryCinematicStyleExactlyOnce() {
+        val cinematic = AmbientStyle.entries.filter { categoryOf(it) == AmbientCategory.CINEMATIC }.map { it.name }
+        assertTrue("categoryOf must route at least one AmbientStyle to CINEMATIC", cinematic.isNotEmpty())
+        assertEquals("categoryOf must route 6 AmbientStyle entries to CINEMATIC today: $cinematic", 6, cinematic.size)
+
+        val code = stripCommentLines(readScreenSource("NowPlayingScreen.kt"))
+        val menuAt = code.indexOf("internal fun AmbientStyleMenu(")
+        assertTrue("NowPlayingScreen.kt must declare internal fun AmbientStyleMenu(...)", menuAt >= 0)
+        val menu = code.substring(menuAt)
+        val gate = Regex("""visible\s*=\s*openCategory\s*==\s*AmbientCategory\.CINEMATIC\b""")
+        assertEquals(
+            "AmbientStyleMenu must hold exactly one AnimatedVisibility gated on the Cinematic section",
+            1,
+            gate.findAll(menu).count(),
+        )
+        val gateAt = gate.find(menu)!!.range.first
+        val callAt = menu.lastIndexOf("AnimatedVisibility(", gateAt)
+        assertTrue("the Cinematic gate must sit in an AnimatedVisibility(...) call", callAt >= 0)
+        val args = balancedArgs(menu.substring(callAt), "AnimatedVisibility(")
+            ?: error("unbalanced AnimatedVisibility( call in AmbientStyleMenu")
+        val argsEnd = callAt + "AnimatedVisibility(".length + args.length
+        val open = menu.indexOf('{', argsEnd)
+        assertTrue("the Cinematic AnimatedVisibility must have a content lambda", open >= 0)
+        assertEquals(
+            "the Cinematic content lambda must follow the AnimatedVisibility arguments directly",
+            "){",
+            menu.substring(argsEnd, open + 1).replace(Regex("""\s+"""), ""),
+        )
+        var depth = 0
+        var close = -1
+        for (i in open until menu.length) {
+            when (menu[i]) {
+                '{' -> depth++
+                '}' -> if (--depth == 0) { close = i; break }
+            }
+        }
+        assertTrue("unbalanced Cinematic content lambda in AmbientStyleMenu", close > open)
+        val section = menu.substring(open, close + 1)
+
+        val rows = Regex("""\bAmbientStyleMenuItem\(\s*AmbientStyle\.(\w+)\b""")
+            .findAll(section).map { it.groupValues[1] }.toList()
+        for (name in cinematic) {
+            assertEquals(
+                "the Cinematic section must hold exactly one AmbientStyleMenuItem(AmbientStyle.$name, ...) row; rows: $rows",
+                1,
+                rows.count { it == name },
+            )
+        }
+        assertEquals(
+            "the Cinematic section must name no style outside the CINEMATIC category; rows: $rows",
+            cinematic.sorted(),
+            rows.sorted(),
+        )
     }
 
     // ── Drift formula sanity — primary sine cross-check ─────────────────────
@@ -781,6 +875,14 @@ class GlassVigilAmbientTest {
 
     private fun readComponentSource(fileName: String): String {
         val dir = "src/main/java/com/voxmachinaaudio/player/ui/components"
+        val file = listOf(File("$dir/$fileName"), File("app/$dir/$fileName"))
+            .firstOrNull { it.exists() }
+            ?: error("$fileName not found; cwd=${File(".").absolutePath}")
+        return file.readText()
+    }
+
+    private fun readScreenSource(fileName: String): String {
+        val dir = "src/main/java/com/voxmachinaaudio/player/ui/screens"
         val file = listOf(File("$dir/$fileName"), File("app/$dir/$fileName"))
             .firstOrNull { it.exists() }
             ?: error("$fileName not found; cwd=${File(".").absolutePath}")

@@ -495,7 +495,7 @@ private fun Color.toArgb(): Int {
 
 /**
  * E2 — Composable hook owning its own ImageRequest with Size(64,64) + .allowHardware(false)
- * per AmbientBackground.kt:170 precedent. Returns the n-color palette for Stained Glass.
+ * per AmbientBackground.kt:196 precedent. Returns the n-color palette for Stained Glass.
  * Does NOT widen the shared 3-color contract.
  */
 @Composable

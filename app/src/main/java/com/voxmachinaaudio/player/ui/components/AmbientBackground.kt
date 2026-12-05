@@ -62,9 +62,9 @@ import java.util.zip.CRC32
  * Image-based styles (Coil-backed) — BLUR, DUAL_PARALLAX, PRISMATIC — use a Coil
  * two-layer crossfade against the current artwork.
  * Video-based / CINEMATIC styles (MediaPlayer-backed) — SINGULARITY, GLASS_VIGIL, VESPER_SMOKE,
- * NOOSPHERICA, AETHERIC_MOTES — wrap a `TextureView` carrying a hardware-decoded looped H.264/HEVC asset, optionally
+ * NOOSPHERICA, AETHERIC_MOTES, LIGHTFALL — wrap a `TextureView` carrying a hardware-decoded looped H.264/HEVC asset, optionally
  * layered beneath a per-style overlay (Glass Vigil's top-crush graduated vignette; Vesper Smoke's,
- * Noospherica's and Aetheric Motes' palette tint and breathing light).
+ * Noospherica's, Aetheric Motes' and Lightfall's palette tint and breathing light).
  * NowPlayingScreen's central album art renders above the video substrate; no
  * Coil crossfade drives the substrate. Future video entries (Quasar, Pillars per RAF)
  * share the MediaPlayer-backed pattern.
@@ -82,7 +82,7 @@ import java.util.zip.CRC32
  *   STAINED_GLASS, TARNISHED_BRONZE) require `minSdk = 33`
  *   — picker greys out on sub-Tiramisu devices and the sealed entry has no
  *   legacy render path. The video-baked CINEMATIC entries (SINGULARITY, GLASS_VIGIL, VESPER_SMOKE, NOOSPHERICA,
- *   AETHERIC_MOTES) keep
+ *   AETHERIC_MOTES, LIGHTFALL) keep
  *   `minSdk = 29`: the framed motion is
  *   pre-rendered into the video source, so there is no AGSL render path to gate and no
  *   archeotech-grey on any device.
@@ -136,6 +136,11 @@ enum class AmbientStyle(val label: String, val minSdk: Int = 29) {
     // breath and pan). minSdk left at project default (29).
     // Appended at end.
     AETHERIC_MOTES("Aetheric Motes"),
+    // Sixth MediaPlayer-backed CINEMATIC entry: a 3840x2160 HEVC film of light streaks,
+    // drawn by VesperSmokeAmbient with its own film and log tag (same tint, light,
+    // breath and pan). minSdk left at project default (29).
+    // Appended at end.
+    LIGHTFALL("Lightfall"),
 }
 
 /**
@@ -289,7 +294,7 @@ internal fun Modifier.ambientTopFence(): Modifier = this.drawWithContent {
 
 /**
  * Alpha of the scrim's last (bottom) stop. The filmed styles (GLASS_VIGIL, VESPER_SMOKE,
- * NOOSPHERICA, AETHERIC_MOTES, SINGULARITY) cannot draw past their frame, so it stays 1 at every
+ * NOOSPHERICA, AETHERIC_MOTES, LIGHTFALL, SINGULARITY) cannot draw past their frame, so it stays 1 at every
  * `bottomExtension`; every other style eases it to 0 as the controls collapse.
  */
 internal fun ambientScrimFloor(style: AmbientStyle, bottomExtension: Float): Float = when (style) {
@@ -297,6 +302,7 @@ internal fun ambientScrimFloor(style: AmbientStyle, bottomExtension: Float): Flo
     AmbientStyle.VESPER_SMOKE,
     AmbientStyle.NOOSPHERICA,
     AmbientStyle.AETHERIC_MOTES,
+    AmbientStyle.LIGHTFALL,
     AmbientStyle.SINGULARITY -> 1f
     else -> lerp(1.00f, 0.00f, bottomExtension)
 }
@@ -444,6 +450,15 @@ fun AmbientBackground(
                             palette,
                             assetPath = AETHERIC_MOTES_ASSET_PATH,
                             logTag = AETHERIC_MOTES_LOG_TAG,
+                        )
+                    }
+                    AmbientStyle.LIGHTFALL -> {
+                        // Sixth CINEMATIC ambient: Vesper Smoke's drawing (tint, light, breath,
+                        // pan) on the light-streak film, with its own log tag.
+                        VesperSmokeAmbient(
+                            palette,
+                            assetPath = LIGHTFALL_ASSET_PATH,
+                            logTag = LIGHTFALL_LOG_TAG,
                         )
                     }
                     AmbientStyle.SINGULARITY -> {

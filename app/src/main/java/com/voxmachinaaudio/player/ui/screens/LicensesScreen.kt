@@ -476,6 +476,24 @@ fun LicensesScreen(
             HorizontalDivider(color = DimWhite.copy(alpha = 0.15f))
             Spacer(modifier = Modifier.height(voxDims.spacerSm))
 
+            // ---- Lightfall ambient (Pixabay) ----
+            LicenseEntry(
+                name = "Lightfall ambient — light streaks",
+                summary = "Light-streak loop used in the Lightfall ambient picker entry",
+                licenseType = "Pixabay Content License",
+                sourceUrl = "https://pixabay.com/videos/love-greetings-abstract-love-26344/",
+                licenseText = PIXABAY_CONTENT_LICENSE_NOTICE,
+                onSourceTap = { uriHandler.openUri("https://pixabay.com/videos/love-greetings-abstract-love-26344/") },
+                extraNote = "Created by Pixabay user “motionstock” " +
+                    "(https://pixabay.com/users/motionstock-13298494/). " +
+                    "Stripped of its colour and re-encoded to HEVC; " +
+                    "tinted by the album’s colours at display time, per the Pixabay Content License.",
+            )
+
+            Spacer(modifier = Modifier.height(voxDims.spacerSm))
+            HorizontalDivider(color = DimWhite.copy(alpha = 0.15f))
+            Spacer(modifier = Modifier.height(voxDims.spacerSm))
+
             // ---- MusicBrainz (data source, not a bundled library) ----
             // Core data is CC0, but MusicBrainz's own guidelines require attribution and
             // forbid implying endorsement.
@@ -707,8 +725,9 @@ limitations under the License.
  * Pixabay Content License notice, verbatim text covering the Singularity ambient's
  * Kerr black hole video asset (uploader: u_l0oiolyzfi) and the Vesper Smoke ambient's
  * smoke video asset (uploader: doktorkleinmusic), the Noospherica ambient's network
- * video asset (uploader: NewHumanDesigns) and the Aetheric Motes ambient's dust video
- * asset (uploader: Kabazjaka). Fetched
+ * video asset (uploader: NewHumanDesigns), the Aetheric Motes ambient's dust video
+ * asset (uploader: Kabazjaka) and the Lightfall ambient's light-streak video asset
+ * (uploader: motionstock). Fetched
  * from https://pixabay.com/service/license-summary/.
  */
 private val PIXABAY_CONTENT_LICENSE_NOTICE = """

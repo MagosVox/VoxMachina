@@ -1,0 +1,32 @@
+Lightfall ambient — asset provenance
+=====================================
+
+Source platform : Pixabay (https://pixabay.com/)
+Uploader        : motionstock
+Uploader URL    : https://pixabay.com/users/motionstock-13298494/
+Asset URL       : https://pixabay.com/videos/love-greetings-abstract-love-26344/
+
+Download date   : 2026-12-05
+Shipped path    : app/src/main/assets/ambient/lightfall/lightfall_compound.mp4
+Shipped SHA-256 : ea88070ecc72e92d92f18ef2a518a38b16ef3cdaaaf9de195aff90b7021a0c05
+Original SHA-256: f9d7ea60014907622c2332858596316a00811874b30a6c8bb1f16b3d024bbbfd
+                  (the Pixabay download, 8,893,502 bytes)
+
+Format          : HEVC (H.265) Main profile, level 5.0, 8-bit, 3840x2160,
+                  301 frames at 30 fps (10.03 s), 1,098,781 bytes
+                  (~0.88 Mbps), no audio track. The original download is H.264,
+                  3840x2160, 301 frames at 30 fps (10.03 s), about 8.9 MB,
+                  with no audio track.
+Modifications   : made from the original download with ffmpeg (2026-12):
+                  (1) the clip's colour removed (saturation 0);
+                  (2) encoded as HEVC (libx265 medium, CRF 30, one keyframe
+                      at the start).
+                  The clip's last frame leads into its first as its other
+                  frames do, so every frame is kept and the file loops; the
+                  loop relies on MediaPlayer looping. The album tint and the
+                  light are applied at display time and are not in the file.
+
+License         : Pixabay Content License (post-2019-01-09). Commercial use
+                  permitted, modification permitted, embedding in published
+                  applications permitted. Attribution legally optional;
+                  credited on the Licenses and Attributions screen.

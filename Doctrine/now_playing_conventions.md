@@ -225,7 +225,7 @@ reconciler keeps picker + render in sync) close the gap.
 
 **Scope clarification (2026-05-19; reinforced 2026-05-20):** the no-animated-fallback / `minSdk=33` / gated-visual grey rules apply
 to **AGSL-rendered** MATERIAL entries specifically. The **CINEMATIC** entries
-(`SINGULARITY`, `GLASS_VIGIL`, `VESPER_SMOKE`, `NOOSPHERICA`, `AETHERIC_MOTES` — pre-rendered HEVC via MediaPlayer + TextureView) do not
+(`SINGULARITY`, `GLASS_VIGIL`, `VESPER_SMOKE`, `NOOSPHERICA`, `AETHERIC_MOTES`, `LIGHTFALL` — pre-rendered HEVC via MediaPlayer + TextureView) do not
 synthesise 3D at runtime, have no AGSL path to fall back from, and run on the project
 `minSdk = 29`. They appear under the *Cinematic* accordion (sibling to *Material*) without
 the gated-visual grey-out. Future CINEMATIC entries follow the same pattern; future AGSL-rendered
@@ -239,11 +239,11 @@ for 3D ambients never reach the visual fidelity that justifies the MATERIAL
 categorisation, and the cross-render-path test surface is disproportionate.
 
 *Inline KDoc:*
-`NowPlayingScreen.kt:7250-7276` (the `AmbientStyleMenuItem` Convention #12 KDoc, the
+`NowPlayingScreen.kt:7290-7316` (the `AmbientStyleMenuItem` Convention #12 KDoc, the
 canonical living statement) and `categoryOf` MATERIAL branch comment.
 
-*Per-site comments:* `AmbientBackground.kt:88, :358`,
-`NowPlayingScreen.kt:597, :7133, :7250, :7334`,
+*Per-site comments:* `AmbientBackground.kt:90, :396`,
+`NowPlayingScreen.kt:598, :7165, :7290, :7374`,
 `AmbientStyleAuramiteShimmer.kt:57`, `AmbientStyleLanternObsidian.kt:55`,
 `AmbientStyleEtchedCogitator.kt:56`, `AmbientStyleStainedGlass.kt:84, :98`,
 `AmbientStyleTarnishedBronze.kt:57`.
