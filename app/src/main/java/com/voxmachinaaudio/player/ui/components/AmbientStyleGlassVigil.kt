@@ -71,8 +71,9 @@ import kotlin.math.sin
  *    `Brush.verticalGradient` overlay, NOT an AGSL `RuntimeShader` and NOT a
  *    `RenderEffect`. Crushes the bright streetlight bokeh in the upper band
  *    (α=0.35 → transparent by y=0.40), then transparent through to the bottom.
- *    Controls-collapsed revealed zone fills with the rain video naturally via
- *    `fillMaxSize` + system scrim opening (matches Singularity behavior).
+ *    The film fills its own frame (`fillMaxSize`) and cannot paint past it. With
+ *    the controls collapsed the host scrim's upper stops open over it and its last
+ *    stop stays black (`ambientScrimFloor`), so the rain dissolves at the bottom edge.
  *
  * 3. **Local `remember` for drift `t`** (I10a) — NOT ViewModel-hoisted. `t` resets
  *    on config change (rotation) and ambient-style-away-and-back. Acceptable for
@@ -143,11 +144,11 @@ internal const val GLASS_VIGIL_ASSET_PATH: String = "ambient/glass_vigil/glass_v
 private const val TAG = "GlassVigilPlaybackHolder"
 
 // ── Vignette knobs (top-crush-only) ───────
-// Gradient is top crush → transparent → held transparent, so the rain extends
-// naturally into the bottom band + controls-collapsed revealed zone (matches
-// Singularity's bottom-extension behavior). System scrim in AmbientBackground.kt
-// provides controls readability when controls are expanded; Glass Vigil does not
-// duplicate that work.
+// Gradient is top crush → transparent → held transparent; it adds no darkening
+// below the top band. The film fills only its own frame; with the controls collapsed
+// the host scrim's last stop stays black (`ambientScrimFloor`), so the rain dissolves
+// at the bottom edge. System scrim in AmbientBackground.kt provides controls
+// readability when controls are expanded; Glass Vigil does not duplicate that work.
 internal const val GLASS_VIGIL_VIGNETTE_TOP_ALPHA: Float = 0.35f
 internal const val GLASS_VIGIL_VIGNETTE_MID_STOP: Float = 0.40f
 
@@ -257,8 +258,8 @@ fun GlassVigilAmbient(
     //
     // Two-color top-crush-only gradient — three stops, two unique colors
     // (MatteBlack-with-alpha at top; Color.Transparent at mid and bottom). Bottom of
-    // the gradient stays transparent so the rain extends into the controls-collapsed
-    // revealed zone.
+    // the gradient stays transparent; it leaves the bottom darkening to the host scrim
+    // (last stop black via `ambientScrimFloor`).
     val vignetteBrush = remember {
         Brush.verticalGradient(
             colorStops = arrayOf(
@@ -347,8 +348,8 @@ fun GlassVigilAmbient(
         // Layer 2 — upper graduated vignette, top-crush only. Three stops, two
         // unique colors: MatteBlack (top, alpha = GLASS_VIGIL_VIGNETTE_TOP_ALPHA)
         // fades to Color.Transparent at mid-point and stays transparent through
-        // the bottom, so the rain extends into the controls-collapsed revealed
-        // zone. Plain Compose `background`, NO `RenderEffect`, NO `RuntimeShader`.
+        // the bottom, adding no darkening there (the host scrim's last stop stays
+        // black via `ambientScrimFloor`). Plain Compose `background`, NO `RenderEffect`, NO `RuntimeShader`.
         Box(
             modifier = Modifier
                 .fillMaxSize()

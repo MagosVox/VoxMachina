@@ -238,6 +238,7 @@ import com.voxmachinaaudio.player.ui.components.albumLookup
 import com.voxmachinaaudio.player.ui.components.artistLookup
 import com.voxmachinaaudio.player.ui.components.AmbientBackground
 import com.voxmachinaaudio.player.ui.components.AmbientStyle
+import com.voxmachinaaudio.player.ui.components.ambientScrimFloor
 import com.voxmachinaaudio.player.ui.components.QueueRail
 import com.voxmachinaaudio.player.ui.components.RenderPipelineCard
 import com.voxmachinaaudio.player.ui.components.PipelineCard
@@ -1516,13 +1517,15 @@ fun NowPlayingScreen(
             // The background lit by the music. A veil darkens the ambient
             // background behind (to the ambient's own reach), and the cover, cut by the worker's light-field mask, is one
             // plain `drawRect` whose shader composes the two (no offscreen layer; Geometric Canon Amendment VIII). It lives only while the fade or LUMINOUS is live and fades
-            // in with the stage; it reads the cover's URI, never the style, so Blur, Dual Parallax and Prismatic are alike.
+            // in with the stage; it reads the cover's URI, and of the style only the scrim's last-stop floor (the same one the host
+            // scrim takes), so a filmed style keeps its black bottom through the fade; nothing else of the veil reads the style.
             if (luminousLight != null) {
                 LuminousLitBackground(
                     light = luminousLight,
                     artworkUri = displayedCurrent?.artworkUri,
                     progress = { luminousProgress },
                     scrimExtension = 1f - transportAlpha,
+                    scrimFloor = ambientScrimFloor(displayedAmbientStyle, 1f - transportAlpha),
                     scrimInsetPx = with(LocalDensity.current) { reachDp.roundToPx() },
                 )
             }
@@ -4965,7 +4968,7 @@ private fun TrackTitleArtistPanel(
  * [BlendMode.DstIn], so only the source alpha affects the destination. The Now Playing
  * hero sits over ambient backgrounds (Glass Vigil, Vesper Smoke, Singularity, Stained Glass, Chapel,
  * Obsidian, Auramite) that tint the album-art bleed-through; the H12 scrim at
- * [NowPlayingScreen.kt:1531-1550] does NOT control color underneath the title. A color
+ * [NowPlayingScreen.kt:1534-1553] does NOT control color underneath the title. A color
  * blend would clash with whatever surface is currently lit; alpha-only dissolves into
  * whatever is underneath, album-art-agnostic.
  *
@@ -5108,8 +5111,8 @@ private fun ScrollableTitleText(
  *
  * The 16.dp fade width is a sub-bucket visual sentinel — dissolution
  * aesthetic, bucket-invariant by design (analogous to the H12 scrim's
- * 80.dp depth at [NowPlayingScreen.kt:1531-1550] — comment block 620-625,
- * `Box` with `height(80.dp)` at 626-639). A wider fade on Large would
+ * 80.dp depth at [NowPlayingScreen.kt:1534-1553] — comment block 1534-1539,
+ * `Box` with `height(80.dp)` at 1540-1553). A wider fade on Large would
  * mask MORE glyphs proportional to font size, not the same fraction, which
  * would degrade legibility on the exact bucket where the title is largest.
  * Therefore the fade width is intentionally NOT bucketed via `VoxDimensions`.

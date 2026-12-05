@@ -409,7 +409,11 @@ stationary control (Fork A → A2); nothing changes for a lyricless track.
   nothing above it moves; the ambient substrate is rendered at 1.1× pivoted at its top and
   never translates, so the zone it already covers becomes visible (`AmbientStyleAuramiteShimmer`
   render structure); `AmbientBackground`'s scrim stops ease toward transparent as
-  `bottomExtension → 1` so the substrate fills the exposed zone; the Closing Vigil countdown
+  `bottomExtension → 1` so the substrate fills the exposed zone (**amended 2026-12-05:** the
+  filmed styles, those `categoryOf` calls Cinematic, keep the scrim's last stop at `MatteBlack`
+  alpha 1 at every `bottomExtension`, since a film cannot paint past its box; the film dissolves
+  into the tab row's slot instead of ending on a hard edge; `ambientScrimFloor` is the one rule,
+  and the Luminous veil takes the same floor); the Closing Vigil countdown
   stays inside the transport's alpha wrapper so it fades with the controls. The rule those
   comments state — **nothing floats over the bottom-extension zone** — stands.
 - **The exception, by name:** while the controls are collapsed AND the listener has
@@ -760,7 +764,9 @@ and what lies below the seekbar is unchanged.
   - **The veil and the scrim: one plain draw.** A black veil at a fixed alpha (0.55 times the stage's arrival,
     uncalibrated until judged by eye) dims the ambient background beneath it in LUMINOUS only, as the dim base the
     light reveals. The ambient's readability scrim is folded into the same node (the ambient draws none while the lit
-    background is composed) and does not fade with the stage, as the ambient's own never did. **Its reach (R20, R31):**
+    background is composed) and does not fade with the stage, as the ambient's own never did; its last stop takes the
+    ambient's own floor for the displayed style (`ambientScrimFloor`, Amendment VII, amended 2026-12-05), so a filmed
+    style leaving LUMINOUS keeps its black bottom through the fade. **Its reach (R20, R31):**
     the ambient background paints below the box in the collapsed reveal zone, up to its own fence
     (`AMBIENT_BOTTOM_REACH`, twice the box's height; the top and the sides are fenced to the box). The veil is a plain
     draw of that reach from the root box (no layer of its own, so nothing clips it during the 300 ms fade), so no

@@ -259,6 +259,8 @@ private class LitCovers {
  * @param artworkUri the displayed track's cover, or null (the veil only).
  * @param progress the stage's arrival 0..1 (the 300 ms fade), read in the draw phase.
  * @param scrimExtension the ambient's bottom extension (0 at rest, 1 with the controls collapsed), as its own scrim takes it.
+ * @param scrimFloor the alpha of the scrim's last stop, the same floor the ambient's own scrim takes for its style and
+ *   extension (`ambientScrimFloor`), so a filmed style keeps its black bottom through the fade.
  * @param scrimInsetPx how far the ambient's box stops short of the bottom of this one (its own bottom padding), px.
  */
 @Composable
@@ -267,6 +269,7 @@ internal fun LuminousLitBackground(
     artworkUri: String?,
     progress: () -> Float,
     scrimExtension: Float,
+    scrimFloor: Float,
     scrimInsetPx: Int,
     modifier: Modifier = Modifier,
 ) {
@@ -290,7 +293,7 @@ internal fun LuminousLitBackground(
                                 0.3f to Color.Transparent,
                                 0.6f to MatteBlack.copy(alpha = lerp(0.55f, 0.20f, scrimExtension)),
                                 0.82f to MatteBlack.copy(alpha = lerp(0.88f, 0.10f, scrimExtension)),
-                                1.0f to MatteBlack.copy(alpha = lerp(1.00f, 0.00f, scrimExtension)),
+                                1.0f to MatteBlack.copy(alpha = scrimFloor),
                             ),
                             startY = 0f,
                             endY = scrimH,

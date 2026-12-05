@@ -277,6 +277,18 @@ internal fun Modifier.ambientTopFence(): Modifier = this.drawWithContent {
 }
 
 /**
+ * Alpha of the scrim's last (bottom) stop. The filmed styles (GLASS_VIGIL, VESPER_SMOKE,
+ * SINGULARITY) cannot draw past their frame, so it stays 1 at every `bottomExtension`; every
+ * other style eases it to 0 as the controls collapse.
+ */
+internal fun ambientScrimFloor(style: AmbientStyle, bottomExtension: Float): Float = when (style) {
+    AmbientStyle.GLASS_VIGIL,
+    AmbientStyle.VESPER_SMOKE,
+    AmbientStyle.SINGULARITY -> 1f
+    else -> lerp(1.00f, 0.00f, bottomExtension)
+}
+
+/**
  * Ambient background orchestrator. Routes to style-specific implementations.
  *
  * Image-based styles (BLUR, DUAL_PARALLAX, PRISMATIC) use Coil two-layer
@@ -393,9 +405,9 @@ fun AmbientBackground(
                         // Second CINEMATIC ambient. Drift `t` is locally `remember`-d
                         // inside the composable — NOT ViewModel-hoisted (unlike the Singularity entry).
                         // No transit / overlay state to thread through. Composable carries a top-crush-
-                        // only vignette. Rain video extends into the bottomExtension reveal zone
-                        // naturally via fillMaxSize + this scrim's bottom lerp —
-                        // matches Singularity's bottom-extension behavior.
+                        // only vignette. The rain video fills its frame via fillMaxSize and cannot
+                        // draw past it; the scrim's last stop stays black (ambientScrimFloor), so the
+                        // film dissolves at the bottom edge — same as the other filmed styles.
                         GlassVigilAmbient()
                     }
                     AmbientStyle.VESPER_SMOKE -> {
@@ -424,10 +436,13 @@ fun AmbientBackground(
         // Gradient scrim. Readability in dark cabin — non-negotiable in normal mode.
         // When bottomExtension > 0 (controls collapsed), the bottom stops ease toward
         // transparent so the ambient fills the newly-exposed zone
-        // (doctrine: Geometric Canon Amendment VII, the vacated-zone host — the verse band is the one named exception).
+        // (doctrine: Geometric Canon Amendment VII, the vacated-zone host — the verse band and the filmed styles' black last stop are the named exceptions).
+        // The filmed styles cannot draw past their frame, so their last stop stays black at every
+        // bottomExtension and the film dissolves into the tab row's slot; the other styles ease
+        // that stop to transparent as above (see ambientScrimFloor).
         val scrimMid   = lerp(0.55f, 0.20f, bottomExtension)
         val scrimLow   = lerp(0.88f, 0.10f, bottomExtension)
-        val scrimFloor = lerp(1.00f, 0.00f, bottomExtension)
+        val scrimFloor = ambientScrimFloor(style, bottomExtension)
         if (scrim) Box(
             modifier = Modifier
                 .fillMaxSize()

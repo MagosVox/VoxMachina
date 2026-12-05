@@ -242,7 +242,7 @@ categorisation, and the cross-render-path test surface is disproportionate.
 `NowPlayingScreen.kt:7250-7276` (the `AmbientStyleMenuItem` Convention #12 KDoc, the
 canonical living statement) and `categoryOf` MATERIAL branch comment.
 
-*Per-site comments:* `AmbientBackground.kt:88, :346`,
+*Per-site comments:* `AmbientBackground.kt:88, :358`,
 `NowPlayingScreen.kt:597, :7133, :7250, :7334`,
 `AmbientStyleAuramiteShimmer.kt:57`, `AmbientStyleLanternObsidian.kt:55`,
 `AmbientStyleEtchedCogitator.kt:56`, `AmbientStyleStainedGlass.kt:84, :98`,
