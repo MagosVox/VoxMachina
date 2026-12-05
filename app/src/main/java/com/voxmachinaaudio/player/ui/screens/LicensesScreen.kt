@@ -439,6 +439,24 @@ fun LicensesScreen(
             HorizontalDivider(color = DimWhite.copy(alpha = 0.15f))
             Spacer(modifier = Modifier.height(voxDims.spacerSm))
 
+            // ---- Noospherica ambient (Pixabay) ----
+            LicenseEntry(
+                name = "Noospherica ambient — network loop",
+                summary = "4K network loop used in the Noospherica ambient picker entry",
+                licenseType = "Pixabay Content License",
+                sourceUrl = "https://pixabay.com/videos/network-loop-energy-technology-12716/",
+                licenseText = PIXABAY_CONTENT_LICENSE_NOTICE,
+                onSourceTap = { uriHandler.openUri("https://pixabay.com/videos/network-loop-energy-technology-12716/") },
+                extraNote = "Created by Pixabay user “NewHumanDesigns” " +
+                    "(https://pixabay.com/users/newhumandesigns-8896/). " +
+                    "Brightened and re-encoded to HEVC; " +
+                    "tinted by the album’s colours at display time, per the Pixabay Content License.",
+            )
+
+            Spacer(modifier = Modifier.height(voxDims.spacerSm))
+            HorizontalDivider(color = DimWhite.copy(alpha = 0.15f))
+            Spacer(modifier = Modifier.height(voxDims.spacerSm))
+
             // ---- MusicBrainz (data source, not a bundled library) ----
             // Core data is CC0, but MusicBrainz's own guidelines require attribution and
             // forbid implying endorsement.
@@ -669,7 +687,8 @@ limitations under the License.
 /**
  * Pixabay Content License notice, verbatim text covering the Singularity ambient's
  * Kerr black hole video asset (uploader: u_l0oiolyzfi) and the Vesper Smoke ambient's
- * smoke video asset (uploader: doktorkleinmusic). Fetched
+ * smoke video asset (uploader: doktorkleinmusic) and the Noospherica ambient's network
+ * video asset (uploader: NewHumanDesigns). Fetched
  * from https://pixabay.com/service/license-summary/.
  */
 private val PIXABAY_CONTENT_LICENSE_NOTICE = """

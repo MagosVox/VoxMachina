@@ -1,0 +1,32 @@
+Noospherica ambient — asset provenance
+=======================================
+
+Source platform : Pixabay (https://pixabay.com/)
+Uploader        : NewHumanDesigns
+Uploader URL    : https://pixabay.com/users/newhumandesigns-8896/
+Asset URL       : https://pixabay.com/videos/network-loop-energy-technology-12716/
+
+Download date   : 2026-12-05
+Shipped path    : app/src/main/assets/ambient/noospherica/noospherica_compound.mp4
+Shipped SHA-256 : 1c002b64c1495bdd37d2f05ed72e71c362088103aa89a7779e80574570202102
+Original SHA-256: 9b3797f85d252fb23395f4d38c60e3e655c6df6949d37b1c1d352f3b55ff6ba2
+                  (the Pixabay download, 34,590,904 bytes)
+
+Format          : HEVC (H.265) Main profile, level 5.0, 8-bit, 3840x2160,
+                  600 frames at 30 fps (20.00 s), 15,587,705 bytes
+                  (~6.24 Mbps), no audio track. The original download is H.264,
+                  3840x2160, 600 frames at 30 fps (20.05 s), about 34.6 MB,
+                  with an audio track.
+Modifications   : made from the original download with ffmpeg (2026-12):
+                  (1) brightness raised 2.6x;
+                  (2) encoded as HEVC (libx265 medium, CRF 30, one keyframe
+                      at the start), audio removed.
+                  The clip's last frame leads into its first as its other
+                  frames do, so every frame is kept and the file loops; the
+                  loop relies on MediaPlayer looping. The album tint and the
+                  light are applied at display time and are not in the file.
+
+License         : Pixabay Content License (post-2019-01-09). Commercial use
+                  permitted, modification permitted, embedding in published
+                  applications permitted. Attribution legally optional;
+                  credited on the Licenses and Attributions screen.

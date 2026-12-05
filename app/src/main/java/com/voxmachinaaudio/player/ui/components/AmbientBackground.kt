@@ -61,10 +61,10 @@ import java.util.zip.CRC32
  *
  * Image-based styles (Coil-backed) — BLUR, DUAL_PARALLAX, PRISMATIC — use a Coil
  * two-layer crossfade against the current artwork.
- * Video-based / CINEMATIC styles (MediaPlayer-backed) — SINGULARITY, GLASS_VIGIL, VESPER_SMOKE —
- * wrap a `TextureView` carrying a hardware-decoded looped H.264/HEVC asset, optionally
+ * Video-based / CINEMATIC styles (MediaPlayer-backed) — SINGULARITY, GLASS_VIGIL, VESPER_SMOKE,
+ * NOOSPHERICA — wrap a `TextureView` carrying a hardware-decoded looped H.264/HEVC asset, optionally
  * layered beneath a per-style overlay (Glass Vigil's top-crush graduated vignette; Vesper Smoke's
- * palette tint and breathing light).
+ * and Noospherica's palette tint and breathing light).
  * NowPlayingScreen's central album art renders above the video substrate; no
  * Coil crossfade drives the substrate. Future video entries (Quasar, Pillars per RAF)
  * share the MediaPlayer-backed pattern.
@@ -81,7 +81,7 @@ import java.util.zip.CRC32
  *   AGSL-rendered MATERIAL entries (AURAMITE_SHIMMER, LANTERN_OBSIDIAN, ETCHED_COGITATOR,
  *   STAINED_GLASS, TARNISHED_BRONZE) require `minSdk = 33`
  *   — picker greys out on sub-Tiramisu devices and the sealed entry has no
- *   legacy render path. The video-baked CINEMATIC entries (SINGULARITY, GLASS_VIGIL, VESPER_SMOKE) keep
+ *   legacy render path. The video-baked CINEMATIC entries (SINGULARITY, GLASS_VIGIL, VESPER_SMOKE, NOOSPHERICA) keep
  *   `minSdk = 29`: the framed motion is
  *   pre-rendered into the video source, so there is no AGSL render path to gate and no
  *   archeotech-grey on any device.
@@ -125,6 +125,11 @@ enum class AmbientStyle(val label: String, val minSdk: Int = 29) {
     // multiply draws. minSdk left at project default (29).
     // Appended at end.
     VESPER_SMOKE("Vesper Smoke"),
+    // Fourth MediaPlayer-backed CINEMATIC entry: a 3840x2160 HEVC film of thin lines and
+    // nodes, drawn by VesperSmokeAmbient with its own film and log tag (same tint, light,
+    // breath and pan). minSdk left at project default (29).
+    // Appended at end.
+    NOOSPHERICA("Noospherica"),
 }
 
 /**
@@ -278,12 +283,13 @@ internal fun Modifier.ambientTopFence(): Modifier = this.drawWithContent {
 
 /**
  * Alpha of the scrim's last (bottom) stop. The filmed styles (GLASS_VIGIL, VESPER_SMOKE,
- * SINGULARITY) cannot draw past their frame, so it stays 1 at every `bottomExtension`; every
- * other style eases it to 0 as the controls collapse.
+ * NOOSPHERICA, SINGULARITY) cannot draw past their frame, so it stays 1 at every
+ * `bottomExtension`; every other style eases it to 0 as the controls collapse.
  */
 internal fun ambientScrimFloor(style: AmbientStyle, bottomExtension: Float): Float = when (style) {
     AmbientStyle.GLASS_VIGIL,
     AmbientStyle.VESPER_SMOKE,
+    AmbientStyle.NOOSPHERICA,
     AmbientStyle.SINGULARITY -> 1f
     else -> lerp(1.00f, 0.00f, bottomExtension)
 }
@@ -414,6 +420,15 @@ fun AmbientBackground(
                         // Third CINEMATIC ambient: Glass Vigil's video layer on the smoke film,
                         // tinted by the album palette (which already crossfades on track change).
                         VesperSmokeAmbient(palette)
+                    }
+                    AmbientStyle.NOOSPHERICA -> {
+                        // Fourth CINEMATIC ambient: Vesper Smoke's drawing (tint, light, breath,
+                        // pan) on the lines-and-nodes film, with its own log tag.
+                        VesperSmokeAmbient(
+                            palette,
+                            assetPath = NOOSPHERICA_ASSET_PATH,
+                            logTag = NOOSPHERICA_LOG_TAG,
+                        )
                     }
                     AmbientStyle.SINGULARITY -> {
                         // Video-backed ambient — drifting Kerr black hole video, no overlay.

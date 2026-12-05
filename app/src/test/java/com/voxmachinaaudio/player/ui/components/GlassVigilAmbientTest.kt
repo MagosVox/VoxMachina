@@ -81,8 +81,7 @@ class GlassVigilAmbientTest {
             "GLASS_VIGIL ordinal ($glassVigilOrdinal) must be greater than SINGULARITY ($singularityOrdinal) — tail-append discipline",
             glassVigilOrdinal > singularityOrdinal,
         )
-        // GLASS_VIGIL precedes VESPER_SMOKE, which is the FINAL entry; future
-        // entries tail-append behind it.
+        // GLASS_VIGIL precedes VESPER_SMOKE; later entries tail-append behind it.
         assertEquals(
             "GLASS_VIGIL must sit immediately before VESPER_SMOKE",
             AmbientStyle.VESPER_SMOKE.ordinal - 1,
@@ -92,9 +91,9 @@ class GlassVigilAmbientTest {
 
     /**
      * TA1 (what tested): Calls `AmbientStyle.valueOf("VESPER_SMOKE")` and asserts it returns
-     *   `AmbientStyle.VESPER_SMOKE` with label "Vesper Smoke"; asserts it is the last element of
-     *   `AmbientStyle.values()` and that its `minSdk` equals `GLASS_VIGIL`'s. A pure enum check;
-     *   no composable runs and no video plays.
+     *   `AmbientStyle.VESPER_SMOKE` with label "Vesper Smoke"; asserts it sits directly after
+     *   `GLASS_VIGIL` and that its `minSdk` is 29. A pure enum check; no composable runs and no
+     *   video plays.
      * TA2 (user-observable): A listener who chose Vesper Smoke keeps it after an app update or
      *   restart (the choice is stored by name), and the picker shows it under its proper name. If
      *   the entry were renamed, reordered ahead of an older entry, or given a higher SDK floor,
@@ -105,20 +104,42 @@ class GlassVigilAmbientTest {
      *   (`Doctrine/now_playing_conventions.md`, CINEMATIC scope clarification).
      */
     @Test
-    fun vesperSmokeEnumEntryExists_persistsByName_andIsTheFinalEntry() {
+    fun vesperSmokeEnumEntryExists_persistsByName_andFollowsGlassVigil() {
         val byName = AmbientStyle.valueOf("VESPER_SMOKE")
         assertEquals(AmbientStyle.VESPER_SMOKE, byName)
         assertEquals("Vesper Smoke", byName.label)
         assertEquals(
-            "VESPER_SMOKE must be the final AmbientStyle entry",
-            AmbientStyle.values().last(),
-            AmbientStyle.VESPER_SMOKE,
+            "VESPER_SMOKE must sit immediately after GLASS_VIGIL",
+            AmbientStyle.GLASS_VIGIL.ordinal + 1,
+            AmbientStyle.VESPER_SMOKE.ordinal,
         )
+        assertEquals("VESPER_SMOKE must keep the project minSdk (29)", 29, AmbientStyle.VESPER_SMOKE.minSdk)
+    }
+
+    /**
+     * TA1 (what tested): Calls `AmbientStyle.valueOf("NOOSPHERICA")` and asserts it returns
+     *   `AmbientStyle.NOOSPHERICA` with label "Noospherica" and `minSdk` 29; asserts the last three
+     *   names of `AmbientStyle.values()` are, in order, GLASS_VIGIL, VESPER_SMOKE, NOOSPHERICA.
+     *   A pure enum check; no composable runs and no video plays.
+     * TA2 (user-observable): A listener who chooses Noospherica keeps it after an update or
+     *   restart (stored by name), and the picker shows its name; the styles chosen before it keep
+     *   their stored choices because nothing was inserted ahead of them. A rename, an insertion
+     *   ahead of the older filmed entries, or a higher SDK floor breaks this test. It does not
+     *   witness the picture.
+     * TA3 (semantics): Enum constants are persisted by name and never renamed, and the tail-append
+     *   rule for `AmbientStyle` (AmbientBackground.kt KDoc); the filmed styles' shared SDK floor.
+     */
+    @Test
+    fun noosphericaEnumEntryExists_persistsByName_andTheCinematicTailIsInOrder() {
+        val byName = AmbientStyle.valueOf("NOOSPHERICA")
+        assertEquals(AmbientStyle.NOOSPHERICA, byName)
+        assertEquals("Noospherica", byName.label)
         assertEquals(
-            "VESPER_SMOKE must keep the project minSdk like the other filmed entries",
-            AmbientStyle.GLASS_VIGIL.minSdk,
-            AmbientStyle.VESPER_SMOKE.minSdk,
+            "the last three AmbientStyle entries must be GLASS_VIGIL, VESPER_SMOKE, NOOSPHERICA",
+            listOf("GLASS_VIGIL", "VESPER_SMOKE", "NOOSPHERICA"),
+            AmbientStyle.values().takeLast(3).map { it.name },
         )
+        assertEquals("NOOSPHERICA must keep the project minSdk (29)", 29, AmbientStyle.NOOSPHERICA.minSdk)
     }
 
     @Test
@@ -318,47 +339,121 @@ class GlassVigilAmbientTest {
     }
 
     /**
-     * TA1 (what tested): Reads `AmbientStyleVesperSmoke.kt` as text with comments stripped; asserts
-     *   the `GlassVigilAmbient(...)` call passes `assetPath = VESPER_SMOKE_ASSET_PATH` and
-     *   `logTag = VESPER_SMOKE_LOG_TAG` and a `driftOffsetAt = ...` argument; reads the string literal of `VESPER_SMOKE_ASSET_PATH` from
-     *   the same source and asserts a non-empty file exists at that path under `app/src/main/assets/`.
-     *   A source text and file check; no composable runs.
-     * TA2 (user-observable): Choosing Vesper Smoke shows the smoke film, not the Glass Vigil film,
-     *   and pans it on its own path. The video layer's asset and drift parameters have defaults, so
-     *   dropping an argument would still compile and play the wrong film or pan it on Glass Vigil's
-     *   path; a constant that points at no file would show a blank background. This test catches
-     *   these; it does not witness the picture, the tint or the motion.
-     * TA3 (semantics): Preserves the reuse of the Glass Vigil video layer under its own asset and
-     *   log tag (`charter.PE2`, ambient layer: no second `MediaPlayer` construction site), and
-     *   `Doctrine/now_playing_conventions.md` (CINEMATIC entries are pre-rendered video).
+     * TA1 (what tested): Reads `AmbientStyleVesperSmoke.kt` as text with comments stripped. Asserts
+     *   (a) `VesperSmokeAmbient`'s parameters are, in order, `palette`, `modifier`, then
+     *   `assetPath: String = VESPER_SMOKE_ASSET_PATH` and `logTag: String = VESPER_SMOKE_LOG_TAG`;
+     *   (b) its `GlassVigilAmbient(...)` call forwards `assetPath = assetPath`, `logTag = logTag` and
+     *   a `driftOffsetAt = ...` argument, exactly once in its body. Then asserts the four
+     *   constants equal their literal values and that a non-empty file exists at each asset path
+     *   under `app/src/main/assets/`. A source text, constant and file check; no composable runs.
+     * TA2 (user-observable): Choosing Vesper Smoke still shows the smoke film; choosing Noospherica shows the network film, not the smoke or the Glass Vigil
+     *   film. The video layer's asset and log tag have defaults, so a call that dropped the
+     *   forward would still compile and play the wrong film for both styles; a default that
+     *   drifted would change Vesper Smoke; a constant naming no file would show a blank
+     *   background. This test does not witness the picture, the tint or the motion.
+     * TA3 (semantics): Vesper Smoke is unchanged (the defaults reproduce its asset path and log
+     *   tag), and `charter.PE2` (ambient layer: the films share one video layer, no
+     *   second `MediaPlayer` construction site); `Doctrine/now_playing_conventions.md` (CINEMATIC
+     *   entries are pre-rendered video).
      */
     @Test
-    fun vesperSmoke_passesItsOwnAssetAndLogTagToTheVideoLayer_andTheAssetExists() {
+    fun vesperSmokeAmbient_defaultsToTheSmokeFilm_forwardsItsFilmToTheVideoLayer_andBothFilmsExist() {
         val code = stripCommentLines(readComponentSource("AmbientStyleVesperSmoke.kt"))
 
-        val callArgs = Regex("""GlassVigilAmbient\(([^)]*)\)""").find(code)?.groupValues?.get(1)
-            ?: error("AmbientStyleVesperSmoke.kt must call GlassVigilAmbient(...)")
-        assertTrue(
-            "Vesper Smoke must pass assetPath = VESPER_SMOKE_ASSET_PATH to GlassVigilAmbient; call args: $callArgs",
-            Regex("""\bassetPath\s*=\s*VESPER_SMOKE_ASSET_PATH\b""").containsMatchIn(callArgs),
-        )
-        assertTrue(
-            "Vesper Smoke must pass logTag = VESPER_SMOKE_LOG_TAG to GlassVigilAmbient; call args: $callArgs",
-            Regex("""\blogTag\s*=\s*VESPER_SMOKE_LOG_TAG\b""").containsMatchIn(callArgs),
+        // (a) Signature: the original two parameters first, the two new ones defaulting to the smoke.
+        val params = balancedArgs(code, "fun VesperSmokeAmbient(")
+            ?: error("AmbientStyleVesperSmoke.kt must declare fun VesperSmokeAmbient(...)")
+        val paramList = splitTopLevel(params)
+        assertEquals(
+            "VesperSmokeAmbient parameters: $paramList",
+            listOf(
+                "palette: AmbientPalette",
+                "modifier: Modifier = Modifier",
+                "assetPath: String = VESPER_SMOKE_ASSET_PATH",
+                "logTag: String = VESPER_SMOKE_LOG_TAG",
+            ),
+            paramList,
         )
 
+        // (b) The video layer call forwards the parameters, not a fixed film.
+        val bodyStart = code.indexOf("fun VesperSmokeAmbient(")
+        val body = code.substring(bodyStart)
+        val callArgs = balancedArgs(body, "GlassVigilAmbient(")
+            ?: error("VesperSmokeAmbient must call GlassVigilAmbient(...)")
         assertTrue(
-            "Vesper Smoke must pass its own pan (driftOffsetAt = ...) to GlassVigilAmbient; call args: $callArgs",
+            "VesperSmokeAmbient must forward assetPath = assetPath to GlassVigilAmbient; call args: $callArgs",
+            Regex("""\bassetPath\s*=\s*assetPath\b""").containsMatchIn(callArgs),
+        )
+        assertTrue(
+            "VesperSmokeAmbient must forward logTag = logTag to GlassVigilAmbient; call args: $callArgs",
+            Regex("""\blogTag\s*=\s*logTag\b""").containsMatchIn(callArgs),
+        )
+        assertTrue(
+            "VesperSmokeAmbient must pass its own pan (driftOffsetAt = ...) to GlassVigilAmbient; call args: $callArgs",
             Regex("""\bdriftOffsetAt\s*=\s*\w+""").containsMatchIn(callArgs),
         )
+        assertEquals("VesperSmokeAmbient must call GlassVigilAmbient exactly once", 1, Regex("""\bGlassVigilAmbient\(""").findAll(body).count())
 
-        val assetPath = Regex("""VESPER_SMOKE_ASSET_PATH\s*:\s*String\s*=\s*"([^"]+)"""")
-            .find(code)?.groupValues?.get(1)
-            ?: error("VESPER_SMOKE_ASSET_PATH string literal not found in AmbientStyleVesperSmoke.kt")
-        val asset = listOf(File("src/main/assets/$assetPath"), File("app/src/main/assets/$assetPath"))
-            .firstOrNull { it.exists() }
-        assertNotNull("VESPER_SMOKE_ASSET_PATH \"$assetPath\" must name a file under app/src/main/assets/", asset)
-        assertTrue("Shipped asset $assetPath must be non-empty", (asset?.length() ?: 0L) > 0L)
+        // The constants, against literals.
+        assertEquals("ambient/vesper_smoke/vesper_smoke_compound.mp4", VESPER_SMOKE_ASSET_PATH)
+        assertEquals("VesperSmokePlaybackHolder", VESPER_SMOKE_LOG_TAG)
+        assertEquals("ambient/noospherica/noospherica_compound.mp4", NOOSPHERICA_ASSET_PATH)
+        assertEquals("NoosphericaPlaybackHolder", NOOSPHERICA_LOG_TAG)
+
+        for (assetPath in listOf(
+            "ambient/vesper_smoke/vesper_smoke_compound.mp4",
+            "ambient/noospherica/noospherica_compound.mp4",
+        )) {
+            val asset = listOf(File("src/main/assets/$assetPath"), File("app/src/main/assets/$assetPath"))
+                .firstOrNull { it.exists() }
+            assertNotNull("\"$assetPath\" must name a file under app/src/main/assets/", asset)
+            assertTrue("Shipped asset $assetPath must be non-empty", (asset?.length() ?: 0L) > 0L)
+        }
+    }
+
+    /**
+     * TA1 (what tested): Reads `AmbientBackground.kt` as text with comments stripped; finds every
+     *   `VesperSmokeAmbient(...)` call and the nearest `AmbientStyle.<NAME> ->` arm before it.
+     *   Asserts there are exactly two such calls, one under `VESPER_SMOKE` and one under
+     *   `NOOSPHERICA`; the smoke call is `VesperSmokeAmbient(palette)` (defaults, no film named);
+     *   the Noospherica call passes `assetPath = NOOSPHERICA_ASSET_PATH` and
+     *   `logTag = NOOSPHERICA_LOG_TAG`. A source text check; no composable runs.
+     * TA2 (user-observable): Choosing Noospherica shows the network film and choosing Vesper Smoke
+     *   still shows the smoke. If the Noospherica arm dropped either argument it would compile and
+     *   play the smoke film (or log under the smoke's tag); if the smoke arm named another film,
+     *   the default style would change for every listener who never chose one. This test does
+     *   not witness the picture.
+     * TA3 (semantics): Vesper Smoke is unchanged, and Noospherica is drawn by the smoke's
+     *   composable through its dispatch arm with its own film and log tag.
+     */
+    @Test
+    fun dispatchArms_smokeTakesTheDefaults_noosphericaPassesItsOwnFilmAndTag() {
+        val code = stripCommentLines(readComponentSource("AmbientBackground.kt"))
+        val arm = Regex("""AmbientStyle\.(\w+)\s*->""")
+        val calls = Regex("""\bVesperSmokeAmbient\(""").findAll(code).map { m ->
+            val armName = arm.findAll(code.substring(0, m.range.first)).lastOrNull()?.groupValues?.get(1)
+                ?: error("no AmbientStyle arm before VesperSmokeAmbient( at ${m.range.first}")
+            val args = balancedArgs(code.substring(m.range.first), "VesperSmokeAmbient(")
+                ?: error("unbalanced VesperSmokeAmbient( call")
+            armName to args.replace(Regex("""\s+"""), " ").trim().trimEnd(',')
+        }.toList()
+        assertEquals(
+            "AmbientBackground.kt must call VesperSmokeAmbient exactly under VESPER_SMOKE and NOOSPHERICA: $calls",
+            listOf("NOOSPHERICA", "VESPER_SMOKE"),
+            calls.map { it.first }.sorted(),
+        )
+        val smokeArgs = calls.single { it.first == "VESPER_SMOKE" }.second
+        assertEquals("the Vesper Smoke arm must call VesperSmokeAmbient(palette) with the defaults", "palette", smokeArgs)
+        val noosArgs = calls.single { it.first == "NOOSPHERICA" }.second
+        assertTrue(
+            "the Noospherica arm must pass assetPath = NOOSPHERICA_ASSET_PATH: $noosArgs",
+            Regex("""\bassetPath\s*=\s*NOOSPHERICA_ASSET_PATH\b""").containsMatchIn(noosArgs),
+        )
+        assertTrue(
+            "the Noospherica arm must pass logTag = NOOSPHERICA_LOG_TAG: $noosArgs",
+            Regex("""\blogTag\s*=\s*NOOSPHERICA_LOG_TAG\b""").containsMatchIn(noosArgs),
+        )
+        assertFalse("the Noospherica arm must not name a smoke constant: $noosArgs", noosArgs.contains("VESPER_SMOKE"))
     }
 
     /**
@@ -504,10 +599,10 @@ class GlassVigilAmbientTest {
     }
 
     /**
-     * TA1 (what tested): For each of the Singularity, Glass Vigil and Vesper Smoke films, hashes the
-     *   shipped mp4 under `app/src/main/assets/ambient/` with SHA-256 and asserts the hex digest
-     *   appears in that film's `attributions/<film>/PROVENANCE.txt`. A file and text check; no
-     *   video is decoded or played.
+     * TA1 (what tested): For each of the Singularity, Glass Vigil, Vesper Smoke and Noospherica
+     *   films, hashes the shipped mp4 under `app/src/main/assets/ambient/` with SHA-256 and asserts
+     *   the hex digest appears in that film's `attributions/<film>/PROVENANCE.txt`. A file and text
+     *   check; no video is decoded or played.
      * TA2 (user-observable): The film a listener sees is the film the attribution record
      *   describes. If a clip is re-encoded or swapped without the record being updated, the
      *   licence and source statement shipped with the app no longer matches the video on screen.
@@ -522,6 +617,7 @@ class GlassVigilAmbientTest {
             Triple("singularity", "ambient/singularity/singularity_compound.mp4", "attributions/singularity/PROVENANCE.txt"),
             Triple("glass_vigil", "ambient/glass_vigil/glass_vigil_compound.mp4", "attributions/glass_vigil/PROVENANCE.txt"),
             Triple("vesper_smoke", "ambient/vesper_smoke/vesper_smoke_compound.mp4", "attributions/vesper_smoke/PROVENANCE.txt"),
+            Triple("noospherica", "ambient/noospherica/noospherica_compound.mp4", "attributions/noospherica/PROVENANCE.txt"),
         )
         for ((film, assetPath, provenancePath) in films) {
             val asset = listOf(File("src/main/assets/$assetPath"), File("app/src/main/assets/$assetPath"))
@@ -610,6 +706,11 @@ class GlassVigilAmbientTest {
             AmbientCategory.CINEMATIC,
             categoryOf(AmbientStyle.VESPER_SMOKE),
         )
+        assertEquals(
+            "NOOSPHERICA must route to CINEMATIC",
+            AmbientCategory.CINEMATIC,
+            categoryOf(AmbientStyle.NOOSPHERICA),
+        )
         // Photographic register (Coil-backed).
         for (style in listOf(
             AmbientStyle.BLUR,
@@ -632,6 +733,7 @@ class GlassVigilAmbientTest {
             AmbientStyle.STAINED_GLASS, AmbientStyle.ETCHED_COGITATOR,
             AmbientStyle.TARNISHED_BRONZE,
             AmbientStyle.SINGULARITY, AmbientStyle.GLASS_VIGIL, AmbientStyle.VESPER_SMOKE,
+            AmbientStyle.NOOSPHERICA,
         )
         for (style in AmbientStyle.values()) {
             if (style in nonProcedural) continue
@@ -664,6 +766,42 @@ class GlassVigilAmbientTest {
             .firstOrNull { it.exists() }
             ?: error("$fileName not found; cwd=${File(".").absolutePath}")
         return file.readText()
+    }
+
+    /**
+     * The text between the parenthesis that ends [opener] (its first occurrence in [src]) and the
+     * one that closes it, or null when absent or unbalanced. String literals holding parentheses
+     * are not expected in the scanned calls.
+     */
+    private fun balancedArgs(src: String, opener: String): String? {
+        val at = src.indexOf(opener)
+        if (at < 0) return null
+        val open = at + opener.length - 1
+        var depth = 0
+        for (i in open until src.length) {
+            when (src[i]) {
+                '(' -> depth++
+                ')' -> if (--depth == 0) return src.substring(open + 1, i)
+            }
+        }
+        return null
+    }
+
+    /** Splits a parameter or argument list at its top-level commas, trimmed, blanks dropped. */
+    private fun splitTopLevel(list: String): List<String> {
+        val out = mutableListOf<String>()
+        var depth = 0
+        val cur = StringBuilder()
+        for ((i, c) in list.withIndex()) {
+            when {
+                c in "(<[{" -> depth++
+                c == '>' && i > 0 && list[i - 1] == '-' -> Unit
+                c in ")>]}" -> depth--
+            }
+            if (c == ',' && depth == 0) { out += cur.toString(); cur.clear() } else cur.append(c)
+        }
+        out += cur.toString()
+        return out.map { it.replace(Regex("""\s+"""), " ").trim() }.filter { it.isNotEmpty() }
     }
 
     /** Drops KDoc and `//` comment lines so a grep sees code only. */

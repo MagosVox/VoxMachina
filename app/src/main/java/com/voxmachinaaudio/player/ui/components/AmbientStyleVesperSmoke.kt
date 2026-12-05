@@ -66,6 +66,10 @@ import kotlin.random.Random
  * [lissajousOffsetAt] (X only), started at a random time within
  * [VESPER_SMOKE_PAN_START_SPAN_SEC] each time the style is entered, so it does not repeat
  * and does not always begin in the same place.
+ *
+ * The same composable draws Noospherica, a film of thin lines and nodes: the
+ * NOOSPHERICA dispatch arm passes [NOOSPHERICA_ASSET_PATH] and [NOOSPHERICA_LOG_TAG] in
+ * place of the smoke's defaults, and the tint, light, breath and pan are the same.
  */
 
 /** Asset path inside `app/src/main/assets/`: the smoke clip, HEVC, no audio track. */
@@ -73,6 +77,12 @@ internal const val VESPER_SMOKE_ASSET_PATH: String = "ambient/vesper_smoke/vespe
 
 /** Logcat tag for the smoke clip's player (route-pin diagnostics). */
 internal const val VESPER_SMOKE_LOG_TAG: String = "VesperSmokePlaybackHolder"
+
+/** Asset path inside `app/src/main/assets/`: the Noospherica clip, HEVC, no audio track. */
+internal const val NOOSPHERICA_ASSET_PATH: String = "ambient/noospherica/noospherica_compound.mp4"
+
+/** Logcat tag for the Noospherica clip's player (route-pin diagnostics). */
+internal const val NOOSPHERICA_LOG_TAG: String = "NoosphericaPlaybackHolder"
 
 /** Minimum HSL lightness of either tint colour. */
 internal const val VESPER_SMOKE_LIGHTNESS_FLOOR: Float = 0.62f
@@ -120,6 +130,8 @@ internal const val VESPER_SMOKE_PAN_START_SPAN_SEC: Double = 3_600.0
 fun VesperSmokeAmbient(
     palette: AmbientPalette,
     modifier: Modifier = Modifier,
+    assetPath: String = VESPER_SMOKE_ASSET_PATH,
+    logTag: String = VESPER_SMOKE_LOG_TAG,
 ) {
     // The brush is remembered on the two palette colours, so it is rebuilt only while the
     // palette crossfades, not on the video layer's per-frame recomposition (inside that layer).
@@ -163,8 +175,8 @@ fun VesperSmokeAmbient(
     // first frame (the TextureView is transparent until then), so the tint shows black, not a wash.
     Box(modifier = modifier.fillMaxSize().background(MatteBlack)) {
         GlassVigilAmbient(
-            assetPath = VESPER_SMOKE_ASSET_PATH,
-            logTag = VESPER_SMOKE_LOG_TAG,
+            assetPath = assetPath,
+            logTag = logTag,
             driftOffsetAt = panOffsetAt,
         )
         Box(
