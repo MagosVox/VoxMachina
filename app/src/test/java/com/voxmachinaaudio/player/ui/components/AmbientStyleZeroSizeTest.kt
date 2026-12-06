@@ -21,16 +21,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * # AmbientStyleZeroSizeTest
  *
  * ## TA1 — What it tests
- * The trig-argument and coordinate-computation paths in TopographicAmbient and AuroraAmbient
- * do not produce NaN or Infinite float values when the canvas width is zero. Specifically:
- * - [topoTrigArg] returns a finite value for all valid [xNorm] inputs in [0, 1].
+ * The coordinate-computation arithmetic used by the procedural ambient styles does not
+ * produce NaN or Infinite float values when the canvas width is zero. Specifically:
  * - The coordinate expression `w * xNorm` (with w = 0) produces exactly 0.0f — a valid,
  *   finite path coordinate.
  * - The previous `x / w * Nf * PI` pattern (with x = w * p/points, w = 0) produces NaN —
@@ -55,34 +52,6 @@ import kotlin.math.sin
 class AmbientStyleZeroSizeTest {
 
     // ---- V1: algebraic fix correctness ----
-
-    @Test
-    fun `topoTrigArg returns finite float for xNorm=0 (start of line)`() {
-        // TA1: xNorm = 0 (p=0, first point of any contour line)
-        val result = topoTrigArg(xNorm = 0f, phase = 1.5f, freqPi = 4f, phaseOffset = 0.7f)
-        assertTrue("topoTrigArg at xNorm=0 must be finite, was $result", result.isFinite())
-    }
-
-    @Test
-    fun `topoTrigArg returns finite float for xNorm=1 (end of line)`() {
-        // TA1: xNorm = 1 (p=points, last point of any contour line)
-        val result = topoTrigArg(xNorm = 1f, phase = 0f, freqPi = 2.5f, phaseOffset = 1.3f)
-        assertTrue("topoTrigArg at xNorm=1 must be finite, was $result", result.isFinite())
-    }
-
-    @Test
-    fun `topoTrigArg result fed into sin and cos produces finite values`() {
-        // TA1: trig path from xNorm through sin/cos produces no NaN coords
-        for (p in 0..48) {
-            val xNorm = p.toFloat() / 48
-            val arg4 = topoTrigArg(xNorm, phase = 0.5f, freqPi = 4f, phaseOffset = 0f)
-            val arg2 = topoTrigArg(xNorm, phase = 0.5f, freqPi = 2f, phaseOffset = PI.toFloat())
-            val sine = sin(arg4)
-            val cosine = cos(arg2)
-            assertTrue("sin(topoTrigArg) NaN at p=$p", sine.isFinite())
-            assertTrue("cos(topoTrigArg) NaN at p=$p", cosine.isFinite())
-        }
-    }
 
     @Test
     fun `coordinate w times xNorm is zero when w is zero — not NaN`() {
@@ -154,67 +123,5 @@ class AmbientStyleZeroSizeTest {
         val height = 2400f
         val guardFires = width <= 0f || height <= 0f
         assertFalse("Guard must NOT fire at normal screen dimensions", guardFires)
-    }
-
-    // ---- V2: extension fraction clamping ----
-
-    @Test
-    fun `topographic extension fraction stays within 0 58 to 1 0 with multiplier 0 42`() {
-        // TA1: fraction = 0.58 + (i / (extCount-1)) * 0.42 stays in [0.58, 1.0]
-        val extCount = 8
-        for (i in 0 until extCount) {
-            val fraction = 0.58f + (i.toFloat() / (extCount - 1)) * 0.42f
-            assertTrue("fraction[$i] = $fraction must be >= 0.58", fraction >= 0.58f)
-            assertTrue("fraction[$i] = $fraction must be <= 1.0", fraction <= 1.0f)
-        }
-    }
-
-    @Test
-    fun `old topographic extension fraction reaches 1 15 with multiplier 0 57 — confirming V2 fix is load-bearing`() {
-        // TA1: documents that the pre-fix multiplier 0.57 produced fraction > 1.0 (layer-escape geometry)
-        val extCount = 8
-        var sawOvershoot = false
-        for (i in 0 until extCount) {
-            val fraction = 0.58f + (i.toFloat() / (extCount - 1)) * 0.57f
-            if (fraction > 1.0f) sawOvershoot = true
-        }
-        assertTrue(
-            "Expected old 0.57 multiplier to produce fraction > 1.0 (confirming V2 fix is load-bearing)",
-            sawOvershoot,
-        )
-    }
-
-    // ---- Aurora xNorm — same algebraic fix ----
-
-    @Test
-    fun `aurora top-half xNorm path produces finite sin values across full point range`() {
-        // TA1: Aurora top-half loop (p=0..points forward) using xNorm * 3 * PI
-        val points = 40
-        val phase = 1.2f
-        val drift = 0.5f
-        for (idx in 0..5) {
-            for (p in 0..points) {
-                val xNorm = p.toFloat() / points
-                val arg = phase + xNorm * 3f * PI.toFloat() + idx * 2f
-                val yOffset = sin(arg) * 100f * 0.05f * (1f + drift * 0.3f)
-                assertTrue("Aurora top-half sin yOffset NaN at idx=$idx p=$p", yOffset.isFinite())
-            }
-        }
-    }
-
-    @Test
-    fun `aurora bottom-half xNorm path produces finite sin values across full point range`() {
-        // TA1: Aurora bottom-half loop (p=points..0 reverse) using xNorm * 2.5 * PI
-        val points = 40
-        val phase = 0.8f
-        val drift = 0.3f
-        for (idx in 0..5) {
-            for (p in points downTo 0) {
-                val xNorm = p.toFloat() / points
-                val arg = phase + xNorm * 2.5f * PI.toFloat() + idx * 2.5f + PI.toFloat()
-                val yOffset = sin(arg) * 100f * 0.04f * (1f + drift * 0.4f)
-                assertTrue("Aurora bottom-half sin yOffset NaN at idx=$idx p=$p", yOffset.isFinite())
-            }
-        }
     }
 }

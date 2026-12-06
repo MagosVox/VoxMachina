@@ -2176,8 +2176,8 @@ private fun LazyListScope.codexEntryItems(
                 "two depths. Prismatic fractures it into chromatic planes. The image is the field.\n\n" +
                 "To the procedural modes the album is a color to take or to refuse. Chromatic Drift, " +
                 "Bokeh Orbs, Topographic, Aurora, and Noise Wash draw their pigment from the palette " +
-                "\u2014 masses at the edges, soft circles on Lissajous orbits, contour lines, " +
-                "horizontal bands, a grid driven by noise. Forge Hearth refuses: it burns ember-orange " +
+                "\u2014 masses at the edges, soft circles on Lissajous orbits, contour lines of a " +
+                "shifting landscape, curtains of light, a slow wash of color. Forge Hearth refuses: it burns ember-orange " +
                 "from above whatever the album. The album is occasion, not source.\n\n" +
                 "To the material surfaces the album is light. Stained Glass holds it in colored " +
                 "chambers; Aureate Shimmer moves it along worked gold; Lantern Obsidian sends it " +

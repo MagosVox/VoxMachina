@@ -686,7 +686,7 @@ Any `Canvas` draw operation that consumes a runtime canvas dimension (`size.widt
 1. Algebraic simplification: `(w * p / points) / w * Nf * PI` ⇒ `(p / points) * Nf * PI`. Removes the hazard class entirely.
 2. Defensive zero-size early-return: `if (size.width <= 0f || size.height <= 0f) return@Canvas` at the head of the Canvas lambda. Belt-and-braces.
 
-**Anchored at:** `AmbientStyleProcedural.kt` (seven Canvas lambdas; six division sites simplified, all seven guarded).
+**Anchored at:** `AmbientStyleProcedural.kt` (seven Canvas lambdas, all seven guarded; every remaining divide is by a guarded canvas size or a constant).
 
 ### §ui.U2 — `graphicsLayer` / `RenderEffect` is layer promotion
 
@@ -698,7 +698,7 @@ Two specific prohibitions follow:
 
 **(b)** `Modifier.blur(radius)` MUST NOT be stacked with a separate `.graphicsLayer { alpha = ... }`. The naive chain `.blur(r).graphicsLayer { alpha = a }` produces two nested RenderNodes; under track-boundary crossfade with multiple AsyncImage layers live, this is sufficient to provoke Adreno Vulkan SIGSEGV. Collapse into a single `graphicsLayer { renderEffect = BlurEffect(r, r, TileMode.Clamp); alpha = a; clip = true; shape = RectangleShape }` block — all four properties co-located. (`clip = true` and `shape = RectangleShape` mirror `Modifier.blur`'s internal `BlurredEdgeTreatment.Rectangle` default; omitting them produces a behavioral delta.)
 
-**Anchored at:** `AmbientStyleProcedural.kt:367-368` (V2 — clip=false removed); `AmbientStyleBlur.kt::blurredAlphaLayer` extension (V3 — four-property collapse across all `.blur + .graphicsLayer { alpha }` sites in BlurAmbient, DualParallaxAmbient, PrismaticAmbient).
+**Anchored at:** `AmbientStyleProcedural.kt::TopographicAmbient` (V2 — clip=false removed; its geometry stays inside the box); `AmbientStyleBlur.kt::blurredAlphaLayer` extension (V3 — four-property collapse across all `.blur + .graphicsLayer { alpha }` sites in BlurAmbient, DualParallaxAmbient, PrismaticAmbient).
 
 ---
 
