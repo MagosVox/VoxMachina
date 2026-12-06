@@ -29,7 +29,7 @@ import org.junit.Test
 class TransportStrategyTest {
 
     // SyncType raw values from NativeUsbByteSink.syncTypeRaw mapping
-    private val SYNC_TYPE_NONE = 0        // SyncType.UNKNOWN → 0
+    private val SYNC_TYPE_NONE = 0        // SyncType.NONE → 0
     private val SYNC_TYPE_ASYNC = 1       // SyncType.ASYNCHRONOUS → 1
     private val SYNC_TYPE_ADAPTIVE = 2    // SyncType.ADAPTIVE → 2
     private val SYNC_TYPE_SYNC = 3        // SyncType.SYNCHRONOUS → 3

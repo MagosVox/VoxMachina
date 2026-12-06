@@ -199,7 +199,7 @@ The `witnessed_devices.count` field in D1 is a witness tally, not a census. The 
 
 ## IV. Forward Watches
 
-**Wire format is additive-only.** Future wire-format additions (new top-level keys, new profile fields) are permitted without amendment. The sole authorized non-additive vector is incrementing the `"v"` field from `1` to `2`. A `"v": 2` delivery is a doctrinal act requiring amendment to this entry; the Function must be updated to accept the new version before any client ships it.
+**Wire format is additive-only.** Future wire-format additions (new top-level keys, new profile fields) are permitted without amendment. Adding a value to the closed value set of an existing field (for example a new `sync` value) is additive. The Function must accept it before any client ships it, as for `"v": 2`. The sole authorized non-additive vector is incrementing the `"v"` field from `1` to `2`. A `"v": 2` delivery is a doctrinal act requiring amendment to this entry; the Function must be updated to accept the new version before any client ships it.
 
 **Nonce-binding declination.** The nonce is pure-random (no binding to listener identity or session state). This posture holds because the endpoint does not receive application-layer listener identity — the non-IP privacy claim is clean. If any future change surfaces Cloudflare zone-level metadata (IP address, User-Agent, TLS SNI) to the application layer for any purpose, the foundation for pure-random nonce declination evaporates. That declination must be re-litigated explicitly before the nonce binding decision is inherited by the new change.
 

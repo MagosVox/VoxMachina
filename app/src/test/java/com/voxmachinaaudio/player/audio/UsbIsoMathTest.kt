@@ -316,7 +316,7 @@ class UsbIsoMathTest {
 
     /**
      * TA1 (what tested): Calls `feedbackWidthRequested` once with `syncType
-     *   = UNKNOWN` (a fourth, non-ASYNC [SyncType] value the earlier test
+     *   = NONE` (a fourth, non-ASYNC [SyncType] value the earlier test
      *   does not cover) and asserts it also returns 0 — the gate is
      *   `syncType != SyncType.ASYNCHRONOUS`, not an enumerated allow-list of
      *   the two known non-ASYNC values.
@@ -340,7 +340,7 @@ class UsbIsoMathTest {
                 descriptorMaxPacketSize = 4,
                 speedClass = UsbSpeedClass.HIGH,
                 feedbackEndpointAddress = 0x81,
-                syncType = SyncType.UNKNOWN,
+                syncType = SyncType.NONE,
             ),
         )
     }

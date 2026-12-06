@@ -21,10 +21,17 @@ package com.voxmachinaaudio.player.audio
  * USB audio endpoint synchronization type.
  */
 enum class SyncType {
+    /** Raw 01: the data endpoint is clocked by the device, with a feedback endpoint. */
     ASYNCHRONOUS,
+
+    /** Raw 10: the data endpoint adapts to the rate the host sends. */
     ADAPTIVE,
+
+    /** Raw 11: the data endpoint is locked to the USB start-of-frame clock. */
     SYNCHRONOUS,
-    UNKNOWN
+
+    /** Raw 00, no synchronization: a definite reading of the endpoint, not an absent one. */
+    NONE
 }
 
 /**
@@ -41,6 +48,6 @@ fun SyncType.toNativeSyncType(): Int = when (this) {
     SyncType.ASYNCHRONOUS -> 1
     SyncType.ADAPTIVE -> 2
     SyncType.SYNCHRONOUS -> 3
-    SyncType.UNKNOWN -> 0
+    SyncType.NONE -> 0
 }
 

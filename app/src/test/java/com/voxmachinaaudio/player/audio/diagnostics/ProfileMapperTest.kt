@@ -32,7 +32,7 @@ import org.junit.Test
  * - ASYNCHRONOUS syncType + PCM formatType → sync="async", fmt="pcm", uac=2
  * - ADAPTIVE syncType + DSD_RAW formatType + isUac1=true → sync="adaptive", fmt="dsd_raw", uac=1
  * - SYNCHRONOUS syncType + PCM → sync="sync", fmt="pcm"
- * - UNKNOWN syncType → [Result.failure] (skipped alt)
+ * - NONE syncType → sync="none" slice (kept, not skipped)
  * - formatType=0x02 (non-{0x01,0x06}) → [Result.failure] (skipped alt)
  * - continuousRange=null → range field is null
  * - continuousRange=44100..192000 → range=[44100,192000]
@@ -105,11 +105,10 @@ class ProfileMapperTest {
     }
 
     @Test
-    fun `UNKNOWN syncType produces failure (skipped alt)`() {
-        val result = ProfileMapper.toPublicSlice(profile(syncType = SyncType.UNKNOWN))
-        assertTrue("Should be failure for UNKNOWN syncType", result.isFailure)
-        val err = (result as Result.Failure).error
-        assertTrue(err is ProfileMapper.SkipReason.UnknownSyncType)
+    fun `NONE syncType maps to none string`() {
+        val result = ProfileMapper.toPublicSlice(profile(syncType = SyncType.NONE))
+        assertTrue("Should be success", result.isSuccess)
+        assertEquals("none", (result as Result.Success).value.syncType)
     }
 
     // -------------------------------------------------------------------------
@@ -277,9 +276,9 @@ class ProfileMapperTest {
 
     @Test
     fun `0 valid profiles after filter produces empty serializeProfiles output`() {
-        // All UNKNOWN syncType → all filtered out
+        // Unsupported formatType → all filtered out
         val rawProfiles = (0 until 3).map { i ->
-            profile(interfaceNumber = 1, alternateSetting = i + 1, syncType = SyncType.UNKNOWN)
+            profile(interfaceNumber = 1, alternateSetting = i + 1, formatType = 0x02)
         }
 
         val validProfiles = rawProfiles
@@ -289,5 +288,40 @@ class ProfileMapperTest {
 
         assertTrue("Valid profile list should be empty", validProfiles.isEmpty())
         assertEquals("[]", serializeProfiles(validProfiles))
+    }
+
+    // -------------------------------------------------------------------------
+    // End to end: sync=none alts → toPublicSlice → serializeProfiles (vector V11)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `NONE-sync two-alt UAC1 full-speed interface serializes to the V11 canonical string`() {
+        val raw = listOf(
+            profile(
+                interfaceNumber = 4, alternateSetting = 2, syncType = SyncType.NONE,
+                isUac1 = true, subslotSize = 2, bitResolution = 16,
+                sampleRates = setOf(96_000, 44_100, 48_000), usbSpeedClass = UsbSpeedClass.FULL,
+            ),
+            profile(
+                interfaceNumber = 4, alternateSetting = 1, syncType = SyncType.NONE,
+                isUac1 = true, subslotSize = 3, bitResolution = 24,
+                sampleRates = setOf(96_000, 44_100, 48_000), usbSpeedClass = UsbSpeedClass.FULL,
+            ),
+        )
+        val slices = raw
+            .map { ProfileMapper.toPublicSlice(it) }
+            .filterIsInstance<Result.Success<ProfileMapper.PublicProfile>>()
+            .map { it.value }
+        assertEquals("Both NONE alts must survive the mapper", 2, slices.size)
+
+        val json = serializeProfiles(slices)
+        val expected =
+            """[{"alt":1,"bits":24,"channels":2,"fmt":"pcm","if":4,"range":null,"rates":[44100,48000,96000],"speed":"full","subslot":3,"sync":"none","uac":1},{"alt":2,"bits":16,"channels":2,"fmt":"pcm","if":4,"range":null,"rates":[44100,48000,96000],"speed":"full","subslot":2,"sync":"none","uac":1}]"""
+        assertEquals(expected, json)
+        assertEquals(285, json.toByteArray(Charsets.UTF_8).size)
+        val hex = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(json.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        assertEquals("77f704fdaa80cb7007278d5cca5b2706dcf2680b57123a505cb5c2d479bdb32a", hex)
     }
 }

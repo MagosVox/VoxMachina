@@ -19,6 +19,7 @@ package com.voxmachinaaudio.player.ui.viewmodel
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.work.OneTimeWorkRequest
+import com.voxmachinaaudio.player.audio.DescriptorProfile
 import com.voxmachinaaudio.player.audio.SyncType
 import com.voxmachinaaudio.player.audio.UsbSpeedClass
 import com.voxmachinaaudio.player.audio.diagnostics.DacCapabilities
@@ -26,6 +27,7 @@ import com.voxmachinaaudio.player.audio.diagnostics.DeviceDiagnostics
 import com.voxmachinaaudio.player.audio.dsd.DsdCapabilityScanner
 import com.voxmachinaaudio.player.audio.dsd.DsdRate
 import com.voxmachinaaudio.player.audio.diagnostics.IdentityKey
+import com.voxmachinaaudio.player.audio.witness.WitnessWorker
 import com.voxmachinaaudio.player.persistence.WitnessStore
 import com.voxmachinaaudio.player.persistence.WitnessedModelsStore
 import kotlinx.coroutines.CoroutineScope
@@ -103,6 +105,7 @@ class WitnessCommitLogicTest {
         name: String = "Test DAC",
         vid: Int = 0x2972,
         pid: Int = 0x0047,
+        dacCapabilities: DacCapabilities? = null,
     ): DeviceDiagnostics = DeviceDiagnostics(
         vendorId = vid,
         productId = pid,
@@ -117,7 +120,7 @@ class WitnessCommitLogicTest {
         setCurSucceeded = true,
         discoveredSampleRates = setOf(44_100, 96_000),
         scanLog = emptyList(),
-        dacCapabilities = null,
+        dacCapabilities = dacCapabilities,
     )
 
     // -------------------------------------------------------------------------
@@ -278,6 +281,58 @@ class WitnessCommitLogicTest {
                 witnessed.contains(expectedKey),
             )
             assertEquals("Enqueue must be called after commit completes", 1, enqueueLog.size)
+            scope.cancel()
+        }
+
+    // -------------------------------------------------------------------------
+    // Test 9 — A device whose only alts are sync NONE still commits a profile list
+    // -------------------------------------------------------------------------
+
+    /**
+     * A DAC whose every alt carries [SyncType.NONE] (e.g. a UAC1 full-speed
+     * Bluetooth dongle with no declared sync) is not skipped: the enqueued
+     * payload carries its alts with `"sync":"none"`.
+     */
+    @Test
+    fun `Test 9 - NONE-sync only device enqueues a non-empty profile list`() =
+        runTest(dispatcher) {
+            val scope = CoroutineScope(dispatcher)
+            val store = makeStore(scope)
+            val enqueueLog = mutableListOf<Pair<String, OneTimeWorkRequest>>()
+            val fakeEnqueuer = WorkEnqueuer { name, req -> enqueueLog.add(name to req) }
+            val flourish = flourishSink()
+
+            val noneAlts = (1..2).map { alt ->
+                DescriptorProfile(
+                    interfaceNumber = 4,
+                    alternateSetting = alt,
+                    endpointAddress = 0x01,
+                    feedbackEndpointAddress = 0,
+                    syncType = SyncType.NONE,
+                    channelCount = 2,
+                    subslotSize = 2,
+                    bitResolution = 16,
+                    maxPacketSize = 192,
+                    sampleRates = setOf(44_100, 48_000),
+                    usbSpeedClass = UsbSpeedClass.FULL,
+                    isUac1 = true,
+                )
+            }
+            val device = testDevice(
+                dacCapabilities = DacCapabilities(
+                    dsdProfile = DsdCapabilityScanner.DacDsdProfile(),
+                    descriptorProfiles = noneAlts,
+                ),
+            )
+
+            executeWitnessCommit(device, store, fakeEnqueuer, flourish)
+            advanceUntilIdle()
+
+            assertEquals("One enqueue call expected", 1, enqueueLog.size)
+            val json = enqueueLog[0].second.workSpec.input.getString(WitnessWorker.KEY_PROFILES_JSON)
+            assertTrue("Profile list must be non-empty, was $json", json != null && json != "[]")
+            assertEquals("Both NONE alts transmitted", 2, json!!.split("{\"alt\":").size - 1)
+            assertTrue("Payload carries sync none: $json", json.contains("\"sync\":\"none\""))
             scope.cancel()
         }
 

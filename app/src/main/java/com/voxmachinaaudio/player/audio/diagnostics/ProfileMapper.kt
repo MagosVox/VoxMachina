@@ -26,11 +26,11 @@ import com.voxmachinaaudio.player.audio.UsbSpeedClass
  *
  * Returns `Result.success(PublicProfile)` when the profile can be attested.
  * Returns `Result.failure(SkipReason)` when the profile should be excluded
- * from the wire payload (unmappable sync type or unsupported format type).
+ * from the wire payload (unsupported format type).
  *
  * **Explicit `when` mappings:**
  * `SyncType.name.lowercase()` produces `"asynchronous"/"synchronous"` — NOT
- * `"async"/"sync"`. The wire schema expects three-value short form; this mapper
+ * `"async"/"sync"`. The wire schema expects four-value short form; this mapper
  * uses an explicit `when` expression to guarantee correctness regardless of
  * future enum rename or variant addition.
  *
@@ -50,7 +50,7 @@ public object ProfileMapper {
         val interfaceNumber: Int,
         /** `alt` — alternate setting index. */
         val alternateSetting: Int,
-        /** `sync` — `"async"` | `"adaptive"` | `"sync"`. */
+        /** `sync` — `"async"` | `"adaptive"` | `"sync"` | `"none"`. */
         val syncType: String,
         /** `channels` — channel count. */
         val channelCount: Int,
@@ -77,9 +77,6 @@ public object ProfileMapper {
      * for operational observability.
      */
     public sealed class SkipReason {
-        /** [SyncType.UNKNOWN] — engine cannot attest sync type for this alt. */
-        public data class UnknownSyncType(val rawSyncType: SyncType) : SkipReason()
-
         /**
          * [DescriptorProfile.formatType] is neither 0x01 (PCM) nor 0x06 (DSD RAW) —
          * not a format class Vox can attest.
@@ -100,7 +97,7 @@ public object ProfileMapper {
             SyncType.ASYNCHRONOUS -> "async"
             SyncType.ADAPTIVE     -> "adaptive"
             SyncType.SYNCHRONOUS  -> "sync"
-            SyncType.UNKNOWN      -> return Result.failure(SkipReason.UnknownSyncType(profile.syncType))
+            SyncType.NONE         -> "none"
         }
 
         // explicit when; binary else silently mislabels non-standard bytes.
@@ -112,7 +109,7 @@ public object ProfileMapper {
 
         // UsbSpeedClass enum names already match wire schema (FULL→"full", HIGH→"high",
         // SUPER→"super"). Verified: .name.lowercase() IS correct for this enum —
-        // unlike SyncType. Test 9 in ProfileCanonicalParityTest guards any future divergence.
+        // unlike SyncType. ProfileMapperTest pins HIGH to "high" and FULL to "full".
         val speedString = profile.usbSpeedClass.name.lowercase()
 
         val uac = if (profile.isUac1) 1 else 2

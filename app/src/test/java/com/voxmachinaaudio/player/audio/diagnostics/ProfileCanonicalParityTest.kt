@@ -82,6 +82,9 @@ class ProfileCanonicalParityTest(
             uac = uac,
         )
 
+        private const val V11_EXPECTED =
+            """[{"alt":1,"bits":24,"channels":2,"fmt":"pcm","if":4,"range":null,"rates":[44100,48000,96000],"speed":"full","subslot":3,"sync":"none","uac":1},{"alt":2,"bits":16,"channels":2,"fmt":"pcm","if":4,"range":null,"rates":[44100,48000,96000],"speed":"full","subslot":2,"sync":"none","uac":1}]"""
+
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun data(): List<Array<Any>> = listOf(
@@ -172,6 +175,36 @@ class ProfileCanonicalParityTest(
                     ),
                 ),
                 """[{"alt":1,"bits":16,"channels":1,"fmt":"pcm","if":1,"range":null,"rates":[44100],"speed":"full","subslot":2,"sync":"sync","uac":1}]""",
+            ),
+            // V11: sync=none BT-W5 UAC1 full-speed two-alt interface (input order alt 2, alt 1).
+            // Must be identical to the site repository's copy of this vector.
+            arrayOf(
+                "sync=none BT-W5 UAC1 full-speed two-alt interface",
+                listOf(
+                    pub(
+                        interfaceNumber = 4,
+                        alternateSetting = 2,
+                        syncType = "none",
+                        channelCount = 2,
+                        subslotSize = 2,
+                        bitResolution = 16,
+                        sampleRates = listOf(44_100, 48_000, 96_000),
+                        usbSpeedClass = "full",
+                        uac = 1,
+                    ),
+                    pub(
+                        interfaceNumber = 4,
+                        alternateSetting = 1,
+                        syncType = "none",
+                        channelCount = 2,
+                        subslotSize = 3,
+                        bitResolution = 24,
+                        sampleRates = listOf(44_100, 48_000, 96_000),
+                        usbSpeedClass = "full",
+                        uac = 1,
+                    ),
+                ),
+                V11_EXPECTED,
             ),
         )
     }

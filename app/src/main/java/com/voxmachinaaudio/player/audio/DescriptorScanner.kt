@@ -1053,7 +1053,7 @@ object DescriptorScanner {
     internal class EndpointInfo {
         var dataEndpointAddress: Int = -1
         var dataEndpointMaxPacketSize: Int = 0
-        var dataEndpointSyncType: SyncType = SyncType.UNKNOWN
+        var dataEndpointSyncType: SyncType = SyncType.NONE
         /** USB bInterval, clamped >= 1. Determines packet rate for high-speed ISO. */
         var dataEndpointInterval: Int = 1
         var feedbackEndpointAddress: Int = 0
@@ -1603,11 +1603,14 @@ object DescriptorScanner {
     // Helpers
     // =====================================================================
 
-    private fun syncTypeFromRaw(raw: Int): SyncType = when (raw) {
+    @VisibleForTesting
+    internal fun syncTypeFromRaw(raw: Int): SyncType = when (raw) {
+        0 -> SyncType.NONE
         1 -> SyncType.ASYNCHRONOUS
         2 -> SyncType.ADAPTIVE
         3 -> SyncType.SYNCHRONOUS
-        else -> SyncType.UNKNOWN
+        // Unreachable: the call site masks to two bits, so 0..3 are all matched above; Kotlin's `when` requires it.
+        else -> SyncType.NONE
     }
 
     /**
