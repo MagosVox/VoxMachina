@@ -37,7 +37,7 @@ private val Context.mementoDataStore: DataStore<Preferences>
  * idiom.
  *
  * The expanded/collapsed toggle is UI chrome, not earned progress — it carries no
- * doctrinal weight and is intentionally install-bound (not carried by the `.vox-annal`
+ * doctrinal weight and is intentionally device-local (not carried by the `.vox-annal`
  * archive). The reveal gate itself does not depend on this store: Codex XXXVII's
  * unlock sentinel is [com.voxmachinaaudio.player.data.db.sanctum.SanctumLossLedgerDao.firstLossGraduatedFlow],
  * which survives restore via the carried `sanctum_loss_ledger` table.

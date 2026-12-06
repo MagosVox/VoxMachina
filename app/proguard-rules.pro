@@ -102,3 +102,6 @@
 -dontwarn com.google.errorprone.annotations.CheckReturnValue
 -dontwarn com.google.errorprone.annotations.Immutable
 -dontwarn com.google.errorprone.annotations.RestrictedApi
+
+# Encrypted-prefs reset (common/EncryptedPrefsReset.kt) matches this Tink class by its simple name.
+-keepnames class com.google.crypto.tink.shaded.protobuf.InvalidProtocolBufferException

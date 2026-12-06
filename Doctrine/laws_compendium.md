@@ -708,7 +708,7 @@ These laws govern how the Codex and Sanctum surfaces derive their **earned-progr
 
 ### §sanctum.SF1 — Reveal-Gate Carriage
 
-A codex or Sanctum **reveal/unlock gate** MUST derive its earned-progress state from a fact the Sanctum manual archive (`.vox-annal`) carries — a row in one of the three archived tables (`sanctum_events`, `sanctum_relic_art`, `sanctum_song_witness`) — **or** from presence-structural state (§sanctum.SF2). It MUST NOT derive an earned-progress reveal from an **install-bound DataStore preference**: the archive carries zero DataStore keys, so such a gate silently re-locks on cross-device restore even when the listener's progress is intact in the carried record.
+A codex or Sanctum **reveal/unlock gate** MUST derive its earned-progress state from a fact the Sanctum manual archive (`.vox-annal`) carries — a row in one of the three archived tables (`sanctum_events`, `sanctum_relic_art`, `sanctum_song_witness`) — **or** from presence-structural state (§sanctum.SF2). It MUST NOT derive an earned-progress reveal from an **device-local DataStore preference**: the archive carries zero DataStore keys, so such a gate silently re-locks on cross-device restore even when the listener's progress is intact in the carried record.
 
 Reactive derivation follows the established EXISTS→`Flow<Boolean>` precedent (`SanctumEventDao.codexXxviiReadFlow`; `auguryUnlockedFlow`). Where an earned event is currently recorded only as a DataStore latch, the change that surfaces it MUST mint a carried one-shot row (sibling to `codex_xxvii_read`) and derive the gate from that row.
 
@@ -719,7 +719,7 @@ Reactive derivation follows the established EXISTS→`Flow<Boolean>` precedent (
 Exactly two classes of reveal-gate source are admissible:
 
 1. **Carried-fact** — the gate reads a row in one of the three archived tables. Self-sufficient across devices. (Heretika Frontispiece-gate-2 / `codex_xxvii_read`; Heretika I–VI / `heretical_completion` count; Auguries Vouchsafed / `augury_unlock`.)
-2. **Presence-structural** — the gate reads an install-bound sentinel the archive does NOT carry (e.g. `sanctum_unlocked`), admissible **only** where that sentinel is guaranteed true wherever the restore altar is reachable, because the backup/restore controls live behind the very gate that sets the sentinel. (Sanctum Anamnesium / `sanctumUnlocked`; Heretika Frontispiece-gate-1 / `sanctumUnlocked`.) The presence-structural class is accepted as guaranteed for `sanctumUnlocked`; no pre-hardening.
+2. **Presence-structural** — the gate reads a device-local sentinel the archive does NOT carry (e.g. `sanctum_unlocked`), admissible **only** where that sentinel is guaranteed true wherever the restore altar is reachable, because the backup/restore controls live behind the very gate that sets the sentinel. (Sanctum Anamnesium / `sanctumUnlocked`; Heretika Frontispiece-gate-1 / `sanctumUnlocked`.) The presence-structural class is accepted as guaranteed for `sanctumUnlocked`; no pre-hardening.
 
 **TRIPWIRE.** Presence-structural compliance is a *dependency*, not a guarantee. If the archive controls are ever relocated out from behind the enabling gate, every presence-structural reveal silently becomes a leak and MUST be re-derived from a carried fact (§sanctum.SF1). Any change that moves the archive controls carries this re-derivation as a deliverable.
 
@@ -729,7 +729,7 @@ A discovery/trace latch that is **not** itself a gate to the restore altar (e.g.
 
 Anchors the standing decision:
 
-- Install-bound **SENTINELS** — `sanctum_unlocked.preferences_pb` and any sibling discovery-state DataStore (e.g. `reliquarium_state`) — are excluded from Android Auto Backup by decree (`backup_rules.xml`, `data_extraction_rules.xml`). *The Sanctum waits for the new hand.*
+- Device-local **SENTINELS** — `sanctum_unlocked.preferences_pb` and any sibling discovery-state DataStore (e.g. `reliquarium_state`) — are excluded from Android Auto Backup by decree (`backup_rules.xml`, `data_extraction_rules.xml`). *The Sanctum waits for the new hand.*
 - The carried **RECORD** is the `sanctum_events` event-log spine plus the `sanctum_relic_art` / `sanctum_song_witness` witness tables.
 - The record-survival mechanism is **manual SAF Export/Import** (`.vox-annal`), NOT Auto Backup — which produced last-writer-wins multi-device drift and silent data loss in a record-keeping surface.
 
@@ -738,7 +738,7 @@ Every future codex/heretika reveal gate records its source and class.
 **Anchored at:**
 - `MainActivity.kt` — the `CodexRoute` function (`auguryUnlockedFlow` wiring; `firstAuguryFiredFlow`).
 - `SanctumEventDao.kt` — `auguryUnlockedFlow()` (carried-fact source) + the `codexXxviiReadFlow()` precedent.
-- `SanctumPreferenceStore.kt` — "Backup posture" KDoc (sentinel-vs-record split; install-bound exclusion).
+- `SanctumPreferenceStore.kt` — "Backup posture" KDoc (sentinel-vs-record split; device-local exclusion).
 
 ---
 

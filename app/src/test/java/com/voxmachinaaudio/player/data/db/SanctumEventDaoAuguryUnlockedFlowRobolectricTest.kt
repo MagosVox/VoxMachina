@@ -153,7 +153,7 @@ class SanctumEventDaoAuguryUnlockedFlowRobolectricTest {
             "auguryUnlockedFlow() must emit true when a precise augury_unlock row exists " +
                 "(value='topping_e30', DataStore preference at default false). " +
                 "Proves the Auguries Vouchsafed gate derives from the carried row, " +
-                "not the install-bound preference. Rite of the Faithful Annal — cohort 1.",
+                "not the device-local preference. Rite of the Faithful Annal — cohort 1.",
             result,
         )
     }

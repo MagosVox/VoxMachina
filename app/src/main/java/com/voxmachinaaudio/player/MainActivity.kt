@@ -5492,7 +5492,7 @@ private fun CodexRoute(
     // codexGatesFlow below.
     // source the "first Augury ever
     // conferred" gate from the carried sanctum_events row
-    // (axis='augury_unlock') rather than the install-bound
+    // (axis='augury_unlock') rather than the device-local
     // RediscoveryPreferenceStore.auguryUnlockAnnounced preference.
     // The row travels in the .vox-annal archive; the preference does
     // not. Both precise (value=slug) and approximate (value='approximate')

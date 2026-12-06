@@ -43,7 +43,7 @@ private val Context.sanctumDataStore: DataStore<Preferences>
  * ## Backup posture
  * `sanctum_unlocked.preferences_pb` is **excluded** from Android Auto Backup
  * (both `data_extraction_rules.xml` for API 31+ and `backup_rules.xml` for
- * API < 31). **The SENTINEL is install-bound.** A backup-restored device must
+ * API < 31). **The SENTINEL is device-local.** A backup-restored device must
  * perform the 10-tap rite anew.
  *
  * The Sanctum **RECORD** (the `sanctum_events` event-log spine in `voxmachina_library`) is
@@ -103,7 +103,7 @@ class SanctumPreferenceStore(
      * accepted. The trade-off favors no-double-fire across device
      * lifetime over guaranteed-delivery.
      *
-     * **Backup posture:** install-bound. This key shares the store-level posture
+     * **Backup posture:** device-local. This key shares the store-level posture
      * declared above (`sanctum_unlocked.preferences_pb` excluded from Auto Backup
      * and not carried by the `.vox-annal` manual archive) — it is an announcement
      * guard, not earned-progress, and is intentionally not carried across devices

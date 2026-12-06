@@ -28,8 +28,8 @@
     last, which would then overwrite the OTHER device on data-clear-and-restore.
     Silent loss is the worst kind of bug in a record-keeping surface.
 
-    Manual SAF Export/Import is the sole persistence mechanism for Sanctum
-    record survival across uninstall: the listener consents via an explicit export gesture,
+    Manual SAF Export/Import, or keeping app data at uninstall, carries the Sanctum
+    record across an uninstall. On export, the listener consents via an explicit export gesture,
     the archive is sealed with AES-256-GCM under the APK-embedded SANCTUM_SHARE_KEY_V*,
     and the listener decides which snapshot is canonical.
 -->
@@ -45,16 +45,16 @@
          skip the reconciler that re-prompts for grants on the new device. -->
     <exclude domain="file" path="datastore/library_upgrade_state.preferences_pb" />
     <!-- sanctum_unlocked DataStore is excluded from backup. The Sanctum
-         unlock is install-bound, not listener-bound — a backup-restored device
+         unlock is device-local, not listener-bound — a backup-restored device
          must perform the Veil-welding rite anew. API < 31 path. -->
     <exclude domain="file" path="datastore/sanctum_unlocked.preferences_pb" />
     <!-- reliquarium_state DataStore is excluded from backup. The dot-discovery
-         bitmap is in-flight install-bound state. A restore taken mid-discovery correctly
+         bitmap is in-flight device-local state. A restore taken mid-discovery correctly
          resets the dots; the listener re-hunts, having not yet earned the chamber. The
          trace-completion unlock is carried via a sanctum_events one-shot sentinel;
          dots are not earned completion. API < 31 path. -->
     <exclude domain="file" path="datastore/reliquarium_state.preferences_pb" />
-    <!-- silent_petition_prefs DataStore is excluded from backup. Install-scoped:
+    <!-- silent_petition_prefs DataStore is excluded from backup. Device-local:
          its baseline is a Sanctum sum, and the Sanctum (Room) does not travel, so a
          restored baseline against an empty sum would swallow the petition. -->
     <exclude domain="file" path="datastore/silent_petition_prefs.preferences_pb" />

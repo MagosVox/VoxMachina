@@ -44,7 +44,7 @@ import java.io.File
  * A future Memoriae Sacrae earned-progress gate wired to a DataStore preference (the
  * "augury-mould" anti-pattern warned in the campaign doc) will fail this test. The
  * deny-list is the mechanical enforcement of §S from `laws_compendium.md`: earned-progress
- * codex/heretika gates MUST NOT derive from install-bound DataStore preferences.
+ * codex/heretika gates MUST NOT derive from device-local DataStore preferences.
  *
  * Sibling to [CodexScreenTwofoldThresholdTest] (same `.readText()`+Regex style).
  *
@@ -106,14 +106,14 @@ class CodexEarnedProgressDaoSourceTest {
             "codexFirstAuguryFired must NOT be sourced from a DataStore preference " +
                 "(RediscoveryPreferenceStore.auguryUnlockAnnounced or any auguryUnlockAnnounced key). " +
                 "Rite of the Faithful Annal §S: earned-progress gates derive from carried rows, " +
-                "not install-bound DataStore preferences.",
+                "not device-local DataStore preferences.",
             Regex("""auguryUnlockAnnounced""").containsMatchIn(wiring),
         )
 
         assertFalse(
             "codexFirstAuguryFired must NOT be collected from a RediscoveryPreferenceStore. " +
                 "Rite of the Faithful Annal §S: earned-progress gates derive from carried rows, " +
-                "not install-bound DataStore preferences.",
+                "not device-local DataStore preferences.",
             Regex("""RediscoveryPreferenceStore""").containsMatchIn(wiring),
         )
     }

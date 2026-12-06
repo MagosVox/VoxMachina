@@ -893,7 +893,7 @@ interface SanctumEventDao {
      * construction.
      *
      * This is the **carried-fact source** for the Codex "Auguries Vouchsafed"
-     * (XXXV) gate — replacing the install-bound
+     * (XXXV) gate — replacing the device-local
      * [com.voxmachinaaudio.player.data.rediscovery.schedule.workmanager.RediscoveryPreferenceStore.auguryUnlockAnnounced]
      * preference, which the archive was never built to carry. The preference
      * retains its narrow role as a one-time announcement-toast guard only.

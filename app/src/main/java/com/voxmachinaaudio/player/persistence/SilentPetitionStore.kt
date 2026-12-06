@@ -36,7 +36,7 @@ private val Context.silentPetitionDataStore by preferencesDataStore(
 
 /**
  * DataStore-backed persistence for the silent review petition: the two
- * install-scoped facts the in-app review card needs.
+ * device-local facts the in-app review card needs.
  *
  * **Third sibling of the single-flag DataStore idiom** ([QuietSurfacePreferenceStore],
  * [LoudnessAcquisitionPreferenceStore]): own DataStore file (`silent_petition_prefs`),
@@ -53,7 +53,7 @@ private val Context.silentPetitionDataStore by preferencesDataStore(
  *  - [KEY_NAME_BASELINE_MS] — the Sanctum audible-ms sum recorded at the first
  *    evaluation under this version; written once, never rewritten.
  *
- * Install-scoped; excluded from backup/transfer (see `data_extraction_rules.xml`) because the
+ * Device-local; excluded from backup/transfer (see `data_extraction_rules.xml`) because the
  * Sanctum it is baselined against does not travel either.
  *
  * @param dataStore the backing store; the [Context] constructor supplies the production

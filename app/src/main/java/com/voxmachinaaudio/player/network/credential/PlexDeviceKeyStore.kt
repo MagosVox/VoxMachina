@@ -20,8 +20,7 @@ package com.voxmachinaaudio.player.network.credential
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.voxmachinaaudio.player.common.openEncryptedPrefsOrReset
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -142,18 +141,8 @@ object PlexDeviceKeyStore {
     private fun pubKey(serverId: String) = "$serverId$PUB_SUFFIX"
     private fun kidKey(serverId: String) = "$serverId$KID_SUFFIX"
 
-    private fun prefs(context: Context): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            context,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
-    }
+    private fun prefs(context: Context): SharedPreferences =
+        openEncryptedPrefsOrReset(context, PREFS_NAME)
 }
 
 /**

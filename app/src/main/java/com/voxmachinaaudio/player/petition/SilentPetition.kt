@@ -89,7 +89,7 @@ object SilentPetitionGate {
  * Google's rules that bind this file: no question or prompt before or while presenting the
  * card; no overlay; no call-to-action may trigger the API; the API reports nothing back.
  *
- * @param store the install-scoped facts (petitioned, baseline).
+ * @param store the device-local facts (petitioned, baseline).
  * @param audibleMsReader the Sanctum's lifetime audible total (`sumAllAudibleDurationMsUnion`).
  * @param ticker the Sanctum change ticker (`observeChangeTicker`); every value is a trigger,
  *  its content is ignored.

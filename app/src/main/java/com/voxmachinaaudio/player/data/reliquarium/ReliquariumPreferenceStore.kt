@@ -33,7 +33,7 @@ private val Context.reliquariumDataStore: DataStore<Preferences>
  * Single-purpose DataStore for the Reliquarium — the Threshold Page discovery substrate.
  *
  * Carries the twelve-dot discovery bitmap ([reliquariumDotsFoundBitmap]).
- * The dot bitmap is install-bound, per-discovery state:
+ * The dot bitmap is device-local, per-discovery state:
  * a backup-restored device whose restore was taken mid-discovery correctly resets the
  * dots and the listener re-hunts, having not yet earned the chamber. The unlock
  * completion gate is carried via a `sanctum_events` one-shot sentinel,
@@ -42,7 +42,7 @@ private val Context.reliquariumDataStore: DataStore<Preferences>
  *
  * **Backup posture:** excluded from Android Auto Backup (both
  * `data_extraction_rules.xml` for API 31+ and `backup_rules.xml` for API < 31).
- * The discovery bitmap is in-flight install-bound state; a backup-restored device
+ * The discovery bitmap is in-flight device-local state; a backup-restored device
  * must re-hunt the twelve dots.
  *
  * **Monotonic OR semantics:** [setDotFound] ORs the new bit into the existing bitmap;
