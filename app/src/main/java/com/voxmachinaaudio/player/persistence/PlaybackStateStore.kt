@@ -677,7 +677,7 @@ class PlaybackStateStore(private val context: Context) {
         }
     }
 
-    // Ordinal stop into the authored 5-stop α ladder :
+    // Ordinal stop into the authored 5-stop (base, α) ladder :
     // 0 = Standard (current appearance), 1-4 = progressively higher-contrast
     // stops. Default 0 so every fresh install resolves Standard,
     // leaving the appearance byte-identical. The Display-subpage Slider

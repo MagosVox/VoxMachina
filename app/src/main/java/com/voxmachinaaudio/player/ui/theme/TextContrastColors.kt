@@ -25,10 +25,14 @@ import androidx.compose.ui.graphics.Color
  *
  * Names the three always-dim read-text tiers ([secondary]/[tertiary]/
  * [quaternary]) the ladder lifts — the `α 0.60`/`0.50`/`0.40` clusters that
- * fail AA at Standard. Per-tier live call-site counts drift
+ * fail AA at Standard — plus [lead], the opaque-`DimWhite` title/label drawn
+ * beside those tiers. [lead] holds at opaque `DimWhite` at indices 0–2 and
+ * lifts at indices 3–4, so a title stays at or above its paired secondary text
+ * at every stop instead of being overtaken by it. Per-tier live call-site counts drift
  * as the app grows — see `Doctrine/ui_canonical_registry.md registry.C8` for
  * the current figures rather than a count hand-copied here. Each field is
- * a semi-transparent [Color] — `DimWhite.copy(alpha = …)` — never a
+ * a semi-transparent [Color] — `DimWhite.copy(alpha = …)` at the lower stops,
+ * `SoftWhite.copy(alpha = …)` at the upper two — never a
  * pre-composited opaque hex, so it composites correctly over every real host.
  *
  * [com.voxmachinaaudio.player.persistence.PlaybackStateStore.setTextContrastLevel]
@@ -41,40 +45,49 @@ data class VoxTextContrastColors(
     val secondary: Color,
     val tertiary: Color,
     val quaternary: Color,
+    val lead: Color,
 ) {
     companion object {
         /**
-         * Stop 1 — Standard (level 0). Each field here MUST equal
-         * the literal `DimWhite.copy(alpha = …)` it replaces at every
-         * converted call site, so conversion is byte-identical at Standard.
-         * Do not hand-tune these three values independently of
-         * [SECONDARY_LADDER]/[TERTIARY_LADDER]/[QUATERNARY_LADDER] index 0 —
-         * they are the same authored constants.
+         * Index 0 — Standard (level 0, the first stop in the UI). Each field here MUST equal
+         * the literal it replaces at every converted call site
+         * (`DimWhite.copy(alpha = …)` for the three tiers, opaque `DimWhite`
+         * for [lead]), so conversion is byte-identical at Standard.
+         * Do not hand-tune these values independently of
+         * [SECONDARY_LADDER]/[TERTIARY_LADDER]/[QUATERNARY_LADDER]/[LEAD_LADDER]
+         * index 0 — they are the same authored constants.
          */
         val Standard = VoxTextContrastColors(
             secondary = DimWhite.copy(alpha = SECONDARY_LADDER[0]),
             tertiary = DimWhite.copy(alpha = TERTIARY_LADDER[0]),
             quaternary = DimWhite.copy(alpha = QUATERNARY_LADDER[0]),
+            lead = DimWhite.copy(alpha = LEAD_LADDER[0]),
         )
     }
 }
 
-// Hue held (neutral grey, DimWhite 0xC0C0C0); only α (effective luminance)
-// moves. Step size tapers (0.15 → 0.10 → 0.08 → 0.07) as α saturates.
-// Index 0 = Standard, matching the literals every converted call site used
-// to read directly. Composite-AA anchors: secondary clears at index 1,
-// tertiary at index 2, quaternary at index 3 — all on the binding CharcoalGray
-// host, all at or before their own Maximum (index 4).
+// Hue held: both bases are neutral greys. Indices below are 0-based (index 0 =
+// Standard). SoftWhite is the base at indices 3–4 because DimWhite cannot reach
+// Maximum even at α 1.00. Alpha alone is not monotonic across stops (the base
+// changes at index 3); composited brightness is, rising about 21 grey levels per
+// stop over CharcoalGray, and every tier stays below primary text (SoftWhite).
+//
+// LEAD_LADDER holds opaque DimWhite (192 composited over CharcoalGray) at
+// indices 0–2, then lifts to about 212 and 230 on SoftWhite, so lead stays at or
+// above secondary at every stop and below opaque SoftWhite.
 
-private val SECONDARY_LADDER = floatArrayOf(0.60f, 0.75f, 0.85f, 0.93f, 1.00f)
-private val TERTIARY_LADDER = floatArrayOf(0.50f, 0.65f, 0.75f, 0.83f, 0.90f)
-private val QUATERNARY_LADDER = floatArrayOf(0.40f, 0.55f, 0.65f, 0.73f, 0.80f)
+private val STOP_BASE = arrayOf(DimWhite, DimWhite, DimWhite, SoftWhite, SoftWhite)
+private val SECONDARY_LADDER = floatArrayOf(0.60f, 0.73f, 0.87f, 0.75f, 0.85f)
+private val TERTIARY_LADDER = floatArrayOf(0.50f, 0.64f, 0.77f, 0.68f, 0.78f)
+private val QUATERNARY_LADDER = floatArrayOf(0.40f, 0.53f, 0.67f, 0.60f, 0.70f)
+private val LEAD_LADDER = floatArrayOf(1.00f, 1.00f, 1.00f, 0.84f, 0.93f)
 
 /**
  * Resolves the per-tier [VoxTextContrastColors] for an ordinal stop.
  *
- * Pure lookup into the authored ladder — no runtime colour-math
- * beyond `.copy(alpha = …)`. [level] clamps into `0..4`; any
+ * Pure lookup into the authored ladder (a per-stop neutral-grey base and
+ * per-tier α) — no runtime colour-math beyond `.copy(alpha = …)`.
+ * [level] clamps into `0..4`; any
  * out-of-range ordinal (a corrupt persisted value, a future ladder
  * shrink) silently falls back to the nearest valid stop rather than
  * throwing, matching the fail-quiet posture of every other persisted
@@ -83,9 +96,10 @@ private val QUATERNARY_LADDER = floatArrayOf(0.40f, 0.55f, 0.65f, 0.73f, 0.80f)
 fun textContrastColorsFor(level: Int): VoxTextContrastColors {
     val stop = level.coerceIn(0, SECONDARY_LADDER.lastIndex)
     return VoxTextContrastColors(
-        secondary = DimWhite.copy(alpha = SECONDARY_LADDER[stop]),
-        tertiary = DimWhite.copy(alpha = TERTIARY_LADDER[stop]),
-        quaternary = DimWhite.copy(alpha = QUATERNARY_LADDER[stop]),
+        secondary = STOP_BASE[stop].copy(alpha = SECONDARY_LADDER[stop]),
+        tertiary = STOP_BASE[stop].copy(alpha = TERTIARY_LADDER[stop]),
+        quaternary = STOP_BASE[stop].copy(alpha = QUATERNARY_LADDER[stop]),
+        lead = STOP_BASE[stop].copy(alpha = LEAD_LADDER[stop]),
     )
 }
 

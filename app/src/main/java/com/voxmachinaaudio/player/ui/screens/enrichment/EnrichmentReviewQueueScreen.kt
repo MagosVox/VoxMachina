@@ -767,7 +767,7 @@ private fun ReadyQueueRow(
             Text(
                 candidate.artist,
                 style = MaterialTheme.typography.bodySmall,
-                color = DimWhite,
+                color = LocalTextContrastColors.current.lead,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -775,7 +775,7 @@ private fun ReadyQueueRow(
                 MarkerPill(label = tierCopy.label, color = tierCopy.color)
                 if (countDetail != null) {
                     Spacer(modifier = Modifier.width(voxDims.spacerXs))
-                    Text(countDetail, style = MaterialTheme.typography.labelSmall, color = DimWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(countDetail, style = MaterialTheme.typography.labelSmall, color = LocalTextContrastColors.current.lead, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             QuickAcceptStatusLine(writeState, onRetry = onSingleVerdictAccept)

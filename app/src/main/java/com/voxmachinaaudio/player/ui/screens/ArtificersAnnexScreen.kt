@@ -361,7 +361,7 @@ fun ArtificersAnnexScreen(
             Text(
                 text = "${sliderValue.roundToInt()}ms (default: 50ms)",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (sliderValue.roundToInt() != 50) WarmWhiteAccent else DimWhite,
+                color = if (sliderValue.roundToInt() != 50) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -403,7 +403,7 @@ fun ArtificersAnnexScreen(
                 color = if (ifaceDelaySlider.roundToInt() != PlaybackStateStore.DEFAULT_POST_SET_INTERFACE_DELAY_MS) {
                     WarmWhiteAccent
                 } else {
-                    DimWhite
+                    LocalTextContrastColors.current.lead
                 },
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -444,7 +444,7 @@ fun ArtificersAnnexScreen(
             Text(
                 text = "${retrySlider.roundToInt()} (default: ${PlaybackStateStore.DEFAULT_SET_INTERFACE_RETRY_COUNT})",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (retrySlider.roundToInt() != PlaybackStateStore.DEFAULT_SET_INTERFACE_RETRY_COUNT) WarmWhiteAccent else DimWhite,
+                color = if (retrySlider.roundToInt() != PlaybackStateStore.DEFAULT_SET_INTERFACE_RETRY_COUNT) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -471,7 +471,7 @@ fun ArtificersAnnexScreen(
                 Text(
                     text = if (forceIfaceReset) "Enabled" else "Disabled",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (forceIfaceReset) WarmWhiteAccent else DimWhite,
+                    color = if (forceIfaceReset) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                     modifier = Modifier.weight(1f),
                 )
                 androidx.compose.material3.Switch(
@@ -520,7 +520,7 @@ fun ArtificersAnnexScreen(
                 text = if (reservoirSlider.roundToInt() == 0) "Budget default"
                     else "${reservoirSlider.roundToInt()} MB",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (reservoirSlider.roundToInt() != 0) WarmWhiteAccent else DimWhite,
+                color = if (reservoirSlider.roundToInt() != 0) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -550,7 +550,7 @@ fun ArtificersAnnexScreen(
                 Text(
                     text = if (daemonEnabled) "Enabled" else "Disabled",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (daemonEnabled) WarmWhiteAccent else DimWhite,
+                    color = if (daemonEnabled) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                     modifier = Modifier.weight(1f),
                 )
                 androidx.compose.material3.Switch(

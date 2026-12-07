@@ -609,7 +609,7 @@ private fun LicenseEntry(
                 Text(
                     if (summary != null) "$summary \u2022 $licenseType" else licenseType,
                     style = MaterialTheme.typography.bodySmall,
-                    color = DimWhite,
+                    color = LocalTextContrastColors.current.lead,
                 )
             }
             Icon(

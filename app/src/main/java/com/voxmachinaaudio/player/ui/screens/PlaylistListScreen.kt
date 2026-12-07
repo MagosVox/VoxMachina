@@ -863,7 +863,7 @@ private fun BitPerfectCard(
 
         if (hasDac && deviceName != null) {
             Spacer(modifier = Modifier.height(4.dp))
-            Text(deviceName, style = MaterialTheme.typography.bodySmall, color = DimWhite,
+            Text(deviceName, style = MaterialTheme.typography.bodySmall, color = LocalTextContrastColors.current.lead,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 

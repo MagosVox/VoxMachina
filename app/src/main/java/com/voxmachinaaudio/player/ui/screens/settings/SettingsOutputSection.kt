@@ -1176,7 +1176,7 @@ internal fun HvcSection(
                         stepCurN * stepResDb, stepDefaultN * stepResDb,
                     ),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (stepCurN != stepDefaultN) WarmWhiteAccent else DimWhite,
+                    color = if (stepCurN != stepDefaultN) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     // Shorter format reduces wrap likelihood, and maxLines=2 +
                     // Ellipsis degrades a coarse-DAC + high-fontScale label to a graceful two-line

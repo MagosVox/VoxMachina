@@ -198,13 +198,14 @@ internal fun BenedictionSubSection(
                     Text(
                         "Enable $BENEDICTION_LABEL",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = (if (on) WarmWhiteAccent else DimWhite).copy(alpha = greyAlpha),
+                        color = (if (on) WarmWhiteAccent else if (gated) DimWhite else LocalTextContrastColors.current.lead).let { it.copy(alpha = it.alpha * greyAlpha) },
                     )
                 }
                 Text(
                     BENEDICTION_TAGLINE,
                     style = MaterialTheme.typography.labelSmall,
-                    color = LocalTextContrastColors.current.tertiary.copy(alpha = greyAlpha),
+                    // Gated: DimWhite at the section's grey alpha. Otherwise the lead tier, its own alpha kept.
+                    color = (if (gated) DimWhite else LocalTextContrastColors.current.lead).let { it.copy(alpha = it.alpha * greyAlpha) },
                     // Aligned under the title: past the mark and the gap the title Row puts after it.
                     modifier = Modifier.padding(start = BASSPRINT_MARK_ICON_SIZE + voxDims.spacerXs),
                 )

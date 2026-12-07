@@ -153,7 +153,7 @@ fun CrossfeedSubSection(
                 Text(
                     "Enable Crossfeed",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (configuration.enabled && !isBitPerfect) WarmWhiteAccent else DimWhite,
+                    color = if (configuration.enabled && !isBitPerfect) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                 )
                 Text(
                     "BS2B headphone crossfeed processor",

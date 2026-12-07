@@ -344,12 +344,11 @@ private fun StreamingServerRow(
             )
             if (row.dualMouthAmbiguous && row.lane != null) {
                 Spacer(modifier = Modifier.width(voxDims.spacerSm))
-                // MarkerPill applies its own 0.18f alpha
-                // to the caller-supplied color internally (MarkerPill.kt:76); a
-                // caller-side alpha baked into `color` is silently OVERWRITTEN,
-                // so the unreachable row's pill background would never dim. Pass the
-                // undimmed color and apply contentAlpha via Modifier.alpha — the
-                // same idiom NetworkSourceIndicator already uses one line below.
+                // MarkerPill multiplies the caller color's own alpha by 0.18f
+                // for its fill. This caller passes the opaque color and dims
+                // the whole pill (fill and text) by contentAlpha via
+                // Modifier.alpha, the same idiom NetworkSourceIndicator uses
+                // just below.
                 MarkerPill(
                     label = row.lane.name.lowercase().replaceFirstChar { it.uppercase() }, // Title-case parity with ServersSectionSettings.kt's lane tag
                     color = WarmWhiteAccent,

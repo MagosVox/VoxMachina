@@ -647,7 +647,7 @@ internal fun ParametricBandCard(
                     Text(
                         "Band ${index + 1}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = DimWhite,
+                        color = LocalTextContrastColors.current.lead,
                         modifier = Modifier.width(40.dp),
                     )
                 }
@@ -688,7 +688,7 @@ internal fun ParametricBandCard(
                 Text(
                     "Q ${String.format("%.2f", band.q)}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = DimWhite,
+                    color = LocalTextContrastColors.current.lead,
                     modifier = Modifier
                         .weight(1f)
                         .then(

@@ -623,7 +623,7 @@ private fun EnableRow(
             Text(
                 "Enable Convolver",
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled && !isBitPerfect) WarmWhiteAccent else DimWhite,
+                color = if (enabled && !isBitPerfect) WarmWhiteAccent else LocalTextContrastColors.current.lead,
             )
             Text(
                 "Master switch — instantiates processor on next track",

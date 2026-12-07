@@ -171,7 +171,7 @@ fun EnrichmentVerdictDetailScreen(
             Text(
                 candidate.artist,
                 style = MaterialTheme.typography.bodyMedium,
-                color = DimWhite,
+                color = LocalTextContrastColors.current.lead,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
@@ -210,9 +210,9 @@ fun EnrichmentVerdictDetailScreen(
 
         when (writeState) {
             WriteVisibleState.Applied -> StatusLine(EnrichmentReviewCopy.APPLIED_LABEL, WarmWhiteAccent)
-            WriteVisibleState.InFlight -> StatusLine(EnrichmentReviewCopy.WRITING_LABEL, DimWhite)
+            WriteVisibleState.InFlight -> StatusLine(EnrichmentReviewCopy.WRITING_LABEL, LocalTextContrastColors.current.lead)
             is WriteVisibleState.RetryableFailure -> RetryStatusLine(writeState.message, onRetry)
-            is WriteVisibleState.DoNotRetryFailure -> StatusLine(writeState.message, DimWhite)
+            is WriteVisibleState.DoNotRetryFailure -> StatusLine(writeState.message, LocalTextContrastColors.current.lead)
             WriteVisibleState.Idle -> Unit
         }
 

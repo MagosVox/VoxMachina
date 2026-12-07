@@ -46,7 +46,8 @@ import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
  * ---
  *
  * ## Visual identity
- * - Background: `color.copy(alpha = 0.18f)` — translucent tinted fill.
+ * - Background: `color.copy(alpha = color.alpha * 0.18f)` — translucent tinted fill;
+ *   a caller colour's own alpha multiplies into the fill rather than being replaced.
  * - Shape: `RoundedCornerShape(voxDims.spacerXs)` — scaled corner radius (6/8/10dp
  *   Compact/Regular/Large) proportional to screen class.
  * - Horizontal inset: `voxDims.spacerXs`; vertical inset: `2.dp` (sub-bucket sentinel —
@@ -73,7 +74,7 @@ fun MarkerPill(
     val voxDims = LocalVoxDimensions.current
     Box(
         modifier = modifier
-            .background(color.copy(alpha = 0.18f), RoundedCornerShape(voxDims.spacerXs))
+            .background(color.copy(alpha = color.alpha * 0.18f), RoundedCornerShape(voxDims.spacerXs))
             .padding(horizontal = voxDims.spacerXs, vertical = 2.dp),
     ) {
         Text(

@@ -237,7 +237,7 @@ private fun HistoryRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, color = SoftWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(artist, style = MaterialTheme.typography.bodySmall, color = DimWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(artist, style = MaterialTheme.typography.bodySmall, color = LocalTextContrastColors.current.lead, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row {
                     // The hardcoded label;
                     // never a per-source badge.
@@ -246,7 +246,7 @@ private fun HistoryRow(
                     Text(
                         EnrichmentReviewCopy.recentUpdatesFieldCountLabel(fields.size),
                         style = MaterialTheme.typography.labelSmall,
-                        color = DimWhite,
+                        color = LocalTextContrastColors.current.lead,
                     )
                 }
                 // The revert dispatch's own visible

@@ -704,7 +704,7 @@ private fun ReadyQueueRow(
             Text(
                 candidate.songArtist,
                 style = MaterialTheme.typography.bodySmall,
-                color = DimWhite,
+                color = LocalTextContrastColors.current.lead,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -731,7 +731,7 @@ private fun ReadyQueueRow(
                     Text(
                         cueLine,
                         style = MaterialTheme.typography.labelSmall,
-                        color = DimWhite,
+                        color = LocalTextContrastColors.current.lead,
                     )
                 }
                 // The
@@ -743,7 +743,7 @@ private fun ReadyQueueRow(
                     Spacer(modifier = Modifier.width(voxDims.spacerXs))
                     MarkerPill(
                         label = DiscogsReviewCopy.HARD_KEY_PER_FILE_MARKER_LABEL,
-                        color = DimWhite,
+                        color = LocalTextContrastColors.current.lead,
                     )
                 }
             }
@@ -870,7 +870,7 @@ private fun ResolvingRow(title: String, artist: String, stage: DiscogsFetchStage
     // edge lines up regardless of pipeline stage.
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = voxDims.spacerXs)) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = SoftWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(artist, style = MaterialTheme.typography.bodySmall, color = DimWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(artist, style = MaterialTheme.typography.bodySmall, color = LocalTextContrastColors.current.lead, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(DiscogsReviewCopy.resolvingLabel(stage), style = MaterialTheme.typography.labelSmall, color = LocalTextContrastColors.current.secondary)
     }
 }

@@ -3106,7 +3106,7 @@ private fun CodexTableRow(stage: String, tier: String, rationale: String) {
                     color = when (tier) {
                         "BP" -> WarmWhiteAccent
                         "LP" -> SoftWhite
-                        "DSP" -> DimWhite
+                        "DSP" -> LocalTextContrastColors.current.lead
                         // Always-dim tertiary read-text — lifts with Text Contrast (a `when`-branch shape
                         // a direct-RHS grep does not see). tier here is a classification, not a state gate.
                         else -> LocalTextContrastColors.current.tertiary

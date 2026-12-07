@@ -1809,7 +1809,7 @@ private fun DacCardItem(
             Text(
                 text = "Accolades earned:",
                 style = MaterialTheme.typography.bodyMedium,
-                color = DimWhite,
+                color = LocalTextContrastColors.current.lead,
                 fontStyle = FontStyle.Italic,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -2386,7 +2386,7 @@ private fun ChapterIntro(
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        color = DimWhite,
+        color = LocalTextContrastColors.current.lead,
         fontStyle = FontStyle.Italic,
         textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth(),

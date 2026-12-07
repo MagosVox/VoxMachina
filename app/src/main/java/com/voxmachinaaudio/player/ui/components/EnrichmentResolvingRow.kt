@@ -99,7 +99,7 @@ fun EnrichmentResolvingRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = DimWhite,
+                color = LocalTextContrastColors.current.lead,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -80,7 +80,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.voxmachinaaudio.player.engine.queue.QueueDisplayEntry
-import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
 import com.voxmachinaaudio.player.ui.theme.Auramite
@@ -483,7 +482,7 @@ private fun QueueRailItem(
         Text(
             text = entry.request.displayName,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = if (isCurrent) SoftWhite else DimWhite,
+            color = if (isCurrent) SoftWhite else LocalTextContrastColors.current.lead,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

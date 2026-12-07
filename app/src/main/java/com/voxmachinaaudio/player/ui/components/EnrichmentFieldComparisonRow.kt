@@ -475,7 +475,7 @@ private fun PlainStatusRow(field: EnrichmentField, message: String) {
         Text(
             text = EnrichmentReviewCopy.fieldLabel(field),
             style = MaterialTheme.typography.labelMedium,
-            color = DimWhite,
+            color = LocalTextContrastColors.current.lead,
             modifier = Modifier.width(FIELD_LABEL_COLUMN_DP),
         )
         Text(

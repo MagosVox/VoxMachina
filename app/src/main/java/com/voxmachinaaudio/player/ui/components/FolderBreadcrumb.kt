@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
@@ -143,7 +142,7 @@ public fun FolderBreadcrumb(
                 val segment = pathSegments[index]
                 val isLast = index == pathSegments.lastIndex
                 Separator()
-                val baseColor = if (isLast) SoftWhite else DimWhite
+                val baseColor = if (isLast) SoftWhite else LocalTextContrastColors.current.lead
                 val segModifier = when {
                     isLast -> Modifier.weight(1f, fill = false)
                     else -> Modifier

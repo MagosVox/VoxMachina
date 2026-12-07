@@ -285,7 +285,7 @@ private fun CodexAeternaItem(entry: CodexAeternaEntry, isLast: Boolean) {
         Text(
             text = entry.body,
             style = MaterialTheme.typography.bodyMedium,
-            color = DimWhite,
+            color = LocalTextContrastColors.current.lead,
             fontWeight = FontWeight.Normal,
         )
         if (!isLast) {

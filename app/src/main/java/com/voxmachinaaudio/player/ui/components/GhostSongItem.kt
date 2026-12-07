@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 
@@ -68,7 +67,7 @@ fun GhostSongItem(
             Text(
                 text = displayTitle,
                 style = MaterialTheme.typography.bodyLarge,
-                color = DimWhite,
+                color = LocalTextContrastColors.current.lead,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

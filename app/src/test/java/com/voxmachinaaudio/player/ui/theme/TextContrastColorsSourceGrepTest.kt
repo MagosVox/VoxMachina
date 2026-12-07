@@ -61,7 +61,9 @@ import java.io.File
  *     dynamic local, since lifting it would either brighten a disabled
  *     control toward "looks active" (false affordance) or paint a
  *     boundary/track/tint element with read-text tier logic it was never
- *     meant to carry.
+ *     meant to carry. A line whose every read is the `lead` title tier is
+ *     exempt from `if (` only (Ruling 3/4: the inactive arm of a title's
+ *     state ternary lifts); all other tokens still guard `lead`.
  * (c) **G2 reconciliation-coda guards** — four additional source-scanning
  *     pins added alongside the fold: the `PlaybackStateStore` writer clamps
  *     its ordinal (`coerceIn(0, 4)`); the Display row's "Text Contrast"
@@ -191,47 +193,195 @@ class TextContrastColorsSourceGrepTest {
         "disabled",
     )
 
+    /** The single token a `lead`-only line is exempt from: the paired-title
+     *  rewire (Ruling 4 "All 27") lifts the INACTIVE arm of state ternaries
+     *  (`if (active) … else lead`), so `if (` is ruled on `lead` lines. Every
+     *  other token still guards `lead`. */
+    private val leadExemptToken = "if ("
+
+    private val tierFieldRegex = Regex("""LocalTextContrastColors\.current(?:\.(\w+))?""")
+    private val objectAliasRegex = Regex("""\bva[lr]\s+(\w+)\s*=\s*LocalTextContrastColors\.current\s*$""")
+
     /**
-     * TA1 (what tested): across every `.kt` file under `app/src/main`, no
-     *   line containing `LocalTextContrastColors.current` (after stripping
-     *   KDoc/comment lines, so [VoxAphorism.kt]'s own citation of the
-     *   literal in its class doc is not mistaken for a call site) also
-     *   contains `if (`, `.border(`, `Divider`, `TrackColor`, `ThumbColor`,
-     *   `tint =`, or `disabled`.
+     * Role-guard scan of one (comment-stripped) source text. A line is scanned
+     * when it reads the local directly (`LocalTextContrastColors.current…`) or
+     * through an object alias — `val contrast = LocalTextContrastColors.current`
+     * in `TextContrastScreen.kt`, then `contrast.secondary` — whose use lines
+     * never spell out `LocalTextContrastColors`. A line whose every read is
+     * `lead` is exempt from [leadExemptToken] only; any other read (or a bare
+     * read) keeps the full [roleGuardTokens] set.
+     */
+    private fun roleGuardViolations(text: String, label: String): List<String> {
+        val lines = text.lines()
+        val objectAliases = lines.mapNotNull { objectAliasRegex.find(it)?.groupValues?.get(1) }.toSet()
+        val offenders = mutableListOf<String>()
+        lines.forEachIndexed { index, line ->
+            val reads = mutableListOf<String>()
+            tierFieldRegex.findAll(line).forEach { reads += it.groupValues[1] } // "" = bare read
+            for (alias in objectAliases) {
+                Regex("""(?<![\w.])${Regex.escape(alias)}\.(\w+)""").findAll(line).forEach { reads += it.groupValues[1] }
+            }
+            if (reads.isEmpty()) return@forEachIndexed
+            val leadOnly = reads.all { it == "lead" }
+            for (token in roleGuardTokens) {
+                if (leadOnly && token == leadExemptToken) continue
+                if (line.contains(token)) {
+                    offenders += "$label:${index + 1} — '$token' co-located with a Text Contrast read " +
+                        "(${reads.joinToString { it.ifEmpty { "<bare>" } }}): ${line.trim()}"
+                }
+            }
+        }
+        return offenders
+    }
+
+    /**
+     * TA1 (what tested): across every `.kt` file under `app/src/main`
+     *   (KDoc/comment lines stripped, so [VoxAphorism.kt]'s own citation of
+     *   the literal is not mistaken for a call site), no line that reads the
+     *   Text Contrast local — directly or via an object alias (e.g.
+     *   `TextContrastScreen.kt`'s `contrast`) — also carries a role-guard token. Lines reading
+     *   `secondary`/`tertiary`/`quaternary` (or a bare/unknown read) are held
+     *   to the full token set: `if (`, `.border(`, `Divider`, `TrackColor`,
+     *   `ThumbColor`, `BorderColor`, `tint =`, `disabled`. A line whose every
+     *   read is `lead` is exempt from `if (` ONLY; the other seven tokens still
+     *   guard it.
      *
-     * TA2 (user-observable): this is the automated backstop for the G1
-     *   Veritas [P0] (Juris) — a converted role-conditional read would
-     *   brighten a DISABLED control toward "looks active" as the Text
-     *   Contrast level rises (the worst possible regression for the exact
-     *   cohort this rite serves); a converted `.border(`/`Divider`/
-     *   `TrackColor`/`ThumbColor`/`tint =` read would paint a decorative or
-     *   structural element with read-text tier logic it was never meant to
-     *   carry (INV-2/INV-3(i)/(ii)).
+     * TA2 (user-observable): the dim read-text tiers must never be lifted on a
+     *   role-conditional/decorative line — a lifted disabled control reads as
+     *   "looks active", a lifted border/track/tint paints structure with text
+     *   logic. Titles (`lead`) are ruled to lift in the INACTIVE arm of a state
+     *   ternary, so `if (` is permitted there — but a `lead` read still may
+     *   not ride a `disabled…` color, a border, a divider, a switch
+     *   track/thumb, or an icon tint.
      *
-     * TA3 (semantics): campaign §3 INV-2/INV-3 (role-guard token list,
-     *   `disabled*Color` Material3 family folded in for parity per the
-     *   rev6 Juris re-pass), §6 "Absence-greps" INV-2/INV-3.
+     * TA3 (semantics): `Doctrine/ui_canonical_registry.md registry.C8`
+     *   (Text Contrast carrier; Ruling 3 "Lift the paired titles", Ruling 4
+     *   "All 27": inactive arm lifts, gated/disabled arms never lift); campaign
+     *   §3 INV-2/INV-3, §6 "Absence-greps".
      */
     @Test
     fun `no LocalTextContrastColors current read is co-located with a role-guard token`() {
         val offenders = mutableListOf<String>()
         for (file in allMainKotlinFiles) {
-            val stripped = readAllStripped(file)
-            stripped.lineSequence().forEachIndexed { index, line ->
-                if (!line.contains("LocalTextContrastColors.current")) return@forEachIndexed
-                for (token in roleGuardTokens) {
-                    if (line.contains(token)) {
-                        offenders += "${file.path}:${index + 1} — '$token' co-located with " +
-                            "'LocalTextContrastColors.current': ${line.trim()}"
-                    }
-                }
-            }
+            offenders += roleGuardViolations(readAllStripped(file), file.path)
         }
         assertTrue(
             "role-guard violation(s) — a converted read shares its line with a decorative/" +
                 "structural/role-conditional marker (INV-2/INV-3(ii)):\n" +
                 offenders.joinToString("\n"),
             offenders.isEmpty(),
+        )
+    }
+
+    /**
+     * TA1 (what tested): the role-guard scanner itself, on hand-written
+     *   synthetic lines (not production): an `if (` ternary on a `lead`-only
+     *   line passes; the same on a `secondary` line, on a mixed
+     *   `lead`+`secondary` line, and on an object-alias `secondary` line is
+     *   flagged; `lead` with `tint =`, `.border(`, `disabled` or
+     *   `…BorderColor` is flagged, directly or via an object alias.
+     *
+     * TA2 (user-observable): proves the `lead` exemption is exactly as narrow
+     *   as ruled — a scanner that silently exempted everything would let a
+     *   lifted disabled control or lifted dim-tier state text through.
+     *
+     * TA3 (semantics): `Doctrine/ui_canonical_registry.md registry.C8`
+     *   (Ruling 3/4: `if (` permitted for lead state sites only).
+     */
+    @Test
+    fun `the role-guard lead exemption covers if-ternaries only and nothing wider`() {
+        fun flagged(src: String) = roleGuardViolations(src, "synthetic").isNotEmpty()
+        val L = "LocalTextContrastColors.current"
+        // permitted
+        assertTrue(!flagged("color = if (active) $L.lead else DimWhite.copy(alpha = 0.35f),"))
+        assertTrue(!flagged("color = $L.lead,"))
+        assertTrue(!flagged("val c = $L\ncolor = if (on) WarmWhiteAccent else c.lead,"))
+        // ruled
+        assertTrue(flagged("color = if (active) $L.secondary else DimWhite,"))
+        assertTrue(flagged("color = if (a) $L.lead else $L.secondary,"))
+        assertTrue(flagged("tint = $L.lead,"))
+        assertTrue(flagged("modifier = Modifier.border(1.dp, $L.lead),"))
+        assertTrue(flagged("disabledContentColor = $L.lead,"))
+        assertTrue(flagged("uncheckedBorderColor = $L.lead,"))
+        assertTrue(flagged("val c = $L\ncolor = if (x) c.secondary else DimWhite,"))
+        assertTrue(flagged("val c = $L\ntint = c.lead,"))
+    }
+
+    /**
+     * TA1 (what tested): in `BenedictionSubSection.kt` (comment-stripped,
+     *   located by path suffix, never line number): (i) the title colour
+     *   expression `(if (on) WarmWhiteAccent else if (gated) DimWhite else
+     *   LocalTextContrastColors.current.lead)` and (ii) the tagline colour
+     *   expression `(if (gated) DimWhite else LocalTextContrastColors.current.lead)`
+     *   each exist and are each followed by the multiply form
+     *   `.let { it.copy(alpha = it.alpha * greyAlpha) }`; (iii)
+     *   `GATED_SECTION_ALPHA = 0.35f` and (iv)
+     *   `greyAlpha = if (gated) GATED_SECTION_ALPHA else 1f` still hold.
+     *
+     * TA2 (user-observable): a gated Benediction section renders exactly as
+     *   at HEAD (opaque DimWhite × 0.35) whatever the Text Contrast level, so
+     *   an inert section never looks live; and the section's own alpha
+     *   multiplies onto the lifted title colour rather than replacing it, so
+     *   the ladder's alpha is never discarded.
+     *
+     * TA3 (semantics): `Doctrine/ui_canonical_registry.md registry.C8`
+     *   (Ruling 4 "All 27": inactive arm lifts, gated/disabled arms never
+     *   lift; a site's own alpha multiplies onto `lead`, never replaces).
+     */
+    @Test
+    fun `Benediction gated arm renders as at HEAD and its alpha multiplies onto lead`() {
+        val stripped = readAllStripped(sourceFile("ui/screens/dsp/BenedictionSubSection.kt"))
+        val multiply = ".let { it.copy(alpha = it.alpha * greyAlpha) }"
+        val title = "(if (on) WarmWhiteAccent else if (gated) DimWhite else LocalTextContrastColors.current.lead)"
+        val tagline = "(if (gated) DimWhite else LocalTextContrastColors.current.lead)"
+        assertTrue(
+            "Benediction title must keep the gated arm 'if (gated) DimWhite else' and multiply greyAlpha " +
+                "onto its colour — '$title$multiply' not found",
+            stripped.contains(title + multiply),
+        )
+        // "(if (gated)" with its opening paren is not a substring of the title ("else if (gated)").
+        assertTrue(
+            "Benediction tagline must keep the gated arm 'if (gated) DimWhite else' and multiply greyAlpha " +
+                "onto its colour — '$tagline$multiply' not found",
+            stripped.contains(tagline + multiply),
+        )
+        assertEquals(
+            "both the title and the tagline must use the multiply form (exactly 2 occurrences)",
+            2, stripped.split(multiply).size - 1,
+        )
+        assertTrue(
+            "GATED_SECTION_ALPHA must remain 0.35f (the HEAD gated dimming)",
+            stripped.contains("GATED_SECTION_ALPHA = 0.35f"),
+        )
+        assertTrue(
+            "greyAlpha must remain 'if (gated) GATED_SECTION_ALPHA else 1f'",
+            stripped.contains("greyAlpha = if (gated) GATED_SECTION_ALPHA else 1f"),
+        )
+    }
+
+    /**
+     * TA1 (what tested): `MarkerPill.kt` (comment-stripped, located by path
+     *   suffix) contains `color.copy(alpha = color.alpha * 0.18f)` and does
+     *   NOT contain `color.copy(alpha = 0.18f)`.
+     *
+     * TA2 (user-observable): a pill given a tier colour (e.g. `lead`, which is
+     *   semi-transparent at stops 3–4) keeps that tier's alpha on its tinted
+     *   background instead of discarding it; for opaque callers the tint is
+     *   byte-identical to before.
+     *
+     * TA3 (semantics): `Doctrine/ui_canonical_registry.md registry.C8`
+     *   (a site's own alpha multiplies onto the tier colour, never replaces it).
+     */
+    @Test
+    fun `MarkerPill background multiplies its tint alpha onto the given colour`() {
+        val stripped = readAllStripped(sourceFile("ui/components/MarkerPill.kt"))
+        assertTrue(
+            "MarkerPill.kt must tint its background with 'color.copy(alpha = color.alpha * 0.18f)' (multiply)",
+            stripped.contains("color.copy(alpha = color.alpha * 0.18f)"),
+        )
+        assertTrue(
+            "MarkerPill.kt must not replace the caller's alpha with 'color.copy(alpha = 0.18f)'",
+            !stripped.contains("color.copy(alpha = 0.18f)"),
         )
     }
 
@@ -247,9 +397,14 @@ class TextContrastColorsSourceGrepTest {
      *   green — it would never again catch the exact regression it exists
      *   for.
      *
+     *   Also asserts at least one live `LocalTextContrastColors.current.lead`
+     *   read exists, so the role-guard's `lead` exemption path is exercised
+     *   against real production lines, not only synthetic ones.
+     *
      * TA3 (semantics): standing discipline (sanity control mirrored from
      *   [com.voxmachinaaudio.player.engine.session.StickyFollowerSourceGrepTest]'s
-     *   own non-empty-sweep assertion).
+     *   own non-empty-sweep assertion); `Doctrine/ui_canonical_registry.md
+     *   registry.C8` (the `lead` tier's live call sites).
      */
     @Test
     fun `the sweep is non-vacuous — files are found and converted call sites exist`() {
@@ -257,14 +412,23 @@ class TextContrastColorsSourceGrepTest {
         assertTrue("expected to find .kt source files under app/src/main; found none", files.isNotEmpty())
 
         var callSiteCount = 0
+        var leadSiteCount = 0
         for (file in files) {
-            callSiteCount += readAllStripped(file).split("LocalTextContrastColors.current").size - 1
+            val stripped = readAllStripped(file)
+            callSiteCount += stripped.split("LocalTextContrastColors.current").size - 1
+            leadSiteCount += stripped.split("LocalTextContrastColors.current.lead").size - 1
         }
         assertTrue(
             "expected at least one live 'LocalTextContrastColors.current' call site under " +
                 "app/src/main (found $callSiteCount) — a zero count would make the role-guard " +
                 "test above pass vacuously",
             callSiteCount > 0,
+        )
+        assertTrue(
+            "expected at least one live 'LocalTextContrastColors.current.lead' read under " +
+                "app/src/main (found $leadSiteCount) — a zero count would leave the role-guard's " +
+                "lead exemption unexercised on production source",
+            leadSiteCount > 0,
         )
     }
 
