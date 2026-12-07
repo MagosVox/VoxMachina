@@ -484,7 +484,7 @@ dispatches — queue appears dead after the next natural end.
 
 #### §TR6(a) Dual-Layer Generation Guard
 
-Two layers protect against stale-generation drain-swap commits (a third element, the commit-in-flight exclusion of queue edits, follows them):
+Two layers protect against stale-generation drain-swap commits (a third element, the commit-in-flight exclusion of queue edits, and a fourth, the commit's hold check, follow them):
 - **(i) Preventive** — in `tryCommitPending` on all three swappables (`SwappablePcmSource`,
   `SwappableByteSource`, `SwappableDsdByteSource`): generation check BEFORE `current.getAndSet`.
   On stale: close pending source, clear all pending-slot fields, invoke `onStaleGenDiscard`
@@ -499,6 +499,10 @@ Both guards are doctrinally required. A third element, the commit-in-flight excl
 physical swap or wait for the commit. The callback still runs OUTSIDE `pendingLock` (§PS3); the lock order is
 `queueLock` then `pendingLock`. The `onStaleGenDiscard` bridge wires
 `session.signalDrainSwapPending()` when `inDrainPhase`, captured at dispatch time (not callback time).
+*(amended 2026-12-08)* A fourth element, the hold check: inside the commit's `queueLock` hold, before any queue act,
+the cancellation epoch and then the generation, both captured at the swap's dispatch (the `SwapSource` dispatch), are re-read. A commit failing
+either takes no queue act (no pointer advance, no ledger count, no audible-from flag, no void, no `StopSession`);
+the superseding command owns the pointer and the session, and the landed physical swap is not undone.
 
 #### Re-entrancy Guard in NativeResamplingPcmSource
 
@@ -1014,7 +1018,8 @@ and the Queue Charter's §TR6, and its three guards are detailed under the Queue
   boundary — in the callback when no float resampler is in the path, otherwise at the exact output index
   where the incoming track's first frame is emitted (the resampler's look-ahead lies between the commit and
   that index). The reactive guard (§TR6(a)(ii)) re-reads the
-  generation after the lock is released and dispatches stop and snapshot if it moved.
+  generation after the lock is released and dispatches stop and snapshot if it moved. *(amended 2026-12-08)* The
+  commit's queue hold re-checks the cancellation epoch and then the generation before it advances the pointer.
 - **Phase B, display** — `applyBoundaryTransition(PendingTransition)` (`QueueEventBridge`)
   lands when the audible boundary is reached, not when the producer committed two seconds earlier:
   track offset, duration, `queueSessionGeneration` and `currentTrackGeneration` written as a pair

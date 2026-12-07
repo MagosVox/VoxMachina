@@ -37,6 +37,7 @@ import com.voxmachinaaudio.player.common.FidelityPolicy
 import com.voxmachinaaudio.player.engine.session.PacedStreamingSession
 import com.voxmachinaaudio.player.engine.session.SessionPayload
 import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -55,6 +56,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Rite of the Unfolded Descent, G2-B cure contract item 1 (REACH) and its design (a)-(d): the RESERVOIR-DEPTH rig. The REAL [PlaybackQueueCoordinator] is driven through [QueueEvent.PacingUpdate]s at reservoir depth
@@ -672,6 +674,111 @@ class DsdReservoirReachRigTest {
             assertTrue("fenced: the pointer stays on A", r.manager.currentTrack() === r.reqA)
             assertEquals("fenced: no transition was registered", 0, r.bridge.pendingTransitionCount.get())
         } finally {
+            teardown(r)
+        }
+    }
+
+    /**
+     * The seams a queue start and its cold-start commands read, with the bridge's default dispatcher handing work to no one
+     * and a cold start's own launch parked. Returns the scope to cancel when the test ends.
+     */
+    private fun armQueueSeams(r: Rig): CoroutineScope {
+        bridgeSet(r.bridge, "dispatchCoordinatorEvent", { _: com.voxmachinaaudio.player.engine.coordinator.CoordinatorEvent -> })
+        bridgeSet(r.bridge, "setRecoveryBookmark", { _: Any? -> })
+        bridgeSet(r.bridge, "setPendingRecoverySeekMs", { _: Long? -> })
+        bridgeSet(r.bridge, "setPendingStartSeekFrame", { _: Long? -> })
+        bridgeSet(r.bridge, "setPendingStartSeekPositionMs", { _: Long? -> })
+        bridgeSet(r.bridge, "activePrewarmedPayload", AtomicReference<SessionPayload?>(null))
+        val noDispatch = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = Unit
+        }
+        val parked = kotlinx.coroutines.Job()
+        bridgeSet(r.bridge, "getTrialJob", { parked })
+        return CoroutineScope(SupervisorJob() + noDispatch).also { bridgeSet(r.bridge, "scope", it) }
+    }
+
+    /**
+     * Stages a legacy swap and holds its commit callback at its queue hold (the test thread holds the lock), so an event
+     * applied inside [during] arrives after the callback's generation check and before its hold. The lock is then released
+     * and the callback runs to its end.
+     */
+    private fun withCommitHeld(r: Rig, during: () -> Unit) {
+        drainToZero(r)
+        sessionSet(r.session, "emissionComplete", true)
+        tick(r, promptFrames, outcome = "legacy")
+        awaitCondition("the hold ended in a flush at the prewarm") { r.scene.dec.flushBegins == 1 }
+        val consumer = Thread({ runCatching { consumeToEnd(r.scene.sw) } }, "pacing")
+        synchronized(queueLockOf(r)) {
+            consumer.start()
+            awaitCondition("the commit callback is in flight, held at the queue lock") { consumer.state == Thread.State.BLOCKED && r.scene.sw.isCommitInFlight }
+            during()
+        }
+        consumer.join(10_000)
+        assertFalse("the held callback finished", consumer.isAlive)
+        assertEquals("the callback did run (the session counted the commit)", 1L, sessionDrainCommits(r))
+    }
+
+    /** A cold re-pick made while a commit callback is held at its queue hold leaves the pointer on the picked track and the ledger empty. */
+    @Test
+    fun `a cold re-pick while a commit is held at its hold keeps the picked track and an empty ledger`() {
+        val r = rig()
+        r.scene.start()
+        var queueScope: CoroutineScope? = null
+        try {
+            val picked = listOf(request("a", 1), request("b", 2), request("c", 3))   // picked[1] is value-equal to the rig's reqB: the baseline advances by value
+            withCommitHeld(r) {
+                queueScope = armQueueSeams(r)
+                sessionSet(r.session, "pauseRequested", AtomicBoolean(true))
+                r.bridge.startQueuePlayback(picked, 2)
+                assertTrue("fixture: the pick loaded its list", r.manager.currentTrack() === picked[2])
+            }
+            assertTrue("the pointer stays on the picked track", r.manager.currentTrack() === picked[2])
+            assertEquals("the late commit took no ledger", 0, r.bridge.pendingTransitionCount.get())
+            assertTrue(r.bridge.pendingTransitions.isEmpty())
+        } finally {
+            queueScope?.cancel()
+            teardown(r)
+        }
+    }
+
+    /** A rebuild restart of the current track made while a commit callback is held at its queue hold keeps the sounding track current. */
+    @Test
+    fun `a restart while a commit is held at its hold keeps the sounding track`() {
+        val r = rig()
+        r.scene.start()
+        var queueScope: CoroutineScope? = null
+        try {
+            withCommitHeld(r) {
+                queueScope = armQueueSeams(r)
+                r.bridge.dispatchQueueEvent(QueueEvent.RestartCurrentAtPositionMs(5_000L))
+            }
+            assertTrue("the pointer stays on the sounding track", r.manager.currentTrack() === r.reqA)
+            assertEquals("the late commit took no ledger", 0, r.bridge.pendingTransitionCount.get())
+        } finally {
+            queueScope?.cancel()
+            teardown(r)
+        }
+    }
+
+    /** A skip made while a commit callback is held at its queue hold leaves the pointer where the skip put it and takes no ledger. */
+    @Test
+    fun `a skip while a commit is held at its hold leaves the pointer where the skip put it`() {
+        val r = rig()
+        r.scene.start()
+        var queueScope: CoroutineScope? = null
+        try {
+            val queued = request("x", 9)
+            withCommitHeld(r) {
+                queueScope = armQueueSeams(r)
+                r.manager.insertAfterCurrent(listOf(queued))
+                r.bridge.dispatchQueueEvent(QueueEvent.SkipNext)
+                assertTrue("fixture: the skip moved the pointer onto the queued track", r.manager.currentTrack() === queued)
+            }
+            assertTrue("the commit did not move the pointer again", r.manager.currentTrack() === queued)
+            assertEquals("the late commit took no ledger", 0, r.bridge.pendingTransitionCount.get())
+            assertTrue(r.bridge.pendingTransitions.isEmpty())
+        } finally {
+            queueScope?.cancel()
             teardown(r)
         }
     }

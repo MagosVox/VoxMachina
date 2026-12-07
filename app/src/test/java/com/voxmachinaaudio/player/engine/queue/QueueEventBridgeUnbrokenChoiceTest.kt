@@ -1094,4 +1094,309 @@ class QueueEventBridgeUnbrokenChoiceTest {
         assertSame(z, snap.previousTrack)
         assertSame(b, snap.nextTrack)
     }
+
+    // ---- a commit that lands between a tap's cancel and its dispatch ----
+
+    private val c = req("c", 4L)
+
+    private fun bridgeValue(r: Rig, name: String): Any? =
+        QueueEventBridge::class.java.getDeclaredField(name).also { it.isAccessible = true }.get(r.bridge)
+
+    private fun unpushedFlag(r: Rig) = bridgeValue(r, "audibleFromUnpushed") as QueueEventBridge.AudibleFrom?
+
+    private fun withdrawnId(r: Rig) = bridgeValue(r, "withdrawnCommitEntryId") as Long?
+
+    private fun pauseSession(r: Rig) =
+        (r.session.javaClass.getDeclaredField("pauseRequested").also { it.isAccessible = true }.get(r.session) as AtomicBoolean).set(true)
+
+    private fun lastTransition(r: Rig) = r.publisher.trackTransitions.replayCache.last()
+
+    /** Queue [z, a, b, c]: b is no longer the last track. */
+    private fun withTail(r: Rig) = r.manager.addTrack(c)
+
+    /**
+     * What a drain-swap commit's queue hold leaves: the pointer on b, the count raised and a's audible-from entry taken (as a pushed
+     * transition, or as the unpushed flag when [pushed] is false); with [soundingGone] a has left the queue too.
+     */
+    private fun commitLands(r: Rig, pushed: Boolean = true, soundingGone: Boolean = false) {
+        synchronized(r.bridge.queueLock) {
+            check(r.manager.advanceTo(b))
+            val toEntryId = r.manager.currentEntryId()
+            val from = audibleFromAtCommit(a, r.aEntryId)
+            r.ledger.incrementAndGet()
+            if (pushed) {
+                r.bridge.pendingTransitions.addLast(QueueEventBridge.PendingTransition(
+                    generation = r.coordinator.currentGeneration.get(), newTrackOffsetFrames = 0, newDurationFrames = 1,
+                    trackName = b.displayName, request = b, sourceMetadata = null, fileDurationMs = null, fromTrack = a,
+                    epoch = epoch(r), displayCommands = emptyList(), audibleFromCommit = from != null,
+                    fromEntryId = r.aEntryId, toEntryId = toEntryId,
+                ))
+            } else {
+                setField(r.bridge, "audibleFromUnpushed", from)
+            }
+            if (soundingGone) r.manager.removeTrack(r.manager.indexOfTrack(a))
+        }
+    }
+
+    /** Runs [act] once, right after the next `cancelSpeculation` has finished its hold: between a tap's cancel and its dispatch. */
+    private fun afterCancel(r: Rig, act: () -> Unit) {
+        var armed = true
+        r.bridge.onNormalizationBoundaryCleared = { if (armed) { armed = false; act() } }
+    }
+
+    /** The seams `applyBoundaryTransition` reads, which the dispatch rig leaves unset. */
+    private fun stubBoundarySeams(r: Rig) {
+        setField(r.bridge, "setTrackOffsetFrames", { _: Long -> })
+        setField(r.bridge, "setCurrentTrackDurationFrames", { _: Long -> })
+        setField(r.bridge, "getScrobbleListener", { null })
+        setField(r.bridge, "setScrobbleEndedViaTransition", { _: Boolean -> })
+        setField(r.bridge, "setActiveScrobbleMetadata", { _: com.voxmachinaaudio.player.audio.scrobble.ScrobbleMetadata? -> })
+    }
+
+    private class Navigation(val name: String, val tap: (Rig) -> Unit, val startedFromSounding: (Rig, String) -> Unit)
+
+    private fun navigations(): List<Navigation> = listOf(
+        Navigation("PlayQueue",
+            { r -> r.bridge.cancelSpeculation(); r.bridge.dispatchQueueEvent(QueueEvent.PlayQueue(newList(), 1, continuous = true)) },
+            { r, label -> assertSame("$label: the transition starts from a", a, lastTransition(r).fromTrack) }),
+        Navigation("SkipNext", { r -> r.bridge.skipNext() }, { r, label ->
+            assertSame("$label: the transition starts from a", a, lastTransition(r).fromTrack)
+            assertSame("$label: the transition goes to b", b, lastTransition(r).toTrack)
+        }),
+        Navigation("SkipPrevious", { r -> r.bridge.skipPrevious(0L) }, { r, label ->
+            assertSame("$label: the transition starts from a", a, lastTransition(r).fromTrack)
+            assertSame("$label: the transition goes to z", z, lastTransition(r).toTrack)
+        }),
+        Navigation("JumpTo", { r -> r.bridge.jumpToQueueIndex(0) }, { r, label ->
+            assertSame("$label: the transition starts from a", a, lastTransition(r).fromTrack)
+            assertSame("$label: the transition goes to z", z, lastTransition(r).toTrack)
+        }),
+        Navigation("Stop", { r -> r.bridge.cancelSpeculation(); r.bridge.dispatchQueueEvent(QueueEvent.Stop) }, { r, label ->
+            assertSame("$label: the pointer is on a", a, r.manager.currentTrack())
+        }),
+        Navigation("RestartCurrentAtFrame",
+            { r -> r.bridge.cancelSpeculation(); r.bridge.dispatchQueueEvent(QueueEvent.RestartCurrentAtFrame(44_100L)) },
+            { r, label -> assertSame("$label: the pointer is on a", a, r.manager.currentTrack()) }),
+        Navigation("RestartCurrentAtPositionMs",
+            { r -> r.bridge.cancelSpeculation(); r.bridge.dispatchQueueEvent(QueueEvent.RestartCurrentAtPositionMs(5_000L)) },
+            { r, label -> assertSame("$label: the pointer is on a", a, r.manager.currentTrack()) }),
+    )
+
+    /**
+     * Each of the seven navigations, with a commit landed after its cancel (pushed, or still in the commit-to-push stretch),
+     * leaves an empty ledger, one generation bump and the pointer returned to a before it acts.
+     */
+    @Test
+    fun `a navigation that a commit outran leaves an empty ledger and starts from the sounding track`() {
+        for (pushed in listOf(true, false)) for (row in navigations()) rig(specAvailable = false) { r ->
+            val label = "${row.name}${if (pushed) "" else " (unpushed)"}"
+            setField(r.bridge, "queueMode", true)
+            withTail(r)
+            val genBefore = r.coordinator.currentGeneration.get()
+            var epochAtLanding = -1
+            afterCancel(r) { epochAtLanding = epoch(r); commitLands(r, pushed = pushed) }
+            row.tap(r)
+            assertTrue("$label: the commit landed in the gap", epochAtLanding >= 0)
+            assertEquals("$label: the count is empty", 0, r.ledger.get())
+            assertTrue("$label: no transition is pending", r.bridge.pendingTransitions.isEmpty())
+            assertNull("$label: the audible-from flag is clear", unpushedFlag(r))
+            assertNull("$label: no window removal is recorded", withdrawnId(r))
+            assertEquals("$label: one generation bump", genBefore + 1, r.coordinator.currentGeneration.get())
+            assertEquals("$label: the fence followed the cancel", epochAtLanding + 1, epoch(r))
+            row.startedFromSounding(r, label)
+        }
+    }
+
+    /** A Next whose commit landed after its cancel cuts to the sounding track's successor, not to the track after it. */
+    @Test
+    fun `a next that a commit outran cuts to the sounding track's successor`() = rig { r ->
+        setField(r.bridge, "queueMode", true)
+        withTail(r)
+        afterCancel(r) { commitLands(r) }
+        r.bridge.skipNext()
+        assertEquals("the cut goes to b, not c", listOf(b.id), r.cuts.toList())
+        assertSame(b, r.manager.currentTrack())
+        assertEquals(0, r.ledger.get())
+    }
+
+    /** A Jump to the sounding track's own index, with a commit landed after its cancel, cuts a to a and leaves an empty ledger. */
+    @Test
+    fun `a jump to the sounding track that a commit outran restarts it`() = rig(specAvailable = false) { r ->
+        setField(r.bridge, "queueMode", true)
+        val genBefore = r.coordinator.currentGeneration.get()
+        afterCancel(r) { commitLands(r) }
+        r.bridge.jumpToQueueIndex(1)
+        assertEquals("the jump is a cut, not the same-index short-circuit", listOf(a.id), r.cuts.toList())
+        assertSame(a, lastTransition(r).fromTrack)
+        assertSame(a, lastTransition(r).toTrack)
+        assertEquals(genBefore + 1, r.coordinator.currentGeneration.get())
+        assertEquals(0, r.ledger.get())
+        assertTrue(r.bridge.pendingTransitions.isEmpty())
+    }
+
+    /** A jump whose commit landed after its cancel still cuts when the sounding track has left the queue and the pointer return failed. */
+    @Test
+    fun `a jump that a commit outran still cuts when the sounding track is gone`() = rig(specAvailable = false) { r ->
+        setField(r.bridge, "queueMode", true)
+        val genBefore = r.coordinator.currentGeneration.get()
+        afterCancel(r) { commitLands(r, soundingGone = true) }
+        r.bridge.jumpToQueueIndex(1)
+        assertSame("the return failed: the pointer stays on b", b, r.manager.currentTrack())
+        assertEquals("a cut, though the index is the pointer's own", listOf(b.id), r.cuts.toList())
+        assertEquals(genBefore + 1, r.coordinator.currentGeneration.get())
+        assertEquals(0, r.ledger.get())
+        assertTrue(r.bridge.pendingTransitions.isEmpty())
+        assertNull(unpushedFlag(r))
+    }
+
+    /** A continuous pick whose commit landed after its cancel leaves an empty ledger, so the next boundary publishes the track that follows the pick. */
+    @Test
+    fun `a pick that a commit outran leaves no transition for the next boundary to take first`() = rig { r ->
+        stubBoundarySeams(r)
+        val new = newList()
+        afterCancel(r) { commitLands(r) }
+        r.bridge.startQueuePlayback(new, 1)
+        assertEquals("the pick cut", listOf(new[1].id), r.cuts.toList())
+        assertEquals(0, r.ledger.get())
+        assertTrue(r.bridge.pendingTransitions.isEmpty())
+        land(r, a, new[1])
+        assertSame(new[1], r.publisher.diagnostics.value.queue!!.currentTrack)
+
+        val gen = r.coordinator.currentGeneration.get()
+        synchronized(r.bridge.queueLock) {
+            val displayCommands = r.coordinator.commitDrainSwap(new[1], new[2], gen)
+            r.ledger.incrementAndGet()
+            r.bridge.pendingTransitions.addLast(QueueEventBridge.PendingTransition(
+                generation = gen, newTrackOffsetFrames = 0, newDurationFrames = 1, trackName = new[2].displayName, request = new[2],
+                sourceMetadata = null, fileDurationMs = null, fromTrack = new[1], epoch = epoch(r), displayCommands = displayCommands,
+                audibleFromCommit = true, fromEntryId = null, toEntryId = r.manager.currentEntryId(),
+            ))
+        }
+        r.bridge.handleBoundaryEvent(epoch(r))
+        assertSame("the first boundary names the track after the pick", new[2], r.publisher.diagnostics.value.queue!!.currentTrack)
+    }
+
+    /** A cold pick that finds a commit pending fences it, so removing the new current track is the ordinary removal. */
+    @Test
+    fun `after a cold pick over a pending commit removing the new current track is the ordinary removal`() = rig { r ->
+        pauseSession(r)
+        commitLands(r)
+        val new = newList()
+        r.bridge.startQueuePlayback(new, 1)
+        assertEquals("fixture: the pick was the cold start", 1, r.stops.get())
+        assertEquals("the pick fenced the pending commit", 0, r.ledger.get())
+        assertTrue(r.bridge.pendingTransitions.isEmpty())
+        assertNull(unpushedFlag(r))
+        assertSame(new[1], r.manager.currentTrack())
+        assertEquals("the epoch moved by exactly one, the cold fence's bump", 1, epoch(r))
+
+        r.bridge.removeFromQueueByEntryId(r.manager.currentEntryId()!!)
+        assertEquals("the removal stopped the session, as a current-track removal does", 2, r.stops.get())
+        assertNull("no committed-track removal was recorded", withdrawnId(r))
+        assertEquals(2, r.manager.snapshot().tracks.size)
+    }
+
+    /** A skip's fade stamp reads 0 when a commit landed after the tap's cancel. The honoured stamp with no commit is the next test's. */
+    @Test
+    fun `a skip fade stamp is refused when a commit outran the skip`() = rig { r ->
+        setField(r.bridge, "queueMode", true)
+        afterCancel(r) { commitLands(r) }
+        r.bridge.skipNext()
+        assertEquals("the commit landed: the stamp is read as 0", 0L, take(r, b.uriString))
+    }
+
+    /**
+     * With no commit landed, a tap bumps the epoch once, a pick and a skip keep their stamps, a same-index jump short-circuits,
+     * and Stop and both restarts, with an empty ledger, move the epoch only by the tap's own cancel, bump the generation once
+     * and leave the pointer on the sounding track.
+     */
+    @Test
+    fun `with no commit landed each tap bumps the epoch once and a same-index jump short-circuits`() {
+        val taps: List<Triple<String, (Rig) -> Unit, Pair<String, OneFilePlaybackRequest>>> = listOf(
+            Triple("SkipNext", { r: Rig -> r.bridge.skipNext() }, "b" to b),
+            Triple("SkipPrevious", { r: Rig -> r.bridge.skipPrevious(0L) }, "z" to z),
+            Triple("JumpTo", { r: Rig -> r.bridge.jumpToQueueIndex(0) }, "z" to z),
+        )
+        for ((name, tap, target) in taps) rig { r ->
+            setField(r.bridge, "queueMode", true)
+            val genBefore = r.coordinator.currentGeneration.get()
+            tap(r)
+            assertEquals("$name: one epoch bump", 1, epoch(r))
+            assertEquals("$name: one generation bump", genBefore + 1, r.coordinator.currentGeneration.get())
+            assertEquals("$name: the stamp is honoured for ${target.first}", 24_000L, take(r, target.second.uriString))
+        }
+        rig { r ->
+            val new = newList(); val genBefore = r.coordinator.currentGeneration.get()
+            r.bridge.startQueuePlayback(new, 1)
+            assertEquals("pick: one epoch bump", 1, epoch(r))
+            assertEquals("pick: one generation bump", genBefore + 1, r.coordinator.currentGeneration.get())
+            assertEquals("pick: the stamp is honoured", 24_000L, take(r, new[1].uriString))
+        }
+        rig { r ->
+            setField(r.bridge, "queueMode", true)
+            val genBefore = r.coordinator.currentGeneration.get()
+            r.bridge.jumpToQueueIndex(1)
+            assertEquals("same-index jump: the tap's cancel still bumps the epoch once", 1, epoch(r))
+            assertEquals("same-index jump: no generation bump", genBefore, r.coordinator.currentGeneration.get())
+            assertTrue("same-index jump: no cut", r.cuts.isEmpty())
+        }
+        val inPlace: List<Pair<String, QueueEvent>> = listOf(
+            "Stop" to QueueEvent.Stop,
+            "RestartCurrentAtFrame" to QueueEvent.RestartCurrentAtFrame(44_100L),
+            "RestartCurrentAtPositionMs" to QueueEvent.RestartCurrentAtPositionMs(5_000L),
+        )
+        for ((name, event) in inPlace) rig(specAvailable = false) { r ->
+            setField(r.bridge, "queueMode", true)
+            val genBefore = r.coordinator.currentGeneration.get()
+            r.bridge.cancelSpeculation()
+            r.bridge.dispatchQueueEvent(event)
+            assertEquals("$name: the epoch moved by the tap's own cancel alone", 1, epoch(r))
+            assertEquals("$name: the ledger is empty", 0, r.ledger.get())
+            assertEquals("$name: one generation bump", genBefore + 1, r.coordinator.currentGeneration.get())
+            assertSame("$name: the pointer is unmoved", a, r.manager.currentTrack())
+        }
+    }
+
+    /** A removal of the committed track, a withdrawn-commit boundary, a pacing tick and a prewarm update leave a pending ledger and the epoch as they found them. */
+    @Test
+    fun `a removal or a withdrawn-commit boundary with a commit pending is not fenced`() {
+        for (byId in listOf(false, true)) rig { r ->
+            commitLands(r)
+            val genBefore = r.coordinator.currentGeneration.get()
+            val bId = r.manager.currentEntryId()!!
+            r.bridge.dispatchQueueEvent(
+                if (byId) QueueEvent.RemoveTrackByEntryId(bId) else QueueEvent.RemoveTrack(r.manager.snapshot().currentIndex),
+            )
+            assertEquals("byId=$byId: the committed-track removal stops nothing", 0, r.stops.get())
+            assertEquals("byId=$byId: the commit is still pending", 1, r.ledger.get())
+            assertEquals("byId=$byId: the epoch is untouched", 0, epoch(r))
+            assertEquals("byId=$byId: no generation bump", genBefore, r.coordinator.currentGeneration.get())
+            assertEquals("byId=$byId: the removal is recorded", bId, withdrawnId(r))
+        }
+        rig { r ->
+            commitLands(r)
+            val genBefore = r.coordinator.currentGeneration.get()
+            r.bridge.dispatchQueueEvent(QueueEvent.WithdrawnCommitBoundary(a, null, genBefore + 7))
+            assertEquals("a stale boundary: the commit is still pending", 1, r.ledger.get())
+            assertEquals("a stale boundary: the epoch is untouched", 0, epoch(r))
+            assertEquals("a stale boundary: no generation bump", genBefore, r.coordinator.currentGeneration.get())
+            r.bridge.dispatchQueueEvent(QueueEvent.WithdrawnCommitBoundary(a, null, genBefore))
+            assertEquals("a live boundary: the dispatch does not clear the ledger", 1, r.ledger.get())
+            assertEquals("a live boundary: the epoch is untouched", 0, epoch(r))
+        }
+        val others: List<Pair<String, QueueEvent>> = listOf(
+            "PacingUpdate" to QueueEvent.PacingUpdate(
+                framesEmitted = 0L, targetFrames = 10_000_000L, outputSampleRateHz = rate, pendingTransitionCount = 1,
+            ),
+            "PrewarmUpdated" to QueueEvent.PrewarmUpdated(PrewarmContext.Idle),
+        )
+        for ((name, event) in others) rig { r ->
+            commitLands(r)
+            val genBefore = r.coordinator.currentGeneration.get()
+            r.bridge.dispatchQueueEvent(event)
+            assertEquals("$name: the commit is still pending", 1, r.ledger.get())
+            assertEquals("$name: the epoch is untouched", 0, epoch(r))
+            assertEquals("$name: no generation bump", genBefore, r.coordinator.currentGeneration.get())
+        }
+    }
 }

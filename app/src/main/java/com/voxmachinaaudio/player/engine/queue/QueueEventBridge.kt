@@ -1009,12 +1009,25 @@ internal class QueueEventBridge(
      */
     internal fun clearTransitionsForSessionAdoption() {
         synchronized(queueLock) {
-            pendingTransitions.clear()
-            pendingTransitionCount.set(0)
-            audibleFromUnpushed = null
-            clearWithdrawnCommitLocked()
-            cancellationEpoch.incrementAndGet()
+            fenceLedgerLocked()
         }
+    }
+
+    /**
+     * Clears the transition ledger (the pending transitions and their count, the commit-time audible-from flag, the
+     * window-removal record) and bumps [cancellationEpoch], so a commit or boundary callback still in flight from before
+     * the fence finds itself stale. Touches neither the queue pointer nor any native marker. Caller holds [queueLock].
+     *
+     * The caller's duty: it guarantees that a reservoir flush or a transport reset follows, which drops the native
+     * boundary markers and promotes the pending normalization factor, and that the controller's cleared hook
+     * ([onNormalizationBoundaryCleared]) runs at that continuation. [cancelSpeculation] does both itself.
+     */
+    private fun fenceLedgerLocked() {
+        pendingTransitions.clear()
+        pendingTransitionCount.set(0)
+        audibleFromUnpushed = null
+        clearWithdrawnCommitLocked()
+        cancellationEpoch.incrementAndGet()
     }
 
     /**
@@ -1037,12 +1050,7 @@ internal class QueueEventBridge(
      */
     internal fun cancelSpeculation(): Boolean {
         val republish = synchronized(queueLock) {
-            val audible = audibleFromLocked()
-            val returned = when {
-                audible == null -> false
-                audible.entryId != null -> queueManager.advanceToEntryId(audible.entryId)
-                else -> queueManager.advanceTo(audible.track)
-            }
+            val returned = returnPointerToAudibleLocked()
             pendingTransitions.clear()
             pendingTransitionCount.set(0)
             audibleFromUnpushed = null
@@ -1064,6 +1072,22 @@ internal class QueueEventBridge(
         // for the caller table.
         onNormalizationBoundaryCleared?.invoke()
         return republish != null
+    }
+
+    /**
+     * Returns the queue pointer to the track still sounding when a drain-swap commit has advanced it (the commit-time
+     * audible-from flag, see [audibleFromLocked]): by queue entry id when known ([QueueManager.advanceToEntryId], failing
+     * closed if that entry has left the queue), otherwise by one backward `advanceTo` (identity, then value). With the
+     * flag clear the pointer is untouched. True when the pointer was returned. Does not clear the ledger and does not
+     * republish the snapshot; the caller owns both. Caller holds [queueLock].
+     */
+    private fun returnPointerToAudibleLocked(): Boolean {
+        val audible = audibleFromLocked()
+        return when {
+            audible == null -> false
+            audible.entryId != null -> queueManager.advanceToEntryId(audible.entryId)
+            else -> queueManager.advanceTo(audible.track)
+        }
     }
 
 
@@ -1457,6 +1481,27 @@ internal class QueueEventBridge(
         is QueueEvent.RestartCurrentAtPositionMs -> false
     }
 
+    /**
+     * The navigations that act on the queue as it stands. The trigger is a non-empty ledger in the event's dispatch hold:
+     * for a navigation that cancelled, a commit landed between its cancel and this hold and moved the pointer; for a queue
+     * start, which cancels nothing, the old session's ledger outlived it. [applyQueueEvent] then returns the pointer and
+     * clears the ledger before the event applies. Exhaustive, no `else`: a new [QueueEvent] must be classified here. The
+     * withdrawn-commit boundary carries its own pointer return and the removals take the edit path, so neither is here.
+     *
+     * Admission rule: a member's intent is defined from the sounding track, and it bumps the generation on every branch
+     * after a late fence. An event with a branch that does not bump must force that branch off, as [QueueEvent.JumpTo]
+     * does through `pointerReturned`.
+     */
+    private fun cancelsLateCommit(event: QueueEvent): Boolean = when (event) {
+        is QueueEvent.PlayQueue, QueueEvent.SkipNext, is QueueEvent.SkipPrevious, is QueueEvent.JumpTo,
+        QueueEvent.Stop, is QueueEvent.RestartCurrentAtFrame, is QueueEvent.RestartCurrentAtPositionMs -> true
+        is QueueEvent.SetRepeatMode, is QueueEvent.SetShuffleMode,
+        is QueueEvent.AppendTracks, is QueueEvent.InsertAfterCurrent,
+        is QueueEvent.RemoveTrack, is QueueEvent.RemoveTrackByEntryId, is QueueEvent.MoveTrack,
+        is QueueEvent.WithdrawnCommitBoundary, is QueueEvent.PrewarmUpdated,
+        is QueueEvent.SessionTerminated, is QueueEvent.PacingUpdate -> false
+    }
+
     /** What an edit's withdrawal captured INSIDE the lock holds, to be cleaned up OUTSIDE them (blocking or async work). */
     private class WithdrawCleanup(
         val stagedDsd: com.voxmachinaaudio.player.audio.dsd.BufferedDsdByteSourcePipeline.Pipeline?,
@@ -1506,11 +1551,28 @@ internal class QueueEventBridge(
      * itself, so it can never be waiting on this thread, which holds nothing while it waits. On timeout the edit is
      * applied without the exclusion (no withdrawal), and the overrun is logged. The 1 s bound is a deliberate limit; its known cost: past 1 s the edit applies unexcluded, which can pass over an
      * inserted track or, when the staged track is removed, take the void path and stop.
+     *
+     * Any other event is applied in one [queueLock] hold. For a navigation ([cancelsLateCommit]: play, skip, previous,
+     * jump, stop, the two restarts) whose hold finds the ledger non-empty (for a navigation that cancelled, a commit
+     * landed between its cancel and this hold; for a queue start, which cancels nothing, the old session's ledger
+     * outlived it), the hold first returns the pointer to the sounding track ([returnPointerToAudibleLocked]) and fences
+     * the ledger ([fenceLedgerLocked], one epoch bump), then applies the event. A jump so returned carries
+     * `pointerReturned`, so it restarts the sounding track instead of meeting the same-index short-circuit. With an empty
+     * ledger the event applies as it was.
      */
     private fun applyQueueEvent(event: QueueEvent): EditOutcome {
         if (!editsTrueNext(event)) {
             return EditOutcome(
-                synchronized(queueLock) { removeCommittedCurrentLocked(event) ?: queueCoordinator.onEvent(event) },
+                synchronized(queueLock) {
+                    val late = cancelsLateCommit(event) && pendingTransitionCount.get() > 0
+                    if (late) {
+                        returnPointerToAudibleLocked()
+                        fenceLedgerLocked()
+                        Log.i(TAG, "Navigation hold found a commit ledger; pointer returned, ledger cleared")
+                    }
+                    val applied = if (late && event is QueueEvent.JumpTo) event.copy(pointerReturned = true) else event
+                    removeCommittedCurrentLocked(applied) ?: queueCoordinator.onEvent(applied)
+                },
                 cleanup = null,
             )
         }
@@ -4544,8 +4606,12 @@ internal class QueueEventBridge(
             //      the pointer, clear the latch or set the commit path, and cannot void (no StopSession over the new
             //      command's session); it takes no ledger and no flag. The steps after the hold still run before the
             //      abort returns, exactly as the former second hold's abort did: the physical swap is irreversible;
-            //   3. commitDrainSwap advances the pointer (or voids: no ledger act);
-            //   4. the pending count, the audible-from flag ([audibleFromAtCommit]: every drain-swap commit with a
+            //   3. the generation check, directly after the epoch fence: a command that bumped the generation since
+            //      this commit was dispatched (a navigation, a queue start) owns the pointer and the session, and the
+            //      commit takes no queue act (no pointer advance, no ledger, no flag, no void, no StopSession). The
+            //      steps after the hold run as on the epoch-stale path;
+            //   4. commitDrainSwap advances the pointer (or voids: no ledger act);
+            //   5. the pending count, the audible-from flag ([audibleFromAtCommit]: every drain-swap commit with a
             //      fromTrack, under every policy and payload; assigned on both outcomes so a later commit supersedes a
             //      stale value), the committed entry's id, and the epoch the placement checks.
             val audibleFrom = audibleFromAtCommit(pendingFromTrack, pendingFromEntryId)
@@ -4554,6 +4620,7 @@ internal class QueueEventBridge(
             val commitCommands = synchronized(queueLock) {
                 session.drainCommits.incrementAndGet()
                 if (attemptEpoch != cancellationEpoch.get()) return@synchronized emptyList<QueueCommand>()
+                if (pendingGen != queueCoordinator.currentGeneration.get()) return@synchronized emptyList<QueueCommand>()
                 val commands = queueCoordinator.commitDrainSwap(
                     fromTrack = pendingFromTrack,
                     toTrack = pendingRequest,
@@ -4620,7 +4687,8 @@ internal class QueueEventBridge(
             setSessionDescription("Queue: ${pendingTrackName}")
 
             // The commit hold's stale fence (step 2 of the hold): a cancel since the reactive guard moved no pointer and
-            // took no ledger; the steps above have run, as they did when the fence sat in a second hold.
+            // took no ledger; the steps above have run, as they did when the fence sat in a second hold. The generation
+            // check (step 3) is the second cause of a null heldEpoch, with the same outcome.
             val epoch = heldEpoch ?: return@commitCallback
             val toEntryId = committedEntryId
             // The audible-from flag recorded in the hold stands for a Passage's commit too: [placeBoundary] below
