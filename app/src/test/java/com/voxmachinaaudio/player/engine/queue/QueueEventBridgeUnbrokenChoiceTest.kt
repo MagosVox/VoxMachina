@@ -786,7 +786,8 @@ class QueueEventBridgeUnbrokenChoiceTest {
 
     /**
      * TA1 (what tested): Old queue published, a cut pick made (window open, cut not landed). Each of JumpTo, RemoveTrack,
-     *   RemoveTrackByEntryId (the old queue's entry id for a, which collides with an entry of the new queue) and MoveTrack
+     *   RemoveTrackByEntryId (the old queue's entry id for a, which the new queue does not hold, as entry ids are not
+     *   reused across loads: its rows exercise the stale-rail guard, not an id collision) and MoveTrack
      *   is put to the real bridge guard (`dropsStaleRailEvent` must say drop, then
      *   `dispatchQueueEvent`). For each: it is dispatched; the queue manager's track list, pointer and display
      *   order are unchanged, the generation is unchanged, no further cut was entered and no StopSession ran, and the

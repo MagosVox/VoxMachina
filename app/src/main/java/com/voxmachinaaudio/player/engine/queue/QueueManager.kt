@@ -182,9 +182,9 @@ class QueueManager(
             else startIndex.coerceIn(_tracks.indices)
         _shuffleOrder = null
         _shufflePosition = 0
-        // Reset entry IDs — fresh queue, fresh identities
+        // Re-mint entry IDs from the monotonic counter — the old queue's ids are never reused, so a
+        // stale id misses in the new queue instead of naming one of its entries
         _entryIds.clear()
-        _nextEntryId = 0L
         for (i in tracks.indices) { _entryIds.add(_nextEntryId++) }
         if (_shuffleMode == ShuffleMode.ON && _tracks.isNotEmpty()) {
             activateShuffle()
@@ -447,13 +447,13 @@ class QueueManager(
     /**
      * The pointer facts as they would read with the pointer on another entry: what [currentTrack], [nextTrack],
      * [previousTrack], `snapshot().currentIndex` and [displayOrderSnapshot]'s current display index return, computed for
-     * the entry [entryId] (else, when that id is null or absent, the raw index [indexOfTrack] maps [track] to), with
-     * the live repeat and shuffle modes. Read-only: the pointer does not move. Null when the entry is not in the queue
-     * (under shuffle, also when it is outside the order), so the caller keeps the raw facts.
+     * the entry [entryId] (when that id is null, the raw index [indexOfTrack] maps [track] to), with the live repeat
+     * and shuffle modes. A held id resolves by that id alone: an id that has left the queue fails closed, with no
+     * fallback to identity or value equality. Read-only: the pointer does not move. Null when the entry is not in the
+     * queue (under shuffle, also when it is outside the order), so the caller keeps the raw facts.
      */
     fun pointerViewAt(entryId: Long?, track: OneFilePlaybackRequest): PointerView? {
-        val byId = entryId?.let { rawIndexOfEntryId(it) } ?: -1
-        val idx = if (byId >= 0) byId else indexOfTrack(track)
+        val idx = if (entryId != null) rawIndexOfEntryId(entryId) else indexOfTrack(track)
         if (idx !in _tracks.indices) return null
         val order = _shuffleOrder
         val position = if (_shuffleMode == ShuffleMode.ON) (order?.indexOf(idx) ?: -1) else idx

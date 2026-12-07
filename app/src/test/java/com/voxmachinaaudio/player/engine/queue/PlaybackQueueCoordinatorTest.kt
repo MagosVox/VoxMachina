@@ -1522,4 +1522,30 @@ class PlaybackQueueCoordinatorTest {
             after!!.snapshot.displayOrder.map { it.request.displayName },
         )
     }
+
+    private fun removeCommittedCurrentFrom(
+        names: Array<String>, current: Int, landOnEntryId: (QueueManager) -> Long?, landOnTrack: OneFilePlaybackRequest?,
+    ): QueueManager {
+        val mgr = QueueManager(tracks(*names)).also { it.jumpTo(current) }
+        val landOn = landOnEntryId(mgr)
+        PlaybackQueueCoordinator(mgr).removeCommittedCurrent(current, landOn, landOnTrack)
+        return mgr
+    }
+
+    /** Pins that removeCommittedCurrent with a held entry id that is absent leaves the pointer where the removal put it, not on a value-equal entry. */
+    @Test
+    fun `removeCommittedCurrent with an absent held id does not land on a value-equal entry`() {
+        val names = arrayOf("a", "z", "b", "c")
+        val absent = removeCommittedCurrentFrom(names, current = 2, landOnEntryId = { 99_999L }, landOnTrack = request("a"))
+        assertEquals(listOf("a", "z", "c"), absent.snapshot().tracks.map { it.displayName })
+        assertEquals("the pointer stays where the removal left it", "c", absent.currentTrack()?.displayName)
+
+        val noId = removeCommittedCurrentFrom(names, current = 2, landOnEntryId = { null }, landOnTrack = request("a"))
+        assertEquals("with no id held the request still lands by value", "a", noId.currentTrack()?.displayName)
+
+        val byId = removeCommittedCurrentFrom(names, current = 2, landOnEntryId = { it.entryIds()[1] }, landOnTrack = request("a"))
+        assertEquals("a present id lands by that id", "z", byId.currentTrack()?.displayName)
+    }
+
+    private fun QueueManager.entryIds(): List<Long> = displayOrderSnapshot().first.map { it.entryId }
 }

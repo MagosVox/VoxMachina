@@ -17,7 +17,10 @@
 
 package com.voxmachinaaudio.player.ui.util
 
+import com.voxmachinaaudio.player.engine.queue.PlaybackQueueCoordinator
 import com.voxmachinaaudio.player.engine.queue.QueueDisplayEntry
+import com.voxmachinaaudio.player.engine.queue.QueueEvent
+import com.voxmachinaaudio.player.engine.queue.QueueManager
 import com.voxmachinaaudio.player.engine.queue.RepeatMode
 import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest
 import org.junit.Assert.assertEquals
@@ -229,13 +232,37 @@ class ProcessionLogicTest {
         assertTrue(beforeWindow.rebindKey != afterWindow.rebindKey)
     }
 
+    private fun album(name: String, size: Int): List<OneFilePlaybackRequest> =
+        (1..size).map { OneFilePlaybackRequest(id = it.toLong(), uriString = "content://album/$name/$it", displayName = "$name$it") }
+
+    /** The window the screen derives from the queue the real coordinator publishes after a [QueueEvent.PlayQueue]. */
+    private fun PlaybackQueueCoordinator.pick(tracks: List<OneFilePlaybackRequest>, startIndex: Int = 0): ProcessionWindow {
+        onEvent(QueueEvent.PlayQueue(tracks, startIndex))
+        val snap = snapshot()
+        return deriveProcessionWindow(snap.displayOrder, snap.currentDisplayIndex, snap.repeatMode)
+    }
+
+    /** Pins that picking album B from its first track after album A from its first track gives a different rebind key. */
     @Test
-    fun `queue-replace (entirely new entryIds) changes the rebind key`() {
-        val before = sevenTrackQueue()
-        val beforeWindow = deriveProcessionWindow(before, currentDisplayIndex = 3)
-        val replaced = (0..4).map { entry(it, 900L + it) }
-        val afterWindow = deriveProcessionWindow(replaced, currentDisplayIndex = 0)
-        assertTrue(beforeWindow.rebindKey != afterWindow.rebindKey)
+    fun `queue-replace through the coordinator (two albums, both from track 1) changes the rebind key`() {
+        val coordinator = PlaybackQueueCoordinator(QueueManager(emptyList()))
+        val afterA = coordinator.pick(album("A", 5))
+        val afterB = coordinator.pick(album("B", 5))
+        assertEquals("A1", afterA.slots[2]?.request?.displayName)
+        assertEquals("B1", afterB.slots[2]?.request?.displayName)
+        assertTrue("the key must tell the two queues apart", afterA.rebindKey != afterB.rebindKey)
+    }
+
+    /** Pins that picking the same list again, and a one-track queue after a one-track queue, each change the rebind key. */
+    @Test
+    fun `queue-replace through the coordinator (the same list again, one-track queues) changes the rebind key`() {
+        val coordinator = PlaybackQueueCoordinator(QueueManager(emptyList()))
+        val tracks = album("A", 4)
+        assertTrue("the same list re-picked", coordinator.pick(tracks).rebindKey != coordinator.pick(tracks).rebindKey)
+
+        val soloA = coordinator.pick(album("S", 1))
+        val soloB = coordinator.pick(album("T", 1))
+        assertTrue("one-track queues", soloA.rebindKey != soloB.rebindKey)
     }
 
     // ── settleAction — exhaustive cell coverage (campaign doc §7 Gate E2 table) ──

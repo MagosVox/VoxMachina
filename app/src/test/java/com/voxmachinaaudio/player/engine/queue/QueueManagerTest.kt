@@ -21,6 +21,7 @@ import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -885,5 +886,95 @@ class QueueManagerTest {
         assertEquals("one track under Repeat ALL names itself", single.currentEntryId(), single.trueNextEntryId())
 
         assertNull("an empty queue has no next", QueueManager(emptyList()).trueNextEntryId())
+    }
+
+    // ---- Entry ids are never reused ----
+
+    private fun QueueManager.entryIds(): List<Long> = displayOrderSnapshot().first.map { it.entryId }
+
+    /** Pins that entry ids are disjoint across construction, loadTracks, addTrack, insertAfterCurrent, removeTrack and later loadTracks calls. */
+    @Test
+    fun `entry ids are never reused across loads, appends, inserts and removals`() {
+        val seen = mutableSetOf<Long>()
+        fun assertFresh(label: String, ids: List<Long>) {
+            assertEquals("$label: ids are unique within the queue", ids.size, ids.toSet().size)
+            assertTrue("$label: $ids were minted before ($seen)", ids.none { it in seen })
+            seen += ids
+        }
+
+        val mgr = QueueManager(tracks("a", "b", "c"))
+        assertFresh("constructor", mgr.entryIds())
+
+        mgr.loadTracks(tracks("d", "e", "f", "g"))
+        assertFresh("first load", mgr.entryIds())
+
+        val beforeAppend = mgr.entryIds()
+        mgr.addTrack(request("h"))
+        assertEquals("append keeps the existing ids", beforeAppend, mgr.entryIds().take(beforeAppend.size))
+        assertFresh("append", mgr.entryIds() - beforeAppend.toSet())
+
+        val beforeInsert = mgr.entryIds()
+        mgr.insertAfterCurrent(tracks("n", "o"))
+        val afterInsert = mgr.entryIds()
+        assertEquals("insert keeps the existing ids in order", beforeInsert, afterInsert.filter { it in beforeInsert })
+        val inserted = afterInsert - beforeInsert.toSet()
+        assertEquals("insert adds one id per track", 2, inserted.size)
+        assertFresh("insert after current", inserted)
+
+        mgr.loadTracks(tracks("i", "j", "k"))
+        assertFresh("second load", mgr.entryIds())
+
+        val beforeRemove = mgr.entryIds()
+        mgr.removeTrack(1)
+        assertEquals("remove drops only its own id", beforeRemove - beforeRemove[1], mgr.entryIds())
+
+        mgr.loadTracks(tracks("l", "m"))
+        assertFresh("load after a removal", mgr.entryIds())
+
+        mgr.loadTracks(tracks("l", "m"))
+        assertFresh("the same list loaded again", mgr.entryIds())
+    }
+
+    /** Pins that pointerViewAt resolves a held entry id by that id alone: an id absent from the queue gives null, even with a value-equal request queued. */
+    @Test
+    fun `pointerViewAt - a held id absent from the queue gives null even when a value-equal request is queued`() {
+        val mgr = QueueManager(tracks("a", "b", "c"))
+        assertNull("an id never minted", mgr.pointerViewAt(99_999L, request("b")))
+
+        val bId = mgr.entryIds()[1]
+        mgr.addTrack(request("b"))
+        mgr.removeTrack(1)
+        assertTrue("fixture: a value-equal b is still queued", mgr.snapshot().tracks.contains(request("b")))
+        assertNull("an id that left the queue", mgr.pointerViewAt(bId, request("b")))
+
+        val earlierLoadId = mgr.entryIds()[0]
+        mgr.loadTracks(tracks("a", "b", "c"))
+        assertNull("an id from an earlier load of the same list", mgr.pointerViewAt(earlierLoadId, request("a")))
+
+        val held = mgr.pointerViewAt(mgr.entryIds()[1], request("not queued"))
+        assertNotNull("a present id resolves by that id", held)
+        assertEquals(1, held!!.currentIndex)
+        assertEquals(request("b"), held.currentTrack)
+    }
+
+    /** Pins that pointerViewAt with no entry id resolves the request by identity first, then by value. */
+    @Test
+    fun `pointerViewAt - a null id resolves by identity, then by value`() {
+        val first = request("a")
+        val second = request("a")
+        val mgr = QueueManager(listOf(first, request("b"), second))
+
+        val byIdentity = mgr.pointerViewAt(null, second)
+        assertNotNull(byIdentity)
+        assertEquals("the duplicate instance resolves to its own entry", 2, byIdentity!!.currentIndex)
+        assertSame(second, byIdentity.currentTrack)
+        assertEquals("b", byIdentity.previousTrack?.displayName)
+        assertNull(byIdentity.nextTrack)
+
+        val byValue = mgr.pointerViewAt(null, request("b"))
+        assertNotNull(byValue)
+        assertEquals("a request not queued by identity resolves by value", 1, byValue!!.currentIndex)
+
+        assertNull("a request not queued at all", mgr.pointerViewAt(null, request("not queued")))
     }
 }

@@ -955,6 +955,91 @@ class QueueEventBridgeSoundingTrackTest {
         assertNull("marked rollback clears the record", withdrawnId(m))
     }
 
+    // ---- A cold pick inside a commit window; an entry id that has left the queue ----
+
+    /** Runs only the PublishSnapshot of [commands] through the real private `executeQueueCommand` (the rig cannot run StopSession or StartTrack). */
+    private fun publishOnly(r: Rig, commands: List<QueueCommand>) {
+        val execute = QueueEventBridge::class.java.getDeclaredMethod("executeQueueCommand", QueueCommand::class.java).also { it.isAccessible = true }
+        execute.invoke(r.bridge, commands.filterIsInstance<QueueCommand.PublishSnapshot>().single())
+    }
+
+    /** Pins that a cold pick inside a commit window publishes the new queue's start track, for an unrelated longer list and for the same list picked again. */
+    @Test
+    fun `a cold pick in the window publishes the new queue's start track`() {
+        val unrelated = plainWindow()
+        val soundingId = idOf(unrelated, a)
+        val longer = (0 until 8).map { track("y$it") }
+        assertTrue("fixture: the new list reaches past the sounding entry's id", longer.size > soundingId)
+        val cold = unrelated.coordinator.onEvent(QueueEvent.PlayQueue(longer, 0))
+        assertTrue("fixture: a cold pick stops the session", cold.any { it is QueueCommand.StopSession })
+        publishOnly(unrelated, cold)
+        assertSame("fixture: the window is still open", a, unrelated.bridge.audibleTrack())
+        val s = shown(unrelated)
+        assertSame("an unrelated list: its start track", longer[0], s.currentTrack)
+        assertEquals(0, s.currentIndex)
+        assertSame(longer[1], s.nextTrack)
+        assertNull(s.previousTrack)
+        assertEquals(unrelated.coordinator.snapshot(), s)
+
+        val same = plainWindow()
+        val repick = same.coordinator.onEvent(QueueEvent.PlayQueue(listOf(z, a, b, c), 0))
+        publishOnly(same, repick)
+        assertSame("fixture: the window is still open", a, same.bridge.audibleTrack())
+        val t = shown(same)
+        assertSame("the same list picked again: its start track", z, t.currentTrack)
+        assertEquals(0, t.currentIndex)
+        assertSame(a, t.nextTrack)
+        assertEquals(same.coordinator.snapshot(), t)
+    }
+
+    /** Pins that when the sounding entry is removed inside its window and a value-equal duplicate stays queued, the published snapshot is the raw one. */
+    @Test
+    fun `a removed sounding entry with a value-equal duplicate queued publishes the raw snapshot`() {
+        val twin = track("a")
+        val r = rig(listOf(z, a, b, c, twin), at = 1)
+        push(r, b, commit(r, a, b))
+        r.bridge.dispatchQueueEvent(QueueEvent.RemoveTrack(1))
+        assertEquals("fixture: a left, its twin stayed", listOf(z, b, c, twin), r.manager.snapshot().tracks)
+        assertFalse("fixture: the sounding instance is gone", r.manager.snapshot().tracks.any { it === a })
+        assertSame("fixture: the window is still open", a, r.bridge.audibleTrack())
+        val s = shown(r)
+        assertSame("the raw current, not the duplicate", b, s.currentTrack)
+        assertEquals(1, s.currentIndex)
+        assertSame(c, s.nextTrack)
+        assertSame(z, s.previousTrack)
+        assertEquals(r.coordinator.snapshot(), s)
+    }
+
+    /** Pins that a held sounding id absent from the queue does not match the raw current by value: its removal is the committed-track removal. */
+    @Test
+    fun `a removal of the raw current whose sounding id left the queue is the committed-track removal`() {
+        val twin = track("a")
+        val r = rig(listOf(z, a, twin, c), at = 1)
+        push(r, twin, commit(r, a, twin))
+        assertSame("fixture: the pointer names the twin", twin, r.manager.currentTrack())
+        val twinId = r.manager.currentEntryId()!!
+        val cId = idOf(r, c)
+        r.bridge.dispatchQueueEvent(QueueEvent.RemoveTrack(1))
+        assertEquals("fixture: the sounding entry left, the twin is the raw current", listOf(z, twin, c), r.manager.snapshot().tracks)
+        assertSame(twin, r.manager.currentTrack())
+        val gen = r.coordinator.currentGeneration.get()
+
+        val removeCommitted = QueueEventBridge::class.java.getDeclaredMethod("removeCommittedCurrentLocked", QueueEvent::class.java)
+            .also { it.isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val commands = synchronized(r.bridge.queueLock) {
+            removeCommitted.invoke(r.bridge, QueueEvent.RemoveTrackByEntryId(twinId)) as List<QueueCommand>?
+        }
+        assertNotNull("the committed-track removal took it", commands)
+        assertFalse("the session is not stopped", commands!!.any { it is QueueCommand.StopSession })
+        assertFalse("nothing is restarted", commands.any { it is QueueCommand.StartTrack })
+        assertEquals("no navigation: the generation holds", gen, r.coordinator.currentGeneration.get())
+        assertEquals("the record names the removed entry", twinId, withdrawnId(r))
+        assertEquals("and its successor", cId, successorId(r))
+        assertEquals(listOf(z, c), r.manager.snapshot().tracks)
+        assertSame("the pointer is on the successor", c, r.manager.currentTrack())
+    }
+
     // ---- Source pins for the seams the JVM cannot run ----
 
     /**

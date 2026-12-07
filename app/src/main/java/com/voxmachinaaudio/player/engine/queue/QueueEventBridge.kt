@@ -799,20 +799,22 @@ internal class QueueEventBridge(
     private var audibleFromUnpushed: AudibleFrom? = null
 
     /**
-     * The stale-rail guard: the coordinator's
-     * [PlaybackQueueCoordinator.queueLoadEpoch] (a load or a continuous current-track removal) as of the last PUBLISHED queue snapshot. Written at the one publish
-     * choke point, [publishedSnapshotLocked], under [queueLock], in the same hold that rebuilds the snapshot. Compared
-     * with the live load epoch per event by [staleRailEventName]; never cleared, so no path can leave it pinned.
-     * Guarded by [queueLock].
+     * The stale-rail guard: the coordinator's [PlaybackQueueCoordinator.queueLoadEpoch] (a load or a continuous
+     * current-track removal) as of the last PUBLISHED queue snapshot. Written at the one publish choke point,
+     * [publishedSnapshotLocked], under [queueLock], in the same hold that rebuilds the snapshot. Compared with the live
+     * load epoch per event by [staleRailEventName]; never cleared, so no path can leave it pinned. Guarded by
+     * [queueLock].
      */
     private var publishedLoadEpoch: Long = 0L
 
     /**
-     * The name of [event] when it
-     * addresses the queue by a displayed index or entry id (`JumpTo`, `RemoveTrack`, `RemoveTrackByEntryId`,
-     * `MoveTrack`) and the last published snapshot predates the current queue load (a pick's or a continuous current-track
-     * removal's cut is pending), else null. The caller then drops the event, so a rail index or entry id from the old queue is never resolved against
-     * the new one (entry ids restart at 0 at every load). Derived at each call from two epochs; there is no latch and
+     * The name of [event] when it addresses the queue by an index or entry id (`JumpTo`, `RemoveTrack`,
+     * `RemoveTrackByEntryId`, `MoveTrack`) and the last published snapshot predates the current queue load (a pick's or
+     * a continuous current-track removal's cut is pending), else null. The caller then drops the event, so a rail index
+     * or entry id from the old queue is never resolved against the new one: an index (`JumpTo`, `MoveTrack` by
+     * displayed index, `RemoveTrack` by raw index) names whichever entry sits there after the load. Within a removal's
+     * cut the load epoch is bumped on the same queue, whose entries keep their ids, so a stale `RemoveTrackByEntryId`
+     * would still resolve; this guard is what drops it. Derived at each call from two epochs; there is no latch and
      * nothing to clear: any publish of the new queue, by whichever path, records the epoch and ends the guard. Reads
      * [publishedLoadEpoch] and the coordinator's epoch, so the caller must hold [queueLock] (it takes none itself;
      * [dropsStaleRailEvent] is the caller that does). Exhaustive, no `else`: a new [QueueEvent] must be classified here.
@@ -1793,8 +1795,11 @@ internal class QueueEventBridge(
         if (pendingTransitionCount.get() <= 0) return null
         val sounding = audibleFromLocked() ?: return null
         if (rawIndex < 0 || rawIndex != queueManager.snapshot().currentIndex) return null
-        val soundingIndex = sounding.entryId?.let { queueManager.rawIndexOfEntryId(it) }?.takeIf { it >= 0 }
-            ?: queueManager.indexOfTrack(sounding.track)
+        val soundingIndex = if (sounding.entryId != null) {
+            queueManager.rawIndexOfEntryId(sounding.entryId)
+        } else {
+            queueManager.indexOfTrack(sounding.track)
+        }
         if (rawIndex == soundingIndex) return null
         val removedEntryId = queueManager.currentEntryId()
         val successor = queueManager.nextEntryId()
@@ -1836,11 +1841,12 @@ internal class QueueEventBridge(
      * [PlaybackQueueCoordinator.snapshot], derived at each publish and never latched. While a commit window is open
      * ([audibleFromLocked] non-null: the pointer already names the committed track while the outgoing one sounds), its
      * pointer facts (current index, current, next and previous track, current display index) are those of the
-     * sounding track ([QueueManager.pointerViewAt], by its entry id, then by [QueueManager.indexOfTrack]); every other
-     * field is the live one. If the sounding track has left the queue, the raw snapshot stands, as in
-     * [audibleQueueIndex]. So every edit published in the window names the track that sounds, and the boundary's
-     * publish, which runs after its transition left the ledger, names the track that now sounds rather than the
-     * snapshot captured at the commit. Caller holds [queueLock].
+     * sounding track ([QueueManager.pointerViewAt], by its entry id alone when it has one, else by
+     * [QueueManager.indexOfTrack]); every other field is the live one. If the sounding entry has left the queue, the
+     * raw snapshot stands, as in [audibleQueueIndex]; a value-equal track queued in its place is not taken for it. So
+     * every edit published in the window names the track that sounds, and the boundary's publish, which runs after its
+     * transition left the ledger, names the track that now sounds rather than the snapshot captured at the commit.
+     * Caller holds [queueLock].
      *
      * Every publish records the coordinator's load epoch
      * ([publishedLoadEpoch]) in this same hold, which is what ends the stale-rail guard ([staleRailEventName]). A

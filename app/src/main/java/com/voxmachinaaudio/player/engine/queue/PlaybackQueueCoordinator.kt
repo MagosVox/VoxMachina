@@ -1280,12 +1280,15 @@ class PlaybackQueueCoordinator(
      * The removal of the committed current track inside its commit window (the pointer names the committed track while
      * the outgoing one still sounds): the bridge, which owns the transition ledger, routes [QueueEvent.RemoveTrack] /
      * [QueueEvent.RemoveTrackByEntryId] here instead of [handleRemoveTrack] when it sees that window. The entry leaves
-     * the queue shape now, and the pointer is placed by entry id on [landOnEntryId] (the removed track's successor in
-     * play order, which the bridge read before the removal), or, when there is none, on the sounding track
-     * ([landOnEntryId] then names it, else [landOnTrack] does), so the queue ends after it. The snapshot and Next then
-     * agree. The session is NOT touched, so the outgoing track finishes whole. No generation change, no prewarm act: the
-     * bridge withdraws the committed transition at its audible boundary and raises [QueueEvent.WithdrawnCommitBoundary]
-     * ([handleWithdrawnCommitBoundary]), whose generation bump retires anything staged meanwhile.
+     * the queue shape now, and the pointer is placed as follows. [landOnEntryId] is either the removed track's successor
+     * in play order (which the bridge read before the removal), so the pointer lands on the successor by id; or, when
+     * there is no successor, the sounding entry's id, so the pointer lands on the sounding entry and the queue ends
+     * after it ([landOnTrack] names the sounding track, used only when no id is held). An id that has left the queue
+     * lands nowhere, with no fallback to identity or value equality, and the pointer stays where the removal left it.
+     * The snapshot and Next then agree. The session is NOT touched, so the outgoing track finishes whole. No generation
+     * change, no prewarm act: the bridge withdraws the committed transition at its audible boundary and raises
+     * [QueueEvent.WithdrawnCommitBoundary] ([handleWithdrawnCommitBoundary]), whose generation bump retires anything
+     * staged meanwhile.
      */
     fun removeCommittedCurrent(
         rawIndex: Int,
@@ -1293,8 +1296,11 @@ class PlaybackQueueCoordinator(
         landOnTrack: OneFilePlaybackRequest?,
     ): List<QueueCommand> {
         queueManager.removeTrack(rawIndex)
-        val landed = landOnEntryId != null && queueManager.advanceToEntryId(landOnEntryId)
-        if (!landed && landOnTrack != null) queueManager.advanceTo(landOnTrack)
+        if (landOnEntryId != null) {
+            queueManager.advanceToEntryId(landOnEntryId)
+        } else if (landOnTrack != null) {
+            queueManager.advanceTo(landOnTrack)
+        }
         return listOf(QueueCommand.PublishSnapshot(snapshot()))
     }
 

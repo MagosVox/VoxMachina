@@ -320,9 +320,10 @@ private fun QueueRailItem(
     // A swipe-remove is valid only against the snapshot it was made on. It
     // is remembered as that published list instance and holds while that instance is the one rendered, or while the
     // newer published list no longer holds this exact entry (the removal landed; the tile stays gone until the mirror
-    // reconciles, so no flash-back). Entry ids restart at 0 at every queue load, so a removal the stale-rail guard
-    // dropped must not hide the new queue's tile of the same id: a republish that still holds this exact entry lifts
-    // the dismissal and the tile returns in place (its swipe offset reset).
+    // reconciles, so no flash-back). A removal the stale-rail guard dropped (a pick's or a removal's cut still
+    // pending, whose load epoch bump leaves a removal's queue with the same entry ids) never landed, so its tile must
+    // not stay hidden: a republish that still holds this exact entry lifts the dismissal and the tile returns in place
+    // (its swipe offset reset).
     val latestPublished by rememberUpdatedState(published)
     var dismissedOn by remember { mutableStateOf<List<QueueDisplayEntry>?>(null) }
     val dismissed = dismissedOn?.let { it === published || published.none { shown -> shown == entry } } ?: false
