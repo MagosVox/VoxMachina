@@ -1,6 +1,10 @@
 + + PRIORITY TRANSMISSION + +
 
-Urgent hotfix: a remedy for the backgrounds of 2.6.1, which some screens did not show as they were made. The following rites were performed, sealed, and sanctified:
+Urgent hotfix: a remedy for the backgrounds of 2.6.1, which some screens did not show as they were made, and for a player that could keep naming the song before. The following rites were performed, sealed, and sanctified:
+
+**The Unrepeated Name**
+- After a new song is started from the Library, an album, a playlist or the Cantor, the player now always shows the song that is playing. Before, it could keep the previous song's title, artist, art, background and lyrics until the next track.
+- After a skip, previous or jump made just as one track gives way to the next, Next no longer skips a track, Previous no longer moves forward, and the title no longer lags a track behind.
 
 **The Remedy of the Films**
 - Where a device cannot play a Cinematic film in 4K, the film now plays from a 1080p copy instead. Devices that play the 4K film are unchanged.
