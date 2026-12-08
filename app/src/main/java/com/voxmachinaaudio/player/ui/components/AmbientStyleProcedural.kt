@@ -686,7 +686,8 @@ internal fun TopographicAmbient(palette: AmbientPalette, bottomExtension: Float 
 // Light curtains, each a mesh of vertex-coloured triangles added together over black, so overlaps brighten and no edge
 // exists anywhere: every column's vertical profile (clear at the top, rising to a peak a little above the lower edge,
 // falling back to clear just below it) bends with the wave. The colour drifts along each curtain between two palette
-// roles. The wave is a long slow swell plus a smaller, faster ripple travelling the other way.
+// roles. The wave is a long slow swell plus a smaller, faster ripple travelling the other way. The canvas is fenced at
+// the top and sides; with the bottom extension on, the curtains may reach below the box, up to the fence's bottom reach.
 
 private val AURORA_BASE_Y = floatArrayOf(0.42f, 0.54f, 0.66f, 0.78f, 0.88f)
 private val AURORA_STRENGTH = floatArrayOf(1.0f, 0.85f, 0.75f, 0.65f, 0.55f)
@@ -746,6 +747,13 @@ internal fun auroraSwellScale(width: Float, height: Float): Float =
     if (width > 0f && height > 0f && isLandscapeShaped(height, width)) width / PROCEDURAL_PORTRAIT_REFERENCE_ASPECT
     else height
 
+/**
+ * A curtain vertex's y: the top stays at the box; the bottom is held to [reach] times [h]. The caller passes
+ * [AMBIENT_BOTTOM_REACH] while the bottom extension is on (the black substrate and the fence's clip extend that far),
+ * and 1 otherwise, which pins the curtains at the box's bottom.
+ */
+internal fun auroraVertexY(y: Float, h: Float, reach: Float): Float = y.coerceIn(0f, h * reach)
+
 /** The curtain's lower-edge offset from its nominal line at [xNorm]: a long swell plus a counter-travelling ripple, both scaled by [swell]. */
 private fun auroraWave(xNorm: Float, phase: Float, drift: Float, idx: Int, swell: Float): Float =
     sin(phase + xNorm * 1.7f * PI.toFloat() + idx * 2f) * swell * 0.035f * (1f + drift * 0.3f) +
@@ -778,14 +786,17 @@ internal fun AuroraAmbient(palette: AmbientPalette, bottomExtension: Float = 0f)
     val p = remember(palette) { palette.liftedForOrbs() }
     val roles = remember(p) { listOf(p.dominant, p.muted, p.accent) }
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
+    Canvas(modifier = Modifier.fillMaxSize().ambientTopFence()) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         val w = size.width; val h = size.height
         drawRect(MatteBlack)
 
         // Three curtains always; two extension curtains fade in when collapsed.
         val bE = bottomExtension.coerceIn(0f, 1f)
+        // Below the box the additive curtains need black to add onto.
+        if (bE > 0.01f) drawRect(MatteBlack, topLeft = Offset(0f, h), size = Size(w, h * (AMBIENT_BOTTOM_REACH - 1f)))
         val bandCount = if (bE > 0.01f) AURORA_BASE_Y.size else AURORA_BASE_COUNT
+        val reach = if (bE > 0.01f) AMBIENT_BOTTOM_REACH else 1f
         val swell = auroraSwellScale(w, h)
         val top = h * AURORA_HEIGHT
         val below = h * AURORA_BELOW
@@ -808,7 +819,7 @@ internal fun AuroraAmbient(palette: AmbientPalette, bottomExtension: Float = 0f)
                         val u = r.toFloat() / (AURORA_ROWS - 1)
                         val v = r * AURORA_COLS + c
                         verts[v * 2] = w * xNorm
-                        verts[v * 2 + 1] = (lower - top + u * (top + below)).coerceIn(0f, h)
+                        verts[v * 2 + 1] = auroraVertexY(lower - top + u * (top + below), h, reach)
                         colors[v] = ((profile[r] * peak * 255f).toInt().coerceIn(0, 255) shl 24) or columnRgb[c]
                     }
                 }

@@ -287,6 +287,20 @@ class ProceduralFieldHelpersTest {
     }
 
     @Test
+    fun `aurora vertex reaches below the box only while the controls are collapsed`() {
+        val h = 1000f
+        // Collapsed: a curtain may swing below the box, stopping at the fence.
+        assertEquals(1100f, auroraVertexY(1100f, h, AMBIENT_BOTTOM_REACH), 0f)
+        assertEquals(500f, auroraVertexY(500f, h, AMBIENT_BOTTOM_REACH), 0f)
+        assertEquals(0f, auroraVertexY(-30f, h, AMBIENT_BOTTOM_REACH), 0f)
+        assertEquals(h * AMBIENT_BOTTOM_REACH, auroraVertexY(2500f, h, AMBIENT_BOTTOM_REACH), 0f)
+        // Shown: pinned at the box.
+        assertEquals(1000f, auroraVertexY(1100f, h, 1f), 0f)
+        assertEquals(500f, auroraVertexY(500f, h, 1f), 0f)
+        assertEquals(0f, auroraVertexY(-30f, h, 1f), 0f)
+    }
+
+    @Test
     fun `wash column count in portrait is 36`() {
         for ((w, h) in portraitCanvases) {
             assertEquals("columns at ${w}x$h", 36, washColumnCount(w, h))
