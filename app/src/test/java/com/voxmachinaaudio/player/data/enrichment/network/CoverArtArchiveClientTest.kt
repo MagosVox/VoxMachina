@@ -661,4 +661,33 @@ class CoverArtArchiveClientTest {
         val result = clientUnderTest().fetchFrontCoverLocator("release-1")
         assertTrue(result is CoverArtResult.Silent)
     }
+
+    @Test
+    fun `a front locator asked at size 1200 requests the front-1200 slot on both entity types, and unsized stays on front`() = runTest {
+        // TA1: asks the release and release-group front wrappers once unsized and once with size = 1200 against a
+        //   scripted 200 image; asserts the four request paths and that every answer is Found.
+        // TA2: the smaller archive cover is fetched from the same release or release group the original came from,
+        //   while every other caller (no size) keeps getting the original.
+        // TA3: one governed body serves every slot; a new slot is a slot string, never a second code path.
+        repeat(4) {
+            server.enqueue(
+                MockResponse(code = 200, body = "fake-image-bytes")
+                    .newBuilder().addHeader("Content-Type", "image/jpeg").build(),
+            )
+        }
+        val client = clientUnderTest()
+
+        val results = listOf(
+            client.fetchFrontCoverLocator("rel-1"),
+            client.fetchFrontCoverLocator("rel-1", size = 1200),
+            client.fetchReleaseGroupFrontCoverLocator("rg-1"),
+            client.fetchReleaseGroupFrontCoverLocator("rg-1", size = 1200),
+        )
+
+        assertTrue("every slot resolves: $results", results.all { it is CoverArtResult.Found })
+        assertEquals(
+            listOf("/release/rel-1/front", "/release/rel-1/front-1200", "/release-group/rg-1/front", "/release-group/rg-1/front-1200"),
+            List(4) { server.takeRequest().url.encodedPath },
+        )
+    }
 }

@@ -774,6 +774,32 @@ class EnrichmentReviewViewModel(
                 }
             }
         }
+        // Embedded-picture budget (front): the pictures handed to the tag writer
+        // must stay within [CoverArtArchiveClient.MAX_EMBEDDED_PICTURES_BYTES]
+        // together. An original front over it is replaced by the 1200px archive
+        // derivative of the SAME image (the leg that served the original), and
+        // [fetchedArt] is reassigned so the payload, the back-leg pairing and the
+        // dimension witness all read the picture actually written. When no front
+        // that fits is obtained, ART is excluded whole and [fetchedArt] is nulled:
+        // no front, no back, no witness, no sidecar leg, and the file's pictures
+        // are untouched. Placed after the whole carrier chain (the Sidecar to
+        // Embedded reroute included) and gated on the same variable state the
+        // back leg reads; only the consent-admitted path can set it.
+        val unfittedArt = fetchedArt
+        if (carrier == ArtCarrierDetector.ArtCarrier.Embedded && unfittedArt != null &&
+            unfittedArt.bytes.size > CoverArtArchiveClient.MAX_EMBEDDED_PICTURES_BYTES
+        ) {
+            val fittedArt = fetchFrontDerivative(unfittedArt, FIT_FRONT_SIZE)
+                ?.takeIf { it.bytes.size <= CoverArtArchiveClient.MAX_EMBEDDED_PICTURES_BYTES }
+            if (fittedArt == null) {
+                Log.w(TAG, "performAccept: front art over the embedded-picture budget and no fitting derivative for songId=${candidate.songId} - excluding ART")
+                artLeg = ArtLegOutcome.Failed(retryable = true)
+                fieldsForTagWrite = fields - EnrichmentField.ART
+                fetchedArt = null
+            } else {
+                fetchedArt = fittedArt
+            }
+        }
         val embeddedArtPayload = if (carrier == ArtCarrierDetector.ArtCarrier.Embedded && fetchedArt != null) {
             EnrichmentApplyEncoder.ArtPayload(fetchedArt.bytes, fetchedArt.mimeType)
         } else {
@@ -805,8 +831,15 @@ class EnrichmentReviewViewModel(
         // embed a cross-pressing front(R') + back(R) pair. It falls back to
         // `effectiveCandidate?.releaseMbid` only when the front's locator carried
         // no recoverable MBID.
+        //
+        // A back that would take the front-plus-back sum over the embedded-picture
+        // budget is left out (the scalar front-only encode path writes the front);
+        // the front is never dropped for the back.
         val fetchedBackArt = if (carrier == ArtCarrierDetector.ArtCarrier.Embedded && fetchedArt != null) {
-            (fetchedArt.effectiveReleaseMbid ?: effectiveCandidate?.releaseMbid)?.let { fetchBackCoverArt(it) }
+            val frontBytes = fetchedArt.bytes.size
+            (fetchedArt.effectiveReleaseMbid ?: effectiveCandidate?.releaseMbid)
+                ?.let { fetchBackCoverArt(it) }
+                ?.takeIf { frontBytes + it.bytes.size <= CoverArtArchiveClient.MAX_EMBEDDED_PICTURES_BYTES }
         } else {
             null
         }
@@ -932,7 +965,9 @@ class EnrichmentReviewViewModel(
                 finalSongId = outcome.songId
                 songRowId = outcome.songRowId
                 // Art-write readback witness (embedded carrier only): the written
-                // picture's dimensions must equal the fetched original's. A
+                // picture's dimensions must equal the fetched picture's (the
+                // original, or its 1200px derivative when the original is over
+                // the embedded-pictures budget). A
                 // mismatch downgrades the otherwise-successful text outcome to a
                 // non-retryable failure, the same "possible corruption, never
                 // blind-retry" posture as WriteBackOutcome.AbortedWitnessFailed.
@@ -967,14 +1002,16 @@ class EnrichmentReviewViewModel(
         return AcceptResult(combineArtAndTextOutcomes(textOutcome, artLeg), songRowId, tagsWritten = textOutcome is WriteVisibleState.Applied)
     }
 
-    /** The real, fetched (full-resolution) art bytes + MIME +
-     *  decoded bounds: [fetchFullResArt]'s result. [width]/[height] feed the
+    /** The real, fetched art bytes (full-resolution, or the 1200px archive
+     *  derivative when the original is over the embedded-pictures budget) + MIME +
+     *  decoded bounds: [fetchFullResArt]'s or [fetchFrontDerivative]'s result. [width]/[height] feed the
      *  written-picture dimension witness.
      *
      *  [effectiveReleaseMbid] is the release MBID the FRONT cover was actually
      *  pulled from, recovered from its resolved locator
      *  ([CoverArtArchiveClient.extractMbidFromLocator]). Populated only by
-     *  [fetchFullResArt] (the front leg); `null` on [fetchBackCoverArt]'s own
+     *  [fetchFullResArt] (the front leg) and carried forward unchanged, with
+     *  [leg], by [fetchFrontDerivative]; `null` on [fetchBackCoverArt]'s own
      *  [FetchedArt] (unread there). It lives on this class rather than being
      *  returned in parallel by [fetchFullResArt] because [performAccept] already
      *  carries `fetchedArt` as its single front-leg-outcome variable past the
@@ -985,7 +1022,15 @@ class EnrichmentReviewViewModel(
         val width: Int,
         val height: Int,
         val effectiveReleaseMbid: String? = null,
+        /** The archive leg that served this front cover, so a sized derivative of
+         *  the same image can be asked of it ([fetchFrontDerivative]); `null` on
+         *  the back cover. */
+        val leg: FrontLeg? = null,
     )
+
+    /** The archive entity (a release or a release group) and its id that served a
+     *  front cover. */
+    private data class FrontLeg(val releaseGroup: Boolean, val mbid: String)
 
     /**
      * Re-fetches the ORIGINAL full-resolution art bytes for [releaseMbid] at
@@ -997,7 +1042,13 @@ class EnrichmentReviewViewModel(
      * Decodes BOUNDS ONLY (`BitmapFactory.Options.inJustDecodeBounds`) to recover
      * the MIME type ([android.graphics.BitmapFactory.Options.outMimeType]) and
      * dimensions in ONE pass, and never re-encodes/re-compresses the bytes (the
-     * WRITTEN picture must be the exact fetched bytes, untouched). `null` on any
+     * WRITTEN picture must be the exact fetched bytes, untouched). The rule as
+     * amended: written art is the original bytes, except when the pictures handed
+     * to the tag writer would exceed
+     * [CoverArtArchiveClient.MAX_EMBEDDED_PICTURES_BYTES] together; then the front
+     * is the same release's (or release group's) 1200px archive derivative
+     * ([fetchFrontDerivative], never a local re-encode) and a back that still does
+     * not fit is left out. `null` on any
      * failure (no locator on either leg, download failure, or an undecodable
      * payload): fails closed, and the caller treats `null` as a retryable
      * failure.
@@ -1017,6 +1068,44 @@ class EnrichmentReviewViewModel(
      */
     private suspend fun fetchFullResArt(releaseMbid: String, releaseGroupMbid: String?): FetchedArt? {
         val resolved = resolveFrontCoverLocatorWithFallback(releaseMbid, releaseGroupMbid) ?: return null
+        return downloadFrontArt(resolved)
+    }
+
+    /**
+     * The [size]px archive derivative of the front cover [original], asked of the
+     * SAME leg that served the original (never re-resolved, so it is the same
+     * image and the back leg still pairs to the same release). Same host
+     * etiquette as [resolveFrontCoverLocatorWithFallback]: a suspended host
+     * returns `null` with no request, a fresh rate-limit reading feeds back into
+     * the shared limiter. The derivative's [FetchedArt] carries its OWN decoded
+     * dimensions and MIME, and the original's `effectiveReleaseMbid` forward.
+     * `null` on any failure.
+     */
+    private suspend fun fetchFrontDerivative(original: FetchedArt, size: Int): FetchedArt? {
+        val leg = original.leg ?: return null
+        if (EnrichmentHostRateLimiter.isSuspended(EnrichmentHostRateLimiter.Host.COVER_ART_ARCHIVE)) {
+            return null
+        }
+        val result = if (leg.releaseGroup) {
+            coverArtArchiveClient.fetchReleaseGroupFrontCoverLocator(leg.mbid, size)
+        } else {
+            coverArtArchiveClient.fetchFrontCoverLocator(leg.mbid, size)
+        }
+        val locator = when (result) {
+            is CoverArtResult.Found -> result.locator
+            CoverArtResult.NoArt, is CoverArtResult.Silent, is CoverArtResult.FeatureFatal -> return null
+            is CoverArtResult.RateLimited -> {
+                EnrichmentHostRateLimiter.recordSuspension(EnrichmentHostRateLimiter.Host.COVER_ART_ARCHIVE, result.retryAfterMs)
+                return null
+            }
+        }
+        return downloadFrontArt(ResolvedFrontCover(locator, original.effectiveReleaseMbid, leg))
+    }
+
+    /** Downloads [resolved]'s locator and decodes its bounds (MIME and dimensions
+     *  in one pass, no re-encode): the shared tail of [fetchFullResArt] and
+     *  [fetchFrontDerivative]. `null` on a download or decode failure. */
+    private suspend fun downloadFrontArt(resolved: ResolvedFrontCover): FetchedArt? {
         val bytes = when (val downloadResult = coverArtArchiveClient.downloadArt(resolved.locator)) {
             is ArtDownloadResult.Bytes -> downloadResult.bytes
             is ArtDownloadResult.FeatureFatal, is ArtDownloadResult.RateLimited, ArtDownloadResult.Failed -> return null
@@ -1025,12 +1114,13 @@ class EnrichmentReviewViewModel(
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val mime = bounds.outMimeType ?: return null
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        return FetchedArt(bytes, mime, bounds.outWidth, bounds.outHeight, resolved.effectiveReleaseMbid)
+        return FetchedArt(bytes, mime, bounds.outWidth, bounds.outHeight, resolved.effectiveReleaseMbid, resolved.leg)
     }
 
     /**
      * [resolveFrontCoverLocatorWithFallback]'s return shape: the resolved
-     * front-cover [locator] paired with [effectiveReleaseMbid], the release MBID
+     * front-cover [locator] paired with [leg] (the release or release-group
+     * entity that served it) and [effectiveReleaseMbid], the release MBID
      * that locator was ACTUALLY pulled from (recovered from the locator itself via
      * [CoverArtArchiveClient.extractMbidFromLocator], no new network round-trip).
      * On the release leg this is ordinarily the same id as the `releaseMbid`
@@ -1043,7 +1133,7 @@ class EnrichmentReviewViewModel(
      * [com.voxmachinaaudio.player.data.enrichment.network.ReleaseCandidate]
      * rather than returning a bare locator `String`.
      */
-    private data class ResolvedFrontCover(val locator: String, val effectiveReleaseMbid: String?)
+    private data class ResolvedFrontCover(val locator: String, val effectiveReleaseMbid: String?, val leg: FrontLeg)
 
     /**
      * Resolve a front-cover locator, release leg first, falling back to the
@@ -1084,7 +1174,7 @@ class EnrichmentReviewViewModel(
         }
         when (val result = coverArtArchiveClient.fetchFrontCoverLocator(releaseMbid)) {
             is CoverArtResult.Found ->
-                return ResolvedFrontCover(result.locator, CoverArtArchiveClient.extractMbidFromLocator(result.locator))
+                return ResolvedFrontCover(result.locator, CoverArtArchiveClient.extractMbidFromLocator(result.locator), FrontLeg(releaseGroup = false, mbid = releaseMbid))
             CoverArtResult.NoArt -> {
                 // Proceed to the release-group fallback leg below.
             }
@@ -1100,7 +1190,7 @@ class EnrichmentReviewViewModel(
         }
         return when (val rgResult = coverArtArchiveClient.fetchReleaseGroupFrontCoverLocator(releaseGroupMbid)) {
             is CoverArtResult.Found ->
-                ResolvedFrontCover(rgResult.locator, CoverArtArchiveClient.extractMbidFromLocator(rgResult.locator))
+                ResolvedFrontCover(rgResult.locator, CoverArtArchiveClient.extractMbidFromLocator(rgResult.locator), FrontLeg(releaseGroup = true, mbid = releaseGroupMbid))
             CoverArtResult.NoArt, is CoverArtResult.Silent, is CoverArtResult.FeatureFatal -> null
             is CoverArtResult.RateLimited -> {
                 EnrichmentHostRateLimiter.recordSuspension(EnrichmentHostRateLimiter.Host.COVER_ART_ARCHIVE, rgResult.retryAfterMs)
@@ -1839,6 +1929,10 @@ class EnrichmentReviewViewModel(
 
     companion object {
         private const val TAG = "EnrichmentReviewViewModel"
+
+        /** Pixel size of the archive front-cover derivative that replaces an
+         *  original front over the embedded-picture budget. */
+        private const val FIT_FRONT_SIZE = 1200
 
         const val RETRY_MESSAGE = "Couldn't save this change."
         const val NO_RETRY_MESSAGE = "Couldn't save this safely — the file was left untouched."

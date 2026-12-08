@@ -54,7 +54,8 @@ import com.voxmachinaaudio.player.data.enrichment.revert.FieldRevertCodes
  * embedded picture) is IMAGE BYTES, not a display string, so it cannot travel
  * through [values]' `EnrichmentField -> String` shape at all — [art] is a
  * SEPARATE, optional parameter carrying the real fetched bytes
- * (full-resolution, re-fetched at accept — never the 512px display-cache
+ * (full-resolution, re-fetched at accept, or its 1200px archive derivative when
+ * the original would put the pictures over the embedded budget — never the 512px display-cache
  * copy). [values] MAY still carry a placeholder string entry for
  * [EnrichmentField.ART] (the caller's own `fetchedByField` map already does,
  * building it uniformly with every other field — see
@@ -123,7 +124,8 @@ fun interface EnrichmentApplyEncoder {
         art: ArtPayload?,
     ): ByteArray?
 
-    /** The real, fetched (full-resolution) picture [bytes] +
+    /** The real, fetched (full-resolution, or its 1200px archive derivative when
+     *  the original would put the pictures over the embedded budget) picture [bytes] +
      *  [mimeType] — [EnrichmentApplyEncoder.encode]'s ART carry. */
     data class ArtPayload(val bytes: ByteArray, val mimeType: String) {
         override fun equals(other: Any?): Boolean {

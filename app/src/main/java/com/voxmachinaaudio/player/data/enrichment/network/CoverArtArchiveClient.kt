@@ -110,15 +110,20 @@ class CoverArtArchiveClient(
     /**
      * Resolve the front-cover locator for [releaseMbid]. See class KDoc for
      * the redirect-allowlist + Content-Type fail-closed discipline.
+     *
+     * [size] `null` (the default) asks the archive's `front` slot, the original
+     * full-resolution image; a pixel size (e.g. 1200) asks its `front-$size`
+     * derivative of that same image.
      */
-    suspend fun fetchFrontCoverLocator(releaseMbid: String): CoverArtResult =
-        fetchFrontCover(entityType = "release", mbid = releaseMbid, slot = "front")
+    suspend fun fetchFrontCoverLocator(releaseMbid: String, size: Int? = null): CoverArtResult =
+        fetchFrontCover(entityType = "release", mbid = releaseMbid, slot = frontSlot(size))
 
     /**
      * Resolve the BACK-cover locator for
      * [releaseMbid], at Cover Art Archive's `/back-$size` slot (`size`
-     * defaults to 1200px, the same derivative resolution the front leg
-     * targets). **Release-only** (no release-group fallback leg — a
+     * defaults to 1200px, the same derivative resolution a sized front
+     * request asks for; the unsized front leg fetches the original).
+     * **Release-only** (no release-group fallback leg — a
      * release-group's "canonical" cover choice has no back-cover analogue
      * worth chasing). The caller is accept-time acquisition, not
      * a display-time live fetch.
@@ -163,13 +168,16 @@ class CoverArtArchiveClient(
      * redirect-allowlist + Content-Type fail-closed discipline as the
      * release leg (class KDoc) — same [client], same rate-limit host.
      */
-    suspend fun fetchReleaseGroupFrontCoverLocator(releaseGroupMbid: String): CoverArtResult =
-        fetchFrontCover(entityType = "release-group", mbid = releaseGroupMbid, slot = "front")
+    suspend fun fetchReleaseGroupFrontCoverLocator(releaseGroupMbid: String, size: Int? = null): CoverArtResult =
+        fetchFrontCover(entityType = "release-group", mbid = releaseGroupMbid, slot = frontSlot(size))
+
+    /** `front` (the original) when [size] is `null`, else the `front-$size` derivative. */
+    private fun frontSlot(size: Int?): String = if (size == null) "front" else "front-$size"
 
     /**
      * Shared body behind [fetchFrontCoverLocator] (`entityType = "release"`,
-     * `slot = "front"`), [fetchReleaseGroupFrontCoverLocator] (`entityType =
-     * "release-group"`, `slot = "front"`), and [fetchBackCoverLocator]
+     * `slot = "front"` or `"front-$size"`), [fetchReleaseGroupFrontCoverLocator]
+     * (`entityType = "release-group"`, same slots), and [fetchBackCoverLocator]
      * (`entityType = "release"`, `slot = "back-$size"`):
      * every leg is a byte-identical CAA image-slot lookup
      * differing only in the URL's entity-type and slot path segments.
@@ -424,9 +432,31 @@ class CoverArtArchiveClient(
          *  64 MB clears that worst legitimate case with headroom; the streaming
          *  guard ([readImageBytes]) still fails CLOSED and retryable above it —
          *  an honest absence, never corruption. The accept-path write stays
-         *  bit-exact/header-only (no bitmap decode), so the transient cost is
-         *  exactly one `ByteArray` up to 64 MB, freed post-write. */
+         *  header-only (no bitmap decode), so the transient cost is one
+         *  `ByteArray` up to 64 MB, freed post-write. In the over-budget arm below
+         *  the original and its derivative are both held briefly; the original is
+         *  dropped once the derivative is fetched.
+         *
+         *  Written art is the original bytes, except when the pictures handed to
+         *  the tag writer would exceed [MAX_EMBEDDED_PICTURES_BYTES] together: then
+         *  the front is the same release's (or release group's) 1200px archive
+         *  derivative, never a local re-encode, and a back that still does not fit
+         *  is left out. */
         internal const val MAX_ART_BYTES: Long = 64L * 1024 * 1024
+
+        /** Most bytes of embedded pictures (front plus back, summed) handed to the
+         *  tag writer together. 7 MiB stays under every limit a written picture set
+         *  can meet:
+         *  - the Engine's MP4 reader reads no tags at all from an `ilst` over
+         *    8 MiB (`Mp4AtomWalker`), the binding limit;
+         *  - Ogg FLAC drops EVERY picture once the whole base64 comment passes
+         *    16 MiB, so the sum of the pictures counts, not each one (7 MiB as
+         *    base64 is about 9.3 MiB, leaving room for the text comments beside
+         *    a picture set this size);
+         *  - native FLAC drops a metadata block over 16 MiB, and the Engine's
+         *    ID3v2 and APE readers refuse a tag over 16 MiB.
+         *  One figure for every format, no per-format table. */
+        internal const val MAX_EMBEDDED_PICTURES_BYTES: Int = 7 * 1024 * 1024
 
         /** Bounded IA redirect-chain follow. The IA CDN needs TWO hops in the
          *  field (`archive.org/download/...` 302s onward to a regional
