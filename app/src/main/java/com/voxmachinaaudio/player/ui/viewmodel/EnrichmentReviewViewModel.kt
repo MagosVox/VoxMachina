@@ -65,13 +65,18 @@ import com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackOutcome
 import com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackRequest
 import com.voxmachinaaudio.player.ui.screens.enrichment.parseAppliedFields
 import java.util.UUID
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import org.json.JSONException
 import org.json.JSONObject
@@ -226,6 +231,12 @@ class EnrichmentReviewViewModel(
     /** Per-song visible write-outcome state. Absent key =
      *  [WriteVisibleState.Idle] (never attempted). */
     val rowStates: StateFlow<Map<Long, WriteVisibleState>> = _rowStates.asStateFlow()
+
+    private val _notices = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** One-shot toast lines for the Activity root to show: an accept whose tags landed but whose
+     *  cover did not ([WriteVisibleState.AppliedWithNote]). A single accept emits
+     *  [TAGS_SAVED_COVER_KEPT_MESSAGE]; a batch emits one summary line ([batchCoverToast]). */
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
 
     private val _fieldAcceptState = MutableStateFlow<Map<Long, Map<EnrichmentField, Boolean>>>(emptyMap())
     /** Per-song, per-field accept-toggle state (the
@@ -460,15 +471,31 @@ class EnrichmentReviewViewModel(
      * every SINGLE-candidate hard-key-conflict row at that tier (those remain
      * user-resolvable via their own field toggles); only the multi-candidate
      * subset is held back, pending the picker.
+     *
+     * **One summary toast per batch.** Each row's dispatch suppresses its own toast (its
+     * `batchId` is non-null). One extra coroutine joins the dispatched rows, then reads each
+     * row's final entry in `rowStates`, under the id the row was dispatched under. It counts the
+     * rows whose tags landed and the rows that landed [WriteVisibleState.AppliedWithNote], and
+     * emits [batchCoverToast]'s line once if any row kept its cover. A row that threw or was
+     * cancelled stays [WriteVisibleState.InFlight], so it counts toward neither figure, and its
+     * exception propagates as for any single accept.
      */
     fun acceptTier(tier: EnrichmentVerdictTier): List<kotlinx.coroutines.Job> {
         val batchId = UUID.randomUUID().toString()
-        return queueRows.value
+        val dispatched = queueRows.value
             .filterIsInstance<ReviewQueueRow.Ready>()
             .map { it.candidate }
             .filter { it.verdict.tier == tier }
             .filter { !requiresPick(it) }
-            .mapNotNull { acceptToggledFields(it, batchId) }
+            .mapNotNull { row -> acceptToggledFields(row, batchId)?.let { row.songId to it } }
+        viewModelScope.launch {
+            dispatched.map { it.second }.joinAll()
+            val states = dispatched.mapNotNull { _rowStates.value[it.first] }
+            val kept = states.count { it is WriteVisibleState.AppliedWithNote }
+            val total = kept + states.count { it == WriteVisibleState.Applied }
+            batchCoverToast(total, kept)?.let { _notices.tryEmit(it) }
+        }
+        return dispatched.map { it.second }
     }
 
     /**
@@ -504,12 +531,15 @@ class EnrichmentReviewViewModel(
      * so this stays a lightweight, ViewModel-owned single-flight check.
      *
      * **Stamps [reviewedAtMs][com.voxmachinaaudio.player.data.enrichment.PendingEnrichmentEntity.reviewedAtMs]
-     * once [performAccept] lands [WriteVisibleState.Applied].** This is the one
+     * once [performAccept] lands [WriteVisibleState.Applied] or [WriteVisibleState.AppliedWithNote],
+     * at the song row's id after the write ([AcceptResult.songRowId]), which a re-key may have
+     * changed.** A single accept (`batchId == null`) that lands [WriteVisibleState.AppliedWithNote]
+     * also emits its message on [notices]; a batch row does not (see [acceptTier]). This is the one
      * call site every accept dispatch funnels through
      * ([acceptToggledFields]/[singleVerdictAccept]/[acceptTier], the latter once
      * per dispatched row via its own per-row [acceptToggledFields] call), so
      * stamping here covers all three without duplicating the write at each
-     * caller. It is gated on `Applied` specifically (never `RetryableFailure`/
+     * caller. It is gated on those two states specifically (never `RetryableFailure`/
      * `DoNotRetryFailure`/`Idle`): a failed or refused dispatch leaves nothing
      * "resolved," and the row must stay visible so the listener can retry.
      */
@@ -520,10 +550,14 @@ class EnrichmentReviewViewModel(
         }
         _rowStates.update { it + (candidate.songId to WriteVisibleState.InFlight) }
         return viewModelScope.launch {
-            val outcome = performAccept(candidate, fields, batchId, selectedRank)
-            _rowStates.update { it + (candidate.songId to outcome) }
-            if (outcome == WriteVisibleState.Applied) {
-                repository.markReviewed(candidate.songId, clock())
+            val result = performAccept(candidate, fields, batchId, selectedRank)
+            _rowStates.update { it + (candidate.songId to result.state) }
+            if (result.state == WriteVisibleState.Applied || result.state is WriteVisibleState.AppliedWithNote) {
+                repository.markReviewed(result.songRowId, clock())
+            }
+            // A batch folds its rows' results into one toast (see [acceptTier]).
+            if (batchId == null && result.state is WriteVisibleState.AppliedWithNote) {
+                _notices.tryEmit(result.state.message)
             }
         }
     }
@@ -582,19 +616,19 @@ class EnrichmentReviewViewModel(
         fields: Set<EnrichmentField>,
         batchId: String?,
         selectedRank: Int? = null,
-    ): WriteVisibleState {
+    ): AcceptResult {
         if (requiresPick(candidate, selectedRank)) {
             Log.w(TAG, "performAccept: BLOCKED songId=${candidate.songId} — candidateCount=${candidate.verdict.candidateCount} > 1 with no selectedRank (INV-R1(b))")
-            return WriteVisibleState.Idle
+            return AcceptResult(WriteVisibleState.Idle, candidate.songId)
         }
-        val song = songDao.findSongById(candidate.songId) ?: return WriteVisibleState.DoNotRetryFailure(SONG_MISSING_MESSAGE)
-        val mimeType = song.mimeType ?: return WriteVisibleState.DoNotRetryFailure(SONG_MISSING_MESSAGE)
+        val song = songDao.findSongById(candidate.songId) ?: return AcceptResult(WriteVisibleState.DoNotRetryFailure(SONG_MISSING_MESSAGE), candidate.songId)
+        val mimeType = song.mimeType ?: return AcceptResult(WriteVisibleState.DoNotRetryFailure(SONG_MISSING_MESSAGE), candidate.songId)
         val parentDocumentUri = parentDocumentUriFor(candidate.songId)
-            ?: return WriteVisibleState.RetryableFailure(RETRY_MESSAGE)
+            ?: return AcceptResult(WriteVisibleState.RetryableFailure(RETRY_MESSAGE), candidate.songId)
 
         // Refuse before any work when the folder was granted for reading only:
         // the write would fail at the provider on every attempt.
-        SharedApplyDispatch.checkWriteGrant(hasWritableTreeGrant, parentDocumentUri, TAG)?.let { return it }
+        SharedApplyDispatch.checkWriteGrant(hasWritableTreeGrant, parentDocumentUri, TAG)?.let { return AcceptResult(it, candidate.songId) }
 
         // The swap's delete/rename (SafDocumentWritePort) cannot address a
         // `content://media` URI: DocumentsContract refuses it. A document-shaped
@@ -615,13 +649,13 @@ class EnrichmentReviewViewModel(
             parentDocumentUri = parentDocumentUri,
             songId = candidate.songId,
             logTag = TAG,
-        ) ?: return WriteVisibleState.RetryableFailure(RETRY_MESSAGE)
+        ) ?: return AcceptResult(WriteVisibleState.RetryableFailure(RETRY_MESSAGE), candidate.songId)
 
         // Refuse before any further work (carrier detection, art re-fetch, the
         // tag write) when the file is currently being played: a playing file is
         // never swapped. The guard is SharedApplyDispatch.checkNotActivelyPlaying,
         // shared with the Discogs sibling.
-        SharedApplyDispatch.checkNotActivelyPlaying(activePlaybackSongId, candidate.songId, TAG)?.let { return it }
+        SharedApplyDispatch.checkNotActivelyPlaying(activePlaybackSongId, candidate.songId, TAG)?.let { return AcceptResult(it, candidate.songId) }
 
         // The candidate row every release-scoped field written this dispatch
         // (ALBUM/ALBUM_ARTIST/YEAR, and ART's locator/releaseMbid below) is
@@ -743,6 +777,7 @@ class EnrichmentReviewViewModel(
 
         var textOutcome: WriteVisibleState? = null
         var finalSongId = candidate.songId
+        var songRowId = candidate.songId
         if (fieldsForTagWrite.isNotEmpty()) {
             // Fetched-value map for the accepted fields: the donor-blob encode
             // input (see EnrichmentApplyEncoder KDoc). ART's placeholder entry
@@ -811,7 +846,7 @@ class EnrichmentReviewViewModel(
                 )
             } else {
                 applyEncoder.encode(mimeType, fetchedByField, embeddedArtPayload)
-            } ?: return WriteVisibleState.DoNotRetryFailure(ENCODER_UNAVAILABLE_MESSAGE)
+            } ?: return AcceptResult(WriteVisibleState.DoNotRetryFailure(ENCODER_UNAVAILABLE_MESSAGE), candidate.songId)
 
             // Merge THIS dispatch's keys onto the song's existing tracked
             // applied-JSON (union, this dispatch wins on collision) rather than
@@ -859,6 +894,7 @@ class EnrichmentReviewViewModel(
             textOutcome = classifyWriteOutcome(outcome)
             if (outcome is WriteBackOutcome.Success) {
                 finalSongId = outcome.songId
+                songRowId = outcome.songRowId
                 // Art-write readback witness (embedded carrier only): the written
                 // picture's dimensions must equal the fetched original's. A
                 // mismatch downgrades the otherwise-successful text outcome to a
@@ -892,7 +928,7 @@ class EnrichmentReviewViewModel(
             }
         }
 
-        return combineArtAndTextOutcomes(textOutcome, artLeg)
+        return AcceptResult(combineArtAndTextOutcomes(textOutcome, artLeg), songRowId)
     }
 
     /** The real, fetched (full-resolution) art bytes + MIME +
@@ -1268,6 +1304,10 @@ class EnrichmentReviewViewModel(
         }
     }
 
+    /** [performAccept]'s result: the visible [state], and the id of the song's row after the
+     *  write ([songRowId]; the request's id when no tag write landed). */
+    private data class AcceptResult(val state: WriteVisibleState, val songRowId: Long)
+
     /** ART leg outcome — [performAccept]'s own tracking for whichever
      *  carrier ART routed through, folded with [textOutcome] by
      *  [combineArtAndTextOutcomes]. */
@@ -1294,9 +1334,11 @@ class EnrichmentReviewViewModel(
     /**
      * Folds the (possibly absent) text-tag leg outcome and the (possibly
      * [ArtLegOutcome.NotRequested]) ART leg outcome into ONE [WriteVisibleState].
-     * One leg failing does not abort the other. [WriteVisibleState] carries no
-     * partial-success case, so this folds toward the WORST outcome present:
-     * [WriteVisibleState.Applied] only if every leg that RAN succeeded; a
+     * One leg failing does not abort the other. A text leg that
+     * landed with a failed art leg is the one partial-success case
+     * ([WriteVisibleState.AppliedWithNote], below); otherwise this folds toward the
+     * WORST outcome present: [WriteVisibleState.Applied] only if every leg that RAN
+     * succeeded; a
      * non-retryable failure on either leg outranks a retryable one on the other
      * (the listener needs to know something needs attention, not just "try
      * again" when a retry cannot fix the non-retryable half).
@@ -1307,6 +1349,11 @@ class EnrichmentReviewViewModel(
      * [CHANGED_UNVERIFIED_MESSAGE] (e.g. the sidecar leg's
      * [ArtLegOutcome.Orphaned]): the file DID change on the ART leg even though
      * the text leg's message claims nothing did.
+     *
+     * **Landed text, failed cover.** A text leg that landed ([WriteVisibleState.Applied]) with an
+     * [ArtLegOutcome.Failed] art leg (fetch or write, retryable or not) folds to
+     * [WriteVisibleState.AppliedWithNote]; the tags are saved, so it is never a failure. A
+     * [ArtLegOutcome.ConsentRevoked] art leg keeps its retryable state.
      */
     private fun combineArtAndTextOutcomes(textOutcome: WriteVisibleState?, artLeg: ArtLegOutcome): WriteVisibleState {
         val artState: WriteVisibleState? = when (artLeg) {
@@ -1331,6 +1378,9 @@ class EnrichmentReviewViewModel(
             textOutcome == null -> artState!!
             artState == null -> textOutcome
             textOutcome is WriteVisibleState.Applied && artState is WriteVisibleState.Applied -> WriteVisibleState.Applied
+            // The tags landed; only the cover did not. Never a failure or "left untouched".
+            textOutcome is WriteVisibleState.Applied && artLeg is ArtLegOutcome.Failed ->
+                WriteVisibleState.AppliedWithNote(TAGS_SAVED_COVER_KEPT_MESSAGE)
             textOutcome is WriteVisibleState.DoNotRetryFailure && artState is WriteVisibleState.DoNotRetryFailure ->
                 if (textOutcome.message != CHANGED_UNVERIFIED_MESSAGE && artState.message == CHANGED_UNVERIFIED_MESSAGE) {
                     artState
@@ -1636,7 +1686,7 @@ class EnrichmentReviewViewModel(
     private fun revertLegSeverity(state: WriteVisibleState): Int = when (state) {
         is WriteVisibleState.DoNotRetryFailure, is WriteVisibleState.GrantReadOnly -> 3
         is WriteVisibleState.RetryableFailure -> 2
-        WriteVisibleState.Applied -> 1
+        WriteVisibleState.Applied, is WriteVisibleState.AppliedWithNote -> 1
         WriteVisibleState.Idle, WriteVisibleState.InFlight -> 0
     }
 
@@ -1741,6 +1791,23 @@ class EnrichmentReviewViewModel(
         const val NO_RETRY_MESSAGE = "Couldn't save this safely — the file was left untouched."
         const val SONG_MISSING_MESSAGE = "Couldn't save this safely — the file was left untouched."
         const val ENCODER_UNAVAILABLE_MESSAGE = "Couldn't save this safely — the file was left untouched."
+
+        /** The note on [WriteVisibleState.AppliedWithNote], and the single-accept toast: the tags landed, the cover art leg failed. */
+        const val TAGS_SAVED_COVER_KEPT_MESSAGE = "Tags saved. The cover stays as it was."
+
+        /**
+         * The one toast line for a batch accept. [total] is the rows whose tags landed
+         * ([WriteVisibleState.Applied] or [WriteVisibleState.AppliedWithNote]); [kept] is the
+         * rows that landed [WriteVisibleState.AppliedWithNote]. `null` when no cover was kept;
+         * a one-row batch uses the single-accept line.
+         */
+        internal fun batchCoverToast(total: Int, kept: Int): String? = when {
+            kept <= 0 -> null
+            total == 1 -> TAGS_SAVED_COVER_KEPT_MESSAGE
+            kept == total -> "Tags saved for $total songs. Their covers stay as they were."
+            kept == 1 -> "Tags saved for $total songs. 1 cover stays as it was."
+            else -> "Tags saved for $total songs. $kept covers stay as they were."
+        }
 
         /** Surfaced when a listener's network-egress consent was revoked between
          *  opening the review queue and tapping Accept on an ART row: the
@@ -1906,12 +1973,17 @@ class EnrichmentReviewViewModel(
 
 /** Per-row visible write-outcome state (a write is never silently
  *  indistinguishable from not-attempted). [Idle] and [InFlight] are
- *  never persisted, purely in-memory UI state; [Applied]/[RetryableFailure]/
- *  [DoNotRetryFailure]/[GrantReadOnly] are the four terminal states a listener can see. */
+ *  never persisted, purely in-memory UI state; [Applied]/[AppliedWithNote]/[RetryableFailure]/
+ *  [DoNotRetryFailure]/[GrantReadOnly] are the five terminal states a listener can see. */
 sealed class WriteVisibleState {
     data object Idle : WriteVisibleState()
     data object InFlight : WriteVisibleState()
     data object Applied : WriteVisibleState()
+
+    /** The tags were saved but one part (the cover) was not; [message] says so.
+     *  Leaves the queue as [Applied] does, and is toasted: once for a single accept, once per
+     *  batch (see [EnrichmentReviewViewModel.notices]). */
+    data class AppliedWithNote(val message: String) : WriteVisibleState()
     data class RetryableFailure(val message: String) : WriteVisibleState()
     data class DoNotRetryFailure(val message: String) : WriteVisibleState()
 

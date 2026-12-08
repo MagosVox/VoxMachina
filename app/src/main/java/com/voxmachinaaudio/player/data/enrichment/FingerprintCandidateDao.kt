@@ -22,6 +22,28 @@ import androidx.room.Query
 import com.voxmachinaaudio.player.data.db.SongEntity
 
 /**
+ * The write fence as a SQL fragment over `songs`: a row passes only if its MIME is one the
+ * tagger can write (its MIME table minus WAV, AIFF and DSD), its `compressionType` is not a
+ * WavPack-DSD 4CC, and it is not a WavPack MIME with an unknown `compressionType`. It restates
+ * [com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator.isFingerprintableFormat],
+ * `isFencedCompressionType` and `isWavpackCompressionTypeUnknown` in SQL; keep it in lockstep with
+ * them. This is the one copy: the fingerprint and Discogs admission queries and the Discogs
+ * withdrawal all use it, so a change to the tagger's MIME table or to the fenced set changes this
+ * list and nothing else.
+ */
+internal const val WRITABLE_FORMAT_FENCE_SQL =
+    "LOWER(songs.mimeType) IN (" +
+        "'audio/mpeg','audio/mp3'," +
+        "'audio/flac','audio/x-flac'," +
+        "'audio/ogg','audio/vorbis','audio/opus','audio/speex','audio/x-speex'," +
+        "'audio/mp4','audio/x-m4a','audio/mp4a-latm'," +
+        "'audio/x-wavpack','audio/wavpack','audio/x-ape','audio/ape'" +
+        ") " +
+        "AND (songs.compressionType IS NULL OR TRIM(songs.compressionType) NOT IN ('WVDSD','DST','DSD')) " +
+        "AND NOT (songs.mimeType IS NOT NULL AND LOWER(songs.mimeType) IN " +
+        "('audio/x-wavpack','audio/wavpack') AND songs.compressionType IS NULL)"
+
+/**
  * Work-list DAO for [EnrichmentFingerprintWorker] — the independent,
  * guaranteed-coverage fingerprint-decode work class
  * ([com.voxmachinaaudio.player.data.loudness.scan.ScanWorkClass.ENRICHMENT_FINGERPRINT]).
@@ -194,20 +216,7 @@ interface FingerprintCandidateDao {
         "SELECT songs.* FROM songs " +
             "LEFT JOIN pending_enrichment AS pe ON pe.songId = songs.id " +
             "WHERE pe.songId IS NULL " +
-            "AND LOWER(songs.mimeType) IN (" +
-            "'audio/mpeg','audio/mp3'," +
-            "'audio/flac','audio/x-flac'," +
-            "'audio/ogg','audio/vorbis','audio/opus','audio/speex','audio/x-speex'," +
-            "'audio/mp4','audio/x-m4a','audio/mp4a-latm'," +
-            "'audio/x-wavpack','audio/wavpack','audio/x-ape','audio/ape'" +
-            ") " +
-            "AND (songs.compressionType IS NULL OR TRIM(songs.compressionType) NOT IN ('WVDSD','DST','DSD')) " +
-            // Third fenced-format guard — mirrors isWavpackCompressionTypeUnknown
-            // EXACTLY (WavPack-family MIME + NULL compressionType is refused, not
-            // silently admitted). See the class KDoc above for the livelock this
-            // clause closes; keep in lockstep with that function.
-            "AND NOT (songs.mimeType IS NOT NULL AND LOWER(songs.mimeType) IN " +
-            "('audio/x-wavpack','audio/wavpack') AND songs.compressionType IS NULL) " +
+            "AND " + WRITABLE_FORMAT_FENCE_SQL + " " +
             "AND NOT EXISTS (" +
             "SELECT 1 FROM excluded_fingerprint_folders e WHERE " +
             "SUBSTR(songs.canonicalLocation || '/', 1, LENGTH(e.folderPath) + 1) = (e.folderPath || '/')" +
@@ -247,16 +256,7 @@ interface FingerprintCandidateDao {
         "SELECT COUNT(*) FROM songs " +
             "LEFT JOIN pending_enrichment AS pe ON pe.songId = songs.id " +
             "WHERE pe.songId IS NULL " +
-            "AND LOWER(songs.mimeType) IN (" +
-            "'audio/mpeg','audio/mp3'," +
-            "'audio/flac','audio/x-flac'," +
-            "'audio/ogg','audio/vorbis','audio/opus','audio/speex','audio/x-speex'," +
-            "'audio/mp4','audio/x-m4a','audio/mp4a-latm'," +
-            "'audio/x-wavpack','audio/wavpack','audio/x-ape','audio/ape'" +
-            ") " +
-            "AND (songs.compressionType IS NULL OR TRIM(songs.compressionType) NOT IN ('WVDSD','DST','DSD')) " +
-            "AND NOT (songs.mimeType IS NOT NULL AND LOWER(songs.mimeType) IN " +
-            "('audio/x-wavpack','audio/wavpack') AND songs.compressionType IS NULL) " +
+            "AND " + WRITABLE_FORMAT_FENCE_SQL + " " +
             "AND NOT EXISTS (" +
             "SELECT 1 FROM excluded_fingerprint_folders e WHERE " +
             "SUBSTR(songs.canonicalLocation || '/', 1, LENGTH(e.folderPath) + 1) = (e.folderPath || '/')" +

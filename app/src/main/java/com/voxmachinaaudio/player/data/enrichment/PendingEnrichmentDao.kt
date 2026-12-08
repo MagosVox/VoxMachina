@@ -574,8 +574,10 @@ interface PendingEnrichmentDao {
      * submit-candidate-read time, not admission time.
      *
      * **`INNER JOIN`, not `LEFT JOIN`** — a `pending_enrichment` row whose
-     * `songs` counterpart no longer exists (a re-key, or the song was removed
-     * from the library) has no duration/metadata to submit and no
+     * `songs` counterpart no longer exists (the song was removed from the
+     * library; a re-key moves the row with the song,
+     * [com.voxmachinaaudio.player.data.db.SongDao.carryPendingEnrichment]) has
+     * no duration/metadata to submit and no
      * `canonicalLocation` to scope-check; it is correctly absent from this
      * candidate set (this DAO's other queries never delete on song removal —
      * see [deleteBySongId] — so a genuinely orphaned

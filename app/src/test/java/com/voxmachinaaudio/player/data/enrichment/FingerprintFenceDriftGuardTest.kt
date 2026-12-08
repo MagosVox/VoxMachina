@@ -41,8 +41,9 @@ import java.io.File
  *
  * The fingerprint fence is the tagger's map ([TaglibTagKind.KIND_BY_MIME_TYPE]) minus the
  * write-back policy set (`TagWriteBackOrchestrator.FENCED_WRITE_MIME_TYPES`, private, read by
- * reflection). [FingerprintCandidateDao] restates it as a SQL `IN` list twice (candidate query
- * and count), because a Room `@Query` cannot read a Kotlin map.
+ * reflection). The DAOs restate it as one shared SQL constant, `WRITABLE_FORMAT_FENCE_SQL`,
+ * used by five statements (two AcoustID queries; three Discogs: admission, count and
+ * withdrawal), because a Room `@Query` cannot read a Kotlin map.
  *
  * Textually: each `@Query`'s string literals are joined (comment lines dropped) into its SQL,
  * and every `LOWER(songs.mimeType) IN (...)` list in it is read to its first `)`. The WavPack
@@ -120,25 +121,41 @@ class FingerprintFenceDriftGuardTest {
 
     // ---- Textual ----
 
-    private fun daoSource(): String {
+    private fun source(relative: String): String {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).firstOrNull { it.isDirectory }
             ?: throw AssertionError("app/src/main/java not found from ${File(".").absolutePath}")
-        return File(root, "com/voxmachinaaudio/player/data/enrichment/FingerprintCandidateDao.kt").readText()
+        return File(root, "com/voxmachinaaudio/player/data/enrichment/$relative").readText()
     }
 
-    /** One `@Query`'s SQL: its string literals joined, `//` comment lines dropped. */
-    private fun querySqls(source: String): List<String> {
+    private val literal = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"")
+
+    /** String literals of [text] joined, `//` comment lines dropped. */
+    private fun joinLiterals(text: String): String =
+        literal.findAll(text.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n"))
+            .joinToString("") { it.groupValues[1] }
+
+    /** Every `const val NAME = "..." + "..."` in [text], as joined SQL, by name. */
+    private fun sqlConstants(text: String): Map<String, String> =
+        Regex("""const val (\w+)\s*=""").findAll(text).associate { m ->
+            val start = m.range.last + 1
+            val end = Regex("""\r?\n[ \t]*\r?\n""").find(text, start)?.range?.first ?: text.length
+            m.groupValues[1] to joinLiterals(text.substring(start, end))
+        }
+
+    /** The SQL of every `@Query` in [text], a named SQL constant from [constants] substituted where used. */
+    private fun querySqls(text: String, constants: Map<String, String>): List<String> {
         val sqls = mutableListOf<String>()
         var from = 0
         while (true) {
-            val start = source.indexOf("@Query(", from)
+            val start = text.indexOf("@Query(", from)
             if (start < 0) break
-            val end = source.indexOf("fun ", start)
+            val end = text.indexOf("fun ", start)
             check(end > start) { "no function after @Query at $start" }
-            val body = source.substring(start, end).lines()
+            var body = text.substring(start, end).lines()
                 .filterNot { it.trimStart().startsWith("//") }
                 .joinToString("\n")
-            sqls += Regex("\"((?:[^\"\\\\]|\\\\.)*)\"").findAll(body).joinToString("") { it.groupValues[1] }
+            for ((name, sql) in constants) body = body.replace(Regex("""\b$name\b"""), "\"" + sql + "\"")
+            sqls += joinLiterals(body)
             from = end
         }
         return sqls
@@ -165,84 +182,64 @@ class FingerprintFenceDriftGuardTest {
         return MimeLists(admission, wavpack)
     }
 
-    /** Admission lists of the DAO's queries, one per query, in source order. */
-    private fun admissionLists(source: String): List<Set<String>> = querySqls(source).map { sql ->
-        val lists = mimeLists(sql)
-        assertEquals("one admission IN list per query", 1, lists.admission.size)
-        assertEquals("one WavPack-guard IN list per query", 1, lists.wavpackGuard.size)
-        lists.admission.single()
+    /**
+     * The admission list of every statement that applies the write fence: the two AcoustID queries
+     * and the Discogs admission, count and withdrawal, whether the list is written in the query or
+     * comes from a shared SQL constant.
+     */
+    private fun fenceStatementLists(): List<Set<String>> {
+        val files = listOf(
+            "FingerprintCandidateDao.kt",
+            "discogs/DiscogsAdmissionCandidateDao.kt",
+            "discogs/PendingDiscogsEnrichmentDao.kt",
+        ).map { source(it) }
+        val constants = files.fold(emptyMap<String, String>()) { acc, text -> acc + sqlConstants(text) }
+            .filterValues { "LOWER(songs.mimeType) IN" in it }
+        return files.flatMap { querySqls(it, constants) }
+            .filter { "LOWER(songs.mimeType) IN" in it }
+            .map { sql ->
+                val lists = mimeLists(sql)
+                assertEquals("one admission IN list per fenced statement", 1, lists.admission.size)
+                assertEquals("one WavPack-guard IN list per fenced statement", 1, lists.wavpackGuard.size)
+                lists.admission.single()
+            }
     }
 
     /** Every way [sqlLists] drifts from the map's keys minus [policy]; empty when whole. */
-    private fun fenceDrift(keys: Set<String>, policy: Set<String>, sqlLists: List<Set<String>>): List<String> {
+    private fun fenceDrift(keys: Set<String>, policy: Set<String>, sqlLists: List<Set<String>>, expectedCopies: Int): List<String> {
         val problems = mutableListOf<String>()
         val overlap = keys intersect policy
         if (overlap.isNotEmpty()) problems += "map keys and policy set share $overlap"
-        if (sqlLists.size != 2) problems += "expected 2 SQL copies, found ${sqlLists.size}"
+        if (sqlLists.size != expectedCopies) problems += "expected $expectedCopies fenced statements, found ${sqlLists.size}"
         val admitted = keys - policy
         for ((i, list) in sqlLists.withIndex()) {
             val missing = admitted - list
             val extra = list - admitted
-            if (missing.isNotEmpty()) problems += "copy $i is missing $missing"
-            if (extra.isNotEmpty()) problems += "copy $i carries extra $extra"
+            if (missing.isNotEmpty()) problems += "statement $i is missing $missing"
+            if (extra.isNotEmpty()) problems += "statement $i carries extra $extra"
         }
         return problems
     }
 
     @Test
-    fun `the SQL of both queries is parsed and each WavPack guard list is the two WavPack MIMEs`() {
-        val sqls = querySqls(daoSource())
-        assertEquals("FingerprintCandidateDao carries two queries (candidates + count)", 2, sqls.size)
-        assertTrue(sqls[0].startsWith("SELECT songs.*"))
-        assertTrue(sqls[1].startsWith("SELECT COUNT(*)"))
-        for (sql in sqls) {
-            assertEquals(listOf(setOf("audio/x-wavpack", "audio/wavpack")), mimeLists(sql).wavpackGuard)
-        }
-    }
-
-    @Test
-    fun `both SQL admission lists equal the map keys minus the policy set, and the two sets are disjoint`() {
+    fun `every fenced statement's admission list equals the map keys minus the policy set, and the two sets are disjoint`() {
+        // Two AcoustID queries (candidates, count) and three Discogs statements (admission, count, withdrawal).
         val keys = TaglibTagKind.KIND_BY_MIME_TYPE.keys
-        assertEquals(emptyList<String>(), fenceDrift(keys, policyMimes(), admissionLists(daoSource())))
+        assertEquals(emptyList<String>(), fenceDrift(keys, policyMimes(), fenceStatementLists(), expectedCopies = 5))
     }
 
     @Test
-    fun `the guard bites - a copy missing a key or carrying an extra MIME is detected, in either copy`() {
-        val source = daoSource()
+    fun `the guard bites - a missing key, an extra MIME, a policy MIME and a wrong statement count are detected`() {
         val keys = TaglibTagKind.KIND_BY_MIME_TYPE.keys
         val policy = policyMimes()
-        val opener = "LOWER(songs.mimeType) IN (\" +"
-        val first = source.indexOf(opener)
-        val second = source.indexOf(opener, first + 1)
-        assertTrue("two admission lists located", first > 0 && second > first)
-
-        // In memory only: drop the list's last member (the one before the single `)`) from the count copy.
-        val missing = source.substring(0, second) +
-            source.substring(second).replaceFirst(",'audio/ape'\"", "\"")
-        val missingProblems = fenceDrift(keys, policy, admissionLists(missing))
-        assertEquals(listOf("copy 1 is missing [audio/ape]"), missingProblems)
-
-        // In memory only: add an unwritable member to the candidate copy.
-        val extra = source.substring(0, first + opener.length) + "\"'audio/x-matroska',\" + " +
-            source.substring(first + opener.length)
-        assertEquals(listOf("copy 0 carries extra [audio/x-matroska]"), fenceDrift(keys, policy, admissionLists(extra)))
-
-        // In memory only: add a policy member to the count copy.
-        val policyExtra = source.substring(0, second + opener.length) + "\"'audio/wav',\" + " +
-            source.substring(second + opener.length)
-        assertEquals(listOf("copy 1 carries extra [audio/wav]"), fenceDrift(keys, policy, admissionLists(policyExtra)))
-
-        // In memory only: drop a member from the candidate copy.
-        val firstMissing = source.substring(0, first) + source.substring(first).replaceFirst("'audio/mpeg',", "")
-        assertEquals(listOf("copy 0 is missing [audio/mpeg]"), fenceDrift(keys, policy, admissionLists(firstMissing)))
-    }
-
-    @Test
-    fun `the guard bites - a map key that is also a policy MIME is detected`() {
-        val keys = TaglibTagKind.KIND_BY_MIME_TYPE.keys + "audio/wav"
-        val policy = policyMimes()
-        val problems = fenceDrift(keys, policy, admissionLists(daoSource()))
-        assertEquals(listOf("map keys and policy set share [audio/wav]"), problems)
+        val whole = keys - policy
+        val lists = List(5) { whole }
+        assertEquals(emptyList<String>(), fenceDrift(keys, policy, lists, 5))
+        assertEquals(listOf("statement 1 is missing [audio/ape]"), fenceDrift(keys, policy, lists.toMutableList().also { it[1] = whole - "audio/ape" }, 5))
+        assertEquals(listOf("statement 0 carries extra [audio/x-matroska]"), fenceDrift(keys, policy, lists.toMutableList().also { it[0] = whole + "audio/x-matroska" }, 5))
+        assertEquals(listOf("statement 4 carries extra [audio/wav]"), fenceDrift(keys, policy, lists.toMutableList().also { it[4] = whole + "audio/wav" }, 5))
+        assertEquals(listOf("expected 5 fenced statements, found 4"), fenceDrift(keys, policy, lists.drop(1), 5))
+        assertEquals(listOf("map keys and policy set share [audio/wav]"), fenceDrift(keys + "audio/wav", policy, lists, 5).take(1))
     }
 
     @Test

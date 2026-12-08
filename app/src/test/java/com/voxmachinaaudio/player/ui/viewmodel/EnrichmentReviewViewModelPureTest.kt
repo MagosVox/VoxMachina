@@ -342,7 +342,7 @@ class EnrichmentReviewViewModelPureTest {
 
     @Test
     fun `B5 success maps to Applied`() {
-        val state = EnrichmentReviewViewModel.classifyWriteOutcome(WriteBackOutcome.Success(1L))
+        val state = EnrichmentReviewViewModel.classifyWriteOutcome(WriteBackOutcome.Success(1L, 1L))
         assertEquals(WriteVisibleState.Applied, state)
     }
 

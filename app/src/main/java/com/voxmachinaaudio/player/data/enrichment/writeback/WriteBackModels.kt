@@ -262,8 +262,11 @@ data class FieldMergeSpec(
 sealed class WriteBackOutcome {
     /** The full motion completed: backup committed, write landed, witnessed
      *  equal, swapped, re-read, and rebound. [songId] is the FINAL id the
-     *  song lives at (may equal or differ from the request's pre-write id). */
-    data class Success(val songId: Long) : WriteBackOutcome()
+     *  enrichment row lives at (may equal or differ from the request's pre-write id;
+     *  a rebind that meets a sibling collision leaves it at the old id).
+     *  [songRowId] is the id of the song's `songs` row after the re-read, which
+     *  can differ from [songId]. */
+    data class Success(val songId: Long, val songRowId: Long) : WriteBackOutcome()
 
     /** Fenced-format refusal — [WriteBackRequest.mimeType] names a fenced
      *  (non-writable) format (WAV/AIFF/DSD) OR [WriteBackRequest.compressionType]

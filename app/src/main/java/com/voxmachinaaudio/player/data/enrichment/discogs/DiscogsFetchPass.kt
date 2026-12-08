@@ -230,7 +230,9 @@ object DiscogsFetchPass {
         /**
          * **Admission fast-path.**
          * Defaults to `true`.
-         * `false` skips ONLY [admitEligibleSongs] — the non-sargable
+         * `false` skips ONLY the admission step: the write-fence withdrawal
+         * ([PendingDiscogsEnrichmentDao.deleteWriteFenced]) and [admitEligibleSongs] —
+         * the latter being the non-sargable
          * `TRIM(artist)`/`TRIM(title)` full-`songs`-table scan
          * ([DiscogsAdmissionCandidateDao]'s own class KDoc, `:107-119`) that this
          * flag exists to stop re-running every tick once
@@ -260,6 +262,8 @@ object DiscogsFetchPass {
         if (!discogsEgressConsentEnabled) return PassResult(workRemaining = false)
 
         val admittedThisPass = if (admissionScanEnabled) {
+            // Withdraw queued rows the write fence refuses before admitting more.
+            pendingDiscogsEnrichmentDao.deleteWriteFenced()
             admitEligibleSongs(pendingDiscogsEnrichmentDao, admissionCandidateDao, clock)
         } else {
             0

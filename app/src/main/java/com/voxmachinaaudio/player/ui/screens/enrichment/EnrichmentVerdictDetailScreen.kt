@@ -212,6 +212,7 @@ fun EnrichmentVerdictDetailScreen(
 
         when (writeState) {
             WriteVisibleState.Applied -> StatusLine(EnrichmentReviewCopy.APPLIED_LABEL, WarmWhiteAccent)
+            is WriteVisibleState.AppliedWithNote -> StatusLine(writeState.message, WarmWhiteAccent)
             WriteVisibleState.InFlight -> StatusLine(EnrichmentReviewCopy.WRITING_LABEL, LocalTextContrastColors.current.lead)
             is WriteVisibleState.RetryableFailure -> RetryStatusLine(writeState.message, onRetry)
             is WriteVisibleState.DoNotRetryFailure -> StatusLine(writeState.message, LocalTextContrastColors.current.lead)

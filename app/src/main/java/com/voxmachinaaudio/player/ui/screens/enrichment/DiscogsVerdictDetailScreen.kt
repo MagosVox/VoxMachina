@@ -277,6 +277,7 @@ fun DiscogsVerdictDetailScreen(
 
         when (writeState) {
             WriteVisibleState.Applied -> StatusLine(DiscogsReviewCopy.DETAIL_APPLIED_LABEL, WarmWhiteAccent)
+            is WriteVisibleState.AppliedWithNote -> StatusLine(writeState.message, WarmWhiteAccent)
             WriteVisibleState.InFlight -> StatusLine(DiscogsReviewCopy.WRITING_LABEL, DimWhite)
             is WriteVisibleState.RetryableFailure -> RetryStatusLine(writeState.message, onRetry)
             is WriteVisibleState.DoNotRetryFailure -> StatusLine(writeState.message, DimWhite)

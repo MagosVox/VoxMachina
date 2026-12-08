@@ -80,6 +80,10 @@ class ResolveArtParallelExtractionTest {
     ) : SongDao {
     override suspend fun hasSplitOverride(songId: Long): Boolean = false
     override suspend fun insertSplitOverrideIfAbsent(songId: Long) {}
+    override suspend fun hasPendingEnrichment(songId: Long): Boolean = false
+    override suspend fun copyPendingEnrichment(oldId: Long, newId: Long) {}
+    override suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long) {}
+    override suspend fun deletePendingEnrichment(songId: Long) {}
 
         val allWrittenUpdates = mutableListOf<ArtUpdate>()
         var batchFlushCount = 0

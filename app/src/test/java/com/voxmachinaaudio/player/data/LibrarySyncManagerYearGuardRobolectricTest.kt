@@ -235,6 +235,10 @@ class LibrarySyncManagerYearGuardRobolectricTest {
 private object NoOpSongDaoDelegate : SongDao {
     override suspend fun hasSplitOverride(songId: Long) = unreachable()
     override suspend fun insertSplitOverrideIfAbsent(songId: Long) = unreachable()
+    override suspend fun hasPendingEnrichment(songId: Long): Boolean = unreachable()
+    override suspend fun copyPendingEnrichment(oldId: Long, newId: Long) = unreachable()
+    override suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long) = unreachable()
+    override suspend fun deletePendingEnrichment(songId: Long) = unreachable()
     private fun unreachable(): Nothing =
         throw UnsupportedOperationException("SongDao not wired for LibrarySyncManagerYearGuardRobolectricTest")
 

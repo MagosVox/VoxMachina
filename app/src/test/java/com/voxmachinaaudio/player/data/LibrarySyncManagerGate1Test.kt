@@ -116,6 +116,10 @@ class LibrarySyncManagerGate1Test {
     ) : SongDao {
     override suspend fun hasSplitOverride(songId: Long): Boolean = false
     override suspend fun insertSplitOverrideIfAbsent(songId: Long) {}
+    override suspend fun hasPendingEnrichment(songId: Long): Boolean = false
+    override suspend fun copyPendingEnrichment(oldId: Long, newId: Long) {}
+    override suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long) {}
+    override suspend fun deletePendingEnrichment(songId: Long) {}
 
         // Mutable filesystem cache — tests can inspect post-call state.
         private val filesystemRows: MutableMap<Long, Long> =
@@ -672,6 +676,10 @@ class LibrarySyncManagerGate1Test {
     ) : SongDao {
     override suspend fun hasSplitOverride(songId: Long): Boolean = false
     override suspend fun insertSplitOverrideIfAbsent(songId: Long) {}
+    override suspend fun hasPendingEnrichment(songId: Long): Boolean = false
+    override suspend fun copyPendingEnrichment(oldId: Long, newId: Long) {}
+    override suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long) {}
+    override suspend fun deletePendingEnrichment(songId: Long) {}
 
         val upsertCalls = mutableListOf<List<SongEntity>>()
         val migrateCalls = mutableListOf<Pair<Long, SongEntity>>() // fsRowId → msEntity

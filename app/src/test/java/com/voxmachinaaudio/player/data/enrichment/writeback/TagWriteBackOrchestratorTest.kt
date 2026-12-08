@@ -214,7 +214,7 @@ class TagWriteBackOrchestratorTest {
         val outcome = orchestrator.writeBack(
             request(mimeType = "audio/x-wavpack", compressionType = "PCM"),
         )
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
     }
 
     @Test
@@ -267,7 +267,7 @@ class TagWriteBackOrchestratorTest {
                     fieldMergeSpec = FieldMergeSpec(backupBlob = "backup".toByteArray(), fieldCodes = intArrayOf(0)),
                 ),
             )
-            assertEquals("$mime: a field revert must not be fenced", WriteBackOutcome.Success(songId), outcome)
+            assertEquals("$mime: a field revert must not be fenced", WriteBackOutcome.Success(songId, songId), outcome)
         }
     }
 
@@ -397,7 +397,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 9L))
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         val row = db.enrichmentDao().findBySongId(1L)!!
         assertNotNull("a real backup must now be captured -- the row is no longer anchor-only", row.backupTagBlob)
         assertEquals("freshly-captured-blob", String(row.backupTagBlob!!))
@@ -461,7 +461,7 @@ class TagWriteBackOrchestratorTest {
             ),
         )
 
-        assertEquals(WriteBackOutcome.Success(7L), outcome)
+        assertEquals(WriteBackOutcome.Success(7L, 7L), outcome)
         val row = db.enrichmentDao().findBySongId(7L)!!
         // Step 8's named-field copy OVERRIDES what step 3's merge preserved
         // -- the final row carries the NEW request's overlay verbatim, not
@@ -482,7 +482,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 7L))
 
-        assertEquals(WriteBackOutcome.Success(7L), outcome)
+        assertEquals(WriteBackOutcome.Success(7L, 7L), outcome)
         val row = db.enrichmentDao().findBySongId(7L)!!
         assertEquals(
             "a SUCCESSFUL write against an existing row must not overwrite its pristine backup either",
@@ -499,7 +499,7 @@ class TagWriteBackOrchestratorTest {
         // No seedAlreadyAppliedRow -- the pre-fold construction path.
         val outcome = orchestrator.writeBack(request(songId = 1L))
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         val row = db.enrichmentDao().findBySongId(1L)!!
         assertEquals(42_000L, row.appliedAtMs)
         assertEquals("""{"title":"New Title"}""", row.appliedFieldsJson)
@@ -562,7 +562,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request())
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         assertEquals("exactly one marker recorded for the one swap this motion performed", 1, pendingSwaps.recordCalls.size)
         val recorded = pendingSwaps.recordCalls.single()
         assertEquals(originalUri.toString(), recorded.documentUriKey)
@@ -663,7 +663,7 @@ class TagWriteBackOrchestratorTest {
 
         assertEquals(
             "the physical write already succeeded -- a clear() bookkeeping throw must never surface as a failure",
-            WriteBackOutcome.Success(1L),
+            WriteBackOutcome.Success(1L, 1L),
             outcome,
         )
         // record() still ran and durably recorded the marker (never
@@ -698,7 +698,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 1L))
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         val row = db.enrichmentDao().findBySongId(1L)!!
         assertEquals(42_000L, row.appliedAtMs)
         assertEquals("""{"title":"New Title"}""", row.appliedFieldsJson)
@@ -711,7 +711,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 1L, batchId = "batch-2026-08-02-album-apply"))
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         val row = db.enrichmentDao().findBySongId(1L)!!
         assertEquals("batch-2026-08-02-album-apply", row.batchId)
     }
@@ -722,7 +722,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 1L, batchId = null))
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         assertNull(db.enrichmentDao().findBySongId(1L)!!.batchId)
     }
 
@@ -754,7 +754,7 @@ class TagWriteBackOrchestratorTest {
                 mergeAppliedJsonOntoCurrent = true,
             ),
         )
-        assertEquals(WriteBackOutcome.Success(1L), outcomeA)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcomeA)
 
         // The fake's swap() promotes to a NEW content:// address (a
         // test-fixture-only address churn — production's real SAF
@@ -775,7 +775,7 @@ class TagWriteBackOrchestratorTest {
                 mergeAppliedJsonOntoCurrent = true,
             ),
         )
-        assertEquals(WriteBackOutcome.Success(1L), outcomeB)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcomeB)
 
         val row = db.enrichmentDao().findBySongId(1L)!!
         val fields = org.json.JSONObject(row.appliedFieldsJson!!)
@@ -802,7 +802,7 @@ class TagWriteBackOrchestratorTest {
         // already carried.
         val outcome = orchestrator.writeBack(request(songId = 1L, mergeAppliedJsonOntoCurrent = true))
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         val row = db.enrichmentDao().findBySongId(1L)!!
         assertEquals(
             "single-writer byte-identical result -- same JSON string the pre-fix wholesale assignment would have stored",
@@ -830,7 +830,7 @@ class TagWriteBackOrchestratorTest {
             ),
         )
 
-        assertEquals(WriteBackOutcome.Success(7L), outcome)
+        assertEquals(WriteBackOutcome.Success(7L, 7L), outcome)
         val row = db.enrichmentDao().findBySongId(7L)!!
         assertEquals(
             "re-applying the SAME source's own already-merged JSON onto its own prior row must reconstruct byte-identically",
@@ -863,7 +863,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 3L))
 
-        assertEquals(WriteBackOutcome.Success(4L), outcome)
+        assertEquals(WriteBackOutcome.Success(4L, 4L), outcome)
         // Enrichment row re-keyed 3 -> 4, applied overlay recorded at the new id.
         assertNull(db.enrichmentDao().findBySongId(3L))
         val moved = db.enrichmentDao().findBySongId(4L)!!
@@ -908,12 +908,43 @@ class TagWriteBackOrchestratorTest {
         // Success, but at the STALE id (3L), which is where the applied
         // overlay actually landed; the destination's concurrent row is
         // never disturbed.
-        assertEquals(WriteBackOutcome.Success(3L), outcome)
+        assertEquals(WriteBackOutcome.Success(songId = 3L, songRowId = 4L), outcome)
         assertNotNull(db.enrichmentDao().findBySongId(3L))
         assertEquals(
             "concurrent-fresh",
             String(db.enrichmentDao().findBySongId(4L)!!.backupTagBlob!!),
         )
+    }
+
+    // -- Test Attestation (Doctrine/test_attestation_charter.md) --
+    // TA1: a write whose rebind stays at the old id because the destination holds an enrichment row
+    //   reports the re-read's id as `songRowId` (4) beside the id the overlay stayed at (3). Fails on
+    //   the code before the change: the outcome had no songRowId, so it did not compile, and an accept
+    //   that stamped by the outcome's songId stamped the wrong row.
+    // TA2: a song whose file was re-keyed by its own write is marked reviewed under the id it now
+    //   lives at, so it does not reappear in the review queue.
+    // TA3: no governing-document law applies; the property is that the outcome names both the
+    //   overlay's id and the song row's id.
+    @Test
+    fun `a rebind that stays at the old id still reports the re-read song row id`() = runBlocking {
+        db.enrichmentDao().upsert(
+            com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
+                songId = 4L,
+                fingerprint = "concurrent|writer|999000",
+                bitDepth = 24,
+                sampleRate = 96_000,
+                mimeType = "audio/flac",
+                fileSize = 1L,
+                backupTagBlob = "concurrent-fresh".toByteArray(),
+                backupCapturedAtMs = 5L,
+            ),
+        )
+        reRead.result = LibraryReReadPort.ReReadResult.Found(4L)
+
+        val outcome = orchestrator.writeBack(request(songId = 3L)) as WriteBackOutcome.Success
+
+        assertEquals("the overlay stayed at the old id", 3L, outcome.songId)
+        assertEquals("the song row is the re-read's id", 4L, outcome.songRowId)
     }
 
     // =========================================================================
@@ -946,7 +977,7 @@ class TagWriteBackOrchestratorTest {
         // Coupled skip: BOTH stay at the pre-write id, even though loudness's
         // OWN destination was free — the prior (defective) shape would have
         // moved loudness alone here, diverging from enrichment.
-        assertEquals(WriteBackOutcome.Success(3L), outcome)
+        assertEquals(WriteBackOutcome.Success(songId = 3L, songRowId = 4L), outcome)
         assertNotNull(db.enrichmentDao().findBySongId(3L))
         assertEquals(
             "concurrent-fresh-enrichment",
@@ -970,7 +1001,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 3L))
 
-        assertEquals(WriteBackOutcome.Success(3L), outcome)
+        assertEquals(WriteBackOutcome.Success(songId = 3L, songRowId = 4L), outcome)
         assertNotNull("enrichment must stay coupled with loudness, not move alone", db.enrichmentDao().findBySongId(3L))
         assertNull(db.enrichmentDao().findBySongId(4L))
         assertNotNull(db.loudnessMeasurementDao().findBySongId(3L))
@@ -998,7 +1029,7 @@ class TagWriteBackOrchestratorTest {
 
         // Enrichment MUST move — a loudness collision for a song with no
         // loudness row to move at all is not this song's collision.
-        assertEquals(WriteBackOutcome.Success(4L), outcome)
+        assertEquals(WriteBackOutcome.Success(4L, 4L), outcome)
         assertNull(db.enrichmentDao().findBySongId(3L))
         val moved = db.enrichmentDao().findBySongId(4L)!!
         assertEquals(4L, moved.songId)
@@ -1064,7 +1095,7 @@ class TagWriteBackOrchestratorTest {
             ),
         )
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         assertEquals(1, tagWorker.mergeCalls.size)
         val (mergeCurrent, mergeBackup, mergeCodes) = tagWorker.mergeCalls.single()
         assertEquals("writeBack's OWN step-2 capture, not a caller-supplied blob", "writeBack-own-capture", String(mergeCurrent))
@@ -1161,7 +1192,7 @@ class TagWriteBackOrchestratorTest {
             ),
         )
 
-        assertEquals(WriteBackOutcome.Success(11L), outcome)
+        assertEquals(WriteBackOutcome.Success(11L, 11L), outcome)
         val row = db.enrichmentDao().findBySongId(11L)!!
         assertEquals(
             "the settled row's stored anchor must reflect the APPLIED (request) " +
@@ -1232,7 +1263,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 3L))
 
-        assertEquals(WriteBackOutcome.Success(4L), outcome)
+        assertEquals(WriteBackOutcome.Success(4L, 4L), outcome)
         val rebound = db.enrichmentDao().findBySongId(4L)!!
         assertEquals(
             "rebind()/reanchorGuarded only re-key songId -- the stale clock survives " +
@@ -1344,7 +1375,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 5L))
 
-        assertEquals(WriteBackOutcome.Success(5L), outcome)
+        assertEquals(WriteBackOutcome.Success(5L, 5L), outcome)
         assertEquals(
             "a landed write via the ordinary Found/rebind() path must bump the generation",
             1L,
@@ -1383,7 +1414,7 @@ class TagWriteBackOrchestratorTest {
         assertTrue(db.pendingDiscogsEnrichmentDao().findStaleTerminalRows().isEmpty())
 
         val outcome = orchestrator.writeBack(request(songId = 7L))
-        assertEquals(WriteBackOutcome.Success(7L), outcome)
+        assertEquals(WriteBackOutcome.Success(7L, 7L), outcome)
 
         // After the write: the song's live generation moved to 1 — the
         // terminal row now reads as stale.
@@ -1551,7 +1582,7 @@ class TagWriteBackOrchestratorTest {
                 ),
             ),
         )
-        assertEquals(WriteBackOutcome.Success(songId), acoustIdOutcome)
+        assertEquals(WriteBackOutcome.Success(songId, songId), acoustIdOutcome)
 
         // --- Discogs-style apply: ALBUM_ARTIST only (DISJOINT field) ---
         // Mirrors DiscogsReviewViewModel.performAccept's own "merge onto the
@@ -1582,7 +1613,7 @@ class TagWriteBackOrchestratorTest {
                 appliedProvenanceJson = mergedProvenanceJson,
             ),
         )
-        assertEquals(WriteBackOutcome.Success(songId), discogsOutcome)
+        assertEquals(WriteBackOutcome.Success(songId, songId), discogsOutcome)
 
         // CL-INV-7 — ONE shared row, both sources' fields present on it.
         val afterBothApplies = org.json.JSONObject(db.enrichmentDao().findBySongId(songId)!!.appliedFieldsJson!!)
@@ -1694,7 +1725,7 @@ class TagWriteBackOrchestratorTest {
                 ),
             ),
         )
-        assertEquals(WriteBackOutcome.Success(songId), acoustIdOutcome)
+        assertEquals(WriteBackOutcome.Success(songId, songId), acoustIdOutcome)
 
         // --- Discogs-style apply: LABEL only (a Regent-Ruling-1 new, Discogs-
         // exclusive-in-practice field, disjoint from ALBUM) ---
@@ -1723,7 +1754,7 @@ class TagWriteBackOrchestratorTest {
                 appliedProvenanceJson = mergedProvenanceJson,
             ),
         )
-        assertEquals(WriteBackOutcome.Success(songId), discogsOutcome)
+        assertEquals(WriteBackOutcome.Success(songId, songId), discogsOutcome)
 
         // CL-INV-7 — ONE shared row, both sources' fields present on it.
         val afterBothApplies = org.json.JSONObject(db.enrichmentDao().findBySongId(songId)!!.appliedFieldsJson!!)
@@ -1792,7 +1823,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 1L))
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         assertEquals(1, artResolvePort.callCount)
     }
 
@@ -1815,7 +1846,7 @@ class TagWriteBackOrchestratorTest {
 
         val outcome = orchestrator.writeBack(request(songId = 1L, intendedTagBlob = backCoverPairBlob))
 
-        assertEquals(WriteBackOutcome.Success(1L), outcome)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         assertEquals(
             "a back-cover-only-changed write must re-arm the same way every other landed write does",
             1,
@@ -1897,7 +1928,7 @@ class TagWriteBackOrchestratorTest {
                 }
             }
 
-            assertEquals(WriteBackOutcome.Success(1L), outcome)
+            assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
             assertEquals("fake-main", callerThread!!.name)
             val motionThreads = tagWorker.callThreads + documents.callThreads
             assertEquals("capture+write and createAndCopy+fsync+swap must all be observed", 5, motionThreads.size)

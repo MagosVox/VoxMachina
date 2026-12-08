@@ -609,7 +609,7 @@ data class SongEntity(
  * [BackfillCandidateRow.isDsd], [isDsdContent], the loudness decoder's dispatch) call this; the SQL predicate
  * restates it from the same two sets and cannot drift from them. Two fences restate the compression half on their own
  * terms and are NOT this union: `TagWriteBackOrchestrator.isFencedCompressionType` (`trimEnd()`, any whitespace, which
- * errs toward fencing) and `FingerprintCandidateDao`'s SQL (`TRIM` over its own list). On the printable-ASCII 4CC the
+ * errs toward fencing) and the SQL write fence, `WRITABLE_FORMAT_FENCE_SQL` (`TRIM` over its own list; the one copy, shared by the fingerprint and Discogs queries). On the printable-ASCII 4CC the
  * three readings agree.
  */
 internal fun isDsdByMimeOrCompression(mimeType: String?, compressionType: String?): Boolean =

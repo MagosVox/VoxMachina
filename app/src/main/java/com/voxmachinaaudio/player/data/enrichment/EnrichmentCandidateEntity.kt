@@ -112,9 +112,9 @@ import androidx.room.Index
 )
 data class EnrichmentCandidateEntity(
     /** The owning [PendingEnrichmentEntity.songId] — see class KDoc for the
-     *  cascade-delete relationship. Volatile on a song re-key exactly as
-     *  [PendingEnrichmentEntity.songId] itself is (that field's own KDoc) —
-     *  no anchor-stamp remap is built for this table either. */
+     *  cascade-delete relationship. Follows the parent row on a song re-key:
+     *  [com.voxmachinaaudio.player.data.db.SongDao.carryPendingEnrichment] moves
+     *  these rows to the new id before deleting the old parent. */
     val songId: Long,
     /** MusicBrainz's release id for this candidate — never blank (mirrors
      *  [com.voxmachinaaudio.player.data.enrichment.network.ReleaseCandidate.releaseMbid]'s

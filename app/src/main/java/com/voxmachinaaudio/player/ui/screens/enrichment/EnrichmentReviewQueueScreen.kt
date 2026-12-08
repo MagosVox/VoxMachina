@@ -621,6 +621,7 @@ private fun isArtOverwrite(candidate: EnrichmentCandidate, toggled: Map<Enrichme
 internal fun queueRowNeedsIdentityResolution(conflictCount: Int, writeState: WriteVisibleState): Boolean =
     conflictCount > 0 &&
         writeState != WriteVisibleState.Applied &&
+        writeState !is WriteVisibleState.AppliedWithNote &&
         writeState != WriteVisibleState.InFlight
 
 /**
@@ -789,7 +790,7 @@ private fun ReadyQueueRow(
         // **Reflects [writeState], never a
         // hardcoded `checked=false` reset.** Idle: normal tappable
         // unchecked box. InFlight: disabled, unchecked (mid-dispatch, no
-        // double-tap). Applied: disabled, CHECKED (done; the visible
+        // double-tap). Applied and AppliedWithNote: disabled, CHECKED (done; the visible
         // "stuck" state IS the confirmation, mirrors detail's own
         // [EnrichmentReviewCopy.APPLIED_LABEL] treatment). A failure
         // (either bucket) swaps the checkbox for a compact retry/status
@@ -882,8 +883,10 @@ private fun ReadyQueueRow(
                         }
                     } else {
                         VoxCheckbox(
-                            checked = writeState == WriteVisibleState.Applied,
-                            enabled = writeState != WriteVisibleState.InFlight && writeState != WriteVisibleState.Applied,
+                            checked = writeState == WriteVisibleState.Applied || writeState is WriteVisibleState.AppliedWithNote,
+                            enabled = writeState != WriteVisibleState.InFlight &&
+                                writeState != WriteVisibleState.Applied &&
+                                writeState !is WriteVisibleState.AppliedWithNote,
                             onCheckedChange = { onSingleVerdictAccept() },
                             modifier = Modifier.minimumInteractiveComponentSize(),
                         )
@@ -909,6 +912,11 @@ private fun QuickAcceptStatusLine(writeState: WriteVisibleState, onRetry: () -> 
         )
         WriteVisibleState.Applied -> Text(
             EnrichmentReviewCopy.APPLIED_LABEL,
+            style = MaterialTheme.typography.labelSmall,
+            color = WarmWhiteAccent,
+        )
+        is WriteVisibleState.AppliedWithNote -> Text(
+            writeState.message,
             style = MaterialTheme.typography.labelSmall,
             color = WarmWhiteAccent,
         )

@@ -101,9 +101,9 @@ object TaglibTagKind {
      * fingerprint candidate only if its MIME is a key of this map and not
      * one of the fidelity-policy formats write-back refuses
      * ([com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator.isFingerprintableFormat]);
-     * nothing else admits one. `FingerprintCandidateDao` restates the
-     * admitted keys in SQL twice, so a key added or removed here must be
-     * added or removed there too.
+     * nothing else admits one. [com.voxmachinaaudio.player.data.enrichment.WRITABLE_FORMAT_FENCE_SQL]
+     * restates the admitted keys in SQL once (shared by the fingerprint and Discogs
+     * queries), so a key added or removed here must be added or removed there too.
      */
     val KIND_BY_MIME_TYPE: Map<String, Int> = mapOf(
         "audio/mpeg" to ID3V2_FRAMES,

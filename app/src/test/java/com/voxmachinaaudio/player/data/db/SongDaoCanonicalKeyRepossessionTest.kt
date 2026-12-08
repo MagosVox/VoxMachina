@@ -18,6 +18,9 @@
 package com.voxmachinaaudio.player.data.db
 
 import androidx.room.Room
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentCandidateEntity
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentStage
+import com.voxmachinaaudio.player.data.enrichment.PendingEnrichmentEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -27,6 +30,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -382,5 +386,189 @@ class SongDaoCanonicalKeyRepossessionTest {
         // Plain upsert of a changed entity at a free key must succeed without repossession.
         db.songDao().upsert(listOf(songEntity(id = 1L, canonicalLocation = "music/a", fileName = "solo.flac", title = "Updated")))
         assertEquals("Updated", db.songDao().findSongById(1L)?.title)
+    }
+
+    // =========================================================================
+    // repossessCanonicalKeyAndUpsert: the AcoustID queue row travels with the re-key.
+    //
+    // -- Test Attestation (Doctrine/test_attestation_charter.md) --
+    // TA1 (per test, below): each fails on the code before the carry existed, because
+    //   `pending_enrichment` and `enrichment_candidate` have no foreign key to `songs`: the
+    //   queue row stays behind at the deleted id and nothing exists at the new id.
+    // TA2: when a song's file is re-keyed (a recycled MediaStore id, a SAF document-id rotation,
+    //   or a tag write's own re-read) the song stays in the library and keeps its pending
+    //   suggestion, instead of being queued and fingerprinted a second time.
+    // TA3: no governing-document law applies to the queue's table layout; the property under
+    //   test is that a re-key moves per-song queue state to the id the song now lives at, and
+    //   never fails the song's own upsert.
+    // =========================================================================
+
+    private fun fullPendingRow(songId: Long) = PendingEnrichmentEntity(
+        songId = songId,
+        stage = EnrichmentStage.DONE,
+        fingerprint = "fp-$songId",
+        recordingMbid = "rec-$songId",
+        score = 0.93,
+        fetchedTitle = "Fetched Title",
+        fetchedArtist = "Fetched Artist",
+        attemptCount = 3,
+        lastAttemptAtMs = 7_001L,
+        failureReason = "reason",
+        createdAtMs = 11L,
+        updatedAtMs = 22L,
+        attestedAtMs = 33L,
+        submittedAtMs = 44L,
+        submissionId = "sub-1",
+        submissionStatus = "ACCEPTED",
+        fetchedGenre = "Jazz",
+        fetchedIsrc = "USRC17607839",
+        fetchedComposer = "Composer",
+        fetchedProducer = "Producer",
+        fetchedMixer = "Mixer",
+        fetchedEngineer = "Engineer",
+        readmitCount = 2,
+        reviewedAtMs = 55L,
+    )
+
+    private fun candidateRow(songId: Long, rank: Int) = EnrichmentCandidateEntity(
+        songId = songId,
+        releaseMbid = "rel-$rank",
+        fetchedAlbum = "Album $rank",
+        fetchedAlbumArtist = "Album Artist $rank",
+        fetchedYear = "199$rank",
+        rank = rank,
+    )
+
+    private suspend fun seedRekeyPair(loserKey: String = "track.flac") {
+        db.songDao().upsert(
+            listOf(
+                songEntity(id = 99L, canonicalLocation = "music/loc", fileName = loserKey).copy(mimeType = "audio/flac"),
+                songEntity(id = 42L, canonicalLocation = "music/elsewhere", fileName = "other.flac").copy(mimeType = "audio/flac"),
+            ),
+        )
+    }
+
+    private suspend fun rekey42OntoLoser99() {
+        val holder = db.songDao().findAnyRowHoldingCanonicalKey("music/loc", "track.flac", excludeId = 42L)!!
+        val replacement = songEntity(id = 42L, canonicalLocation = "music/loc", fileName = "track.flac", title = "X (repointed)")
+            .copy(mimeType = "audio/flac")
+        db.songDao().repossessCanonicalKeyAndUpsert(holder.id, holder.sourceType, replacement)
+    }
+
+    @Test
+    fun `re-key carries the queue row with every column and its candidates to the new id`() = runBlocking {
+        // TA1: before the change nothing exists at id 42 afterwards and the row stays at 99.
+        seedRekeyPair()
+        val source = fullPendingRow(99L)
+        db.pendingEnrichmentDao().upsert(source)
+        db.enrichmentCandidateDao().insertAll(listOf(candidateRow(99L, 0), candidateRow(99L, 1)))
+
+        rekey42OntoLoser99()
+
+        assertEquals("every column of the queue row must arrive at the new id", source.copy(songId = 42L), db.pendingEnrichmentDao().findBySongId(42L))
+        assertEquals(
+            "the candidates must follow the parent",
+            listOf(candidateRow(42L, 0), candidateRow(42L, 1)),
+            db.enrichmentCandidateDao().findBySongId(42L),
+        )
+        assertNull("the old parent is deleted", db.pendingEnrichmentDao().findBySongId(99L))
+        assertEquals("no candidate is left under the old id", emptyList<EnrichmentCandidateEntity>(), db.enrichmentCandidateDao().findBySongId(99L))
+        assertEquals("the song's upsert still landed", "X (repointed)", db.songDao().findSongById(42L)?.title)
+    }
+
+    @Test
+    fun `a re-keyed song that was already queued is not offered to the fingerprint queue again`() = runBlocking {
+        // TA1: before the change the song at id 42 had no queue row, so fingerprintCandidates returned it.
+        seedRekeyPair()
+        db.pendingEnrichmentDao().upsert(fullPendingRow(99L))
+
+        rekey42OntoLoser99()
+
+        val offered = db.fingerprintCandidateDao().fingerprintCandidates(limit = 100).map { it.id }
+        assertEquals("the re-keyed song must not be re-admitted", emptyList<Long>(), offered)
+    }
+
+    @Test
+    fun `re-key leaves both queue rows alone when the new id already has one`() = runBlocking {
+        // TA1: guards the destination's own state; a naive copy would throw on the primary key or overwrite it.
+        seedRekeyPair()
+        val old = fullPendingRow(99L)
+        val destination = PendingEnrichmentEntity(
+            songId = 42L, stage = EnrichmentStage.MBID, fingerprint = "dest-fp", createdAtMs = 1L, updatedAtMs = 2L,
+        )
+        db.pendingEnrichmentDao().upsert(old)
+        db.pendingEnrichmentDao().upsert(destination)
+        db.enrichmentCandidateDao().insertAll(listOf(candidateRow(99L, 0), candidateRow(42L, 0).copy(releaseMbid = "dest-rel")))
+
+        rekey42OntoLoser99()
+
+        assertEquals("the destination row is untouched", destination, db.pendingEnrichmentDao().findBySongId(42L))
+        assertEquals("the old row stays", old, db.pendingEnrichmentDao().findBySongId(99L))
+        assertEquals(listOf("dest-rel"), db.enrichmentCandidateDao().findBySongId(42L).map { it.releaseMbid })
+        assertEquals(listOf("rel-0"), db.enrichmentCandidateDao().findBySongId(99L).map { it.releaseMbid })
+        assertEquals("the song's upsert still landed", "X (repointed)", db.songDao().findSongById(42L)?.title)
+    }
+
+    @Test
+    fun `re-key of a song with no queue row creates none`() = runBlocking {
+        // TA1: a carry that fabricated a row (or threw on a missing source) would fail this.
+        seedRekeyPair()
+
+        rekey42OntoLoser99()
+
+        assertNull(db.pendingEnrichmentDao().findBySongId(42L))
+        assertNull(db.pendingEnrichmentDao().findBySongId(99L))
+        assertEquals(0, db.pendingEnrichmentDao().count())
+        assertEquals("X (repointed)", db.songDao().findSongById(42L)?.title)
+    }
+
+    @Test
+    fun `the carry copies exactly the columns the queue table has`() {
+        // TA1: fails when a column is added to the table and the copy's list is not extended, which would
+        // silently reset that column on every re-key. Fails on the old code because no copy statement exists.
+        val tableColumns = mutableListOf<String>()
+        db.openHelper.writableDatabase.query("PRAGMA table_info(pending_enrichment)").use { c ->
+            val nameIdx = c.getColumnIndexOrThrow("name")
+            while (c.moveToNext()) tableColumns += c.getString(nameIdx)
+        }
+        assertTrue("the table has columns", tableColumns.size > 10)
+
+        val source = readSongDaoSource()
+        val sql = source.queryContaining("INSERT INTO pending_enrichment")
+        val insertList = Regex("""INSERT INTO pending_enrichment\s*\(([^)]*)\)""").find(sql)!!.groupValues[1]
+            .split(',').map { it.trim() }
+        val selectList = Regex("""SELECT\s+(.*?)\s+FROM pending_enrichment""", RegexOption.DOT_MATCHES_ALL).find(sql)!!.groupValues[1]
+            .split(',').map { it.trim() }
+
+        assertEquals("the insert names every column", tableColumns.toSet(), insertList.toSet())
+        assertEquals("no column is named twice", insertList.size, insertList.toSet().size)
+        assertEquals("one selected value per inserted column", insertList.size, selectList.size)
+        for ((column, value) in insertList.zip(selectList)) {
+            if (column == "songId") {
+                assertTrue("the key takes the new id, got $value", value.startsWith(":"))
+            } else {
+                assertEquals("column $column copies itself", column, value)
+            }
+        }
+    }
+
+    private fun readSongDaoSource(): String {
+        val root = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).firstOrNull { it.isDirectory }
+            ?: throw AssertionError("app/src/main/java not found from ${java.io.File(".").absolutePath}")
+        return java.io.File(root, "com/voxmachinaaudio/player/data/db/SongDao.kt").readText()
+    }
+
+    /** The SQL of the `@Query` whose string literals contain [needle]: literals joined, comment lines dropped. */
+    private fun String.queryContaining(needle: String): String {
+        var from = 0
+        while (true) {
+            val start = indexOf("@Query(", from)
+            check(start >= 0) { "no @Query contains $needle" }
+            val end = indexOf("fun ", start)
+            val body = substring(start, end).lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+            val sql = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"").findAll(body).joinToString("") { it.groupValues[1] }
+            if (needle in sql) return sql
+            from = end
+        }
     }
 }

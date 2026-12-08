@@ -149,6 +149,10 @@ class PlaybackViewModelAlbumChartaTest {
     ) : SongDao {
     override suspend fun hasSplitOverride(songId: Long): Boolean = false
     override suspend fun insertSplitOverrideIfAbsent(songId: Long) {}
+    override suspend fun hasPendingEnrichment(songId: Long): Boolean = false
+    override suspend fun copyPendingEnrichment(oldId: Long, newId: Long) {}
+    override suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long) {}
+    override suspend fun deletePendingEnrichment(songId: Long) {}
         var albumChartaProvenanceCalled: Boolean = false
             private set
         var lastAlbumIdQueried: Long? = null

@@ -595,7 +595,7 @@ class TagWriteBackOrchestrator(
 
         // --- Step 8: REBIND ---
         val finalSongId = rebind(request, newSongId)
-        return WriteBackOutcome.Success(finalSongId)
+        return WriteBackOutcome.Success(finalSongId, newSongId)
     }
 
     /**
@@ -795,10 +795,11 @@ class TagWriteBackOrchestrator(
          * ([com.voxmachinaaudio.player.audio.tagworker.TaglibTagKind.KIND_BY_MIME_TYPE])
          * that is not in this set; every other MIME, null and "" included, is
          * not fingerprinted.
-         * [com.voxmachinaaudio.player.data.enrichment.FingerprintCandidateDao]
-         * restates the admitted MIMEs in SQL twice (candidate query and its
-         * count); a change to the tagger's table or to this set changes those
-         * two lists.
+         * The admitted MIMEs are restated in SQL once, in
+         * [com.voxmachinaaudio.player.data.enrichment.WRITABLE_FORMAT_FENCE_SQL],
+         * which the fingerprint and Discogs admission queries and the Discogs
+         * withdrawal all use; a change to the tagger's table or to this set
+         * changes that one list.
          *
          * **MIME-only — not sufficient alone.** [isFencedFormat] catches DSD carried under its OWN
          * `dsf`/`dff` MIMEs via [SongEntity.DSD_MIME_TYPES]. It does NOT
@@ -826,7 +827,7 @@ class TagWriteBackOrchestrator(
          *
          * MIME only: callers also apply [isFencedCompressionType] and
          * [isWavpackCompressionTypeUnknown], as [writeBack] does.
-         * [com.voxmachinaaudio.player.data.enrichment.FingerprintCandidateDao]
+         * [com.voxmachinaaudio.player.data.enrichment.WRITABLE_FORMAT_FENCE_SQL]
          * restates the admitted MIMEs in SQL.
          */
         internal fun isFingerprintableFormat(mimeType: String?): Boolean {
@@ -891,10 +892,10 @@ class TagWriteBackOrchestrator(
          * "cannot prove this is safe to write" and refused — fail-closed,
          * (when unsure, fail closed). A genuine PCM WavPack file whose row is
          * merely missing `compressionType` is a real, if rare, false
-         * positive this trades for — it is refused too, until a rescan
-         * populates the column — but that cost is bounded and self-healing
-         * (a future fingerprint/rescan pass populates it), unlike the
-         * alternative (silently corrupting an irreplaceable DSD file).
+         * positive this trades for: it is refused permanently. It is outside
+         * both queues (the fingerprint and Discogs admission queries apply
+         * the same fence) and is never written. The cost is bounded, unlike
+         * the alternative (silently corrupting an irreplaceable DSD file).
          *
          * **Deliberately NOT a real on-disk header probe.** A byte-level
          * WavPack-DSD detector already exists in this codebase

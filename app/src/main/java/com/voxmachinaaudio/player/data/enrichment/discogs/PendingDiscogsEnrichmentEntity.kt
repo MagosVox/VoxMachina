@@ -46,10 +46,11 @@ import androidx.room.PrimaryKey
     ],
 )
 data class PendingDiscogsEnrichmentEntity(
-    /** The `songs.id` this work-queue row tracks. Volatile — a re-key
-     *  orphans this row exactly as its AcoustID sibling does (that class's
-     *  own KDoc); disposable, the re-keyed song simply re-enters the
-     *  pipeline fresh. */
+    /** The `songs.id` this work-queue row tracks. Volatile: unlike its AcoustID
+     *  sibling's row, this row is not carried on a re-key. It stays at the old
+     *  id as disposable bookkeeping, and the song at its new id is admitted
+     *  afresh by the admission query (stamped with its current
+     *  [admittedAtGeneration]). */
     @PrimaryKey val songId: Long,
     /** Where this song currently sits in the Discogs pipeline — see
      *  [DiscogsFetchStage]. */

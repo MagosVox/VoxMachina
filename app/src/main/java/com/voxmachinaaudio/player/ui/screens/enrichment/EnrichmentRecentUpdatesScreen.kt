@@ -300,6 +300,11 @@ private fun RevertStatusLine(writeState: WriteVisibleState) {
             style = MaterialTheme.typography.labelSmall,
             color = WarmWhiteAccent,
         )
+        is WriteVisibleState.AppliedWithNote -> Text(
+            writeState.message,
+            style = MaterialTheme.typography.labelSmall,
+            color = WarmWhiteAccent,
+        )
         is WriteVisibleState.RetryableFailure -> Text(
             "${writeState.message} ${EnrichmentReviewCopy.RETRY_ACTION_LABEL}",
             style = MaterialTheme.typography.labelSmall,

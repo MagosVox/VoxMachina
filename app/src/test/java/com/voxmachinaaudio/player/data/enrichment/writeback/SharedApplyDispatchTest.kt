@@ -47,7 +47,7 @@ fun assertWriteOutcomeTruthTable(
     val staleSongId = 42L
     val orphanUri = Uri.EMPTY
     val table = mapOf<WriteBackOutcome, WriteVisibleState>(
-        WriteBackOutcome.Success(1L) to WriteVisibleState.Applied,
+        WriteBackOutcome.Success(1L, 1L) to WriteVisibleState.Applied,
         WriteBackOutcome.WitnessUnavailable to
             WriteVisibleState.RetryableFailure(retryMessage),
         WriteBackOutcome.AbortedWriteFailed to

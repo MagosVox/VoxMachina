@@ -21,6 +21,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.voxmachinaaudio.player.data.enrichment.WRITABLE_FORMAT_FENCE_SQL
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -219,6 +220,22 @@ interface PendingDiscogsEnrichmentDao {
      *  No current caller. */
     @Query("DELETE FROM pending_discogs_enrichment WHERE songId = :songId")
     suspend fun deleteBySongId(songId: Long)
+
+    /**
+     * Withdraw every queue row, at any stage, whose song is present and fails the write fence
+     * ([WRITABLE_FORMAT_FENCE_SQL]). The row's `discogs_candidate` children cascade. The Discogs
+     * queue admits only files the Engine can write tags to, so this removes rows queued before
+     * that rule or for a song whose format has since changed. A row whose song row is absent is
+     * kept (a rescan that refills `songs` must not empty the queue).
+     *
+     * The fence yields NULL for a null `mimeType` (`NULL IN (...)`), and `NOT NULL` is NULL, so
+     * the fence is wrapped in `COALESCE(..., 0)`: a null-MIME song fails the fence and is withdrawn.
+     */
+    @Query(
+        "DELETE FROM pending_discogs_enrichment WHERE songId IN (" +
+            "SELECT songs.id FROM songs WHERE NOT COALESCE((" + WRITABLE_FORMAT_FENCE_SQL + "), 0))"
+    )
+    suspend fun deleteWriteFenced()
 
     /** Total row count — future queue-size diagnostic. */
     @Query("SELECT COUNT(*) FROM pending_discogs_enrichment")

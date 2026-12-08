@@ -73,13 +73,11 @@ import androidx.room.PrimaryKey
     ],
 )
 data class PendingEnrichmentEntity(
-    /** The `songs.id` this work-queue row tracks. Volatile — a re-key
-     *  orphans this row exactly as
-     *  [com.voxmachinaaudio.player.data.loudness.LoudnessScanFailureEntity]
-     *  orphans on re-key (class KDoc): disposable, the re-keyed song simply
-     *  re-enters the pipeline fresh. No anchor-stamp remap is built for this
-     *  table (contrast [EnrichmentEntity], whose backup/applied state IS
-     *  worth re-anchoring). */
+    /** The `songs.id` this work-queue row tracks. Volatile: a re-key
+     *  moves the row (and its candidates) to the song's new id in the same
+     *  transaction ([com.voxmachinaaudio.player.data.db.SongDao.carryPendingEnrichment]),
+     *  unless the new id already has a row, in which case the old row stays at
+     *  the old id as disposable bookkeeping. */
     @PrimaryKey val songId: Long,
     /** Where this song currently sits in the pipeline — see
      *  [EnrichmentStage]. */

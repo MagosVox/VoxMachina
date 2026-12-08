@@ -341,6 +341,10 @@ class LibrarySyncManagerGate3ConsumerCoherenceTest {
     private class StubSongDao : SongDao {
     override suspend fun hasSplitOverride(songId: Long): Boolean = false
     override suspend fun insertSplitOverrideIfAbsent(songId: Long) {}
+    override suspend fun hasPendingEnrichment(songId: Long): Boolean = false
+    override suspend fun copyPendingEnrichment(oldId: Long, newId: Long) {}
+    override suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long) {}
+    override suspend fun deletePendingEnrichment(songId: Long) {}
         override fun allSongs(): Flow<List<SongListRow>> = emptyFlow()
         override fun availableSongs(): Flow<List<SongDao.RootKeyedRow>> = emptyFlow()
         override fun allSongsForRediscovery(): Flow<List<SongEntity>> = emptyFlow()

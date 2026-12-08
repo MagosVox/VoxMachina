@@ -911,6 +911,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Cover-kept toasts from the review accept paths. Collected for the
+                // activity's whole life, NOT `repeatOnLifecycle(RESUMED)` as the DAC
+                // toast below is: a slow cover fetch can finish while the app is
+                // backgrounded, and the line must never go unseen. Collected here,
+                // once, never in the queue or detail screens (two-pane composes both,
+                // and the detail pops on accept).
+                LaunchedEffect(enrichmentReviewVm) {
+                    enrichmentReviewVm.notices.collect { message ->
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            message,
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+
                 // surface a one-shot toast when the
                 // DAC conduit becomes genuinely playable. RESUMED-scoped so it fires
                 // only while Vox is foreground AND focused; backgrounded events are
@@ -5358,9 +5374,9 @@ private fun ReviewQueueDetailRoute(
  * has left the live queue (revert/rescan/deletion, or a race ahead of
  * navigation): the nav case pops, the two-pane case clears the selection — the
  * "live song table is truth" posture (EnrichmentReviewRepository), never a
- * stale or blank detail. Accept does NOT trigger this — an accepted
- * row stays in the queue showing "Applied" (no `deleteBySongId` caller exists;
- * queue-hygiene of accepted rows is a pre-existing carry).
+ * stale or blank detail. Accept does NOT trigger this by itself: an accepted
+ * row is stamped reviewed (`reviewedAtMs`) and so leaves the queue, which is
+ * what the live-queue read then reports.
  * [showBack] is forwarded to the screen's own header-back suppression (false in
  * two-pane, where the list is adjacent).
  */

@@ -1146,6 +1146,12 @@ interface SongDao {
      * the split override above (its true input) has survived the re-key. `user_dedup_overrides`
      * is `ON DELETE SET NULL`, not CASCADE, and is left alone.
      *
+     * **`pending_enrichment` carry:** the AcoustID queue row (and its `enrichment_candidate`
+     * children) at [staleId] is moved to `replacement.id` by [carryPendingEnrichment], so the
+     * re-key does not re-admit the song. The carry is guarded so none of its statements can fail
+     * in a reachable state (see its KDoc), and it runs in this same transaction: a disk or
+     * database failure fails the carry and the upsert together, as it would any write here.
+     *
      * Art-file delete is intentionally OUTSIDE this transaction (file I/O cannot participate in a
      * SQLite transaction; self-healing via [LibrarySyncManager.resolveArt] — true for the ART
      * file only, NOT for `song_split_override`, which is handled inside this transaction above).
@@ -1171,7 +1177,59 @@ interface SongDao {
         // Must run AFTER upsert: song_split_override.songId has an FK to songs.id, so
         // replacement.id must already exist in `songs` before this insert is legal.
         if (loserHadSplit) insertSplitOverrideIfAbsent(replacement.id)
+        carryPendingEnrichment(staleId, replacement.id)
     }
+
+    /**
+     * Move the AcoustID queue row and its candidates from [oldId] to [newId] so a re-key does not
+     * re-admit the song. Does nothing when [oldId] has no row (the common case) or [newId] already
+     * has one; the old rows then stay at the old id.
+     *
+     * Copy, move, delete in that order: the candidate foreign key has no update cascade, and
+     * deleting the parent first would cascade the candidates away. No statement can fail in a
+     * state the guard admits: `pending_enrichment`'s only key is `songId` (the destination has no
+     * row) and it has no unique index or check constraint, so the column-for-column copy cannot
+     * collide or leave a NOT NULL column null; `enrichment_candidate` has a unique key only on
+     * `(songId, rank)`, and the destination has no parent row, so it has no candidates, so the
+     * move cannot collide, and the copied parent satisfies the foreign key; the old candidates
+     * are gone after the move, so the delete cascades nothing. The carry runs inside the upsert's
+     * transaction, so a disk or database failure fails the carry and the upsert together, as it
+     * would for any other write in that transaction.
+     */
+    private suspend fun carryPendingEnrichment(oldId: Long, newId: Long) {
+        if (!hasPendingEnrichment(oldId) || hasPendingEnrichment(newId)) return
+        copyPendingEnrichment(oldId, newId)
+        moveEnrichmentCandidates(oldId, newId)
+        deletePendingEnrichment(oldId)
+    }
+
+    /** `pending_enrichment` existence check by songId. Re-key carry helper. */
+    @Query("SELECT EXISTS(SELECT 1 FROM pending_enrichment WHERE songId = :songId)")
+    suspend fun hasPendingEnrichment(songId: Long): Boolean
+
+    /** Copy the `pending_enrichment` row of [oldId] to [newId], every column. Re-key carry helper. */
+    @Query(
+        "INSERT INTO pending_enrichment (songId, stage, fingerprint, recordingMbid, score, " +
+            "fetchedTitle, fetchedArtist, attemptCount, lastAttemptAtMs, failureReason, createdAtMs, " +
+            "updatedAtMs, attestedAtMs, submittedAtMs, submissionId, submissionStatus, fetchedGenre, " +
+            "fetchedIsrc, fetchedComposer, fetchedProducer, fetchedMixer, fetchedEngineer, " +
+            "readmitCount, reviewedAtMs) " +
+            "SELECT :newId, stage, fingerprint, recordingMbid, score, " +
+            "fetchedTitle, fetchedArtist, attemptCount, lastAttemptAtMs, failureReason, createdAtMs, " +
+            "updatedAtMs, attestedAtMs, submittedAtMs, submissionId, submissionStatus, fetchedGenre, " +
+            "fetchedIsrc, fetchedComposer, fetchedProducer, fetchedMixer, fetchedEngineer, " +
+            "readmitCount, reviewedAtMs " +
+            "FROM pending_enrichment WHERE songId = :oldId"
+    )
+    suspend fun copyPendingEnrichment(oldId: Long, newId: Long)
+
+    /** Re-point the `enrichment_candidate` rows of [oldId] at [newId]; the new parent must exist. Re-key carry helper. */
+    @Query("UPDATE enrichment_candidate SET songId = :newId WHERE songId = :oldId")
+    suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long)
+
+    /** Delete the `pending_enrichment` row of [songId]. Re-key carry helper. */
+    @Query("DELETE FROM pending_enrichment WHERE songId = :songId")
+    suspend fun deletePendingEnrichment(songId: Long)
 
 
     @Query("SELECT * FROM filesystem_dir_cache")

@@ -20,6 +20,7 @@ package com.voxmachinaaudio.player.data.enrichment.discogs
 import androidx.room.Dao
 import androidx.room.Query
 import com.voxmachinaaudio.player.data.db.SongEntity
+import com.voxmachinaaudio.player.data.enrichment.WRITABLE_FORMAT_FENCE_SQL
 
 /**
  * Admission work-list DAO for [DiscogsFetchPass].
@@ -54,13 +55,14 @@ import com.voxmachinaaudio.player.data.db.SongEntity
  * surface every hand-written test fake across this module would otherwise
  * need a new stub for.
  *
- * **No audio-format fencing, unlike [FingerprintCandidateDao].** That DAO
- * admits only the formats our tagger can write (its MIME table, minus the
- * fidelity-policy formats DSD, WAV and AIFF) because a fingerprint compute
- * spends a whole-file decode for a result that could otherwise never be
- * tag-written back. The Discogs admission path spends NO decode at
- * all — a fenced-format song's artist/title tags are exactly as usable a Discogs
- * search key as any other format's, so no format predicate applies here.
+ * **Write-fence: the queue admits only files the Engine can write tags to.**
+ * A match is saved by writing tags back to the file, so a song the tagger
+ * cannot write could only ever be looked up, never saved. This DAO therefore
+ * applies the same format fence as [FingerprintCandidateDao]
+ * ([WRITABLE_FORMAT_FENCE_SQL]: the tagger's MIME table minus WAV, AIFF and DSD,
+ * the WavPack-DSD compression types, and a WavPack MIME with an unknown
+ * compression type). [PendingDiscogsEnrichmentDao.deleteWriteFenced] withdraws
+ * rows already queued for a song that fails it.
  *
  * **`excluded_discogs_folders` exclusion.** The Discogs exclusion set is an
  * INDEPENDENT mechanism from `excluded_fingerprint_folders`: that set is
@@ -124,6 +126,7 @@ interface DiscogsAdmissionCandidateDao {
             "WHERE pde.songId IS NULL " +
             "AND TRIM(songs.artist) != '' " +
             "AND TRIM(songs.title) != '' " +
+            "AND " + WRITABLE_FORMAT_FENCE_SQL + " " +
             "AND NOT EXISTS (" +
             "SELECT 1 FROM excluded_discogs_folders e WHERE " +
             "SUBSTR(songs.canonicalLocation || '/', 1, LENGTH(e.folderPath) + 1) = (e.folderPath || '/')" +
@@ -153,6 +156,7 @@ interface DiscogsAdmissionCandidateDao {
             "WHERE pde.songId IS NULL " +
             "AND TRIM(songs.artist) != '' " +
             "AND TRIM(songs.title) != '' " +
+            "AND " + WRITABLE_FORMAT_FENCE_SQL + " " +
             "AND NOT EXISTS (" +
             "SELECT 1 FROM excluded_discogs_folders e WHERE " +
             "SUBSTR(songs.canonicalLocation || '/', 1, LENGTH(e.folderPath) + 1) = (e.folderPath || '/')" +

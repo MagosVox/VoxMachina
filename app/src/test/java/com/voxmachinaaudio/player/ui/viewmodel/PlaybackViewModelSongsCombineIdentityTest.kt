@@ -158,6 +158,10 @@ private object LibrarySyncManagerStub {
     private class StubSongDaoForCombine : com.voxmachinaaudio.player.data.db.SongDao {
     override suspend fun hasSplitOverride(songId: Long): Boolean = false
     override suspend fun insertSplitOverrideIfAbsent(songId: Long) {}
+    override suspend fun hasPendingEnrichment(songId: Long): Boolean = false
+    override suspend fun copyPendingEnrichment(oldId: Long, newId: Long) {}
+    override suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long) {}
+    override suspend fun deletePendingEnrichment(songId: Long) {}
         override fun allSongs(): kotlinx.coroutines.flow.Flow<List<com.voxmachinaaudio.player.data.db.SongListRow>> = kotlinx.coroutines.flow.emptyFlow()
         override fun availableSongs(): kotlinx.coroutines.flow.Flow<List<com.voxmachinaaudio.player.data.db.SongDao.RootKeyedRow>> = kotlinx.coroutines.flow.emptyFlow()
         override fun allSongsForRediscovery(): kotlinx.coroutines.flow.Flow<List<com.voxmachinaaudio.player.data.db.SongEntity>> = kotlinx.coroutines.flow.emptyFlow()

@@ -896,6 +896,11 @@ private fun DiscogsQuickAcceptStatusLine(writeState: WriteVisibleState?, onRetry
             style = MaterialTheme.typography.labelSmall,
             color = WarmWhiteAccent,
         )
+        is WriteVisibleState.AppliedWithNote -> Text(
+            writeState.message,
+            style = MaterialTheme.typography.labelSmall,
+            color = WarmWhiteAccent,
+        )
         is WriteVisibleState.RetryableFailure -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(writeState.message, style = MaterialTheme.typography.labelSmall, color = SoftWhite)
             TextButton(onClick = onRetry) {

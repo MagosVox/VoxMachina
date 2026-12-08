@@ -2462,6 +2462,10 @@ class EnrichmentReviewViewModelAcceptTest {
         val tier = readyRows.first().candidate.verdict.tier
         assertTrue("both seeded rows must land at the SAME tier for this test's own premise", readyRows.all { it.candidate.verdict.tier == tier })
 
+        // Each song's re-read lands at its own id, as a real library re-read does.
+        reRead.resultFor = { uri ->
+            LibraryReReadPort.ReReadResult.Found(if (uri.toString().contains("Track2.flac")) 2L else 1L)
+        }
         vm.acceptTier(tier).forEach { it.join() }
 
         val row1 = db.enrichmentDao().findBySongId(1L)
@@ -4687,6 +4691,417 @@ class EnrichmentReviewViewModelAcceptTest {
         assertEquals(1, rows.size)
         assertEquals(2L, rows.single().songId)
     }
+
+    // =========================================================================
+    // A landed tag write is never reported as a failure, and the accept stamps the
+    // song row the write left behind.
+    //
+    // -- Test Attestation (Doctrine/test_attestation_charter.md) --
+    // TA3 (all tests below): no governing-document law applies to the review queue's
+    //   wording or its stamp; the properties are that a write which changed the file is
+    //   never called a failure or "left untouched", and that a reviewed stamp lands on the
+    //   id the song now lives at.
+    // =========================================================================
+
+    /** The cover fetch runs off the test thread, so wait for the row to leave InFlight. */
+    private fun awaitSettled(model: EnrichmentReviewViewModel) {
+        val deadline = System.currentTimeMillis() + 20_000L
+        while (model.rowStates.value[1L] == WriteVisibleState.InFlight && System.currentTimeMillis() < deadline) Thread.sleep(50)
+    }
+
+    private fun artCandidate() = run {
+        val c = buildCandidate(
+            PendingEnrichmentEntity(songId = 1L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+            kotlinx.coroutines.runBlocking { db.songDao().findSongById(1L)!! },
+            listOf(
+                EnrichmentCandidateEntity(
+                    songId = 1L,
+                    releaseMbid = "rel-1",
+                    fetchedAlbum = null,
+                    fetchedAlbumArtist = "New Album Artist",
+                    fetchedYear = null,
+                    artLocator = "https://example.invalid/art.jpg",
+                    rank = 0,
+                ),
+            ),
+        )
+        assertTrue("premise: ART classifies FILL", EnrichmentField.ART in c.verdict.fills)
+        assertTrue("premise: the text field classifies FILL", EnrichmentField.ALBUM_ARTIST in c.verdict.fills)
+        c
+    }
+
+    /** A view model whose cover-art host refuses every connection, and whose consent is [consent]. */
+    private fun buildViewModelWithOfflineArt(consent: Boolean, baseUrl: String = "http://127.0.0.1:1"): EnrichmentReviewViewModel = EnrichmentReviewViewModel(
+        repository = EnrichmentReviewRepository(db.pendingEnrichmentDao(), db.reviewProjectionDao()),
+        enrichmentDao = db.enrichmentDao(),
+        songDao = db.songDao(),
+        writeBackOrchestrator = writeBackOrchestrator,
+        revertOrchestrator = RevertOrchestrator(db.enrichmentDao(), db.songDao(), writeBackOrchestrator, clock = { 42_000L }),
+        fieldRevertOrchestrator = FieldRevertOrchestrator(db.enrichmentDao(), db.songDao(), writeBackOrchestrator, clock = { 42_000L }),
+        applyEncoder = EnrichmentApplyEncoder { _, _, _ -> "donor-blob".toByteArray() },
+        artCarrierDetector = com.voxmachinaaudio.player.data.enrichment.writeback.ArtCarrierDetector(documents, tagWorker),
+        coverArtArchiveClient = com.voxmachinaaudio.player.data.enrichment.network.CoverArtArchiveClient(baseUrl = baseUrl),
+        sidecarArtWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtWritePort(
+            documentWritePort = documents,
+            sidecarArtBackupDao = db.sidecarArtBackupDao(),
+            writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock(),
+            pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
+        ),
+        sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+        hasWritableTreeGrant = { true },
+        parentDocumentUriFor = { parentUri },
+        activation = MutableStateFlow(consent),
+        clock = { 42_000L },
+    )
+
+    @Test
+    fun `tags that landed with a cover that could not be fetched read as saved with a note, and leave the queue`() = runBlocking {
+        // TA1: before the change the text leg Applied folded with the failed art leg to
+        //   RetryableFailure("Couldn't save this change."), and the accept stamped nothing.
+        // TA2: the listener sees "Tags saved. The cover stays as it was." once, and the song leaves the queue,
+        //   instead of an error for tags that were in fact written.
+        db.pendingEnrichmentDao().upsert(
+            PendingEnrichmentEntity(songId = 1L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+        )
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val c = artCandidate()
+        val server = MockWebServer().apply { start() }
+        repeat(8) { server.enqueue(MockResponse(code = 404)) }
+        try {
+        val vmOfflineArt = buildViewModelWithOfflineArt(consent = true, baseUrl = server.url("/").toString().trimEnd('/'))
+        val notices = collectNotices(vmOfflineArt)
+        vmOfflineArt.toggleField(c, EnrichmentField.ART)
+
+        vmOfflineArt.acceptToggledFields(c)?.join()
+        awaitSettled(vmOfflineArt)
+        settleNotices(notices, expected = 1)
+        assertEquals("exactly one notice, the single line", listOf(NEW_SINGLE), notices.items.toList())
+        notices.job.cancel()
+
+        assertEquals(WriteVisibleState.AppliedWithNote("Tags saved. The cover stays as it was."), vmOfflineArt.rowStates.value[1L])
+        assertEquals(
+            "the text really landed",
+            """{"album_artist":"New Album Artist"}""",
+            db.enrichmentDao().findBySongId(1L)?.appliedFieldsJson,
+        )
+        assertEquals("the song is stamped reviewed", 42_000L, db.pendingEnrichmentDao().findBySongId(1L)?.reviewedAtMs)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `tags that landed with network consent off for the cover keep the consent message, as before`() = runBlocking {
+        // TA1: passes before and after; it pins the one pair the change leaves alone.
+        // TA2: the listener is told to re-enable network consent for the cover; the tags still landed.
+        db.pendingEnrichmentDao().upsert(
+            PendingEnrichmentEntity(songId = 1L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+        )
+        val c = artCandidate()
+        val vmConsentOff = buildViewModelWithOfflineArt(consent = false)
+        vmConsentOff.toggleField(c, EnrichmentField.ART)
+
+        vmConsentOff.acceptToggledFields(c)?.join()
+
+        assertEquals(
+            WriteVisibleState.RetryableFailure(EnrichmentReviewViewModel.EGRESS_CONSENT_REVOKED_MESSAGE),
+            vmConsentOff.rowStates.value[1L],
+        )
+        assertEquals("the text landed", """{"album_artist":"New Album Artist"}""", db.enrichmentDao().findBySongId(1L)?.appliedFieldsJson)
+        assertNull("not stamped, as before", db.pendingEnrichmentDao().findBySongId(1L)?.reviewedAtMs)
+    }
+
+    @Test
+    fun `a write whose rebind stays at the old id stamps reviewed on the re-read song row, not on the old id`() = runBlocking {
+        // TA1: before the change the stamp went to the candidate's own id (1), so the row the song
+        //   now lives at (99) stayed unreviewed and the old id was stamped instead.
+        // TA2: the song leaves the review queue and is not offered for review again after its own
+        //   write re-keyed it.
+        db.songDao().upsert(
+            listOf(
+                db.songDao().findSongById(1L)!!.copy(id = 99L, canonicalLocation = "loc/99", uri = "content://fake/document/rekeyed"),
+            ),
+        )
+        db.pendingEnrichmentDao().upsert(
+            PendingEnrichmentEntity(songId = 1L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+        )
+        // The re-key's carry has already put the queue row at the new id.
+        db.pendingEnrichmentDao().upsert(
+            PendingEnrichmentEntity(songId = 99L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+        )
+        // An enrichment row already sits at the destination, so rebind keeps the overlay at the old id.
+        db.enrichmentDao().upsert(
+            com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
+                songId = 99L,
+                fingerprint = "concurrent|writer|999000",
+                bitDepth = 16,
+                sampleRate = 44_100,
+                mimeType = "audio/flac",
+                fileSize = 1L,
+                backupTagBlob = "concurrent-fresh".toByteArray(),
+                backupCapturedAtMs = 5L,
+            ),
+        )
+        reRead.result = LibraryReReadPort.ReReadResult.Found(99L)
+        val vmClocked = buildViewModelWithOfflineArt(consent = true)
+
+        vmClocked.acceptToggledFields(candidate())?.join()
+
+        assertEquals(WriteVisibleState.Applied, vmClocked.rowStates.value[1L])
+        assertTrue("the overlay stayed at the old id", db.enrichmentDao().findBySongId(1L) != null)
+        assertEquals("the song row is stamped reviewed", 42_000L, db.pendingEnrichmentDao().findBySongId(99L)?.reviewedAtMs)
+        assertNull("the old id is not the one stamped", db.pendingEnrichmentDao().findBySongId(1L)?.reviewedAtMs)
+    }
+
+    // ---- the notice a landed write with an unchanged cover raises ----
+    //
+    // -- Test Attestation (Doctrine/test_attestation_charter.md) --
+    // TA3 (all notice tests below): no governing-document law applies to the wording or the count
+    //   of a toast; the property is that a listener whose tags were written is told, once, that a
+    //   cover stayed as it was, and is told nothing when every cover was written or none was asked for.
+
+    private val NEW_SINGLE = "Tags saved. The cover stays as it was."
+
+    private class NoticeLog(val items: MutableList<String>, val job: kotlinx.coroutines.Job)
+
+    /** Collects [model]'s notices from before the dispatch (the flow replays nothing). */
+    private fun collectNotices(model: EnrichmentReviewViewModel): NoticeLog {
+        val items = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+            .launch { model.notices.collect { items += it } }
+        return NoticeLog(items, job)
+    }
+
+    /** Waits for [expected] notices, then a moment longer so an extra one would be seen. */
+    private fun settleNotices(log: NoticeLog, expected: Int) {
+        val deadline = System.currentTimeMillis() + 10_000L
+        while (log.items.size < expected && System.currentTimeMillis() < deadline) Thread.sleep(25)
+        Thread.sleep(300)
+    }
+
+    private suspend fun seedBatchSong(id: Long, registerDocument: Boolean = true) {
+        if (id != 1L) {
+            db.songDao().upsert(
+                listOf(
+                    db.songDao().findSongById(1L)!!.copy(
+                        id = id, title = "Original Title $id", canonicalLocation = "loc/$id",
+                        uri = "content://fake/document/original$id", fileName = "Track$id.flac",
+                    ),
+                ),
+            )
+            if (registerDocument) {
+                documents.registerFile(
+                    Uri.parse("content://fake/document/original$id"),
+                    File(tempFolder.root, "original-bytes-$id").apply { writeText("original$id") },
+                )
+            }
+        }
+        db.pendingEnrichmentDao().upsert(
+            PendingEnrichmentEntity(songId = id, stage = EnrichmentStage.DONE, recordingMbid = "rec-$id", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+        )
+        db.enrichmentCandidateDao().insertAll(
+            listOf(
+                EnrichmentCandidateEntity(
+                    songId = id, releaseMbid = "rel-$id", fetchedAlbum = null, fetchedAlbumArtist = "New Album Artist $id",
+                    fetchedYear = null, artLocator = "https://example.invalid/art.jpg", rank = 0,
+                ),
+            ),
+        )
+    }
+
+    /**
+     * Seeds songs 1..[count], runs one `acceptTier` batch with the cover requested only for [coverIds]
+     * (every cover fetch is refused with a 404), songs in [unwritableIds] have no document to write,
+     * and returns the notices raised.
+     */
+    private fun runBatch(count: Int, coverIds: Set<Long>, unwritableIds: Set<Long> = emptySet()): List<String> = runBlocking {
+        for (id in 1L..count.toLong()) seedBatchSong(id, registerDocument = id !in unwritableIds)
+        reRead.resultFor = { uri ->
+            Regex("Track(\\d*)\\.flac").find(uri.toString())?.groupValues?.get(1)?.toLongOrNull().let { LibraryReReadPort.ReReadResult.Found(it ?: 1L) }
+        }
+        val server = MockWebServer().apply {
+            dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse = MockResponse(code = 404)
+            }
+            start()
+        }
+        try {
+            val model = buildViewModelWithOfflineArt(consent = true, baseUrl = server.url("/").toString().trimEnd('/'))
+            val ready = kotlinx.coroutines.withTimeout(10_000) {
+                var latest = emptyList<com.voxmachinaaudio.player.data.enrichment.review.ReviewQueueRow>()
+                kotlinx.coroutines.coroutineScope {
+                    val collect = launch { model.queueRows.collect { latest = it } }
+                    while (latest.filterIsInstance<com.voxmachinaaudio.player.data.enrichment.review.ReviewQueueRow.Ready>().size < count) kotlinx.coroutines.delay(20)
+                    collect.cancel()
+                }
+                latest.filterIsInstance<com.voxmachinaaudio.player.data.enrichment.review.ReviewQueueRow.Ready>()
+            }
+            for (row in ready) if (row.candidate.songId in coverIds) model.toggleField(row.candidate, EnrichmentField.ART)
+            val tier = ready.first().candidate.verdict.tier
+            assertTrue("premise: one tier", ready.all { it.candidate.verdict.tier == tier })
+
+            val log = collectNotices(model)
+            model.acceptTier(tier).forEach { it.join() }
+            settleNotices(log, expected = 1)
+            log.job.cancel()
+            log.items.toList()
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `a single accept where nothing went wrong with the cover raises no notice`() = runBlocking {
+        // TA1: guards the single accept's notice: fails if a plain Applied outcome raised the line.
+        // TA2: a listener whose tags saved, with no cover involved, is not interrupted by a toast.
+        val notices = collectNotices(vm)
+
+        vm.acceptToggledFields(candidate())?.join()
+        settleNotices(notices, expected = 0)
+
+        assertEquals(WriteVisibleState.Applied, vm.rowStates.value[1L])
+        assertEquals(emptyList<String>(), notices.items.toList())
+        notices.job.cancel()
+    }
+
+    @Test
+    fun `a batch of 3 where 2 covers fail raises one notice naming the count and no per-row notice`() {
+        // TA1: fails before the change: no notice flow existed (the rows read as RetryableFailure).
+        // TA2: after a bulk accept the listener reads one line, "Tags saved for 3 songs. 2 covers stay as they were.".
+        assertEquals(listOf("Tags saved for 3 songs. 2 covers stay as they were."), runBatch(3, coverIds = setOf(1L, 2L)))
+    }
+
+    @Test
+    fun `a batch where every cover fails says their covers stay as they were`() {
+        // TA1: fails before the change: no notice existed.
+        // TA2: the listener reads "Tags saved for 3 songs. Their covers stay as they were.".
+        assertEquals(listOf("Tags saved for 3 songs. Their covers stay as they were."), runBatch(3, coverIds = setOf(1L, 2L, 3L)))
+    }
+
+    @Test
+    fun `a batch where exactly one cover fails says 1 cover stays as it was`() {
+        // TA1: fails before the change: no notice existed.
+        // TA2: the listener reads "Tags saved for 3 songs. 1 cover stays as it was.".
+        assertEquals(listOf("Tags saved for 3 songs. 1 cover stays as it was."), runBatch(3, coverIds = setOf(2L)))
+    }
+
+    @Test
+    fun `a batch where no cover fails raises no notice`() {
+        // TA1: guard: fails if a batch of plain Applied rows raised the line.
+        // TA2: the listener is not interrupted when every row saved without a cover problem.
+        assertEquals(emptyList<String>(), runBatch(3, coverIds = emptySet()))
+    }
+
+    @Test
+    fun `only rows whose tags landed count toward a batch's total`() {
+        // TA1: fails before the change: no notice existed; fails if total counted the row whose write failed.
+        // TA2: the count the listener reads is of songs whose tags were saved, never of songs that failed.
+        assertEquals(
+            listOf("Tags saved for 2 songs. Their covers stay as they were."),
+            runBatch(3, coverIds = setOf(1L, 2L), unwritableIds = setOf(3L)),
+        )
+    }
+
+    @Test
+    fun `a batch in which one row landed uses the single line`() {
+        // TA1: fails before the change: no notice existed; fails if the batch wording were used for a total of one.
+        // TA2: one song saved with its cover unchanged reads exactly as a single accept does.
+        assertEquals(listOf(NEW_SINGLE), runBatch(2, coverIds = setOf(1L), unwritableIds = setOf(2L)))
+    }
+
+    // ---- the fold of the text leg and the cover leg, every pair ----
+
+    private val foldClass = "com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel\$ArtLegOutcome"
+
+    private fun artLeg(name: String, retryable: Boolean? = null): Any {
+        val cls = Class.forName("$foldClass\$$name")
+        return if (retryable != null) {
+            cls.getDeclaredConstructor(Boolean::class.javaPrimitiveType).apply { isAccessible = true }.newInstance(retryable)
+        } else {
+            cls.getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)
+        }
+    }
+
+    private fun fold(text: WriteVisibleState?, art: Any): WriteVisibleState {
+        val method = EnrichmentReviewViewModel::class.java.declaredMethods.single { it.name == "combineArtAndTextOutcomes" }
+        method.isAccessible = true
+        return method.invoke(vm, text, art) as WriteVisibleState
+    }
+
+    @Test
+    fun `fold - every text and cover pair`() {
+        // TA1: the pairs with a landed text write and a failed cover fail before the change (they
+        //   gave RetryableFailure or DoNotRetryFailure("...left untouched.")); the rest pass before and
+        //   after and pin what the change leaves alone.
+        // TA2: a listener whose tags were written never reads a failure for them; a listener whose tags
+        //   were not written still reads the failure and its retry advice.
+        val retry = EnrichmentReviewViewModel.RETRY_MESSAGE
+        val noRetry = EnrichmentReviewViewModel.NO_RETRY_MESSAGE
+        val changed = EnrichmentReviewViewModel.CHANGED_UNVERIFIED_MESSAGE
+        val egress = EnrichmentReviewViewModel.EGRESS_CONSENT_REVOKED_MESSAGE
+        val note = WriteVisibleState.AppliedWithNote("Tags saved. The cover stays as it was.")
+        val applied = WriteVisibleState.Applied
+
+        val arts = listOf("NotRequested", "Success", "FailedRetryable", "FailedFinal", "Orphaned", "ConsentRevoked")
+        fun art(name: String): Any = when (name) {
+            "FailedRetryable" -> artLeg("Failed", retryable = true)
+            "FailedFinal" -> artLeg("Failed", retryable = false)
+            else -> artLeg(name)
+        }
+
+        val expected: Map<WriteVisibleState?, List<WriteVisibleState>> = linkedMapOf(
+            null to listOf(
+                WriteVisibleState.Idle, applied, WriteVisibleState.RetryableFailure(retry),
+                WriteVisibleState.DoNotRetryFailure(noRetry), WriteVisibleState.DoNotRetryFailure(changed),
+                WriteVisibleState.RetryableFailure(egress),
+            ),
+            applied to listOf(
+                applied, applied, note, note,
+                // Saying the cover stays as it was would be false here: the swap orphaned and the original cover was removed.
+                WriteVisibleState.DoNotRetryFailure(changed),
+                WriteVisibleState.RetryableFailure(egress),
+            ),
+            WriteVisibleState.RetryableFailure(retry) to listOf(
+                WriteVisibleState.RetryableFailure(retry), WriteVisibleState.RetryableFailure(retry),
+                WriteVisibleState.RetryableFailure(retry), WriteVisibleState.DoNotRetryFailure(noRetry),
+                WriteVisibleState.DoNotRetryFailure(changed), WriteVisibleState.RetryableFailure(retry),
+            ),
+            WriteVisibleState.DoNotRetryFailure(noRetry) to listOf(
+                WriteVisibleState.DoNotRetryFailure(noRetry), WriteVisibleState.DoNotRetryFailure(noRetry),
+                WriteVisibleState.DoNotRetryFailure(noRetry), WriteVisibleState.DoNotRetryFailure(noRetry),
+                WriteVisibleState.DoNotRetryFailure(changed), WriteVisibleState.DoNotRetryFailure(noRetry),
+            ),
+            WriteVisibleState.DoNotRetryFailure(changed) to List(6) { WriteVisibleState.DoNotRetryFailure(changed) },
+        )
+
+        for ((text, row) in expected) {
+            for ((i, name) in arts.withIndex()) {
+                assertEquals("text=$text art=$name", row[i], fold(text, art(name)))
+            }
+        }
+
+        // A landed text write is never a failure, and never "left untouched", whatever the cover did
+        // (the consent message and the orphaned swap are the two pairs left as they were, asserted above).
+        for (name in listOf("FailedRetryable", "FailedFinal")) {
+            val state = fold(applied, art(name))
+            assertTrue("text Applied + $name must not read as a failure: $state",
+                state !is WriteVisibleState.RetryableFailure && state !is WriteVisibleState.DoNotRetryFailure)
+        }
+        for (name in arts) {
+            val state = fold(applied, art(name))
+            assertTrue(
+                "text Applied + $name must never say the file was left untouched: $state",
+                state != WriteVisibleState.DoNotRetryFailure(noRetry),
+            )
+        }
+    }
+
+    @Test
+    fun `AppliedWithNote carries exactly the stated message`() {
+        // TA1: fails before the change: the type does not exist.
+        // TA2: the line the listener reads under the row.
+        assertEquals("Tags saved. The cover stays as it was.", EnrichmentReviewViewModel.TAGS_SAVED_COVER_KEPT_MESSAGE)
+    }
 }
 
 // =============================================================================
@@ -4866,5 +5281,8 @@ private class FakeAudioPayloadWitness(
 }
 
 private class FakeLibraryReReadPort(var result: LibraryReReadPort.ReReadResult) : LibraryReReadPort {
-    override suspend fun reReadAfterSwap(swappedDocumentUri: Uri): LibraryReReadPort.ReReadResult = result
+    /** When set, answers per swapped document; otherwise [result] answers every swap. */
+    var resultFor: ((Uri) -> LibraryReReadPort.ReReadResult)? = null
+    override suspend fun reReadAfterSwap(swappedDocumentUri: Uri): LibraryReReadPort.ReReadResult =
+        resultFor?.invoke(swappedDocumentUri) ?: result
 }

@@ -22,7 +22,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import com.voxmachinaaudio.player.data.db.AppDatabase
 import com.voxmachinaaudio.player.data.db.SongDao
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentCandidateEntity
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentStage
+import com.voxmachinaaudio.player.data.enrichment.PendingEnrichmentEntity
 import com.voxmachinaaudio.player.data.db.SongEntity
 import com.voxmachinaaudio.player.data.preferences.LibraryUpgradeStateStore
 import com.voxmachinaaudio.player.data.scan.ScanItem
@@ -37,6 +42,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -208,7 +214,7 @@ class LibrarySyncManagerReReadSingleDocumentTest {
     )
 
     private fun buildManager(
-        dao: SpySongDao,
+        dao: SongDao,
         entity: SongEntity?,
         scanResult: ScanItem?,
     ): Triple<LibrarySyncManager, StubAnnalist, StubScanner> {
@@ -319,5 +325,44 @@ class LibrarySyncManagerReReadSingleDocumentTest {
                 "a single tag write must not trigger library-wide regrouping",
             dao.recomputeSweepProbed,
         )
+    }
+
+    @Test
+    fun `a re-read that re-keys the song moves its pending suggestion and candidate to the new id`() = runTest {
+        // TA1: fails before the carry existed: the queue row and its candidate stayed at the deleted id
+        //   and nothing existed at the new id, so the song was queued again.
+        // TA2: a song whose provider reissued its document id keeps its pending suggestion.
+        // TA3: no governing-document law applies; the property is that the re-read path and the
+        //   re-key carry are joined, on a real database.
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), AppDatabase::class.java)
+            .fallbackToDestructiveMigration()
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val documentUri = Uri.parse(
+                "content://vendor.opaque.authority/tree/root%3A/document/newOpaqueDocId789",
+            )
+            val location = "saf:vendor.opaque.authority:root:Music"
+            db.songDao().upsert(listOf(songEntityStub(id = 111L, canonicalLocation = location, fileName = "Track.flac")))
+            db.pendingEnrichmentDao().upsert(
+                PendingEnrichmentEntity(songId = 111L, stage = EnrichmentStage.DONE, recordingMbid = "rec", createdAtMs = 1L, updatedAtMs = 2L),
+            )
+            db.enrichmentCandidateDao().insertAll(
+                listOf(EnrichmentCandidateEntity(songId = 111L, releaseMbid = "rel", fetchedAlbum = "A", fetchedAlbumArtist = null, fetchedYear = null, rank = 0)),
+            )
+            val newEntity = songEntityStub(id = 999L, canonicalLocation = location, fileName = "Track.flac")
+            val (manager, _, _) = buildManager(db.songDao(), newEntity, scanItemStub(documentUri))
+
+            val result = manager.reReadSingleDocument(documentUri)
+
+            assertEquals(999L, result?.id)
+            assertNull(db.songDao().findSongById(111L))
+            assertEquals("rec", db.pendingEnrichmentDao().findBySongId(999L)?.recordingMbid)
+            assertEquals(listOf("rel"), db.enrichmentCandidateDao().findBySongId(999L).map { it.releaseMbid })
+            assertNull(db.pendingEnrichmentDao().findBySongId(111L))
+            assertTrue(db.enrichmentCandidateDao().findBySongId(111L).isEmpty())
+        } finally {
+            db.close()
+        }
     }
 }
