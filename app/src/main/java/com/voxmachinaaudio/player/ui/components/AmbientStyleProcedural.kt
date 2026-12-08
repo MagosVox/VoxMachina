@@ -472,7 +472,9 @@ private fun emitEmber(field: SparkField, rng: java.util.Random, fromFloor: Boole
 // True iso-contours of a slowly changing landscape, extracted by marching squares from a noise field sampled
 // once per frame. Contours stay at full strength down to 0.45 of the height, where the scrim is transparent, then
 // ease to the bottomExtension strength by 0.70. Every fourth level is an index contour, drawn twice (a wide dim glow
-// and a narrow bright core); the others are single hairlines.
+// and a narrow bright core); the others are single hairlines. While the bottom extension is on, the field and its
+// contours continue below the box over a black substrate, the same way Noise Wash extends, so the contours run out
+// past the bottom edge instead of stopping at it.
 
 private const val TOPO_COLS = 64
 private const val TOPO_MAX_ROWS = 140
@@ -483,6 +485,10 @@ private const val TOPO_INDEX_EVERY = 4
 private const val TOPO_REFERENCE_WIDTH = 1440f
 private const val TOPO_FADE_FROM = 0.45f
 private const val TOPO_FADE_TO = 0.70f
+
+/** The field rows sampled below a box of [boxRows] rows while the bottom extension is on: 0.4 of the box rows, rounded up; 0 for no rows. */
+internal fun topoExtensionRows(boxRows: Int): Int =
+    if (boxRows <= 0) 0 else ceil(boxRows * TOPO_EXTENSION_FRACTION).toInt()
 
 /** The contour strokes (glow 6 px, index core 2.5 px, hairline 1.2 px at a 1440 px width), scaled with the canvas width and rebuilt only when it changes. */
 private class TopoStrokes {
@@ -620,14 +626,15 @@ internal fun TopographicAmbient(palette: AmbientPalette, bottomExtension: Float 
     val p = remember(palette) { palette.liftedForOrbs() }
 
     // The sampled field, the brushes and the two paths are allocated once; a frame rewrites the field and resets the
-    // paths. The geometry stays inside the box.
-    val field = remember { FloatArray(TOPO_COLS * TOPO_MAX_ROWS) }
+    // paths. The geometry fills the box, plus the extension rows below it while the bottom extension is on.
+    val field = remember { FloatArray(TOPO_COLS * (TOPO_MAX_ROWS + topoExtensionRows(TOPO_MAX_ROWS))) }
     val brushes = remember { TopoBrushes() }
     val strokes = remember { TopoStrokes() }
     val indexPath = remember { Path() }
     val hairPath = remember { Path() }
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
+    // ambientTopFence lets the contours overflow below size.height into the zone the collapsed controls leave free.
+    Canvas(modifier = Modifier.fillMaxSize().ambientTopFence()) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         val w = size.width; val h = size.height
         drawRect(MatteBlack)
@@ -640,7 +647,9 @@ internal fun TopographicAmbient(palette: AmbientPalette, bottomExtension: Float 
         // dense, so contours read as curves; the field is laid out in a fixed 27-unit width whatever the density.
         // Coordinates stay non-negative (time only grows), as valueNoise requires.
         val step = 27f / (TOPO_COLS - 1)
-        for (gy in 0 until rows) {
+        val ext = if (bottomExtension > 0.01f) topoExtensionRows(rows) else 0
+        val sampled = rows + ext
+        for (gy in 0 until sampled) {
             for (gx in 0 until TOPO_COLS) {
                 val fx = gx * step; val fy = gy * step
                 val a = valueNoise(fx * 0.14f + t * 0.08f, fy * 0.14f + t * 0.05f)
@@ -653,11 +662,16 @@ internal fun TopographicAmbient(palette: AmbientPalette, bottomExtension: Float 
         val sy = h / (rows - 1)
         indexPath.reset()
         hairPath.reset()
+        // The extension rows sit below the box (y > h) on a black substrate; the gradient brushes hold their last
+        // stop past h, so the contours continue at the bottom-extension strength.
+        if (ext > 0) {
+            drawRect(MatteBlack, topLeft = Offset(0f, h), size = Size(w, ext * sy))
+        }
         // Every fourth level is an index contour (accent, with a glow); the others are fine hairlines.
         for (i in 0 until TOPO_LEVEL_COUNT) {
             val level = TOPO_LEVEL_LOW + i * TOPO_LEVEL_STEP
             val target = if (i % TOPO_INDEX_EVERY == 0) indexPath else hairPath
-            contourSegments(field, TOPO_COLS, rows, level) { x0, y0, x1, y1 ->
+            contourSegments(field, TOPO_COLS, sampled, level) { x0, y0, x1, y1 ->
                 target.moveTo(x0 * sx, y0 * sy)
                 target.lineTo(x1 * sx, y1 * sy)
             }
@@ -817,6 +831,9 @@ private const val WASH_BOX_ROWS = 50
 private const val WASH_EXTENSION_ROWS = 20
 private const val WASH_ROWS = WASH_BOX_ROWS + WASH_EXTENSION_ROWS
 private const val WASH_MAX_ALPHA = 0.42f
+
+/** The Topographic bottom extension as a fraction of its box rows: Noise Wash's extension share (its extension rows over its box rows), so both styles reach equally far. Declared after the Noise Wash rows it derives from. */
+private const val TOPO_EXTENSION_FRACTION = WASH_EXTENSION_ROWS.toFloat() / WASH_BOX_ROWS
 
 /**
  * The number of wash columns for a canvas of [width] x [height]: [WASH_COLS] unless the canvas is landscape-shaped (or

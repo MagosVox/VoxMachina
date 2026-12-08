@@ -698,7 +698,7 @@ Two specific prohibitions follow:
 
 **(b)** `Modifier.blur(radius)` MUST NOT be stacked with a separate `.graphicsLayer { alpha = ... }`. The naive chain `.blur(r).graphicsLayer { alpha = a }` produces two nested RenderNodes; under track-boundary crossfade with multiple AsyncImage layers live, this is sufficient to provoke Adreno Vulkan SIGSEGV. Collapse into a single `graphicsLayer { renderEffect = BlurEffect(r, r, TileMode.Clamp); alpha = a; clip = true; shape = RectangleShape }` block — all four properties co-located. (`clip = true` and `shape = RectangleShape` mirror `Modifier.blur`'s internal `BlurredEdgeTreatment.Rectangle` default; omitting them produces a behavioral delta.)
 
-**Anchored at:** `AmbientStyleProcedural.kt::TopographicAmbient` (V2 — clip=false removed; its geometry stays inside the box); `AmbientStyleBlur.kt::blurredAlphaLayer` extension (V3 — four-property collapse across all `.blur + .graphicsLayer { alpha }` sites in BlurAmbient, DualParallaxAmbient, PrismaticAmbient).
+**Anchored at:** `AmbientStyleProcedural.kt::TopographicAmbient` (V2 — clip=false removed; its geometry stays inside the box, and while the controls are collapsed it continues below the box only through `ambientTopFence`'s plain draw clip, with no `graphicsLayer`); `AmbientStyleBlur.kt::blurredAlphaLayer` extension (V3 — four-property collapse across all `.blur + .graphicsLayer { alpha }` sites in BlurAmbient, DualParallaxAmbient, PrismaticAmbient).
 
 ---
 

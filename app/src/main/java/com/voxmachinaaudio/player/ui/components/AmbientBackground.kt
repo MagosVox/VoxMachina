@@ -273,7 +273,7 @@ internal const val AMBIENT_BOTTOM_REACH = 2f
  *
  * Applied to all ambient styles that either overscan via graphicsLayer (BLUR,
  * DUAL_PARALLAX, PRISMATIC) or paint past their nominal size in DrawScope
- * (CHROMATIC_DRIFT, FORGE_HEARTH, NOISE_WASH).
+ * (CHROMATIC_DRIFT, FORGE_HEARTH, NOISE_WASH, TOPOGRAPHIC).
  *
  * AURAMITE_SHIMMER, LANTERN_OBSIDIAN, and ETCHED_COGITATOR are deliberately NOT fenced
  * here — each self-fences at its own graphicsLayer via top-pivot geometry

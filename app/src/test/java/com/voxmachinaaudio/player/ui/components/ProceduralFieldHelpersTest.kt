@@ -202,6 +202,66 @@ class ProceduralFieldHelpersTest {
         assertEquals(2, mirrored.size)
     }
 
+    // ---- topographic bottom extension ----
+
+    @Test
+    fun `topoExtensionRows is forty percent of the box rows rounded up and zero for none`() {
+        assertEquals(0, topoExtensionRows(0))
+        assertEquals(1, topoExtensionRows(1))
+        // Matches the Noise Wash extension of 20 rows under its 50.
+        assertEquals(20, topoExtensionRows(50))
+        assertEquals(39, topoExtensionRows(96))
+        assertEquals(56, topoExtensionRows(140))
+        assertEquals(0, topoExtensionRows(-1))
+        assertEquals(0, topoExtensionRows(-50))
+    }
+
+    @Test
+    fun `for every clamped box row count the extended grid fits the field buffer and reaches 1_4 to 2 box heights`() {
+        // 140 is TOPO_MAX_ROWS and 196 is 140 + topoExtensionRows(140), the field buffer's row
+        // capacity (AmbientStyleProcedural.kt); the 2.0 ceiling is AMBIENT_BOTTOM_REACH, the
+        // ambientTopFence clip. TopographicAmbient clamps rows to 2..140.
+        val maxRows = 140
+        val bufferRows = 196
+        assertEquals(bufferRows, maxRows + topoExtensionRows(maxRows))
+        for (rows in 2..maxRows) {
+            val ext = topoExtensionRows(rows)
+            assertTrue("rows=$rows total ${rows + ext} exceeds the $bufferRows-row buffer", rows + ext <= bufferRows)
+            val reach = (rows + ext - 1).toFloat() / (rows - 1)
+            assertTrue("rows=$rows reach $reach is under 1.4 box heights", reach >= 1.4f)
+            assertTrue("rows=$rows reach $reach is over 2.0 box heights", reach <= 2.0f)
+        }
+    }
+
+    @Test
+    fun `extending the grid never moves the box contours and adds only segments at or below the box edge`() {
+        val cols = 30
+        val rows = 40
+        val ext = topoExtensionRows(rows)
+        assertTrue("extension must be positive", ext > 0)
+        val field = FloatArray(cols * (rows + ext)) { i ->
+            val x = i % cols
+            val y = i / cols
+            0.5f + 0.5f * kotlin.math.sin(x * 0.45f + y * 0.2f) * kotlin.math.cos(y * 0.37f - x * 0.1f)
+        }
+        for (level in listOf(0.2f, 0.35f, 0.5f, 0.65f, 0.8f)) {
+            val box = contour(field, cols, rows, level)
+            val extended = contour(field, cols, rows + ext, level)
+            assertTrue("expected box segments at level $level", box.isNotEmpty())
+            val extendedSet = extended.toHashSet()
+            for (s in box) {
+                assertTrue("box segment $s missing from the extended run at level $level", s in extendedSet)
+            }
+            val boxSet = box.toHashSet()
+            val extra = extended.filter { it !in boxSet }
+            assertTrue("expected extension segments at level $level", extra.isNotEmpty())
+            for (s in extra) {
+                assertTrue("extra segment $s lies above the box's last row at level $level", s.y0 >= rows - 1 && s.y1 >= rows - 1)
+            }
+            assertEquals(extended.size, box.size + extra.size)
+        }
+    }
+
     // ---- landscape-aware helpers ----
 
     private val ref = PROCEDURAL_PORTRAIT_REFERENCE_ASPECT
