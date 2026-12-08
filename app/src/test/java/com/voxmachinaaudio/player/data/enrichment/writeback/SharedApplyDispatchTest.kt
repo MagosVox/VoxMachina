@@ -19,6 +19,7 @@ package com.voxmachinaaudio.player.data.enrichment.writeback
 
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.voxmachinaaudio.player.ui.screens.GrantedTreeStrings
 import com.voxmachinaaudio.player.ui.viewmodel.WriteVisibleState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -93,6 +94,16 @@ fun assertWriteOutcomeTruthTable(
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class SharedApplyDispatchTest {
+
+    // TA: the read-only grant line reads "Saving tags needs write access to this
+    // folder." and its button reads "Allow writing"; the library-roots button
+    // stays "Direct the Engine".
+    @Test
+    fun `read-only grant message and its button wording are pinned`() {
+        assertEquals("Saving tags needs write access to this folder.", SharedApplyDispatch.READ_ONLY_GRANT_MESSAGE)
+        assertEquals("Allow writing", GrantedTreeStrings.CTA_ALLOW_WRITING)
+        assertEquals("Direct the Engine", GrantedTreeStrings.CTA_GRANT)
+    }
 
     // ---- requiresPick — mirrors both arms' prior `count > 1 && selectedRank
     // == null` shape (EnrichmentReviewViewModel's own `candidateCount`,

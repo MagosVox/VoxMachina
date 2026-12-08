@@ -115,6 +115,8 @@ fun EnrichmentRecentUpdatesScreen(
     songDisplayFor: (Long) -> Pair<String, String>?,
     onRevertWholeSong: (songId: Long) -> Unit,
     onRevertField: (songId: Long, field: EnrichmentField) -> Unit,
+    retryableRevertSongIds: Set<Long>,
+    onRetryRevert: (songId: Long) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -157,6 +159,8 @@ fun EnrichmentRecentUpdatesScreen(
                             writeState = rowStates[row.songId] ?: WriteVisibleState.Idle,
                             onRevertWholeSong = { wholeSongConfirmTarget = row.songId },
                             onRevertField = { field -> fieldConfirmTarget = row.songId to field },
+                            retryable = row.songId in retryableRevertSongIds,
+                            onRetryRevert = { onRetryRevert(row.songId) },
                         )
                     }
                 }
@@ -228,6 +232,8 @@ private fun HistoryRow(
     writeState: WriteVisibleState,
     onRevertWholeSong: () -> Unit,
     onRevertField: (EnrichmentField) -> Unit,
+    retryable: Boolean,
+    onRetryRevert: () -> Unit,
 ) {
     val voxDims = LocalVoxDimensions.current
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -253,7 +259,7 @@ private fun HistoryRow(
                 }
                 // The revert dispatch's own visible
                 // outcome (never silent past the confirm dialog closing).
-                RevertStatusLine(writeState)
+                RevertStatusLine(writeState, retryable, onRetryRevert)
             }
             TextButton(onClick = onRevertWholeSong, enabled = !revertInFlight) {
                 Text(EnrichmentReviewCopy.RECENT_UPDATES_REVERT_ROW_LABEL, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
@@ -288,7 +294,7 @@ private fun HistoryRow(
  *  rather than [EnrichmentReviewCopy.APPLIED_LABEL] (this screen's own
  *  context: every dispatch it makes IS a revert). */
 @Composable
-private fun RevertStatusLine(writeState: WriteVisibleState) {
+private fun RevertStatusLine(writeState: WriteVisibleState, retryable: Boolean, onRetryRevert: () -> Unit) {
     when (writeState) {
         WriteVisibleState.InFlight -> Text(
             EnrichmentReviewCopy.REVERTING_LABEL,
@@ -305,22 +311,18 @@ private fun RevertStatusLine(writeState: WriteVisibleState) {
             style = MaterialTheme.typography.labelSmall,
             color = WarmWhiteAccent,
         )
-        is WriteVisibleState.RetryableFailure -> Text(
-            "${writeState.message} ${EnrichmentReviewCopy.RETRY_ACTION_LABEL}",
-            style = MaterialTheme.typography.labelSmall,
-            color = SoftWhite,
-        )
+        is WriteVisibleState.RetryableFailure -> if (retryable) {
+            StatusMessageWithAction(writeState.message, EnrichmentReviewCopy.RETRY_ACTION_LABEL, onRetryRevert)
+        } else {
+            Text(writeState.message, style = MaterialTheme.typography.labelSmall, color = SoftWhite)
+        }
         is WriteVisibleState.DoNotRetryFailure -> Text(
             writeState.message,
             style = MaterialTheme.typography.labelSmall,
             color = DimWhite,
         )
-        is WriteVisibleState.GrantReadOnly -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(writeState.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = SoftWhite)
-            TextButton(onClick = LocalRegrantFolder.current) {
-                Text(GrantedTreeStrings.CTA_GRANT, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
-            }
-        }
+        is WriteVisibleState.GrantReadOnly ->
+            StatusMessageWithAction(writeState.message, GrantedTreeStrings.CTA_ALLOW_WRITING, LocalRegrantFolder.current)
         WriteVisibleState.Idle -> Unit
     }
 }

@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
@@ -233,10 +234,29 @@ class EnrichmentReviewViewModel(
     val rowStates: StateFlow<Map<Long, WriteVisibleState>> = _rowStates.asStateFlow()
 
     private val _notices = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    /** One-shot toast lines for the Activity root to show: an accept whose tags landed but whose
-     *  cover did not ([WriteVisibleState.AppliedWithNote]). A single accept emits
-     *  [TAGS_SAVED_COVER_KEPT_MESSAGE]; a batch emits one summary line ([batchCoverToast]). */
+    /** One-shot toast lines for the Activity root to show when an accept's tags landed. A single
+     *  accept emits [TAGS_SAVED_MESSAGE], or [TAGS_SAVED_COVER_KEPT_MESSAGE] when the cover did
+     *  not land ([WriteVisibleState.AppliedWithNote]), or [COVER_SAVED_MESSAGE] when only a folder
+     *  cover image was replaced; a batch emits one summary line ([batchSavedToast]). */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    /** Song ids (as dispatched) whose latest accept landed tag text. A cover-only accept that
+     *  replaced a folder sidecar is [WriteVisibleState.Applied] without being in this set.
+     *  Updated atomically, like [_rowStates]. */
+    private val tagsLandedSongIds = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** The revert a song last attempted, when it failed retryably: [fields] null is a whole-song
+     *  revert, otherwise exactly that field set. Set when [revertWholeSong] or [revertFields] lands
+     *  [WriteVisibleState.RetryableFailure]; cleared when the song's next dispatch (revert or accept)
+     *  starts. Updated atomically, like [_rowStates]. */
+    private data class FailedRevert(val fields: Set<EnrichmentField>?)
+
+    private val failedReverts = MutableStateFlow<Map<Long, FailedRevert>>(emptyMap())
+
+    /** Songs whose latest revert failed retryably and can be re-issued with [retryRevert]. */
+    val retryableRevertSongIds: StateFlow<Set<Long>> = failedReverts
+        .map { it.keys }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     private val _fieldAcceptState = MutableStateFlow<Map<Long, Map<EnrichmentField, Boolean>>>(emptyMap())
     /** Per-song, per-field accept-toggle state (the
@@ -476,9 +496,12 @@ class EnrichmentReviewViewModel(
      * `batchId` is non-null). One extra coroutine joins the dispatched rows, then reads each
      * row's final entry in `rowStates`, under the id the row was dispatched under. It counts the
      * rows whose tags landed and the rows that landed [WriteVisibleState.AppliedWithNote], and
-     * emits [batchCoverToast]'s line once if any row kept its cover. A row that threw or was
+     * emits [batchSavedToast]'s line once if any row's tags landed. A row that threw or was
      * cancelled stays [WriteVisibleState.InFlight], so it counts toward neither figure, and its
      * exception propagates as for any single accept.
+     * A row that only replaced a folder cover image (no tag text written) stays out of the tag
+     * count. When no row's tags landed and such rows did, the batch emits [coversSavedToast]'s
+     * line instead; when any row's tags landed, [batchSavedToast]'s line stands alone.
      */
     fun acceptTier(tier: EnrichmentVerdictTier): List<kotlinx.coroutines.Job> {
         val batchId = UUID.randomUUID().toString()
@@ -490,10 +513,15 @@ class EnrichmentReviewViewModel(
             .mapNotNull { row -> acceptToggledFields(row, batchId)?.let { row.songId to it } }
         viewModelScope.launch {
             dispatched.map { it.second }.joinAll()
-            val states = dispatched.mapNotNull { _rowStates.value[it.first] }
+            val states = dispatched
+                .filter { it.first in tagsLandedSongIds.value }
+                .mapNotNull { _rowStates.value[it.first] }
             val kept = states.count { it is WriteVisibleState.AppliedWithNote }
             val total = kept + states.count { it == WriteVisibleState.Applied }
-            batchCoverToast(total, kept)?.let { _notices.tryEmit(it) }
+            val coverOnly = dispatched.count {
+                it.first !in tagsLandedSongIds.value && _rowStates.value[it.first] == WriteVisibleState.Applied
+            }
+            (batchSavedToast(total, kept) ?: coversSavedToast(coverOnly))?.let { _notices.tryEmit(it) }
         }
         return dispatched.map { it.second }
     }
@@ -533,8 +561,10 @@ class EnrichmentReviewViewModel(
      * **Stamps [reviewedAtMs][com.voxmachinaaudio.player.data.enrichment.PendingEnrichmentEntity.reviewedAtMs]
      * once [performAccept] lands [WriteVisibleState.Applied] or [WriteVisibleState.AppliedWithNote],
      * at the song row's id after the write ([AcceptResult.songRowId]), which a re-key may have
-     * changed.** A single accept (`batchId == null`) that lands [WriteVisibleState.AppliedWithNote]
-     * also emits its message on [notices]; a batch row does not (see [acceptTier]). This is the one
+     * changed.** A single accept (`batchId == null`) also emits on [notices]:
+     * [TAGS_SAVED_MESSAGE] for [WriteVisibleState.Applied] with tags landed,
+     * [COVER_SAVED_MESSAGE] for [WriteVisibleState.Applied] with no tag text written (a folder
+     * cover replaced), the note's message for [WriteVisibleState.AppliedWithNote]; a batch row does not (see [acceptTier]). This is the one
      * call site every accept dispatch funnels through
      * ([acceptToggledFields]/[singleVerdictAccept]/[acceptTier], the latter once
      * per dispatched row via its own per-row [acceptToggledFields] call), so
@@ -549,15 +579,21 @@ class EnrichmentReviewViewModel(
             return null
         }
         _rowStates.update { it + (candidate.songId to WriteVisibleState.InFlight) }
+        failedReverts.update { it - candidate.songId }
         return viewModelScope.launch {
             val result = performAccept(candidate, fields, batchId, selectedRank)
             _rowStates.update { it + (candidate.songId to result.state) }
+            tagsLandedSongIds.update { if (result.tagsWritten) it + candidate.songId else it - candidate.songId }
             if (result.state == WriteVisibleState.Applied || result.state is WriteVisibleState.AppliedWithNote) {
                 repository.markReviewed(result.songRowId, clock())
             }
             // A batch folds its rows' results into one toast (see [acceptTier]).
-            if (batchId == null && result.state is WriteVisibleState.AppliedWithNote) {
-                _notices.tryEmit(result.state.message)
+            if (batchId == null) {
+                when {
+                    result.state is WriteVisibleState.AppliedWithNote -> _notices.tryEmit(result.state.message)
+                    result.state == WriteVisibleState.Applied ->
+                        _notices.tryEmit(if (result.tagsWritten) TAGS_SAVED_MESSAGE else COVER_SAVED_MESSAGE)
+                }
             }
         }
     }
@@ -928,7 +964,7 @@ class EnrichmentReviewViewModel(
             }
         }
 
-        return AcceptResult(combineArtAndTextOutcomes(textOutcome, artLeg), songRowId)
+        return AcceptResult(combineArtAndTextOutcomes(textOutcome, artLeg), songRowId, tagsWritten = textOutcome is WriteVisibleState.Applied)
     }
 
     /** The real, fetched (full-resolution) art bytes + MIME +
@@ -1306,7 +1342,12 @@ class EnrichmentReviewViewModel(
 
     /** [performAccept]'s result: the visible [state], and the id of the song's row after the
      *  write ([songRowId]; the request's id when no tag write landed). */
-    private data class AcceptResult(val state: WriteVisibleState, val songRowId: Long)
+    private data class AcceptResult(
+        val state: WriteVisibleState,
+        val songRowId: Long,
+        /** The tag write ran and landed; false for a cover-only sidecar accept. */
+        val tagsWritten: Boolean = false,
+    )
 
     /** ART leg outcome — [performAccept]'s own tracking for whichever
      *  carrier ART routed through, folded with [textOutcome] by
@@ -1466,6 +1507,7 @@ class EnrichmentReviewViewModel(
      */
     fun revertWholeSong(songId: Long): kotlinx.coroutines.Job {
         _rowStates.update { it + (songId to WriteVisibleState.InFlight) }
+        failedReverts.update { it - songId }
         return viewModelScope.launch {
             val row = enrichmentDao.findBySongId(songId)
             val fields = parseAppliedFields(row?.appliedFieldsJson)
@@ -1474,6 +1516,7 @@ class EnrichmentReviewViewModel(
             } else {
                 dispatchFieldRevert(songId, fields, row)
             }
+            if (state is WriteVisibleState.RetryableFailure) failedReverts.update { it + (songId to FailedRevert(null)) }
             _rowStates.update { it + (songId to state) }
         }
     }
@@ -1486,11 +1529,21 @@ class EnrichmentReviewViewModel(
     fun revertFields(songId: Long, fields: Set<EnrichmentField>): kotlinx.coroutines.Job? {
         if (fields.isEmpty()) return null
         _rowStates.update { it + (songId to WriteVisibleState.InFlight) }
+        failedReverts.update { it - songId }
         return viewModelScope.launch {
             val row = enrichmentDao.findBySongId(songId)
             val state = dispatchFieldRevert(songId, fields, row)
+            if (state is WriteVisibleState.RetryableFailure) failedReverts.update { it + (songId to FailedRevert(fields)) }
             _rowStates.update { it + (songId to state) }
         }
+    }
+
+    /** Re-issues the revert that last failed retryably for [songId]: the whole song, or exactly the
+     *  field set it named. Recent Updates offers the retry only for songs in [retryableRevertSongIds],
+     *  so a record is always present; with none (never offered) this does nothing. */
+    fun retryRevert(songId: Long): kotlinx.coroutines.Job? {
+        val failed = failedReverts.value[songId] ?: return null
+        return if (failed.fields == null) revertWholeSong(songId) else revertFields(songId, failed.fields)
     }
 
     /**
@@ -1795,15 +1848,29 @@ class EnrichmentReviewViewModel(
         /** The note on [WriteVisibleState.AppliedWithNote], and the single-accept toast: the tags landed, the cover art leg failed. */
         const val TAGS_SAVED_COVER_KEPT_MESSAGE = "Tags saved. The cover stays as it was."
 
+        /** The toast for a save whose tags all landed. */
+        const val TAGS_SAVED_MESSAGE = "Tags saved."
+
+        /** The single-accept toast for a save that only replaced a folder cover image (no tag text written). */
+        const val COVER_SAVED_MESSAGE = "Cover saved."
+
+        /** The batch line for [count] songs whose saves only replaced a folder cover image: [COVER_SAVED_MESSAGE] for one, else a count. `null` for none. */
+        internal fun coversSavedToast(count: Int): String? = when {
+            count <= 0 -> null
+            count == 1 -> COVER_SAVED_MESSAGE
+            else -> "Covers saved for $count songs."
+        }
+
         /**
          * The one toast line for a batch accept. [total] is the rows whose tags landed
          * ([WriteVisibleState.Applied] or [WriteVisibleState.AppliedWithNote]); [kept] is the
-         * rows that landed [WriteVisibleState.AppliedWithNote]. `null` when no cover was kept;
-         * a one-row batch uses the single-accept line.
+         * rows that landed [WriteVisibleState.AppliedWithNote]. `null` when no row landed; a
+         * one-row batch uses the single-accept line for its case.
          */
-        internal fun batchCoverToast(total: Int, kept: Int): String? = when {
-            kept <= 0 -> null
-            total == 1 -> TAGS_SAVED_COVER_KEPT_MESSAGE
+        internal fun batchSavedToast(total: Int, kept: Int): String? = when {
+            total <= 0 -> null
+            total == 1 -> if (kept == 1) TAGS_SAVED_COVER_KEPT_MESSAGE else TAGS_SAVED_MESSAGE
+            kept <= 0 -> "Tags saved for $total songs."
             kept == total -> "Tags saved for $total songs. Their covers stay as they were."
             kept == 1 -> "Tags saved for $total songs. 1 cover stays as it was."
             else -> "Tags saved for $total songs. $kept covers stay as they were."

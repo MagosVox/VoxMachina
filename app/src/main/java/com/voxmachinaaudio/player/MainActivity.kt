@@ -87,6 +87,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -911,19 +912,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Cover-kept toasts from the review accept paths. Collected for the
+                // The review save toasts (tags saved, cover kept, cover saved) from the
+                // enrichment and Discogs review accept paths. Collected for the
                 // activity's whole life, NOT `repeatOnLifecycle(RESUMED)` as the DAC
                 // toast below is: a slow cover fetch can finish while the app is
                 // backgrounded, and the line must never go unseen. Collected here,
                 // once, never in the queue or detail screens (two-pane composes both,
-                // and the detail pops on accept).
-                LaunchedEffect(enrichmentReviewVm) {
-                    enrichmentReviewVm.notices.collect { message ->
-                        android.widget.Toast.makeText(
-                            this@MainActivity,
-                            message,
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
+                // and the detail pops on accept). The toasts queue, each showing in turn.
+                LaunchedEffect(enrichmentReviewVm, discogsReviewVm) {
+                    merge(enrichmentReviewVm.notices, discogsReviewVm.notices).collect { message ->
+                        android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
 
@@ -5463,6 +5461,7 @@ private fun RecentUpdatesRoute(
 ) {
     val history by vm.appliedHistory.collectAsStateWithLifecycle()
     val rowStates by vm.rowStates.collectAsStateWithLifecycle()
+    val retryableRevertSongIds by vm.retryableRevertSongIds.collectAsStateWithLifecycle()
     // The SAME live full-song Flow EnrichmentReviewRepository
     // already combines against (no new song-side query invented).
     val songs by songDao.allSongsForRediscovery().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -5474,6 +5473,8 @@ private fun RecentUpdatesRoute(
         songDisplayFor = { songId -> songsById[songId]?.let { it.title to it.artist } },
         onRevertWholeSong = { songId -> vm.revertWholeSong(songId) },
         onRevertField = { songId, field -> vm.revertFields(songId, setOf(field)) },
+        retryableRevertSongIds = retryableRevertSongIds,
+        onRetryRevert = { songId -> vm.retryRevert(songId) },
         onBack = { navController.popBackStack() },
     )
 }

@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.Fi
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.FieldOutcome
 import com.voxmachinaaudio.player.data.enrichment.review.EnrichmentCandidate
 import com.voxmachinaaudio.player.data.enrichment.review.withCandidateSelection
+import com.voxmachinaaudio.player.ui.components.CogitatingDots
 import com.voxmachinaaudio.player.ui.components.EnrichmentCoverArt
 import com.voxmachinaaudio.player.ui.components.EnrichmentEditionPicker
 import com.voxmachinaaudio.player.ui.components.LocalRegrantFolder
@@ -213,10 +215,16 @@ fun EnrichmentVerdictDetailScreen(
         when (writeState) {
             WriteVisibleState.Applied -> StatusLine(EnrichmentReviewCopy.APPLIED_LABEL, WarmWhiteAccent)
             is WriteVisibleState.AppliedWithNote -> StatusLine(writeState.message, WarmWhiteAccent)
-            WriteVisibleState.InFlight -> StatusLine(EnrichmentReviewCopy.WRITING_LABEL, LocalTextContrastColors.current.lead)
+            WriteVisibleState.InFlight -> CogitatingDots(
+                label = EnrichmentReviewCopy.WRITING_LABEL,
+                style = MaterialTheme.typography.labelMedium,
+                color = LocalTextContrastColors.current.lead,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(bottom = LocalVoxDimensions.current.spacerXs),
+            )
             is WriteVisibleState.RetryableFailure -> RetryStatusLine(writeState.message, onRetry)
             is WriteVisibleState.DoNotRetryFailure -> StatusLine(writeState.message, LocalTextContrastColors.current.lead)
-            is WriteVisibleState.GrantReadOnly -> RetryStatusLine(writeState.message, LocalRegrantFolder.current, GrantedTreeStrings.CTA_GRANT)
+            is WriteVisibleState.GrantReadOnly -> RetryStatusLine(writeState.message, LocalRegrantFolder.current, GrantedTreeStrings.CTA_ALLOW_WRITING)
             WriteVisibleState.Idle -> Unit
         }
 
@@ -556,14 +564,13 @@ private fun StatusLine(text: String, color: Color) {
 @Composable
 private fun RetryStatusLine(message: String, onRetry: () -> Unit, actionLabel: String = EnrichmentReviewCopy.RETRY_ACTION_LABEL) {
     val voxDims = LocalVoxDimensions.current
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = voxDims.spacerXs),
-        horizontalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(message, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = SoftWhite)
-        Spacer(modifier = Modifier.width(voxDims.spacerXs))
-        TextButton(onClick = onRetry) {
-            Text(actionLabel, color = WarmWhiteAccent)
+        Text(message, style = MaterialTheme.typography.labelMedium, color = SoftWhite, textAlign = TextAlign.Center)
+        TextButton(onClick = onRetry, modifier = Modifier.minimumInteractiveComponentSize()) {
+            Text(actionLabel, color = WarmWhiteAccent, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
 }

@@ -38,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -243,15 +245,27 @@ fun CogitatingSigil(
 }
 
 /**
- * Cycling-dots ticker. 600ms/phase, 2400ms full cycle. `LaunchedEffect`+`delay()`
- * mandated (wall-clock) — `rememberInfiniteTransition` would depend on the Compose
- * frame clock and can drift on Choreographer miss under Cursed-cohort load.
+ * Cycling-dots ticker, also the in-progress ticker on the review rows ("Writing").
+ * 600ms/phase, 2400ms full cycle. `LaunchedEffect`+`delay()` mandated (wall-clock) —
+ * `rememberInfiniteTransition` would depend on the Compose frame clock and can drift
+ * on Choreographer miss under Cursed-cohort load.
  *
  * @param label the ticker stem word (default `"Cogitating"`) — see [CogitatingSigil]'s
  *   `label` param KDoc.
+ * @param style the text style of the ticker (default `bodyMedium`).
+ * @param color the text colour of the ticker (default [DimWhite]).
+ * @param textAlign the text alignment within the ticker's width; `null` leaves the
+ *   platform default.
+ * @param modifier the modifier applied to the ticker text.
  */
 @Composable
-private fun CogitatingDots(label: String = "Cogitating") {
+internal fun CogitatingDots(
+    label: String = "Cogitating",
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    color: Color = DimWhite,
+    textAlign: TextAlign? = null,
+    modifier: Modifier = Modifier,
+) {
     var phase by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -267,15 +281,17 @@ private fun CogitatingDots(label: String = "Cogitating") {
     val dotsText = buildAnnotatedString {
         append(label)
         repeat(3) { i ->
-            withStyle(SpanStyle(color = if (i < visibleDots) DimWhite else Color.Transparent)) {
+            withStyle(SpanStyle(color = if (i < visibleDots) color else Color.Transparent)) {
                 append(" .")
             }
         }
     }
     Text(
         text = dotsText,
-        style = MaterialTheme.typography.bodyMedium,
-        color = DimWhite,
+        style = style,
+        color = color,
+        textAlign = textAlign ?: TextAlign.Unspecified,
+        modifier = modifier,
     )
 }
 

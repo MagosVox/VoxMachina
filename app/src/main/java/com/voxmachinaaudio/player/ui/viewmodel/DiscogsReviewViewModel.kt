@@ -59,6 +59,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
 /**
@@ -147,6 +152,13 @@ class DiscogsReviewViewModel(
 
     private val _rowStates = MutableStateFlow<Map<Long, WriteVisibleState>>(emptyMap())
     val rowStates: StateFlow<Map<Long, WriteVisibleState>> = _rowStates.asStateFlow()
+
+    private val _notices = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** One-shot toast lines for the Activity root: a single accept that lands emits
+     *  [EnrichmentReviewViewModel.TAGS_SAVED_MESSAGE]; a [fillAll] batch emits one summary line
+     *  ([EnrichmentReviewViewModel.batchSavedToast]). Nothing is emitted for a failure. */
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
 
     /**
      * Mirrors [EnrichmentReviewViewModel.selectedSongId]/`selectSong` exactly (see that field's own KDoc for the
@@ -420,6 +432,10 @@ class DiscogsReviewViewModel(
         return viewModelScope.launch {
             val outcome = performAccept(songId, batchId, honorToggles, applyMode)
             _rowStates.update { it + (songId to outcome) }
+            // A batch folds its rows' results into one toast (see [fillAll]).
+            if (batchId == null && outcome == WriteVisibleState.Applied) {
+                _notices.tryEmit(EnrichmentReviewViewModel.TAGS_SAVED_MESSAGE)
+            }
         }
     }
 
@@ -429,11 +445,14 @@ class DiscogsReviewViewModel(
      * is told what actually happened (some multi-candidate rows may be
      * unpicked and therefore excluded, class KDoc on [fillAll]) rather than
      * silently believing every visible row was filled. `null` = no fill-all
-     * has run yet (or [dismissFillAllSummary] was called) — the screen's
-     * own render guard.
+     * has run yet, [dismissFillAllSummary] was called, or the batch that set
+     * it has finished ([fillAll] clears it then) — the screen's own render guard.
      */
     private val _fillAllSummary = MutableStateFlow<String?>(null)
     val fillAllSummary: StateFlow<String?> = _fillAllSummary.asStateFlow()
+
+    /** The batch id of the [fillAll] whose line [fillAllSummary] currently holds; main-thread only. */
+    private var summaryBatchId: String? = null
 
     /** Clears [fillAllSummary] — the status line's own dismiss gesture. */
     fun dismissFillAllSummary() {
@@ -476,6 +495,10 @@ class DiscogsReviewViewModel(
      * own tier-scoped shape; the Route layer passes the queue screen's own
      * live `selectedConfidenceTier` through here.
      *
+     * **The summary line is transient.** [fillAllSummary] is set when the batch dispatches and
+     * cleared once every dispatched row has settled, unless a newer [fillAll] has replaced it or nothing was
+     * dispatched (the line then stays, as it is the only account of why nothing ran).
+     *
      * **[mode]** — the pinned row's own live [applyMode]. Eligibility reads
      * [DiscogsReviewCandidate.bulkDispatchFields] instead of the raw
      * [DiscogsReviewCandidate.fillableFields] check, so under
@@ -512,6 +535,7 @@ class DiscogsReviewViewModel(
         val dispatchable = eligible.filter { !requiresPick(it, selectedRanks[it.songId]) }
         val skippedNeedsPick = eligible.size - dispatchable.size
         _fillAllSummary.value = DiscogsReviewCopy.fillAllSummary(dispatchable.size, skippedNeedsPick, mode)
+        summaryBatchId = batchId
         // The bulk sweep dispatches `honorToggles = false` always, never honoring
         // a per-song CONFLICT toggle a listener may have left ON in some row's
         // detail screen; [mode] is the ONLY lever that can add a conflict
@@ -522,7 +546,19 @@ class DiscogsReviewViewModel(
         // while making it a genuine "will be overwritten" disclosure for
         // [DiscogsApplyMode.FILL_AND_REPLACE] (the Screen layer computes that
         // list off [DiscogsReviewCandidate.softConflictFields]).
-        return dispatchable.mapNotNull { accept(it.songId, batchId, honorToggles = false, applyMode = mode) }
+        val dispatched = dispatchable.mapNotNull { row ->
+            accept(row.songId, batchId, honorToggles = false, applyMode = mode)?.let { row.songId to it }
+        }
+        // One toast per batch: each row's own toast is suppressed (its batchId is non-null);
+        // once every row has settled, count the rows that landed and emit the summary once.
+        viewModelScope.launch {
+            dispatched.map { it.second }.joinAll()
+            val landed = dispatched.count { _rowStates.value[it.first] == WriteVisibleState.Applied }
+            EnrichmentReviewViewModel.batchSavedToast(landed, kept = 0)?.let { _notices.tryEmit(it) }
+            // The batch is done: clear its summary line, but never a newer batch's, and keep it when nothing was dispatched.
+            if (dispatched.isNotEmpty() && summaryBatchId == batchId) _fillAllSummary.value = null
+        }
+        return dispatched.map { it.second }
     }
 
     /**

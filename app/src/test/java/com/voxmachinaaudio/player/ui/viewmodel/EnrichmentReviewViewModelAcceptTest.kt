@@ -56,6 +56,7 @@ import mockwebserver3.MockWebServer
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1684,6 +1685,130 @@ class EnrichmentReviewViewModelAcceptTest {
             "the retry must have genuinely restored the backed-up bytes -- the sidecar file was never permanently stranded",
             documents.anyFileHasContent("original-cover-bytes-BACKUP"),
         )
+    }
+
+    // ---- retrying a failed revert ----
+    //
+    // -- Test Attestation (Doctrine/test_attestation_charter.md) --
+    // TA3 (the retry tests below): no governing-document law applies; the property is that the retry a
+    //   listener taps repeats the revert that failed (the whole song, or exactly the fields it named),
+    //   is offered only after a retryable failure, and is withdrawn once the song is dispatched again.
+
+    /** Awaits [expected] on the derived StateFlow, which a collector on the main dispatcher updates a moment after a dispatch settles. */
+    private suspend fun awaitRetryable(model: EnrichmentReviewViewModel, expected: Set<Long>) {
+        kotlinx.coroutines.withTimeout(5_000) { model.retryableRevertSongIds.first { it == expected } }
+    }
+
+    /** A row with a title overlay and a sidecar cover whose revert fails retryably while [DocumentWritePort] refuses to create a document. */
+    private suspend fun seedRetryRevertRow(): EnrichmentReviewViewModel {
+        val existingSidecarUri = Uri.parse("content://fake/document/cover-retry.png")
+        documents.registerFile(existingSidecarUri, File(tempFolder.root, "current-cover-retry").apply { writeText("current-cover-bytes-after-accept") })
+        db.sidecarArtBackupDao().upsert(
+            com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtBackupEntity(
+                treeAuthority = sidecarTreeAuthority,
+                parentDocId = sidecarParentDocId,
+                backupArtBytes = "original-cover-bytes-BACKUP".toByteArray(),
+                backupFileName = "cover-retry.png",
+                backupCapturedAtMs = 1L,
+            ),
+        )
+        db.enrichmentDao().upsert(
+            com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
+                songId = 1L,
+                fingerprint = "retry-fingerprint",
+                bitDepth = 16,
+                sampleRate = 44_100,
+                mimeType = "audio/flac",
+                fileSize = 1L,
+                backupTagBlob = "seed-tag-backup".toByteArray(),
+                backupCapturedAtMs = 1L,
+                appliedFieldsJson = """{"title":"New Title","art":"sidecar"}""",
+                appliedProvenanceJson = """{"title":"FETCHED_MUSICBRAINZ","art":"FETCHED_MUSICBRAINZ"}""",
+                appliedAtMs = 42_000L,
+            ),
+        )
+        return buildViewModelWithSidecarLocator(
+            com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingSidecarUri, "cover-retry.png", "image/png")
+            },
+        )
+    }
+
+    @Test
+    fun `retryRevert after a failed whole-song revert reverts the whole song again`() = kotlinx.coroutines.runBlocking {
+        // TA1: fails if the retry reverted only the cover, or did nothing. TA2: one tap finishes the whole revert.
+        val model = seedRetryRevertRow()
+        documents.failCreateAndWrite = true
+        model.revertWholeSong(1L).join()
+        assertTrue(model.rowStates.value[1L] is WriteVisibleState.RetryableFailure)
+        awaitRetryable(model, setOf(1L))
+
+        documents.failCreateAndWrite = false
+        model.retryRevert(1L)!!.join()
+
+        assertEquals(WriteVisibleState.Applied, model.rowStates.value[1L])
+        assertNull("a whole-song retry leaves nothing applied", db.enrichmentDao().findBySongId(1L)!!.appliedFieldsJson)
+    }
+
+    @Test
+    fun `retryRevert after a failed field revert reverts exactly that field set`() = kotlinx.coroutines.runBlocking {
+        // TA1: fails if the retry widened to the whole song (the title overlay would be gone). TA2: only the cover the listener picked is undone.
+        val model = seedRetryRevertRow()
+        documents.failCreateAndWrite = true
+        model.revertFields(1L, setOf(EnrichmentField.ART))!!.join()
+        assertTrue(model.rowStates.value[1L] is WriteVisibleState.RetryableFailure)
+        awaitRetryable(model, setOf(1L))
+
+        documents.failCreateAndWrite = false
+        model.retryRevert(1L)!!.join()
+
+        assertEquals(WriteVisibleState.Applied, model.rowStates.value[1L])
+        val applied = db.enrichmentDao().findBySongId(1L)!!.appliedFieldsJson
+        assertTrue("the title the retry was not asked to revert stays applied", applied?.contains("title") == true)
+        assertTrue("the cover it was asked to revert is undone", applied?.contains("\"art\"") != true)
+    }
+
+    @Test
+    fun `retryRevert on a song with no failed revert does nothing`() = kotlinx.coroutines.runBlocking {
+        // TA1: fails if the retry dispatched a revert for a song never offered one. TA2: nothing happens, nothing changes.
+        val model = seedRetryRevertRow()
+        assertNull(model.retryRevert(1L))
+        assertNull(model.rowStates.value[1L])
+        awaitRetryable(model, emptySet())
+        assertNotNull("the row is untouched", db.enrichmentDao().findBySongId(1L)!!.appliedFieldsJson)
+    }
+
+    @Test
+    fun `a song stops being retryable when its next revert starts`() = kotlinx.coroutines.runBlocking {
+        // TA1: fails if a stale retry stayed offered after the song was dispatched again. TA2: the retry is withdrawn as soon as the listener acts again.
+        val model = seedRetryRevertRow()
+        documents.failCreateAndWrite = true
+        model.revertWholeSong(1L).join()
+        awaitRetryable(model, setOf(1L))
+
+        // A second failing revert records it afresh, and the start of any dispatch withdraws it.
+        model.revertFields(1L, setOf(EnrichmentField.ART))!!.join()
+        awaitRetryable(model, setOf(1L))
+        documents.failCreateAndWrite = false
+        model.revertFields(1L, setOf(EnrichmentField.ART))!!.join()
+        awaitRetryable(model, emptySet())
+
+    }
+
+    @Test
+    fun `a song stops being retryable when an accept of it starts`() = kotlinx.coroutines.runBlocking {
+        // TA1: fails if a stale retry stayed offered after the song was accepted again. TA2: the retry is withdrawn as soon as the listener acts again.
+        val model = seedRetryRevertRow()
+        documents.failCreateAndWrite = true
+        model.revertWholeSong(1L).join()
+        awaitRetryable(model, setOf(1L))
+        val candidate = buildCandidate(
+            PendingEnrichmentEntity(songId = 1L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+            db.songDao().findSongById(1L)!!,
+            listOf(EnrichmentCandidateEntity(songId = 1L, releaseMbid = "rel-1", fetchedAlbum = null, fetchedAlbumArtist = "New Album Artist", fetchedYear = null, rank = 0)),
+        )
+        model.acceptToggledFields(candidate)?.join()
+        awaitRetryable(model, emptySet())
     }
 
     @Test
@@ -4731,7 +4856,12 @@ class EnrichmentReviewViewModelAcceptTest {
     }
 
     /** A view model whose cover-art host refuses every connection, and whose consent is [consent]. */
-    private fun buildViewModelWithOfflineArt(consent: Boolean, baseUrl: String = "http://127.0.0.1:1"): EnrichmentReviewViewModel = EnrichmentReviewViewModel(
+    private fun buildViewModelWithOfflineArt(
+        consent: Boolean,
+        baseUrl: String = "http://127.0.0.1:1",
+        sidecarLocator: com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator =
+            com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+    ): EnrichmentReviewViewModel = EnrichmentReviewViewModel(
         repository = EnrichmentReviewRepository(db.pendingEnrichmentDao(), db.reviewProjectionDao()),
         enrichmentDao = db.enrichmentDao(),
         songDao = db.songDao(),
@@ -4747,7 +4877,7 @@ class EnrichmentReviewViewModelAcceptTest {
             writeBackLock = com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock(),
             pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
         ),
-        sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+        sidecarArtLocator = sidecarLocator,
         hasWritableTreeGrant = { true },
         parentDocumentUriFor = { parentUri },
         activation = MutableStateFlow(consent),
@@ -4857,8 +4987,9 @@ class EnrichmentReviewViewModelAcceptTest {
     //
     // -- Test Attestation (Doctrine/test_attestation_charter.md) --
     // TA3 (all notice tests below): no governing-document law applies to the wording or the count
-    //   of a toast; the property is that a listener whose tags were written is told, once, that a
-    //   cover stayed as it was, and is told nothing when every cover was written or none was asked for.
+    //   of a toast; the property is that a listener whose tags were written is told, once, that they
+    //   were saved (and that a cover stayed as it was, when one did), and is told nothing for a write
+    //   that saved no tags.
 
     private val NEW_SINGLE = "Tags saved. The cover stays as it was."
 
@@ -4914,19 +5045,43 @@ class EnrichmentReviewViewModelAcceptTest {
      * (every cover fetch is refused with a 404), songs in [unwritableIds] have no document to write,
      * and returns the notices raised.
      */
-    private fun runBatch(count: Int, coverIds: Set<Long>, unwritableIds: Set<Long> = emptySet()): List<String> = runBlocking {
+    private fun runBatch(
+        count: Int,
+        coverIds: Set<Long>,
+        unwritableIds: Set<Long> = emptySet(),
+        coverOnlyIds: Set<Long> = emptySet(),
+        expectedNotices: Int = 1,
+    ): List<String> = runBlocking {
         for (id in 1L..count.toLong()) seedBatchSong(id, registerDocument = id !in unwritableIds)
         reRead.resultFor = { uri ->
             Regex("Track(\\d*)\\.flac").find(uri.toString())?.groupValues?.get(1)?.toLongOrNull().let { LibraryReReadPort.ReReadResult.Found(it ?: 1L) }
         }
         val server = MockWebServer().apply {
             dispatcher = object : mockwebserver3.Dispatcher() {
-                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse = MockResponse(code = 404)
+                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse =
+                    if (coverOnlyIds.isEmpty()) {
+                        MockResponse(code = 404)
+                    } else {
+                        MockResponse(code = 200).newBuilder().body(Buffer().write(onePixelPng)).addHeader("Content-Type", "image/png").build()
+                    }
             }
             start()
         }
         try {
-            val model = buildViewModelWithOfflineArt(consent = true, baseUrl = server.url("/").toString().trimEnd('/'))
+            // A cover-only row replaces a folder image that is already there, so no tag text is written for it.
+            val existingCover = Uri.parse("content://fake/document/existing-cover")
+            documents.registerFile(existingCover, File(tempFolder.root, "existing-cover-bytes").apply { writeText("existing-cover-bytes") })
+            val model = buildViewModelWithOfflineArt(
+                consent = true,
+                baseUrl = server.url("/").toString().trimEnd('/'),
+                sidecarLocator = if (coverOnlyIds.isEmpty()) {
+                    com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null }
+                } else {
+                    com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                        com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingCover, "existing-cover", "image/jpeg")
+                    }
+                },
+            )
             val ready = kotlinx.coroutines.withTimeout(10_000) {
                 var latest = emptyList<com.voxmachinaaudio.player.data.enrichment.review.ReviewQueueRow>()
                 kotlinx.coroutines.coroutineScope {
@@ -4936,13 +5091,14 @@ class EnrichmentReviewViewModelAcceptTest {
                 }
                 latest.filterIsInstance<com.voxmachinaaudio.player.data.enrichment.review.ReviewQueueRow.Ready>()
             }
-            for (row in ready) if (row.candidate.songId in coverIds) model.toggleField(row.candidate, EnrichmentField.ART)
+            for (row in ready) if (row.candidate.songId in coverIds || row.candidate.songId in coverOnlyIds) model.toggleField(row.candidate, EnrichmentField.ART)
+            for (row in ready) if (row.candidate.songId in coverOnlyIds) model.toggleField(row.candidate, EnrichmentField.ALBUM_ARTIST)
             val tier = ready.first().candidate.verdict.tier
             assertTrue("premise: one tier", ready.all { it.candidate.verdict.tier == tier })
 
             val log = collectNotices(model)
             model.acceptTier(tier).forEach { it.join() }
-            settleNotices(log, expected = 1)
+            settleNotices(log, expected = expectedNotices)
             log.job.cancel()
             log.items.toList()
         } finally {
@@ -4951,17 +5107,60 @@ class EnrichmentReviewViewModelAcceptTest {
     }
 
     @Test
-    fun `a single accept where nothing went wrong with the cover raises no notice`() = runBlocking {
-        // TA1: guards the single accept's notice: fails if a plain Applied outcome raised the line.
-        // TA2: a listener whose tags saved, with no cover involved, is not interrupted by a toast.
+    fun `a single accept where the tags saved with no cover involved raises one Tags saved notice`() = runBlocking {
+        // TA1: fails before the change: a plain Applied outcome raised nothing.
+        // TA2: a listener whose tags saved reads "Tags saved." once.
         val notices = collectNotices(vm)
 
         vm.acceptToggledFields(candidate())?.join()
-        settleNotices(notices, expected = 0)
+        settleNotices(notices, expected = 1)
 
         assertEquals(WriteVisibleState.Applied, vm.rowStates.value[1L])
-        assertEquals(emptyList<String>(), notices.items.toList())
+        assertEquals(listOf("Tags saved."), notices.items.toList())
         notices.job.cancel()
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a single cover-only accept over an existing folder image raises one Cover saved notice`() = runBlocking {
+        // TA1: fails if a cover-only Applied outcome raised "Tags saved." or nothing.
+        // TA2: a listener who only replaced the cover reads "Cover saved." once.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply {
+            dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse =
+                    MockResponse(code = 200).newBuilder().body(Buffer().write(onePixelPng)).addHeader("Content-Type", "image/png").build()
+            }
+            start()
+        }
+        try {
+            val existingCover = Uri.parse("content://fake/document/existing-cover")
+            documents.registerFile(existingCover, File(tempFolder.root, "existing-cover-bytes").apply { writeText("existing-cover-bytes") })
+            val model = buildViewModelWithOfflineArt(
+                consent = true,
+                baseUrl = server.url("/").toString().trimEnd('/'),
+                sidecarLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                    com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingCover, "existing-cover", "image/jpeg")
+                },
+            )
+            db.pendingEnrichmentDao().upsert(
+                PendingEnrichmentEntity(songId = 1L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+            )
+            val c = artCandidate()
+            model.toggleField(c, EnrichmentField.ART)
+            model.toggleField(c, EnrichmentField.ALBUM_ARTIST)
+            val notices = collectNotices(model)
+
+            model.acceptToggledFields(c)?.join()
+            awaitSettled(model)
+            settleNotices(notices, expected = 1)
+            notices.job.cancel()
+
+            assertEquals(WriteVisibleState.Applied, model.rowStates.value[1L])
+            assertEquals(listOf("Cover saved."), notices.items.toList())
+        } finally {
+            server.close()
+        }
     }
 
     @Test
@@ -4986,10 +5185,90 @@ class EnrichmentReviewViewModelAcceptTest {
     }
 
     @Test
-    fun `a batch where no cover fails raises no notice`() {
-        // TA1: guard: fails if a batch of plain Applied rows raised the line.
-        // TA2: the listener is not interrupted when every row saved without a cover problem.
-        assertEquals(emptyList<String>(), runBatch(3, coverIds = emptySet()))
+    fun `a batch of 3 saved without a cover problem raises one notice naming the count`() {
+        // TA1: fails before the change: an all-saved batch raised nothing.
+        // TA2: the listener reads one line, "Tags saved for 3 songs.".
+        assertEquals(listOf("Tags saved for 3 songs."), runBatch(3, coverIds = emptySet()))
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a batch where one row is cover-only counts only the two rows whose tags saved`() {
+        // TA1: fails if the cover-only row counted toward the total.
+        // TA2: the listener reads "Tags saved for 2 songs." and nothing about the cover-only song.
+        assertEquals(listOf("Tags saved for 2 songs."), runBatch(3, coverIds = emptySet(), coverOnlyIds = setOf(1L)))
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a batch where every row is cover-only raises one Covers saved notice`() {
+        // TA1: fails if a batch of cover-only rows raised "Tags saved for 2 songs." or nothing.
+        // TA2: the listener reads that the covers were saved, never that tags were.
+        assertEquals(listOf("Covers saved for 2 songs."), runBatch(2, coverIds = emptySet(), coverOnlyIds = setOf(1L, 2L)))
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a batch of one cover-only row raises the single Cover saved notice`() {
+        // TA1: fails if a one-row cover-only batch used the count wording. TA2: the listener reads "Cover saved.".
+        assertEquals(listOf("Cover saved."), runBatch(1, coverIds = emptySet(), coverOnlyIds = setOf(1L)))
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a song saved with tags then accepted cover-only is left out of a later batch's count`() = runBlocking {
+        // TA1: fails if the earlier tags-saved entry for song 1 survived its cover-only re-accept and counted in the batch.
+        // TA2: the listener reads "Tags saved." then "Cover saved." then "Tags saved for 2 songs." (songs 2 and 3 only).
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        for (id in 1L..3L) seedBatchSong(id)
+        reRead.resultFor = { uri ->
+            Regex("Track(\\d*)\\.flac").find(uri.toString())?.groupValues?.get(1)?.toLongOrNull().let { LibraryReReadPort.ReReadResult.Found(it ?: 1L) }
+        }
+        val server = MockWebServer().apply {
+            dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse =
+                    MockResponse(code = 200).newBuilder().body(Buffer().write(onePixelPng)).addHeader("Content-Type", "image/png").build()
+            }
+            start()
+        }
+        try {
+            val existingCover = Uri.parse("content://fake/document/existing-cover")
+            documents.registerFile(existingCover, File(tempFolder.root, "existing-cover-bytes").apply { writeText("existing-cover-bytes") })
+            val model = buildViewModelWithOfflineArt(
+                consent = true,
+                baseUrl = server.url("/").toString().trimEnd('/'),
+                sidecarLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                    com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingCover, "existing-cover", "image/jpeg")
+                },
+            )
+            val ready = kotlinx.coroutines.withTimeout(10_000) {
+                var latest = emptyList<com.voxmachinaaudio.player.data.enrichment.review.ReviewQueueRow>()
+                kotlinx.coroutines.coroutineScope {
+                    val collect = launch { model.queueRows.collect { latest = it } }
+                    while (latest.filterIsInstance<com.voxmachinaaudio.player.data.enrichment.review.ReviewQueueRow.Ready>().size < 3) kotlinx.coroutines.delay(20)
+                    collect.cancel()
+                }
+                latest.filterIsInstance<com.voxmachinaaudio.player.data.enrichment.review.ReviewQueueRow.Ready>()
+            }
+            val first = ready.first { it.candidate.songId == 1L }.candidate
+            val log = collectNotices(model)
+
+            model.acceptToggledFields(first)?.join()
+            settleNotices(log, expected = 1)
+            // The fake swaps the document to a new address on a write; make the song's own address reachable again.
+            documents.registerFile(documentUri, File(tempFolder.root, "post-first-accept-bytes").apply { writeText("post-first-accept") })
+            model.toggleField(first, EnrichmentField.ART)
+            model.toggleField(first, EnrichmentField.ALBUM_ARTIST)
+            model.acceptToggledFields(first)?.join()
+            settleNotices(log, expected = 2)
+            model.acceptTier(first.verdict.tier).forEach { it.join() }
+            settleNotices(log, expected = 3)
+            log.job.cancel()
+
+            assertEquals(listOf("Tags saved.", "Cover saved.", "Tags saved for 2 songs."), log.items.toList())
+        } finally {
+            server.close()
+        }
     }
 
     @Test

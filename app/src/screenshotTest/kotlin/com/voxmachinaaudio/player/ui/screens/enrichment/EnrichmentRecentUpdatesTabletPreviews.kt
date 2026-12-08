@@ -84,6 +84,8 @@ private fun EnrichmentRecentUpdatesFixture(widthDp: Int, heightDp: Int) {
                     songDisplayFor = { songId -> songDisplay[songId] },
                     onRevertWholeSong = {},
                     onRevertField = { _, _ -> },
+                    retryableRevertSongIds = emptySet(),
+                    onRetryRevert = {},
                     onBack = {},
                 )
             }

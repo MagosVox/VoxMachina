@@ -460,7 +460,7 @@ object EnrichmentReviewCopy {
 
     /** State-true label for the WRITE in-flight state (tags are
      *  being written to the file), distinct from the read-path [CHECKING_LABEL]. */
-    const val WRITING_LABEL = "Writing…"
+    const val WRITING_LABEL = "Writing"
 
     /** State-true label for the REVERT in-flight state (a prior
      *  write is being undone), distinct from the read-path [CHECKING_LABEL].

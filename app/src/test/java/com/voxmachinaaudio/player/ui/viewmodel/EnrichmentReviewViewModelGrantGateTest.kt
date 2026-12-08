@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.ui.viewmodel
 
+import com.voxmachinaaudio.player.data.enrichment.writeback.SharedApplyDispatch
 import android.net.Uri
 import androidx.room.Room
 import com.voxmachinaaudio.player.data.db.AppDatabase
@@ -86,7 +87,7 @@ class EnrichmentReviewViewModelGrantGateTest {
 
     private val documentUri = Uri.parse("content://fake/document/original")
     private val parentUri = Uri.parse("content://fake/document/parent")
-    private val readOnlyMessage = "This folder was allowed for reading only. Allow it again to save tags."
+    private val readOnlyMessage = SharedApplyDispatch.READ_ONLY_GRANT_MESSAGE
 
     @Before
     fun setUp() {

@@ -44,6 +44,9 @@ internal object GrantedTreeStrings {
     /** Primary CTA shown on every grant surface. */
     const val CTA_GRANT: String = "Direct the Engine"
 
+    /** Action on a review row whose folder grant allows reading only; opens the same folder picker. */
+    const val CTA_ALLOW_WRITING: String = "Allow writing"
+
     /** Icon contentDescription on each granted-folder row. */
     const val A11Y_WITHDRAW_GRANT: String = "Withdraw grant"
 

@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
  *   a read-only grant, no covering grant, a grant on another tree and a parent
  *   that is not inside any tree all answer false; the answer follows the grants
  *   as they are at each call.
- * TA2 (user-observable): a listener whose folder was allowed for reading only
+ * TA2 (user-observable): a listener whose folder has only a read grant
  *   (or whose folder is no longer granted) is told so before a save is tried,
  *   instead of seeing "Couldn't reach the file. Try again." forever; a listener
  *   whose folder allows writing is never held back.
@@ -147,7 +147,7 @@ class WritableTreeGrantCheckTest {
         val state = SharedApplyDispatch.checkWriteGrant({ false }, parentIsTreeRoot, "test")
 
         assertEquals(
-            WriteVisibleState.GrantReadOnly("This folder was allowed for reading only. Allow it again to save tags."),
+            WriteVisibleState.GrantReadOnly(SharedApplyDispatch.READ_ONLY_GRANT_MESSAGE),
             state,
         )
     }

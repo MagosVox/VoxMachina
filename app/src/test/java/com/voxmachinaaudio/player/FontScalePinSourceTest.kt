@@ -74,12 +74,12 @@ class FontScalePinSourceTest {
      * Rite of the Shared Witness G1 (lock section 3 G1.7: "Both toasts are new `Toast.makeText` sites: they pass
      * `FontScalePin.pinned(appContext)`"; Juris P1-5): +1 site (the one toast site for the crafting, saved and failure
      * toasts; `PlaybackViewModel.shareToast` at G1, moved whole by Amendment B to `ShareWitnessCraft.toast` in `share/`, count
-     * unchanged), bound to `FontScalePin.pinned(...)`, so 45 sites and 3 wrapped. The counts were set from a grep of the source,
+     * unchanged), bound to `FontScalePin.pinned(...)`, so 46 sites and 3 wrapped. The counts were set from a grep of the source,
      * never guessed; a site that does not pass the pinned application context is a DEVIATION from the lock to report, not to absorb
      * here. Binding convention the scan requires: a local `val` bound DIRECTLY from the origin, wrapped, ABOVE the call, e.g.
      * `val appCtx = FontScalePin.pinned(x.applicationContext)` then `Toast.makeText(appCtx, ...)`.
      */
-    private val expectedToastSites = 45
+    private val expectedToastSites = 46
 
     /** The sites whose binding carries `FontScalePin.pinned(`: the two application-context sites that predate the Shared Witness (CodexScreen and a PlaybackViewModel toast), and the share craft's toast (`ShareWitnessCraft.toast` since Amendment B). */
     private val expectedWrappedSites = 3

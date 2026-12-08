@@ -69,6 +69,7 @@ import com.voxmachinaaudio.player.data.enrichment.review.rowAlbum
 import com.voxmachinaaudio.player.data.enrichment.review.rowAlbumArtist
 import com.voxmachinaaudio.player.data.enrichment.review.rowArtist
 import com.voxmachinaaudio.player.data.enrichment.review.rowTitle
+import com.voxmachinaaudio.player.ui.components.CogitatingDots
 import com.voxmachinaaudio.player.ui.components.EnrichmentCurrentArt
 import com.voxmachinaaudio.player.ui.components.EnrichmentManifestDialog
 import com.voxmachinaaudio.player.ui.components.EnrichmentResolvingRow
@@ -899,14 +900,14 @@ private fun ReadyQueueRow(
 
 /** The per-row status line beneath the tier/cue row: the visible half of
  *  the [ReadyQueueRow] behavior (the checkbox-swap half is inline above). A
- *  [WriteVisibleState.RetryableFailure] row's message is itself the retry
- *  tap target ([onRetry] re-dispatches [ReadyQueueRow]'s own quick-accept;
+ *  [WriteVisibleState.RetryableFailure] row shows its message with a retry
+ *  button beneath it ([onRetry] re-dispatches [ReadyQueueRow]'s own quick-accept;
  *  never blind-retries a [WriteVisibleState.DoNotRetryFailure] row, per B5). */
 @Composable
 private fun QuickAcceptStatusLine(writeState: WriteVisibleState, onRetry: () -> Unit) {
     when (writeState) {
-        WriteVisibleState.InFlight -> Text(
-            EnrichmentReviewCopy.WRITING_LABEL,
+        WriteVisibleState.InFlight -> CogitatingDots(
+            label = EnrichmentReviewCopy.WRITING_LABEL,
             style = MaterialTheme.typography.labelSmall,
             color = LocalTextContrastColors.current.secondary,
         )
@@ -920,23 +921,15 @@ private fun QuickAcceptStatusLine(writeState: WriteVisibleState, onRetry: () -> 
             style = MaterialTheme.typography.labelSmall,
             color = WarmWhiteAccent,
         )
-        is WriteVisibleState.RetryableFailure -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(writeState.message, style = MaterialTheme.typography.labelSmall, color = SoftWhite)
-            TextButton(onClick = onRetry) {
-                Text(EnrichmentReviewCopy.RETRY_ACTION_LABEL, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
-            }
-        }
+        is WriteVisibleState.RetryableFailure ->
+            StatusMessageWithAction(writeState.message, EnrichmentReviewCopy.RETRY_ACTION_LABEL, onRetry)
         is WriteVisibleState.DoNotRetryFailure -> Text(
             writeState.message,
             style = MaterialTheme.typography.labelSmall,
             color = DimWhite,
         )
-        is WriteVisibleState.GrantReadOnly -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(writeState.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = SoftWhite)
-            TextButton(onClick = LocalRegrantFolder.current) {
-                Text(GrantedTreeStrings.CTA_GRANT, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
-            }
-        }
+        is WriteVisibleState.GrantReadOnly ->
+            StatusMessageWithAction(writeState.message, GrantedTreeStrings.CTA_ALLOW_WRITING, LocalRegrantFolder.current)
         WriteVisibleState.Idle -> Unit
     }
 }

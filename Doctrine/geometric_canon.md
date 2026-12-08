@@ -282,12 +282,12 @@ the OS "Font size" setting; its text keeps its designed size.
   Engine-authored copy but are drawn by the system, where no context the Engine passes reaches
   (the first of this amendment's two poses — ruled 2026-09-29, the stated wall stands; the second — Bold
   text / Display size — ends the "Outside the Compose root" bullet below; further bullets follow it).
-  **Toast** text (`Toast.makeText`, 45 sites — `FontScalePinSourceTest` counts them): for apps
+  **Toast** text (`Toast.makeText`, 46 sites — `FontScalePinSourceTest` counts them): for apps
   targeting Android 11 or higher the framework hands a text toast to the system to draw
   (`getView()` returns null; gravity and margins are no-ops — Android 11 behavior changes, "Text
   toast API changes"); the Engine targets 36, so on API 30+ every toast follows the OS setting
   whatever context is passed. On API 29, the one supported level below, a toast inflates
-  in-process from the context passed — and every site passes a pinned one: the Activity's at 42
+  in-process from the context passed — and every site passes a pinned one: the Activity's at 43
   sites, and at the three sites that must outlive the Activity (`PlaybackViewModel`'s
   regrant-denied toast; the share craft's toast, `ShareWitnessCraft.toast`, process-lived since its Amendment B;
   `CodexScreen`'s frontispiece summons) the application context re-based

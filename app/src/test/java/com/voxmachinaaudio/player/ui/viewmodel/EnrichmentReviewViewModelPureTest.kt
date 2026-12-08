@@ -434,4 +434,39 @@ class EnrichmentReviewViewModelPureTest {
         assertFalse(EnrichmentReviewViewModel.requiresPick(single))
         assertFalse(EnrichmentReviewViewModel.requiresPick(none))
     }
+
+    // -- Test Attestation (Doctrine/test_attestation_charter.md) --
+    // TA3 (the batch toast pins below): no governing-document law applies to the wording; the property is that
+    //   a listener whose tags were saved reads one line naming how many songs, and which covers stayed.
+
+    @Test
+    fun `a batch with no saved row has no toast`() {
+        // TA1: guards that a batch where nothing landed is silent. TA2: no toast over failures.
+        assertEquals(null, EnrichmentReviewViewModel.batchSavedToast(total = 0, kept = 0))
+        assertEquals(null, EnrichmentReviewViewModel.batchSavedToast(total = -1, kept = 0))
+    }
+
+    @Test
+    fun `a batch with one saved row reads as a single save`() {
+        // TA1: fails if the batch wording were used for a total of one. TA2: "Tags saved." or "Tags saved. The cover stays as it was.".
+        assertEquals("Tags saved.", EnrichmentReviewViewModel.batchSavedToast(total = 1, kept = 0))
+        assertEquals("Tags saved. The cover stays as it was.", EnrichmentReviewViewModel.batchSavedToast(total = 1, kept = 1))
+    }
+
+    @Test
+    fun `a batch of several saved rows names the count and which covers stayed`() {
+        // TA1: pins every branch of the line. TA2: the listener reads the count, then how many covers stayed.
+        assertEquals("Tags saved for 3 songs.", EnrichmentReviewViewModel.batchSavedToast(total = 3, kept = 0))
+        assertEquals("Tags saved for 3 songs. Their covers stay as they were.", EnrichmentReviewViewModel.batchSavedToast(total = 3, kept = 3))
+        assertEquals("Tags saved for 3 songs. 1 cover stays as it was.", EnrichmentReviewViewModel.batchSavedToast(total = 3, kept = 1))
+        assertEquals("Tags saved for 3 songs. 2 covers stay as they were.", EnrichmentReviewViewModel.batchSavedToast(total = 3, kept = 2))
+    }
+
+    @Test
+    fun `a cover-only batch names the count or reads as a single cover save`() {
+        // TA1: pins every branch of the cover-only line. TA2: "Cover saved." for one, a count for several, nothing for none.
+        assertEquals(null, EnrichmentReviewViewModel.coversSavedToast(0))
+        assertEquals("Cover saved.", EnrichmentReviewViewModel.coversSavedToast(1))
+        assertEquals("Covers saved for 3 songs.", EnrichmentReviewViewModel.coversSavedToast(3))
+    }
 }

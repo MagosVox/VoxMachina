@@ -71,6 +71,7 @@ import com.voxmachinaaudio.player.data.enrichment.discogs.discogsRowAlbumArtist
 import com.voxmachinaaudio.player.data.enrichment.discogs.discogsRowArtist
 import com.voxmachinaaudio.player.data.enrichment.discogs.discogsRowTitle
 import com.voxmachinaaudio.player.data.enrichment.review.MetadataSortMode
+import com.voxmachinaaudio.player.ui.components.CogitatingDots
 import com.voxmachinaaudio.player.ui.components.EnrichmentManifestDialog
 import com.voxmachinaaudio.player.ui.components.FastScrollSidebar
 import com.voxmachinaaudio.player.ui.components.LocalRegrantFolder
@@ -886,8 +887,8 @@ private fun DiscogsQuickAcceptStatusLine(writeState: WriteVisibleState?, onRetry
         // WriteVisibleState.Idle below (a real tap that resolved to
         // "nothing left to fill").
         null -> Unit
-        WriteVisibleState.InFlight -> Text(
-            DiscogsReviewCopy.WRITING_LABEL,
+        WriteVisibleState.InFlight -> CogitatingDots(
+            label = DiscogsReviewCopy.WRITING_LABEL,
             style = MaterialTheme.typography.labelSmall,
             color = LocalTextContrastColors.current.secondary,
         )
@@ -901,23 +902,15 @@ private fun DiscogsQuickAcceptStatusLine(writeState: WriteVisibleState?, onRetry
             style = MaterialTheme.typography.labelSmall,
             color = WarmWhiteAccent,
         )
-        is WriteVisibleState.RetryableFailure -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(writeState.message, style = MaterialTheme.typography.labelSmall, color = SoftWhite)
-            TextButton(onClick = onRetry) {
-                Text(DiscogsReviewCopy.RETRY_ACTION_LABEL, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
-            }
-        }
+        is WriteVisibleState.RetryableFailure ->
+            StatusMessageWithAction(writeState.message, DiscogsReviewCopy.RETRY_ACTION_LABEL, onRetry)
         is WriteVisibleState.DoNotRetryFailure -> Text(
             writeState.message,
             style = MaterialTheme.typography.labelSmall,
             color = DimWhite,
         )
-        is WriteVisibleState.GrantReadOnly -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(writeState.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = SoftWhite)
-            TextButton(onClick = LocalRegrantFolder.current) {
-                Text(GrantedTreeStrings.CTA_GRANT, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
-            }
-        }
+        is WriteVisibleState.GrantReadOnly ->
+            StatusMessageWithAction(writeState.message, GrantedTreeStrings.CTA_ALLOW_WRITING, LocalRegrantFolder.current)
         // A genuine dispatched Idle (the
         // re-derive at accept time found nothing left to fill, e.g. another
         // source already filled the same field between this row's last

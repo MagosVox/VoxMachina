@@ -99,7 +99,7 @@ object SharedApplyDispatch {
 
     /** The row message when the folder holding the file was granted for reading only.
      *  Shared by both arms; shown with the folder-picker action. */
-    const val READ_ONLY_GRANT_MESSAGE = "This folder was allowed for reading only. Allow it again to save tags."
+    const val READ_ONLY_GRANT_MESSAGE = "Saving tags needs write access to this folder."
 
     /**
      * **Do not dispatch a write the folder grant cannot carry.** Called by the

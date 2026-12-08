@@ -340,6 +340,8 @@ private fun EnrichmentRecentUpdatesAppliedPreview() {
             songDisplayFor = { "Fireheart Reprise" to "Vox Ensemble" },
             onRevertWholeSong = {},
             onRevertField = { _, _ -> },
+            retryableRevertSongIds = emptySet(),
+            onRetryRevert = {},
             onBack = {},
         )
     }

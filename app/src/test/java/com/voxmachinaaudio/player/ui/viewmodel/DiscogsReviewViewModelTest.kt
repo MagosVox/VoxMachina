@@ -735,6 +735,7 @@ class DiscogsReviewViewModelTest {
         awaitReadyRows(3)
 
         val jobs = vm.fillAll(com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsConfidenceTier.EXACT)
+        val summaryWhileFilling = vm.fillAllSummary.value
 
         assertEquals("only song 1 (EXACT, dispatchable) actually dispatches", 1, jobs.size)
         jobs.forEach { it.join() }
@@ -754,7 +755,7 @@ class DiscogsReviewViewModelTest {
         assertEquals(
             "1 dispatched (song 1), 1 skipped-needs-pick (song 2 -- tier-eligible but unpicked); song 3 never entered the eligible set at all so it contributes to neither count",
             "Filling 1 song… 1 more needs a release picked first.",
-            vm.fillAllSummary.value,
+            summaryWhileFilling,
         )
     }
 
@@ -1032,6 +1033,7 @@ class DiscogsReviewViewModelTest {
         awaitReadyRows(1)
 
         val jobs = vm.fillAll(mode = com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsApplyMode.FILL_AND_REPLACE)
+        val summaryWhileFilling = vm.fillAllSummary.value
         assertEquals("song 1 is eligible under Fill & Replace (FILL + soft conflict)", 1, jobs.size)
         jobs.forEach { it.join() }
 
@@ -1045,7 +1047,7 @@ class DiscogsReviewViewModelTest {
         )
         assertTrue(
             "the mode-aware summary names the Replace verb, not the plain Fill one",
-            vm.fillAllSummary.value?.startsWith("Filling and replacing") == true,
+            summaryWhileFilling?.startsWith("Filling and replacing") == true,
         )
     }
 
@@ -1230,6 +1232,22 @@ class DiscogsReviewViewModelTest {
             jobs.size,
         )
         assertNull(vm.rowStates.value[1L])
+    }
+
+    @Test
+    fun `fillAll with nothing dispatched leaves its summary line in place`() = runBlocking {
+        // TA1: fails if the batch cleared the line though no row was dispatched. TA2: the listener still reads why nothing ran.
+        seedPending(1L, stage = DiscogsFetchStage.DONE)
+        awaitReadyRows(1)
+
+        val jobs = vm.fillAll(com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsConfidenceTier.NO_MATCH)
+        assertEquals(0, jobs.size)
+        val line = vm.fillAllSummary.value
+        assertNotNull(line)
+
+        kotlinx.coroutines.delay(400)
+
+        assertEquals("the line is the only account of why nothing ran", line, vm.fillAllSummary.value)
     }
 
     @Test
@@ -1597,6 +1615,234 @@ class DiscogsReviewViewModelTest {
             tagWorker.capturedPfds.isNotEmpty(),
         )
     }
+
+    // ---- Notices -----------------------------------------------------------
+
+    private class NoticeLog(val items: MutableList<String>, val job: kotlinx.coroutines.Job)
+
+    /** Collects [vm]'s notices from before the dispatch (the flow replays nothing). */
+    private fun collectNotices(): NoticeLog {
+        val items = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+            .launch { vm.notices.collect { items += it } }
+        return NoticeLog(items, job)
+    }
+
+    /** Waits for [expected] notices, then a moment longer so an extra one would be seen. */
+    private fun settleNotices(log: NoticeLog, expected: Int) {
+        val deadline = System.currentTimeMillis() + 10_000L
+        while (log.items.size < expected && System.currentTimeMillis() < deadline) Thread.sleep(25)
+        Thread.sleep(300)
+    }
+
+    /** Seeds songs 2..[lastId] with one fillable candidate each; a document is registered only when [landing] says so. */
+    private suspend fun seedBatchSongs(lastId: Long, landing: (Long) -> Boolean) {
+        seedPending(1L)
+        db.discogsCandidateDao().insertAll(listOf(candidateRow(songId = 1L, labels = "Label 1")))
+        for (id in 2L..lastId) {
+            db.songDao().upsert(
+                listOf(
+                    db.songDao().findSongById(1L)!!.copy(
+                        id = id, title = "Title $id", canonicalLocation = "loc/$id",
+                        uri = "content://fake/document/song$id", fileName = "Track$id.flac",
+                    ),
+                ),
+            )
+            if (landing(id)) {
+                documents.registerFile(
+                    Uri.parse("content://fake/document/song$id"),
+                    File(tempFolder.root, "song$id-bytes").apply { writeText("song$id") },
+                )
+                reRead.perUri["content://fake/swapped/song$id"] = LibraryReReadPort.ReReadResult.Found(id)
+            }
+            seedPending(id)
+            db.discogsCandidateDao().insertAll(listOf(candidateRow(songId = id, labels = "Label $id")))
+        }
+        awaitReadyRows(lastId.toInt())
+    }
+
+    /**
+     * TA1: fails before the change: a landed single Accept raised nothing.
+     * TA2: a listener whose tags saved reads "Tags saved." once.
+     */
+    @Test
+    fun `a single accept that lands raises one Tags saved notice`() = runBlocking {
+        seedPending(1L)
+        db.discogsCandidateDao().insertAll(listOf(candidateRow(songId = 1L)))
+        val log = collectNotices()
+
+        vm.accept(1L)?.join()
+        awaitRowState(1L, WriteVisibleState.Applied)
+        settleNotices(log, expected = 1)
+        log.job.cancel()
+
+        assertEquals(listOf("Tags saved."), log.items.toList())
+    }
+
+    /**
+     * TA1: fails if a batch row raised its own notice besides the one summary.
+     * TA2: a listener who fills three songs reads "Tags saved for 3 songs." once.
+     */
+    @Test
+    fun `fill all over three rows that all land raises one notice for three songs`() = runBlocking {
+        seedBatchSongs(3L) { true }
+        val log = collectNotices()
+
+        vm.fillAll().forEach { it.join() }
+        settleNotices(log, expected = 1)
+        log.job.cancel()
+
+        assertEquals(listOf("Tags saved for 3 songs."), log.items.toList())
+    }
+
+    /**
+     * TA1: fails if the summary counted rows that did not land.
+     * TA2: a listener where one of three songs saved reads "Tags saved.".
+     */
+    @Test
+    fun `fill all where one of three rows lands raises the single Tags saved notice`() = runBlocking {
+        seedBatchSongs(3L) { it == 1L }
+        val log = collectNotices()
+
+        vm.fillAll().forEach { it.join() }
+        settleNotices(log, expected = 1)
+        log.job.cancel()
+
+        assertEquals(WriteVisibleState.Applied, vm.rowStates.value[1L])
+        assertTrue("song 2 did not land", vm.rowStates.value[2L] != WriteVisibleState.Applied)
+        assertTrue("song 3 did not land", vm.rowStates.value[3L] != WriteVisibleState.Applied)
+        assertEquals(listOf("Tags saved."), log.items.toList())
+    }
+
+    /**
+     * TA1: fails if a batch where nothing saved still raised a notice.
+     * TA2: a listener where no song saved is told nothing saved.
+     */
+    @Test
+    fun `fill all where no row lands raises no notice`() = runBlocking {
+        seedBatchSongs(3L) { false }
+        documents.clearFiles()
+        val log = collectNotices()
+
+        vm.fillAll().forEach { it.join() }
+        settleNotices(log, expected = 0)
+        log.job.cancel()
+
+        assertTrue("no song landed", (1L..3L).none { vm.rowStates.value[it] == WriteVisibleState.Applied })
+        assertEquals(emptyList<String>(), log.items.toList())
+    }
+
+    // ---- single-flight notice and the fill-all summary line ----
+
+    /** Replaces [vm] with one whose write for each song id in [gates] parks until that gate completes. */
+    private fun useGatedVm(gates: Map<Long, kotlinx.coroutines.CompletableDeferred<Unit>>) {
+        vm = DiscogsReviewViewModel(
+            repository = DiscogsReviewRepository(db.pendingDiscogsEnrichmentDao(), db.reviewProjectionDao()),
+            enrichmentDao = db.enrichmentDao(),
+            songDao = db.songDao(),
+            discogsCandidateDao = db.discogsCandidateDao(),
+            writeBackOrchestrator = writeBackOrchestrator,
+            applyEncoder = EnrichmentApplyEncoder { _, _, _ -> "donor-blob".toByteArray() },
+            hasWritableTreeGrant = { true },
+            parentDocumentUriFor = { id -> gates[id]?.await(); parentUri },
+            clock = { 42_000L },
+        )
+    }
+
+    private suspend fun awaitSummaryCleared() =
+        kotlinx.coroutines.withTimeout(5_000) { while (vm.fillAllSummary.value != null) kotlinx.coroutines.delay(20) }
+
+    /**
+     * TA1: fails if a refused second accept of a song already in flight raised a notice of its own.
+     * TA2: the listener reads "Tags saved." once for the one write that happened.
+     */
+    @Test
+    fun `a second accept of a song already in flight is refused and raises no extra notice`() = runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        useGatedVm(mapOf(1L to gate))
+        seedPending(1L)
+        db.discogsCandidateDao().insertAll(listOf(candidateRow(songId = 1L)))
+        val log = collectNotices()
+
+        val first = vm.accept(1L)
+        val second = vm.accept(1L)
+        assertNull("the second accept of an in-flight song is refused", second)
+        gate.complete(Unit)
+        first?.join()
+        awaitRowState(1L, WriteVisibleState.Applied)
+        settleNotices(log, expected = 1)
+        log.job.cancel()
+
+        assertEquals(listOf("Tags saved."), log.items.toList())
+    }
+
+    /**
+     * TA1: fails if the fill-all summary line stayed on screen after every write of the batch finished.
+     * TA2: the listener sees the "Filling 1 song…" line while the write runs and no line once it is done.
+     */
+    @Test
+    fun `fill all summary line clears when the batch finishes`() = runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        useGatedVm(mapOf(1L to gate))
+        seedPending(1L)
+        db.discogsCandidateDao().insertAll(listOf(candidateRow(songId = 1L)))
+        awaitReadyRows(1)
+
+        val jobs = vm.fillAll()
+        assertEquals("Filling 1 song…", vm.fillAllSummary.value)
+        gate.complete(Unit)
+        jobs.forEach { it.join() }
+        awaitSummaryCleared()
+
+        assertNull(vm.fillAllSummary.value)
+    }
+
+    /**
+     * TA1: fails if the first fill-all finishing cleared the line of a second one still running.
+     * TA2: the listener keeps the second batch's "Filling 2 songs…" line until that batch finishes.
+     */
+    @Test
+    fun `a second fill all started before the first finishes keeps its own line when the first finishes`() = runBlocking {
+        val gate1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gate2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        useGatedVm(mapOf(1L to gate1, 2L to gate2))
+        seedPending(1L)
+        db.discogsCandidateDao().insertAll(listOf(candidateRow(songId = 1L, labels = "Label 1")))
+        awaitReadyRows(1)
+        val firstJobs = vm.fillAll()
+        assertEquals("Filling 1 song…", vm.fillAllSummary.value)
+
+        db.songDao().upsert(
+            listOf(
+                db.songDao().findSongById(1L)!!.copy(
+                    id = 2L, title = "Title 2", canonicalLocation = "loc/2",
+                    uri = "content://fake/document/song2", fileName = "Track2.flac",
+                ),
+            ),
+        )
+        documents.registerFile(
+            Uri.parse("content://fake/document/song2"),
+            File(tempFolder.root, "song2-bytes").apply { writeText("song2") },
+        )
+        reRead.perUri["content://fake/swapped/song2"] = LibraryReReadPort.ReReadResult.Found(2L)
+        seedPending(2L)
+        db.discogsCandidateDao().insertAll(listOf(candidateRow(songId = 2L, labels = "Label 2")))
+        awaitReadyRows(2)
+        val secondJobs = vm.fillAll()
+        assertEquals("the in-flight song is refused, so only song 2 is dispatched", 1, secondJobs.size)
+        val secondLine = vm.fillAllSummary.value
+        assertEquals("Filling 2 songs…", secondLine)
+
+        gate1.complete(Unit)
+        firstJobs.forEach { it.join() }
+        Thread.sleep(300)
+        assertEquals("the first batch finishing leaves the second batch's line", secondLine, vm.fillAllSummary.value)
+
+        gate2.complete(Unit)
+        secondJobs.forEach { it.join() }
+        awaitSummaryCleared()
+        assertNull(vm.fillAllSummary.value)
+    }
 }
 
 // =============================================================================
@@ -1634,6 +1880,10 @@ private class DrvmFakeDocumentWritePort(private val tempDir: File) : DocumentWri
 
     fun registerFile(uri: Uri, file: File) {
         files[uri.toString()] = file
+    }
+
+    fun clearFiles() {
+        files.clear()
     }
 
     override suspend fun createAndCopy(

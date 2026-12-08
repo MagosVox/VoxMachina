@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.ui.viewmodel
 
+import com.voxmachinaaudio.player.data.enrichment.writeback.SharedApplyDispatch
 import android.net.Uri
 import androidx.room.Room
 import com.voxmachinaaudio.player.data.db.AppDatabase
@@ -31,6 +32,7 @@ import com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestr
 import com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -48,7 +50,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * [DiscogsReviewViewModel]: Accept on a folder that was allowed for reading only.
+ * [DiscogsReviewViewModel]: Accept on a folder that has only a read grant.
  *
  * TA1 (mechanical): when the injected write check refuses the song's folder,
  *   Accept ends in [WriteVisibleState.GrantReadOnly] with the read-only
@@ -75,7 +77,7 @@ class DiscogsReviewViewModelGrantGateTest {
 
     private val documentUri = Uri.parse("content://fake/document/original")
     private val parentUri = Uri.parse("content://fake/document/parent")
-    private val readOnlyMessage = "This folder was allowed for reading only. Allow it again to save tags."
+    private val readOnlyMessage = SharedApplyDispatch.READ_ONLY_GRANT_MESSAGE
 
     @Before
     fun setUp() {
@@ -227,5 +229,24 @@ class DiscogsReviewViewModelGrantGateTest {
         val state = terminalState()
         assertFalse("a writable folder is never reported as read-only", state is WriteVisibleState.GrantReadOnly)
         assertTrue("the write was attempted (a port was reached)", calls.all().isNotEmpty())
+    }
+
+    /**
+     * TA1: fails if a refused Accept raised "Tags saved." although nothing was written.
+     * TA2: a listener whose folder allows reading only is not told that tags saved.
+     */
+    @Test
+    fun `Accept on a read-only folder raises no notice`() = runBlocking {
+        admit = false
+        val items = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+            .launch { vm.notices.collect { items += it } }
+
+        vm.accept(1L)?.join()
+        assertEquals(WriteVisibleState.GrantReadOnly(readOnlyMessage), terminalState())
+        kotlinx.coroutines.delay(300)
+        job.cancel()
+
+        assertEquals(emptyList<String>(), items.toList())
     }
 }

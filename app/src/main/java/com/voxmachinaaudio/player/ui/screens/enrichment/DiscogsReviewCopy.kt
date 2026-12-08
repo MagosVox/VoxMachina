@@ -350,7 +350,7 @@ object DiscogsReviewCopy {
     /** State-true label for the WRITE in-flight state (tags are
      *  being written to the file), distinct from the read-path [CHECKING_LABEL].
      *  The Discogs leg has no revert screen, so there is no RESTORING_LABEL sibling. */
-    const val WRITING_LABEL = "Writing…"
+    const val WRITING_LABEL = "Writing"
     const val APPLIED_LABEL = "Filled in"
 
     /**
