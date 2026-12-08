@@ -1,6 +1,6 @@
-Keepers of the Frame,
++ + PRIORITY TRANSMISSION + +
 
-A remedy for the backgrounds of 2.6.1, where some screens did not show them as they were made. The following rites were performed, sealed, and sanctified:
+Urgent hotfix: a remedy for the backgrounds of 2.6.1, which some screens did not show as they were made. The following rites were performed, sealed, and sanctified:
 
 **The Remedy of the Films**
 - Where a device cannot play a Cinematic film in 4K, the film now plays from a 1080p copy instead. Devices that play the 4K film are unchanged.
