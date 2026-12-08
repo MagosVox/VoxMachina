@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.enrichment.discogs
 
+import com.voxmachinaaudio.player.common.tagValuesAgree
 import com.voxmachinaaudio.player.data.db.SongEntity
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.EnrichmentField
 
@@ -124,12 +125,15 @@ data class DiscogsFieldComparison(
 ) {
     /** [DiscogsFieldOutcome] this comparison resolves to — the ONE
      *  classification both [isFillable] and [isConflict]
-     *  derive from, so the two can never independently drift. */
+     *  derive from, so the two can never independently drift. Both values
+     *  non-blank resolve to [DiscogsFieldOutcome.MATCH] when they agree under the
+     *  comparison fold ([tagValuesAgree]: case, edge spaces and accents do not
+     *  differ), otherwise [DiscogsFieldOutcome.CONFLICT]. */
     val outcome: DiscogsFieldOutcome
         get() = when {
             fetchedValue.isNullOrBlank() -> if (currentValue.isNullOrBlank()) DiscogsFieldOutcome.NO_DATA else DiscogsFieldOutcome.KEEP_MINE
             currentValue.isNullOrBlank() -> DiscogsFieldOutcome.FILL
-            currentValue == fetchedValue -> DiscogsFieldOutcome.MATCH
+            tagValuesAgree(currentValue, fetchedValue) -> DiscogsFieldOutcome.MATCH
             else -> DiscogsFieldOutcome.CONFLICT
         }
 
@@ -137,7 +141,8 @@ data class DiscogsFieldComparison(
      *  AND Discogs offered a non-blank value
      *  (`currentValue.isNullOrBlank() && !fetchedValue.isNullOrBlank()`),
      *  derived through [outcome]. A non-blank [currentValue] that
-     *  DIFFERS from [fetchedValue] is [DiscogsFieldOutcome.CONFLICT], never
+     *  does not agree with [fetchedValue] (under the comparison fold) is
+     *  [DiscogsFieldOutcome.CONFLICT], never
      *  [isFillable] — a conflict is only ever overwritten by an explicit per-field
      *  user act. */
     val isFillable: Boolean

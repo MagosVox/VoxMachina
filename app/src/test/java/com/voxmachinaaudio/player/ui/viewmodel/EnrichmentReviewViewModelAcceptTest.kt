@@ -239,6 +239,44 @@ class EnrichmentReviewViewModelAcceptTest {
         assertEquals(WriteVisibleState.Applied, vm.rowStates.value[1L])
     }
 
+    @Test
+    fun `Common Measure - a tag differing only by case is MATCH and not written, a real title difference still reaches CONFLICT and the write`() = kotlinx.coroutines.runBlocking {
+        db.songDao().upsert(listOf(db.songDao().findSongById(1L)!!.copy(album = "don't stop")))
+        val c = buildCandidate(
+            PendingEnrichmentEntity(
+                songId = 1L,
+                stage = EnrichmentStage.DONE,
+                recordingMbid = "rec-1",
+                score = 0.9,
+                fetchedTitle = "Contested Title",
+                createdAtMs = 0L,
+                updatedAtMs = 0L,
+            ),
+            db.songDao().findSongById(1L)!!,
+            listOf(
+                EnrichmentCandidateEntity(
+                    songId = 1L,
+                    releaseMbid = "rel-1",
+                    fetchedAlbum = "Don't Stop",
+                    fetchedAlbumArtist = null,
+                    fetchedYear = null,
+                    rank = 0,
+                ),
+            ),
+        )
+        assertTrue(EnrichmentField.ALBUM in c.verdict.matches)
+        assertTrue(EnrichmentField.ALBUM !in c.verdict.conflicts)
+        assertTrue(EnrichmentField.ALBUM !in c.verdict.fills)
+        assertTrue(EnrichmentField.TITLE in c.verdict.conflicts)
+
+        vm.toggleField(c, EnrichmentField.TITLE)
+        vm.acceptToggledFields(c)?.join()
+
+        val row = db.enrichmentDao().findBySongId(1L)
+        assertEquals("""{"title":"Contested Title"}""", row?.appliedFieldsJson)
+        assertEquals(WriteVisibleState.Applied, vm.rowStates.value[1L])
+    }
+
     // =========================================================================
     // Rite of the Reachable File — FIX 2 (Veritas [P0]) — the MS-origin write
     // branch (`performAccept`'s `else` leg deriving `documentUri` via

@@ -87,7 +87,8 @@ import com.voxmachinaaudio.player.ui.util.VoxScreenClass
  * @param matched
  *   True when the classifier resolved
  *   [com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.FieldOutcome.MATCH]
- *   for this field (existing == fetched, both non-blank) — an explicit
+ *   for this field (both non-blank, and the tag and fetched value agree under
+ *   the comparison fold, ART compared raw) — an explicit
  *   positive confirmation the file ALREADY carries the fetched value, never
  *   folded into the generic "Not checked yet" (that copy is reserved for a
  *   genuine [com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.FieldOutcome.NO_DATA] —

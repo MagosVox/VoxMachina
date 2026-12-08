@@ -53,6 +53,8 @@ import java.util.Locale
  * (`ø þ ß ł æ`) untouched. The distinct-letter wrong-merge cohort (two genuinely different
  * entities differing only by such a mark, both in one library) is field-evidence-gated: add a
  * per-character denylist here IF and when an actual collision is reported, not preemptively.
+ *
+ * Its comparison-only sibling is [tagValuesAgree], which applies this same fold to two tag values.
  */
 fun String.foldForIdentity(): String {
     val cased = trim().lowercase(Locale.ROOT)
@@ -63,3 +65,19 @@ fun String.foldForIdentity(): String {
         }
     }
 }
+
+/**
+ * Whether two tag values name the same text under the comparison fold, which is the rule the
+ * library uses for name identity ([foldForIdentity]): a difference only of letter case, edge
+ * whitespace or diacritics is agreement.
+ *
+ * **Precondition: callers guard blank first.** Neither value is checked here; two values that
+ * fold to empty would agree.
+ *
+ * **Compared only — never displayed, written or used as a key.** The folded form is discarded
+ * after the comparison; accept paths keep writing the raw fetched value.
+ *
+ * This is the tag-value counterpart of `matchesArtist`.
+ */
+fun tagValuesAgree(a: String, b: String): Boolean =
+    a.foldForIdentity() == b.foldForIdentity()

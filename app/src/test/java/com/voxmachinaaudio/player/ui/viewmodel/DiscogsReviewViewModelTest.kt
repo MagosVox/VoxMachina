@@ -942,6 +942,41 @@ class DiscogsReviewViewModelTest {
         )
     }
 
+    @Test
+    fun `Common Measure - a label differing only by case is MATCH and not written, a real genre difference still reaches CONFLICT and the write`() = runBlocking {
+        seedPending(1L)
+        db.discogsCandidateDao().insertAll(listOf(candidateRow(songId = 1L, labels = "Don't Panic Records")))
+        db.songDao().upsert(
+            listOf(
+                db.songDao().findSongById(1L)!!.copy(
+                    albumArtist = "Boards Of Canada",
+                    releaseYear = 2002,
+                    recordLabel = "don't panic records",
+                    albumCatalogNumber = "WARPCD177",
+                    genre = "Rock",
+                ),
+            ),
+        )
+
+        val candidate = com.voxmachinaaudio.player.data.enrichment.discogs.discogsBuildCandidate(
+            db.songDao().findSongById(1L)!!,
+            db.discogsCandidateDao().findBySongId(1L),
+        )
+        assertEquals(setOf(EnrichmentField.ALBUM), candidate.fillableFields)
+        assertEquals(setOf(EnrichmentField.GENRE), candidate.conflictFields)
+
+        vm.toggleField(candidate, EnrichmentField.GENRE)
+        val job = vm.accept(1L)
+        assertTrue(job != null)
+        job?.join()
+
+        assertEquals(WriteVisibleState.Applied, vm.rowStates.value[1L])
+        val fieldsJson = JSONObject(db.enrichmentDao().findBySongId(1L)!!.appliedFieldsJson!!)
+        assertTrue(fieldsJson.has("album"))
+        assertEquals("Electronic", fieldsJson.getString("genre"))
+        assertTrue("a case-only LABEL difference is MATCH and never written", !fieldsJson.has("label"))
+    }
+
     // =========================================================================
     // (h) Campaign B (Rite of the Common Hand), Gate 3 — CH-INV-10 BUILD
     // SCOPE. `memory/proposed/campaign_rite_of_the_common_hand.md` §6.

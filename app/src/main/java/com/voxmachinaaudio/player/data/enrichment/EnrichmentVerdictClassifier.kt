@@ -17,6 +17,8 @@
 
 package com.voxmachinaaudio.player.data.enrichment
 
+import com.voxmachinaaudio.player.common.tagValuesAgree
+
 /**
  * Pure matching/verdict engine.
  *
@@ -284,8 +286,8 @@ object EnrichmentVerdictClassifier {
      *  distinct outcomes a listener reads very differently: [MATCH] (the
      *  file already carries the fetched value — an explicit, positive
      *  confirmation) and [NO_DATA] (there is genuinely nothing fetched to
-     *  compare against). `existing == fetched` (both non-blank)
-     *  MUST render as [MATCH], never as "not checked yet". */
+     *  compare against). Values that agree under the comparison fold (ART raw),
+     *  both non-blank, MUST render as [MATCH], never as "not checked yet". */
     enum class FieldOutcome { FILL, CONFLICT, KEEP_MINE, MATCH, NO_DATA }
 
     /** The two distinct reasons a verdict can land at
@@ -382,7 +384,8 @@ object EnrichmentVerdictClassifier {
      *     a multi-candidate track can NEVER land in a batch-approvable
      *     tier, even with a blank file (zero conflicts) and a high score.
      *  3. Else, any hard-key [FieldComparison] with a non-blank
-     *     [FieldComparison.existingFileValue] differing from a non-null
+     *     [FieldComparison.existingFileValue] that does not agree with (under
+     *     the comparison fold) a non-null
      *     [FieldComparison.fetchedValue] -> [EnrichmentVerdictTier.CONTESTED]
      *     with [ContestedReason.HARD_KEY_CONFLICT] (consented-conflict
      *     gate; attention dominates independent of [ClassifierInput.score]).
@@ -457,9 +460,12 @@ object EnrichmentVerdictClassifier {
      *  - existing present + fetched differs + soft field ->
      *    [FieldOutcome.KEEP_MINE] (edition/pressing variance, not a
      *    wrong-match signal — never escalates to CONTESTED).
-     *  - existing present + fetched present + EQUAL (both non-blank) ->
+     *  - existing present + fetched present + the two agree under the
+     *    comparison fold (both non-blank; ART compared raw) ->
      *    [FieldOutcome.MATCH] (an explicit positive confirmation,
-     *    never "not checked yet").
+     *    never "not checked yet"). "Differs" above means the two do not agree
+     *    under that same test, so a difference only of case, edge spaces,
+     *    or accents is a MATCH.
      *  - fetched null/blank (existing present or absent) ->
      *    [FieldOutcome.NO_DATA] (genuinely nothing fetched to compare).
      *
@@ -473,14 +479,19 @@ object EnrichmentVerdictClassifier {
         // empty/whitespace fetched value is "no data", never fills the field with a blank.
         val fetched = comparison.fetchedValue?.takeIf { it.isNotBlank() }
 
+        if (existing == null) return if (fetched != null) FieldOutcome.FILL else FieldOutcome.NO_DATA
+        if (fetched == null) return FieldOutcome.NO_DATA
+
+        // ART is a path/URI, compared raw; every text field compares under the comparison fold.
+        val agree = if (comparison.field == EnrichmentField.ART) {
+            existing == fetched
+        } else {
+            tagValuesAgree(existing, fetched)
+        }
         return when {
-            existing == null && fetched != null -> FieldOutcome.FILL
-            existing != null && fetched != null && existing != fetched ->
-                if (comparison.field.isHardKey) FieldOutcome.CONFLICT else FieldOutcome.KEEP_MINE
-            // existing != null && fetched != null && existing == fetched here
-            // (the only remaining both-non-null branch).
-            existing != null && fetched != null -> FieldOutcome.MATCH
-            else -> FieldOutcome.NO_DATA
+            agree -> FieldOutcome.MATCH
+            comparison.field.isHardKey -> FieldOutcome.CONFLICT
+            else -> FieldOutcome.KEEP_MINE
         }
     }
 

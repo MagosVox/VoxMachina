@@ -18,6 +18,7 @@
 package com.voxmachinaaudio.player.data
 
 import com.voxmachinaaudio.player.common.foldForIdentity
+import com.voxmachinaaudio.player.common.tagValuesAgree
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,6 +117,34 @@ class UnaccentedTongueTest {
             FilesystemScanPolicy.syntheticAlbumId("A", "B", "Café"),
             FilesystemScanPolicy.syntheticAlbumId("A", "B", "Cafe"),
         )
+    }
+
+    // ── Common Measure: tagValuesAgree (review-screen comparison sibling) ──────
+
+    @Test
+    fun `tagValuesAgree holds for case-only, edge-space-only and accent-only differences`() {
+        assertTrue(tagValuesAgree("the beatles", "The Beatles"))
+        assertTrue(tagValuesAgree("  The Beatles ", "The Beatles"))
+        assertTrue(tagValuesAgree("Beyonc\u00E9", "Beyonce"))
+    }
+
+    @Test
+    fun `tagValuesAgree rejects a real difference`() {
+        assertFalse(tagValuesAgree("The Beatles", "The Rolling Stones"))
+        assertFalse(tagValuesAgree("Don't Stop", "Dont Stop"))
+        assertFalse(tagValuesAgree("Don\u2018t", "Don't"))
+    }
+
+    @Test
+    fun `tagValuesAgree does not fold the curly apostrophe`() {
+        assertFalse(tagValuesAgree("Don\u2019t", "Don't"))
+        assertFalse(tagValuesAgree("Don't", "Don\u2019t"))
+    }
+
+    @Test
+    fun `foldForIdentity still leaves the curly apostrophe alone (library keys unchanged)`() {
+        assertNotEquals("Don't".foldForIdentity(), "Don\u2019t".foldForIdentity())
+        assertEquals("don\u2019t", "Don\u2019t".foldForIdentity())
     }
 
     // ── Gate 1: matchesArtist comparator (Juris P0 — parity with aggregation) ──

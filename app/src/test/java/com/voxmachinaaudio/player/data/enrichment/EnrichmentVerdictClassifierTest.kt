@@ -431,4 +431,79 @@ class EnrichmentVerdictClassifierTest {
         val tiers = listOf(EnrichmentVerdictTier.SILENT, EnrichmentVerdictTier.SILENT)
         assertEquals(EnrichmentVerdictTier.SILENT, EnrichmentVerdictClassifier.aggregateAlbumTier(tiers))
     }
+
+    // -- Common Measure: classifyField agrees under the shared tag fold ---------
+
+    @Test
+    fun `hard key differing only by case, edge spaces or accent is MATCH`() {
+        for ((mine, theirs) in listOf(
+            "the beatles" to "The Beatles",
+            "  Mine " to "Mine",
+            "Beyonc\u00E9" to "Beyonce",
+        )) {
+            assertEquals(
+                "'$mine' vs '$theirs'",
+                FieldOutcome.MATCH,
+                EnrichmentVerdictClassifier.classifyField(titleComparison(existing = mine, fetched = theirs)),
+            )
+        }
+    }
+
+    @Test
+    fun `soft field GENRE differing only by case or accent is MATCH`() {
+        fun genre(a: String, b: String) = EnrichmentVerdictClassifier.classifyField(
+            FieldComparison(EnrichmentField.GENRE, existingFileValue = a, fetchedValue = b),
+        )
+        assertEquals(FieldOutcome.MATCH, genre("rock", "Rock"))
+        assertEquals(FieldOutcome.MATCH, genre("Cr\u00E8me", "Creme"))
+    }
+
+    @Test
+    fun `an apostrophe-glyph-only difference is a real difference, CONFLICT on a hard key and KEEP_MINE on a soft field`() {
+        assertEquals(
+            FieldOutcome.CONFLICT,
+            EnrichmentVerdictClassifier.classifyField(titleComparison(existing = "Don\u2019t Stop", fetched = "Don't Stop")),
+        )
+        assertEquals(
+            FieldOutcome.KEEP_MINE,
+            EnrichmentVerdictClassifier.classifyField(
+                FieldComparison(EnrichmentField.GENRE, existingFileValue = "Rock\u2019n\u2019Roll", fetchedValue = "Rock'n'Roll"),
+            ),
+        )
+    }
+
+    @Test
+    fun `a real difference stays CONFLICT on a hard key and KEEP_MINE on a soft field`() {
+        assertEquals(FieldOutcome.CONFLICT, EnrichmentVerdictClassifier.classifyField(titleComparison("Mine", "Theirs")))
+        assertEquals(
+            FieldOutcome.KEEP_MINE,
+            EnrichmentVerdictClassifier.classifyField(
+                FieldComparison(EnrichmentField.GENRE, existingFileValue = "Rock", fetchedValue = "Jazz"),
+            ),
+        )
+    }
+
+    @Test
+    fun `ART stays raw -- a case-only locator difference is KEEP_MINE, never MATCH`() {
+        val outcome = EnrichmentVerdictClassifier.classifyField(
+            FieldComparison(EnrichmentField.ART, existingFileValue = "/a/Cover.jpg", fetchedValue = "/a/cover.jpg"),
+        )
+        assertEquals(FieldOutcome.KEEP_MINE, outcome)
+        assertEquals(
+            FieldOutcome.MATCH,
+            EnrichmentVerdictClassifier.classifyField(
+                FieldComparison(EnrichmentField.ART, existingFileValue = "/a/cover.jpg", fetchedValue = "/a/cover.jpg"),
+            ),
+        )
+    }
+
+    @Test
+    fun `a case-only title difference is ATTESTED, not CONTESTED`() {
+        val verdict = EnrichmentVerdictClassifier.classify(
+            input(fields = listOf(titleComparison(existing = "don't stop", fetched = "Don't Stop"))),
+        )
+        assertEquals(EnrichmentVerdictTier.ATTESTED, verdict.tier)
+        assertTrue(verdict.conflicts.isEmpty())
+        assertEquals(listOf(EnrichmentField.TITLE), verdict.matches)
+    }
 }

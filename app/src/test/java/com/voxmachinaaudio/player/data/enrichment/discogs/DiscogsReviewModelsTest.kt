@@ -872,4 +872,46 @@ class DiscogsReviewModelsTest {
         assertTrue(EnrichmentField.CATALOG_NUMBER in built.fillableFields)
         assertTrue(EnrichmentField.GENRE in built.fillableFields)
     }
+
+    // -- Common Measure: outcome agrees under the shared tag fold ---------------
+
+    @Test
+    fun `outcome is MATCH when the values differ only by case, edge spaces or accent`() {
+        for ((mine, theirs) in listOf(
+            "warp records" to "Warp Records",
+            " Warp Records " to "Warp Records",
+            "Beyonc\u00E9" to "Beyonce",
+        )) {
+            for (field in listOf(EnrichmentField.GENRE, EnrichmentField.ALBUM_ARTIST)) {
+                val cmp = DiscogsFieldComparison(field, currentValue = mine, fetchedValue = theirs)
+                assertEquals("$field '$mine' vs '$theirs'", DiscogsFieldOutcome.MATCH, cmp.outcome)
+                assertFalse(cmp.isConflict)
+                assertFalse(cmp.isFillable)
+            }
+        }
+    }
+
+    @Test
+    fun `outcome stays CONFLICT for a real difference, an apostrophe-glyph-only one included`() {
+        val cmp = DiscogsFieldComparison(EnrichmentField.GENRE, currentValue = "Rock", fetchedValue = "Jazz")
+        assertEquals(DiscogsFieldOutcome.CONFLICT, cmp.outcome)
+        assertEquals(
+            DiscogsFieldOutcome.CONFLICT,
+            DiscogsFieldComparison(EnrichmentField.GENRE, currentValue = "Don't", fetchedValue = "Dont").outcome,
+        )
+        assertEquals(
+            DiscogsFieldOutcome.CONFLICT,
+            DiscogsFieldComparison(EnrichmentField.GENRE, currentValue = "Don\u2019t", fetchedValue = "Don't").outcome,
+        )
+    }
+
+    @Test
+    fun `a candidate whose label differs only by case has no conflict or fill on LABEL`() {
+        val comparisons = discogsBuildFieldComparisons(
+            song(recordLabel = "don't panic records"),
+            candidate(labels = "Don't Panic Records"),
+        )
+        val label = comparisons.single { it.field == EnrichmentField.LABEL }
+        assertEquals(DiscogsFieldOutcome.MATCH, label.outcome)
+    }
 }
