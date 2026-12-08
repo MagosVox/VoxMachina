@@ -34,7 +34,7 @@ object SourceFormatRowDerivation {
      * - [encoding] null: the row with no encoding word
      *   ("<codec> · <N>-bit | <kbps> kbps · <rate>").
      * - [encoding] non-null and [bitDepth] present: the depth part gains the word, in parity with
-     *   the output side's `encodingDisplayLabel` ("32-bit float", "24-bit int"), and a codec label
+     *   the output side's `encodingDisplayLabel` ("32-bit float", "24-bit integer"), and a codec label
      *   beginning "PCM" (any case, so "PCM_F64LE" too) reads "PCM".
      * - [encoding] non-null but [bitDepth] missing: nothing is added and the codec is not
      *   relabelled; a witnessed encoding without a depth shows nothing.
@@ -54,7 +54,7 @@ object SourceFormatRowDerivation {
         if (bitDepth == null) return "$codecLabel · ${bitrateKbps ?: "—"} kbps · $rateLabel"
         val word = when (encoding) {
             SampleEncoding.FLOAT -> " float"
-            SampleEncoding.INTEGER -> " int"
+            SampleEncoding.INTEGER -> " integer"
             null -> ""
         }
         val codec = if (encoding != null && codecLabel.startsWith("PCM", ignoreCase = true)) "PCM" else codecLabel

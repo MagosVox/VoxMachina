@@ -657,7 +657,7 @@ internal class HereticalSessionFactory(
          * with the standard path's `source.decoderPath` names. "libFLAC" / "FFmpeg" /
          * "MediaCodec · <codec> (fallback)" on the PCM path; the container PARSER "DSF Parser" /
          * "DFF Parser" on the DSD path (NOT "DSD Decimator" — the decimator is a decode-domain step,
-         * rendered as the Decoder row's "decimator → float32" suffix). Null when the external PCM
+         * rendered as the Decoder row's "decimator → 32-bit float" suffix). Null when the external PCM
          * override path is used (no concrete decoder identity available at factory level).
          */
         val decoderLabel: String? = null,

@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxmachinaaudio.player.audio.HeadroomApplier
+import com.voxmachinaaudio.player.audio.PayloadFormat
 import com.voxmachinaaudio.player.engine.dsp.irKeptRoom
 import com.voxmachinaaudio.player.audio.diagnostics.DecoderPath
 import com.voxmachinaaudio.player.audio.diagnostics.DeviceDiagnostics
@@ -337,7 +338,7 @@ fun HereticalPipelineCard(
             //   decoderLabel: "libFLAC" / "FFmpeg" / "MediaCodec · <FMT> (fallback)" from the
             //   sovereign-decode resolver, or "DSF Parser" / "DFF Parser" for DSD — populated by
             //   HereticalSessionFactory, in parity with the standard path's source.decoderPath names.
-            //   domainLabel: output domain of the decode stage (float32 / int<depth> / decimator → float32).
+            //   domainLabel: output domain of the decode stage (32-bit float / <depth>-bit integer / decimator → 32-bit float).
             PipelineStage("SOURCE → DECODE") {
                 // Fused codec+format row mirrors engine SOURCE at RenderPipelineCard.kt:1368.
                 // DSD is 1-bit at its bit-frequency — NOT the realized-sink PCM depth. The prior row
@@ -354,7 +355,7 @@ fun HereticalPipelineCard(
                     // sourceBitsPerSample: null = lossy/unknown → kbps branch; N = lossless depth → N-bit.
                     // "— kbps" suffix is unconditional when both bitDepth and bitrateKbps are null.
                     // A witnessed sample encoding (snap.sourceSampleEncoding,
-                    // WAV/WavPack/AIFF on the FFmpeg decode only; null on MediaCodec) adds "float"/"int"
+                    // WAV/WavPack/AIFF on the FFmpeg decode only; null on MediaCodec) adds "float"/"integer"
                     // to the depth part and reads a PCM codec label as "PCM". Null: row unchanged.
                     // Same pure derivation as the engine card.
                     PipelineRow(
@@ -370,7 +371,7 @@ fun HereticalPipelineCard(
                 }
                 // Decoder row — "<decoderLabel> → <domain>", mirrors the standard path line 1394.
                 // Parity with the standard path (RenderPipelineCard.kt:1394): for DSD the decimator is
-                // a DOMAIN step ("decimator → float32"), NOT the decoder identity. The decoder is the
+                // a DOMAIN step ("decimator → 32-bit float"), NOT the decoder identity. The decoder is the
                 // container parser (DSF/DFF), set by the factory.
                 // Pure, unit-tested seams: hereticalDecodeDomainLabel + hereticalDecoderFallback.
                 val decoderDomainLabel = hereticalDecodeDomainLabel(
@@ -592,7 +593,7 @@ fun HereticalPipelineCard(
             // pathVerdict is hoisted to the composable scope so it is available both in the
             // STREAM CHARACTERISTICS stage and in the POSTURE sub-line below (verdict headline).
             // Null for non-penitent postures (no verdict applicable on the AudioTrack path).
-            val outputEncodingLabel = if (snap.outputEncodingIsFloat) "float" else "int"
+            val outputEncodingLabel = if (snap.outputEncodingIsFloat) "float" else "integer"
             // Derive the graded verdict from indirect signals. Evaluated at the composable
             // scope; keyed on all inputs via remember so it recomputes only when inputs change.
             // Null when posture is not a penitent tier — the verdict is not applicable on the
@@ -832,7 +833,7 @@ fun HereticalPipelineCard(
                     // float→integer narrow EXCEPT S32_LE (lossless, §PK1). The Engine owns the
                     // packer on both penitent tiers.
                     if (snap.ditherActive) {
-                        PipelineRow("Dither", "TPDF · float → int")
+                        PipelineRow("Dither", "TPDF · float → integer")
                     }
                     if (snap.framesPerBurst > 0) {
                         PipelineRow("Burst", "${snap.framesPerBurst} frames")
@@ -1362,7 +1363,7 @@ fun RenderPipelineCard(
                     PipelineRow("Envelope", envelope.displayName)
                 }
                 // When the live decoder witnessed the sample
-                // encoding (WAV, WavPack, AIFF), the depth reads "<N>-bit float" / "<N>-bit int"
+                // encoding (WAV, WavPack, AIFF), the depth reads "<N>-bit float" / "<N>-bit integer"
                 // and a PCM codec label reads "PCM". Null encoding: the row is unchanged.
                 // Witness only; no decision reads source.sampleEncoding.
                 PipelineRow(
@@ -1379,17 +1380,17 @@ fun RenderPipelineCard(
                     && (source.decoderPath == DecoderPath.DSD_DSF_PARSER
                     || source.decoderPath == DecoderPath.DSD_DFF_PARSER)
                 val domainLabel = when {
-                    isDsdDecimated -> "decimator → float32"
+                    isDsdDecimated -> "decimator → 32-bit float"
                     render?.pipelineDomain == PipelineDomain.INTEGER_PASSTHROUGH -> {
                         val depth = source.bitDepth
-                        if (depth != null) "int${depth}" else "integer"
+                        if (depth != null) "${depth}-bit integer" else "integer"
                     }
-                    render?.pipelineDomain == PipelineDomain.DOP -> "dop"
-                    render?.pipelineDomain == PipelineDomain.DSD_NATIVE -> "dsd-native"
-                    // The decode of a modulated source IS float32 (the unit consumes decoded floats);
+                    render?.pipelineDomain == PipelineDomain.DOP -> "DoP"
+                    render?.pipelineDomain == PipelineDomain.DSD_NATIVE -> "DSD Native"
+                    // The decode of a modulated source IS 32-bit float (the unit consumes decoded floats);
                     // the DSD claim belongs to the MODULATION stage below, not to this decode row.
-                    render?.pipelineDomain == PipelineDomain.DSD_MODULATED -> "float32"
-                    else -> "float32"
+                    render?.pipelineDomain == PipelineDomain.DSD_MODULATED -> "32-bit float"
+                    else -> "32-bit float"
                 }
                 PipelineRow("Decoder", "$decoderLabel → $domainLabel")
                 // Source row — additive for network sessions only.
@@ -1812,9 +1813,12 @@ fun RenderPipelineCard(
         }
 
         // PACK — format stage with optional dither sub-row. PcmPacker performs
-        // the float→int conversion here. The sub-row shows "TPDF · float → int"
+        // the float→int conversion here. The Output row prints packOutputLabel:
+        // the output depth in plain words ("24-bit", "24-bit · padded to 32",
+        // "16-bit · padded to 24"), or the DSD transport ("DoP" / "DSD Native").
+        // The sub-row shows "TPDF · float → integer"
         // when §PK1 TPDF dither was applied (programDitherApplied = true), and
-        // "no dither · float → int" when the user has selected The Burr
+        // "no dither · float → integer" when the user has selected The Burr
         // (programDitherApplied = false, packer calls roundToInt — round-to-nearest,
         // NOT floor/truncation). The row is gated on packerDitherActive (output < 32):
         // S32_LE output is excluded because packS32_LE never dithers (§PK1), and
@@ -1834,12 +1838,12 @@ fun RenderPipelineCard(
         // instead of two separate cards. Saves ~28 dp of vertical space when active.
         if (pcmRender != null) {
             PipelineStage("PACK") {
-                PipelineRow("Output", "${pcmRender.payloadFormat} · ${pcmRender.outputBitDepth}-bit")
+                PipelineRow("Output", packOutputLabel(pcmRender.payloadFormat, pcmRender.outputBitDepth))
                 if (pcmRender.packerDitherActive) {
                     PipelineRow(
                         "Dither",
-                        if (pcmRender.programDitherApplied) "TPDF · float → int"
-                        else "no dither · float → int",
+                        if (pcmRender.programDitherApplied) "TPDF · float → integer"
+                        else "no dither · float → integer",
                     )
                 }
             }
@@ -1854,10 +1858,6 @@ fun RenderPipelineCard(
                 }
                 PipelineStage("PACK") {
                     PipelineRow("Output", transportLabel)
-                }
-            } else {
-                PipelineStage("PACK") {
-                    PipelineRow("Output", render.pipelineDomain.name)
                 }
             }
             Spacer(modifier = Modifier.height(1.dp))
@@ -1921,13 +1921,21 @@ fun RenderPipelineCard(
             }
         }
 
-        // DAC — device stage (always shown when device exists)
+        // DAC — device stage (always shown when device exists). Device prints the
+        // device name alone; Mode prints the opened alternate setting, plus the
+        // alt's declared bit resolution when a PCM render is present and the
+        // descriptor supplied one; Rate prints the output sample rate.
         if (device != null) {
             val rateHz = pcmRender?.outputSampleRateHz
                 ?: (render as? RenderTruth.DsdRender)?.outputSampleRateHz
                 ?: modulatedRender?.wire?.outputSampleRateHz
             PipelineStage("DAC") {
-                PipelineRow("Device", "${device.deviceName} · Alt ${device.chosenAltSetting}")
+                PipelineRow("Device", device.deviceName)
+                PipelineRow(
+                    "Mode",
+                    "Alt ${device.chosenAltSetting}" +
+                        if (pcmRender != null && device.chosenBitResolution != null) " · ${device.chosenBitResolution}-bit" else "",
+                )
                 if (rateHz != null) PipelineRow("Rate", formatRate(rateHz))
             }
             Spacer(modifier = Modifier.height(1.dp))
@@ -2320,12 +2328,12 @@ private fun formatRate(hz: Int): String = when {
 
 /**
  * The SINGLE human-readable bit-depth/encoding display mapping: an [android.media.AudioFormat]
- * `ENCODING_*` value → `"<N>-bit <float|int>"`, or `null` when the encoding is unrecognized.
+ * `ENCODING_*` value → `"<N>-bit <float|integer>"`, or `null` when the encoding is unrecognized.
  *
  * Both the penitent Stream Rate row and the Endpoint Rate row route through this one function — no second
  * inline mapping (the helper test asserts against this real source).
  *
- * 32-bit maps correctly: `ENCODING_PCM_32BIT` is "32-bit int", never "16-bit" (an `else -> 16` fallthrough would
+ * 32-bit maps correctly: `ENCODING_PCM_32BIT` is "32-bit integer", never "16-bit" (an `else -> 16` fallthrough would
  * mis-render it). A regression assertion pins it.
  *
  * Fail-closed: an exotic-but-valid `aaudio_format_t`-derived ENCODING_* the Engine never packs
@@ -2337,15 +2345,34 @@ private fun formatRate(hz: Int): String = when {
  */
 internal fun encodingDisplayLabel(encoding: Int): String? = when (encoding) {
     AudioFormat.ENCODING_PCM_FLOAT        -> "32-bit float"
-    AudioFormat.ENCODING_PCM_32BIT        -> "32-bit int"
-    AudioFormat.ENCODING_PCM_24BIT_PACKED -> "24-bit int"
-    AudioFormat.ENCODING_PCM_16BIT        -> "16-bit int"
+    AudioFormat.ENCODING_PCM_32BIT        -> "32-bit integer"
+    AudioFormat.ENCODING_PCM_24BIT_PACKED -> "24-bit integer"
+    AudioFormat.ENCODING_PCM_16BIT        -> "16-bit integer"
     else                                  -> null
 }
 
 /**
+ * PACK Output row label for a PCM render: the output depth in plain words, taken from the packed
+ * [format] and the output [depth] (bits). Native-width formats print `"<depth>-bit"`; formats whose
+ * sample sits inside a wider subslot append the container (`"<depth>-bit · padded to 32"` /
+ * `"<depth>-bit · padded to 24"`); the DSD transports print `"DoP"` / `"DSD Native"`.
+ * The `when` is exhaustive with no `else`, so a new [PayloadFormat] fails to compile until it is labelled.
+ */
+internal fun packOutputLabel(format: PayloadFormat, depth: Int): String = when (format) {
+    PayloadFormat.S16_LE,
+    PayloadFormat.S24_3LE,
+    PayloadFormat.S32_LE -> "$depth-bit"
+    PayloadFormat.S24_IN_32,
+    PayloadFormat.S24_IN_32_LSB,
+    PayloadFormat.S16_IN_4BYTE_SUBSLOT -> "$depth-bit · padded to 32"
+    PayloadFormat.S16_IN_S24_3LE -> "$depth-bit · padded to 24"
+    PayloadFormat.DOP_24 -> "DoP"
+    PayloadFormat.DSD_RAW -> "DSD Native"
+}
+
+/**
  * Endpoint Rate disclosure gate. Returns the endpoint
- * format display label (`"<N>-bit <float|int>"`) ONLY when the platform-REPORTED hardware-endpoint
+ * format display label (`"<N>-bit <float|integer>"`) ONLY when the platform-REPORTED hardware-endpoint
  * values are present; `null` suppresses the Endpoint Rate row (and the caller falls back to the single
  * bare Rate row). These values are reported by AAudio from a lower layer of the stack — they are NOT
  * wire-witnessed by the Engine (only the sacred USB-iso path may claim wire witness).

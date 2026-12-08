@@ -25,13 +25,13 @@ import org.junit.Test
 /**
  * Rite of the Disclosed Endpoint ([A1]/[A2]/[A4]) — tests for [encodingDisplayLabel].
  *
- * [encodingDisplayLabel] is the SINGLE human-readable `ENCODING_* → "<N>-bit <float|int>"` mapping
+ * [encodingDisplayLabel] is the SINGLE human-readable `ENCODING_* → "<N>-bit <float|integer>"` mapping
  * (Regent ruling 2; Law XXV). Both the penitent Stream Rate row and the new Endpoint Rate row route
  * through it, so asserting against this real function pins both rows' display truth at one point.
  *
  * Contracts pinned:
- *  1. Recognized encodings → exact "<N>-bit <float|int>" strings (16/24/32-int + 32-float).
- *  2. **32-bit regression ([A2]):** ENCODING_PCM_32BIT → "32-bit int", NOT "16-bit". This pins the
+ *  1. Recognized encodings → exact "<N>-bit <float|integer>" strings (16/24/32-int + 32-float).
+ *  2. **32-bit regression ([A2]):** ENCODING_PCM_32BIT → "32-bit integer", NOT "16-bit". This pins the
  *     healed pre-existing bug (the old `outputBitDepth` ladder mapped 32BIT via `else -> 16`) so it
  *     cannot silently regress.
  *  3. **Fail-closed ([A4]):** an unrecognized / absent encoding (0, or any exotic value) → `null`,
@@ -46,20 +46,20 @@ class EncodingDisplayLabelTest {
 
     @Test
     fun sixteenBit_isSixteenBitInt() {
-        assertEquals("16-bit int", encodingDisplayLabel(AudioFormat.ENCODING_PCM_16BIT))
+        assertEquals("16-bit integer", encodingDisplayLabel(AudioFormat.ENCODING_PCM_16BIT))
     }
 
     @Test
     fun twentyFourBitPacked_isTwentyFourBitInt() {
-        assertEquals("24-bit int", encodingDisplayLabel(AudioFormat.ENCODING_PCM_24BIT_PACKED))
+        assertEquals("24-bit integer", encodingDisplayLabel(AudioFormat.ENCODING_PCM_24BIT_PACKED))
     }
 
     @Test
     fun thirtyTwoBit_isThirtyTwoBitInt() {
-        // [A2] 32-bit regression assertion — must be "32-bit int", NEVER "16-bit".
+        // [A2] 32-bit regression assertion — must be "32-bit integer", NEVER "16-bit".
         val label = encodingDisplayLabel(AudioFormat.ENCODING_PCM_32BIT)
-        assertEquals("32-bit int", label)
-        assert(label != "16-bit int") { "32-bit-int regression: ENCODING_PCM_32BIT mislabeled as 16-bit" }
+        assertEquals("32-bit integer", label)
+        assert(label != "16-bit integer") { "32-bit-int regression: ENCODING_PCM_32BIT mislabeled as 16-bit" }
     }
 
     @Test

@@ -51,17 +51,17 @@ internal fun dsdSourceFormatLabel(
 
 /**
  * The DECODE-domain suffix for the Decoder row. For DSD the decimator is a DOMAIN step
- * ("decimator → float32"), matching the standard path — NOT the decoder identity (the decoder is the
- * container parser, set by the factory). Non-DSD float → "float32"; integer → "int<depth>".
+ * ("decimator → 32-bit float"), matching the standard path — NOT the decoder identity (the decoder is the
+ * container parser, set by the factory). Non-DSD float → "32-bit float"; integer → "<depth>-bit integer".
  */
 internal fun hereticalDecodeDomainLabel(
     isDsdSource: Boolean,
     outputEncodingIsFloat: Boolean,
     outputBitDepth: Int,
 ): String = when {
-    isDsdSource && outputEncodingIsFloat -> "decimator → float32"
-    outputEncodingIsFloat -> "float32"
-    else -> "int$outputBitDepth"
+    isDsdSource && outputEncodingIsFloat -> "decimator → 32-bit float"
+    outputEncodingIsFloat -> "32-bit float"
+    else -> "$outputBitDepth-bit integer"
 }
 
 /**

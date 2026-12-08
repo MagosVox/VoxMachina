@@ -202,7 +202,7 @@ public data class HereticalDiagnosticsSnapshot(
     /**
      * Sample encoding (integer or float) of the source, witnessed from the live FFmpeg decoder
      * for WAV, WavPack and AIFF; null everywhere else (libFLAC, MediaCodec fallback, DSD, no
-     * witness). The Pipeline Card Format row adds "float" / "int" to the depth part when this
+     * witness). The Pipeline Card Format row adds "float" / "integer" to the depth part when this
      * and [sourceBitsPerSample] are both present. See [SampleEncoding].
      */
     val sourceSampleEncoding: com.voxmachinaaudio.player.common.SampleEncoding? = null,
@@ -458,7 +458,7 @@ public data class HereticalDiagnosticsSnapshot(
      * PCM path:  "libFLAC" / "FFmpeg" (sovereign decoders), or "MediaCodec · <FMT> (fallback)"
      *   when the platform MediaCodec fallback served.
      *   DSD path:  the container PARSER — "DSF Parser" / "DFF Parser". NOT "DSD Decimator": the decimator is a DECODE-domain step, rendered as the
-     *   Decoder row's "decimator → float32" suffix, not the decoder identity.
+     *   Decoder row's "decimator → 32-bit float" suffix, not the decoder identity.
      *
      * Null default for backward-compatible callers (emptyDiagnosticsSnapshot, tests).
      * The card falls back: null + !isDsdSource → "—" (honest unknown); null + isDsdSource →

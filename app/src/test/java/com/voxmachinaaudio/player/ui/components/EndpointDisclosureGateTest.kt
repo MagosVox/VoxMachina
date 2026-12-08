@@ -65,7 +65,7 @@ class EndpointDisclosureGateTest {
             hardwareFormat = AudioFormat.ENCODING_PCM_32BIT,
         )
         assertNotNull("API 34+ with values present must disclose the Endpoint Rate row", label)
-        assertEquals("32-bit int", label)
+        assertEquals("32-bit integer", label)
     }
 
     @Test

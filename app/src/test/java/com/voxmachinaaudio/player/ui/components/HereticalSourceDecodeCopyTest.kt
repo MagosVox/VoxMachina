@@ -63,19 +63,26 @@ class HereticalSourceDecodeCopyTest {
     // ── hereticalDecodeDomainLabel: DSD decimator is a DOMAIN step (parity with standard) ──
 
     @Test
-    fun dsdFloat_domain_isDecimatorFloat32() {
-        assertEquals("decimator → float32", hereticalDecodeDomainLabel(isDsdSource = true, outputEncodingIsFloat = true, outputBitDepth = 32))
+    fun dsdFloat_domain_isDecimatorFloat() {
+        assertEquals("decimator → 32-bit float", hereticalDecodeDomainLabel(isDsdSource = true, outputEncodingIsFloat = true, outputBitDepth = 32))
     }
 
     @Test
-    fun pcmFloat_domain_isFloat32() {
-        assertEquals("float32", hereticalDecodeDomainLabel(isDsdSource = false, outputEncodingIsFloat = true, outputBitDepth = 32))
+    fun pcmFloat_domain_is32BitFloat() {
+        assertEquals("32-bit float", hereticalDecodeDomainLabel(isDsdSource = false, outputEncodingIsFloat = true, outputBitDepth = 32))
     }
 
     @Test
-    fun pcmInteger_domain_isIntDepth() {
-        assertEquals("int16", hereticalDecodeDomainLabel(isDsdSource = false, outputEncodingIsFloat = false, outputBitDepth = 16))
-        assertEquals("int24", hereticalDecodeDomainLabel(isDsdSource = false, outputEncodingIsFloat = false, outputBitDepth = 24))
+    fun pcmInteger_domain_isBitDepthInteger() {
+        assertEquals("16-bit integer", hereticalDecodeDomainLabel(isDsdSource = false, outputEncodingIsFloat = false, outputBitDepth = 16))
+        assertEquals("24-bit integer", hereticalDecodeDomainLabel(isDsdSource = false, outputEncodingIsFloat = false, outputBitDepth = 24))
+        assertEquals("32-bit integer", hereticalDecodeDomainLabel(isDsdSource = false, outputEncodingIsFloat = false, outputBitDepth = 32))
+    }
+
+    @Test
+    fun dsdSourceWithIntegerOutput_domain_isBitDepthInteger() {
+        // The decimator arm requires a float output; a DSD source with an integer output falls to the integer arm.
+        assertEquals("24-bit integer", hereticalDecodeDomainLabel(isDsdSource = true, outputEncodingIsFloat = false, outputBitDepth = 24))
     }
 
     // ── hereticalDecoderFallback: never "DSD Decimator" ──

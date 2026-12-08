@@ -27,7 +27,7 @@ import org.junit.Test
  * derivation shared by the engine Peek card and the heretical Peek card.
  *
  * TA1 (what tested): feeds the derivation (codec label, depth, bitrate, rate, encoding) and
- *   asserts the hand-written Format-row string. Witnessed rows gain " float"/" int" on the depth
+ *   asserts the hand-written Format-row string. Witnessed rows gain " float"/" integer" on the depth
  *   part and a "PCM*" codec label relabels to "PCM"; a null encoding, a FLAC row and an MP3 row
  *   return the pre-rite string byte-for-byte; a witnessed encoding with no depth adds no word.
  *
@@ -68,7 +68,7 @@ class StatedEncodingFormatRowTest {
 
     @Test
     fun int24Wav_readsIntWord() {
-        assertEquals("PCM · 24-bit int · 48 kHz", row("PCM", 24, null, 48_000, SampleEncoding.INTEGER))
+        assertEquals("PCM · 24-bit integer · 48 kHz", row("PCM", 24, null, 48_000, SampleEncoding.INTEGER))
     }
 
     @Test
@@ -78,13 +78,13 @@ class StatedEncodingFormatRowTest {
 
     @Test
     fun relabel_isCaseInsensitiveAndCoversOtherPcmLabels() {
-        assertEquals("PCM · 64-bit int · 44.1 kHz", row("PCM_S64LE", 64, null, 44_100, SampleEncoding.INTEGER))
+        assertEquals("PCM · 64-bit integer · 44.1 kHz", row("PCM_S64LE", 64, null, 44_100, SampleEncoding.INTEGER))
         assertEquals("PCM · 32-bit float · 48 kHz", row("pcm_f32be", 32, null, 48_000, SampleEncoding.FLOAT))
     }
 
     @Test
     fun wavPack_codecLabelIsNotRelabelled() {
-        assertEquals("WavPack · 24-bit int · 44.1 kHz", row("WavPack", 24, null, 44_100, SampleEncoding.INTEGER))
+        assertEquals("WavPack · 24-bit integer · 44.1 kHz", row("WavPack", 24, null, 44_100, SampleEncoding.INTEGER))
         assertEquals("WavPack · 32-bit float · 96 kHz", row("WavPack", 32, null, 96_000, SampleEncoding.FLOAT))
     }
 

@@ -864,6 +864,7 @@ internal class UsbConnectionManager(
             audioSpecVersion = audioSpecVersion,
             altSettingCount = profiles.size,
             chosenAltSetting = profile.alternateSetting,
+            chosenBitResolution = profile.bitResolution,
             endpointAddress = profile.endpointAddress,
             feedbackEndpointAddress = profile.feedbackEndpointAddress,
             feedbackMaxPacketSize = profile.feedbackMaxPacketSize,

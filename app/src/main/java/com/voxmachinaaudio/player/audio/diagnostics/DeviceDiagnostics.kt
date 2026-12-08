@@ -57,6 +57,9 @@ data class DeviceDiagnostics(
     /** Chosen alternate setting number. */
     val chosenAltSetting: Int,
 
+    /** The opened alt's declared bit resolution from its descriptor; null when not supplied. Never the effective depth. */
+    val chosenBitResolution: Int? = null,
+
     /** Chosen profile endpoint address. */
     val endpointAddress: Int,
 
