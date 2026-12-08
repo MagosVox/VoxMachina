@@ -175,7 +175,7 @@ class DspScreenBenedictionPillTest {
         val src = dspSource()
         assertTrue(src.contains("icon = Icons.Filled.ChevronLeft,\n                visible = stripState.canScrollBackward,".crlf(src)))
         assertTrue(src.contains("icon = Icons.Filled.ChevronRight,\n                visible = stripState.canScrollForward,".crlf(src)))
-        val gutter = src.substringAfter("private fun StripGutter(").substringBefore("@Composable\nfun DspScreen".crlf(src))
+        val gutter = gutterSource().substringAfter("fun StripGutter(").substringBefore("@Composable".crlf(gutterSource()))
         assertTrue(gutter.contains("contentDescription = null"))
         for (banned in listOf("clickable", "pointerInput", "onClick", "combinedClickable")) assertFalse("gutter has $banned", gutter.contains(banned))
     }
@@ -240,7 +240,7 @@ class DspScreenBenedictionPillTest {
      *   equals the outer padding plus the 20 dp gutter in px (density-scaled), proving the gutter occupies its width even
      *   with no arrow.
      * TA2 (user-observable): The pills never jump sideways when an arrow appears or disappears.
-     * TA3 (semantics): "The gutters keep their width with or without an arrow" (`STRIP_GUTTER_WIDTH = 20.dp`).
+     * TA3 (semantics): "The gutters keep their width with or without an arrow" (`STRIP_GUTTER_WIDTH = 20.dp`, now in the shared `ui/components/GutteredChipRow.kt`).
      */
     @Test
     fun `the gutter width is constant with or without an arrow`() {
@@ -262,8 +262,8 @@ class DspScreenBenedictionPillTest {
 
     /**
      * TA1 (what tested): source pin: the pager's page count is 5, the dispatch has branch `4`, DSP_TAB_BENEDICTION is 1 and
-     *   the BassPrint chip carries the static cog as its leading icon; the strip is a LazyRow with `STRIP_GUTTER_WIDTH =
-     *   20.dp`, labels `maxLines = 1` and `softWrap = false`, and no weight or ellipsis on a chip label.
+     *   the BassPrint chip carries the static cog as its leading icon; the strip is a LazyRow between the shared `StripGutter`s
+     *   (`STRIP_GUTTER_WIDTH = 20.dp`, pinned in the shared file `ui/components/GutteredChipRow.kt`), labels `maxLines = 1` and `softWrap = false`, and no weight or ellipsis on a chip label.
      * TA2 (user-observable): a swipe reaches all five pages; labels never truncate.
      * TA3 (semantics): the hard-coded count the Antecessor flagged; the ruled strip.
      */
@@ -277,7 +277,7 @@ class DspScreenBenedictionPillTest {
             "the BassPrint pill carries the BassPrint mark as its leading icon",
             src.contains("leadingIcon = if (index == DSP_TAB_BENEDICTION)") && src.contains("R.drawable.ic_bassprint_mark"),
         )
-        assertTrue(src.contains("private val STRIP_GUTTER_WIDTH = 20.dp"))
+        assertTrue(gutterSource().contains("internal val STRIP_GUTTER_WIDTH = 20.dp"))
         val strip = src.substringAfter("LazyRow(").substringBefore("StripGutter(\n                icon = Icons.Filled.ChevronRight".crlf(src))
         assertTrue(strip.contains("maxLines = 1") && strip.contains("softWrap = false"))
         assertFalse("no ellipsis on a chip label", strip.contains("TextOverflow.Ellipsis"))
@@ -301,6 +301,18 @@ class DspScreenBenedictionPillTest {
     }
 
     private fun String.crlf(src: String): String = if (src.contains("\r\n")) replace("\n", "\r\n") else this
+
+    /** The shared gutter file (`ui/components/GutteredChipRow.kt`): `STRIP_GUTTER_WIDTH` and `StripGutter` live there, not in DspScreen.kt. */
+    private fun gutterSource(): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            for (f in listOf(File(dir, "app/src/main/java/com/voxmachinaaudio/player/ui/components/GutteredChipRow.kt"), File(dir, "src/main/java/com/voxmachinaaudio/player/ui/components/GutteredChipRow.kt"))) {
+                if (f.exists()) return f.readText()
+            }
+            dir = dir.parentFile
+        }
+        error("GutteredChipRow.kt not found")
+    }
 
     private fun dspSource(): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile

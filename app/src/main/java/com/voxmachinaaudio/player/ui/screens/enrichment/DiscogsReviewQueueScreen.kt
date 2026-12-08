@@ -298,7 +298,7 @@ fun DiscogsReviewQueueScreen(
                     onSortModeChange(MetadataSortMode.TITLE)
                 }
             },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = voxDims.horizontalPadding),
+            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(voxDims.spacerSm))
 

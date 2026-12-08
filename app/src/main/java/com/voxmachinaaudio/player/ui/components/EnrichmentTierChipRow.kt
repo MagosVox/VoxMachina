@@ -17,8 +17,6 @@
 
 package com.voxmachinaaudio.player.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -32,17 +30,15 @@ import com.voxmachinaaudio.player.ui.screens.enrichment.EnrichmentReviewCopy
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
-import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 
 /**
  * Review-queue tier filter chip row.
  *
  * **`registry.L2` Filter chip row canon** (`LazyRow`, natural-width chips,
- * horizontal scroll) — explicitly NOT `DspScreen`'s equal-width single-line
- * strip (that zone is `registry.L2`'s Mode-selector tab strip, a different
- * canonical row for a different semantic: fixed peer options vs. a dynamic
- * filter set). Count folds INTO the single-line label — `"Strong match · 12"`
- * — no two-line chip variant, preserving the 32dp pill-height floor.
+ * horizontal scroll), carried by [GutteredChipRow]: a side gutter on each
+ * side holds a decorative chevron that shows only while the row can scroll
+ * that way. Count folds INTO the single-line label — `"Strong match · 12"` —
+ * no two-line chip variant, preserving the 32dp pill-height floor.
  *
  * `null` selection = "All".
  */
@@ -54,11 +50,7 @@ fun EnrichmentTierChipRow(
     onSelect: (EnrichmentVerdictTier?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val voxDims = LocalVoxDimensions.current
-    LazyRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(voxDims.spacerXs),
-    ) {
+    GutteredChipRow(modifier = modifier) {
         item {
             TierChip(
                 label = "All · $totalCount",

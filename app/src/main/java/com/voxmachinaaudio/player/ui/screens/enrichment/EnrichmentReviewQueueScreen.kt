@@ -234,9 +234,7 @@ fun EnrichmentReviewQueueScreen(
                     onSortModeChange(MetadataSortMode.TITLE)
                 }
             },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = voxDims.horizontalPadding),
+            modifier = Modifier.fillMaxWidth(),
         )
 
         // The tier-filtered
@@ -283,8 +281,9 @@ fun EnrichmentReviewQueueScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 // horizontalPadding (NOT minus spacerSm) so the Sort chip's left
-                // edge lines up with the tier chips above, which start exactly at
-                // horizontalPadding (their LazyRow carries no content padding).
+                // edge lines up with the tier chips above: their row pads itself
+                // by horizontalPadding minus the gutter width, so the chips start
+                // exactly at horizontalPadding.
                 .padding(horizontal = voxDims.horizontalPadding),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,

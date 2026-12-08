@@ -18,8 +18,6 @@
 package com.voxmachinaaudio.player.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,8 +48,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxmachinaaudio.player.R
+import com.voxmachinaaudio.player.ui.components.StripGutter
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
-import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 import com.voxmachinaaudio.player.ui.viewmodel.BASSPRINT_MARK_ICON_SIZE
@@ -60,31 +58,6 @@ import kotlinx.coroutines.flow.collectLatest
 
 /** The BassPrint pill's index (the second pill, between EQ and Crossfeed). */
 const val DSP_TAB_BENEDICTION = 1
-
-/**
- * The width of the gutter on each side of the pill strip, holding a scroll chevron. `LocalVoxDimensions.horizontalPadding`
- * is 20 dp on Compact but deliberately NOT used: it grows on Regular and Large and would shrink the strip's viewport. A
- * named constant instead (about 20 dp).
- */
-private val STRIP_GUTTER_WIDTH = 20.dp
-
-/**
- * One side gutter of the pill strip: a fixed-width box that draws a muted decorative chevron only while [visible]. No
- * click, no touch target, no description; the width is kept whether or not the arrow shows.
- */
-@Composable
-private fun StripGutter(icon: androidx.compose.ui.graphics.vector.ImageVector, visible: Boolean) {
-    Box(modifier = Modifier.width(STRIP_GUTTER_WIDTH), contentAlignment = Alignment.Center) {
-        if (visible) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = DimWhite,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-    }
-}
 
 /**
  * DSP screen — hosts Equalizer, BassPrint (the Basshead's Benediction), Crossfeed, Resampler, and Convolver

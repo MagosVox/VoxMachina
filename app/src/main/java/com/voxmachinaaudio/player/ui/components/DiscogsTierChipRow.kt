@@ -17,8 +17,6 @@
 
 package com.voxmachinaaudio.player.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -32,15 +30,15 @@ import com.voxmachinaaudio.player.ui.screens.enrichment.DiscogsReviewCopy
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
-import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 
 /**
  * Discogs review-queue confidence-tier filter chip row.
  *
- * **Adapts [EnrichmentTierChipRow]'s own grammar VERBATIM**
- * (`registry.L2` filter-chip-row canon: `LazyRow`,
- * natural-width chips, horizontal scroll, count folded into the single-line
- * label, `null` selection = "All") — a PARALLEL file rather than generalizing
+ * **Adapts [EnrichmentTierChipRow]'s own grammar**
+ * (`registry.L2` filter-chip-row canon: natural-width chips in a scrolling
+ * row with side gutters and decorative chevrons, both from the shared
+ * [GutteredChipRow]; count folded into the single-line label, `null`
+ * selection = "All") — a PARALLEL file rather than generalizing
  * that component over a type param, same posture every other Discogs UI
  * component takes against its AcoustID sibling. Named
  * delta: [DiscogsConfidenceTier] (three bands: EXACT/POSSIBLE/WEAK) instead
@@ -65,11 +63,7 @@ fun DiscogsTierChipRow(
     onSelect: (DiscogsConfidenceTier?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val voxDims = LocalVoxDimensions.current
-    LazyRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(voxDims.spacerXs),
-    ) {
+    GutteredChipRow(modifier = modifier) {
         item {
             TierChip(
                 label = "${DiscogsReviewCopy.confidenceTierChipLabel(null)} · $totalCount",
