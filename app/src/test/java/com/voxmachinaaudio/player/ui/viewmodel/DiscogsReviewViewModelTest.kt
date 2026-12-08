@@ -154,6 +154,7 @@ class DiscogsReviewViewModelTest {
             discogsCandidateDao = db.discogsCandidateDao(),
             writeBackOrchestrator = writeBackOrchestrator,
             applyEncoder = EnrichmentApplyEncoder { _, _, _ -> "donor-blob".toByteArray() },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
             clock = { 42_000L },
         )
@@ -520,6 +521,7 @@ class DiscogsReviewViewModelTest {
             discogsCandidateDao = db.discogsCandidateDao(),
             writeBackOrchestrator = writeBackOrchestrator,
             applyEncoder = EnrichmentApplyEncoder { _, _, _ -> "donor-blob".toByteArray() },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { gate.await(); parentUri },
             clock = { 42_000L },
         )
@@ -1513,6 +1515,7 @@ class DiscogsReviewViewModelTest {
             discogsCandidateDao = db.discogsCandidateDao(),
             writeBackOrchestrator = writeBackOrchestrator,
             applyEncoder = EnrichmentApplyEncoder { _, _, _ -> "donor-blob".toByteArray() },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
             // The seam this test exists to prove: songId 1L is "currently playing."
             activePlaybackSongId = { 1L },
@@ -1572,6 +1575,7 @@ class DiscogsReviewViewModelTest {
             discogsCandidateDao = db.discogsCandidateDao(),
             writeBackOrchestrator = writeBackOrchestrator,
             applyEncoder = EnrichmentApplyEncoder { _, _, _ -> "donor-blob".toByteArray() },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
             // A DIFFERENT song (99L) is "playing" -- SH-INV-2 says this must
             // fail open, never a false deferral, for songId 2L's own accept.

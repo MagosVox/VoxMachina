@@ -63,11 +63,13 @@ import com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsReviewCandidate
 import com.voxmachinaaudio.player.data.enrichment.discogs.withCandidateSelection
 import com.voxmachinaaudio.player.ui.components.DiscogsEditionPicker
 import com.voxmachinaaudio.player.ui.components.EnrichmentFieldComparisonRow
+import com.voxmachinaaudio.player.ui.components.LocalRegrantFolder
 import com.voxmachinaaudio.player.ui.components.MarkerPill
 import com.voxmachinaaudio.player.ui.components.SelectAllClearAllHeaderRow
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
+import com.voxmachinaaudio.player.ui.screens.GrantedTreeStrings
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.MismatchMarker
@@ -278,6 +280,7 @@ fun DiscogsVerdictDetailScreen(
             WriteVisibleState.InFlight -> StatusLine(DiscogsReviewCopy.WRITING_LABEL, DimWhite)
             is WriteVisibleState.RetryableFailure -> RetryStatusLine(writeState.message, onRetry)
             is WriteVisibleState.DoNotRetryFailure -> StatusLine(writeState.message, DimWhite)
+            is WriteVisibleState.GrantReadOnly -> RetryStatusLine(writeState.message, LocalRegrantFolder.current, GrantedTreeStrings.CTA_GRANT)
             WriteVisibleState.Idle -> Unit
         }
 
@@ -758,16 +761,16 @@ private fun StatusLine(text: String, color: Color) {
 }
 
 @Composable
-private fun RetryStatusLine(message: String, onRetry: () -> Unit) {
+private fun RetryStatusLine(message: String, onRetry: () -> Unit, actionLabel: String = DiscogsReviewCopy.RETRY_ACTION_LABEL) {
     val voxDims = LocalVoxDimensions.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = voxDims.spacerXs),
         horizontalArrangement = Arrangement.Center,
     ) {
-        Text(message, style = MaterialTheme.typography.labelMedium, color = SoftWhite)
+        Text(message, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = SoftWhite)
         Spacer(modifier = Modifier.width(voxDims.spacerXs))
         TextButton(onClick = onRetry) {
-            Text(DiscogsReviewCopy.RETRY_ACTION_LABEL, color = WarmWhiteAccent)
+            Text(actionLabel, color = WarmWhiteAccent)
         }
     }
 }

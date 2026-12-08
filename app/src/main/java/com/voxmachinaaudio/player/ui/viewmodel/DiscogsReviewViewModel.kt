@@ -121,6 +121,10 @@ class DiscogsReviewViewModel(
      *  takes as a caller-supplied argument — see
      *  [EnrichmentReviewViewModel]'s own `parentDocumentUriFor` KDoc. */
     private val parentDocumentUriFor: suspend (Long) -> Uri?,
+    /** Whether the tree inside a resolved parent document URI is held with WRITE
+     *  permission in the live persisted grants; see
+     *  [SharedApplyDispatch.checkWriteGrant]. */
+    private val hasWritableTreeGrant: suspend (Uri) -> Boolean,
     /**
      * Same seam as [EnrichmentReviewViewModel]'s own `activePlaybackSongId`
      * field — a POINT-IN-TIME `() -> Long?` read at accept-dispatch time
@@ -627,6 +631,10 @@ class DiscogsReviewViewModel(
 
         val parentDocumentUri = parentDocumentUriFor(songId)
             ?: return WriteVisibleState.RetryableFailure(RETRY_MESSAGE)
+
+        // Refuse before any further work when the folder was granted for
+        // reading only (the same shared check the AcoustID sibling runs).
+        SharedApplyDispatch.checkWriteGrant(hasWritableTreeGrant, parentDocumentUri, TAG)?.let { return it }
 
         // Shared dispatch spine: this derivation is
         // SharedApplyDispatch.deriveDocumentUri,

@@ -17,7 +17,6 @@
 
 package com.voxmachinaaudio.player.ui.components
 
-import android.content.Intent
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,12 +25,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.documentfile.provider.DocumentFile
 import com.voxmachinaaudio.player.data.saf.OpenPrimaryVolumeTreeContract
+import com.voxmachinaaudio.player.data.saf.TreeGrantResult
+import com.voxmachinaaudio.player.data.saf.takeTreeGrant
 import com.voxmachinaaudio.player.ui.screens.GrantedTreeStrings
 
 /**
  * Shared SAF tree-picker launcher for grant entry points.
  *
- * Encapsulates the picker contract, `takePersistableUriPermission` call, display-name
+ * Encapsulates the picker contract, [takeTreeGrant] call (read and write), display-name
  * resolution, SD-card-root-blocked toast, and `onGranted` dispatch. Callers supply
  * a callback `(uri, displayName, authority) -> Unit`; the callback is typically wired
  * to [com.voxmachinaaudio.player.ui.viewmodel.PlaybackViewModel.onLibraryRootGranted]
@@ -52,13 +53,8 @@ fun rememberGrantedTreeLauncher(
         contract = OpenPrimaryVolumeTreeContract(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        } catch (e: SecurityException) {
-            Log.w("rememberGrantedTreeLauncher", "takePersistableUriPermission failed", e)
+        if (takeTreeGrant(context.contentResolver, uri) == TreeGrantResult.FAILED) {
+            Log.w("rememberGrantedTreeLauncher", "takePersistableUriPermission failed for $uri")
             Toast.makeText(
                 context,
                 GrantedTreeStrings.SNACKBAR_PERMISSION_FAILED,
@@ -101,3 +97,10 @@ fun rememberGrantedTreeLauncher(
     }
     return remember(launcher) { { launcher.launch(Unit) } }
 }
+
+/**
+ * Opens the same folder picker the Library Roots screen uses. Provided once at the
+ * app root, wired to the root-grant handler; rows that must ask for a folder to be
+ * allowed again invoke it. The default does nothing.
+ */
+val LocalRegrantFolder = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }

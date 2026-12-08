@@ -525,12 +525,22 @@ open class LibrarySyncManager(
     /**
      * Per-scan grant-snapshot cache. Populated lazily on the first
      * [resolveTreeUriFor] call within a scan; cleared at scan-end ceremony adjacent
-     * to [folderArtFinder.clearCache] / [FolderCueFinder.clearCache]. Reading
+     * to [folderArtFinder.clearCache] / [FolderCueFinder.clearCache], and on demand by [clearGrantSnapshot]. Reading
      * `library_root` once per scan rather than once per row trims O(rows) DAO trips
      * to O(1) for SAF-heavy libraries.
      */
     @Volatile
     private var grantSnapshot: List<com.voxmachinaaudio.player.data.db.LibraryRootEntity>? = null
+
+    /**
+     * Drops the cached [grantSnapshot] so the next [resolveTreeUriFor] re-reads
+     * `library_root`. Callers that hold a long-lived instance outside a scan (the
+     * review screens' re-read instance) call this before each resolution so a folder
+     * granted after the instance was built is seen.
+     */
+    internal fun clearGrantSnapshot() {
+        grantSnapshot = null
+    }
 
     /**
      * Per-sync scope-prefix snapshot for cross-leg admission control.
@@ -1903,7 +1913,7 @@ open class LibrarySyncManager(
             try {
                 ctx.contentResolver.releasePersistableUriPermission(
                     parsedUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                 )
             } catch (e: IllegalArgumentException) {
                 Log.w(TAG, "revokeLibraryRoot: release IAE for $treeUri", e)

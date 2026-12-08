@@ -516,8 +516,14 @@ class MainActivity : ComponentActivity() {
                 // the distinct-until-changed Boolean, so this root recomposes only when the holder flips.
                 val lockVoiceVm: PlaybackViewModel = viewModel()
                 val lockedByCreed by lockVoiceVm.processorLockedByCreed.collectAsStateWithLifecycle()
+                // The folder picker a review row opens when its folder was granted for
+                // reading only: the same picker and root-grant path as Library Roots.
+                val regrantFolder = com.voxmachinaaudio.player.ui.components.rememberGrantedTreeLauncher(
+                    onGranted = { uri, displayName, authority -> lockVoiceVm.onLibraryRootGranted(uri, displayName, authority) },
+                )
                 CompositionLocalProvider(
                     LocalVoxDimensions provides voxDims,
+                    com.voxmachinaaudio.player.ui.components.LocalRegrantFolder provides regrantFolder,
                     LocalTextContrastColors provides textContrastColorsFor(textContrastLevel),
                     com.voxmachinaaudio.player.ui.components.LocalLockedByCreed provides lockedByCreed,
                 ) {
@@ -2544,7 +2550,14 @@ private fun rememberEnrichmentReviewViewModel(
                 parentDocumentUriFor = com.voxmachinaaudio.player.data.enrichment.writeback.SongDaoParentDocumentUriResolver(
                     db.songDao(),
                     librarySyncManagerForReRead::resolveTreeUriFor,
-                )::resolve,
+                ).let { resolver ->
+                    com.voxmachinaaudio.player.data.enrichment.writeback.snapshotClearingParentResolver(
+                        clearSnapshot = librarySyncManagerForReRead::clearGrantSnapshot,
+                        resolve = resolver::resolve,
+                    )
+                },
+                hasWritableTreeGrant = com.voxmachinaaudio.player.data.enrichment.writeback.SharedApplyDispatch
+                    .livePersistedWriteGrantCheck(enrichmentContext.contentResolver),
                 // B4 activation gate — the SAME EnrichmentPreferenceStore
                 // instance MetadataArtworkRoute reads/writes below; never a second,
                 // independently-constructed DataStore reader.
@@ -2607,7 +2620,14 @@ private fun rememberDiscogsReviewViewModel(
                 parentDocumentUriFor = com.voxmachinaaudio.player.data.enrichment.writeback.SongDaoParentDocumentUriResolver(
                     db.songDao(),
                     librarySyncManagerForReRead::resolveTreeUriFor,
-                )::resolve,
+                ).let { resolver ->
+                    com.voxmachinaaudio.player.data.enrichment.writeback.snapshotClearingParentResolver(
+                        clearSnapshot = librarySyncManagerForReRead::clearGrantSnapshot,
+                        resolve = resolver::resolve,
+                    )
+                },
+                hasWritableTreeGrant = com.voxmachinaaudio.player.data.enrichment.writeback.SharedApplyDispatch
+                    .livePersistedWriteGrantCheck(enrichmentContext.contentResolver),
                 // Sibling-parity completion: same provider as the AcoustID
                 // factory immediately above (playbackVm is already in scope
                 // here, activity-scoped for the same reason both review VMs are).

@@ -46,11 +46,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.EnrichmentField
+import com.voxmachinaaudio.player.ui.components.LocalRegrantFolder
 import com.voxmachinaaudio.player.ui.components.MarkerPill
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
 import com.voxmachinaaudio.player.ui.layout.ReadingColumnHost
+import com.voxmachinaaudio.player.ui.screens.GrantedTreeStrings
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
@@ -308,6 +310,12 @@ private fun RevertStatusLine(writeState: WriteVisibleState) {
             style = MaterialTheme.typography.labelSmall,
             color = DimWhite,
         )
+        is WriteVisibleState.GrantReadOnly -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(writeState.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = SoftWhite)
+            TextButton(onClick = LocalRegrantFolder.current) {
+                Text(GrantedTreeStrings.CTA_GRANT, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
+            }
+        }
         WriteVisibleState.Idle -> Unit
     }
 }

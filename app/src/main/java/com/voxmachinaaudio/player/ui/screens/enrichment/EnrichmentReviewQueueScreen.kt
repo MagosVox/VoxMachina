@@ -74,10 +74,12 @@ import com.voxmachinaaudio.player.ui.components.EnrichmentManifestDialog
 import com.voxmachinaaudio.player.ui.components.EnrichmentResolvingRow
 import com.voxmachinaaudio.player.ui.components.EnrichmentTierChipRow
 import com.voxmachinaaudio.player.ui.components.FastScrollSidebar
+import com.voxmachinaaudio.player.ui.components.LocalRegrantFolder
 import com.voxmachinaaudio.player.ui.components.MarkerPill
 import com.voxmachinaaudio.player.ui.components.buildLetterIndexMap
 import com.voxmachinaaudio.player.ui.components.VoxCheckbox
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
+import com.voxmachinaaudio.player.ui.screens.GrantedTreeStrings
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
@@ -921,6 +923,12 @@ private fun QuickAcceptStatusLine(writeState: WriteVisibleState, onRetry: () -> 
             style = MaterialTheme.typography.labelSmall,
             color = DimWhite,
         )
+        is WriteVisibleState.GrantReadOnly -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(writeState.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = SoftWhite)
+            TextButton(onClick = LocalRegrantFolder.current) {
+                Text(GrantedTreeStrings.CTA_GRANT, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
+            }
+        }
         WriteVisibleState.Idle -> Unit
     }
 }

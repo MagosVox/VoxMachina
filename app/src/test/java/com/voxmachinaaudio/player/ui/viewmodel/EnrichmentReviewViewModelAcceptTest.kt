@@ -179,6 +179,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
             ),
             sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
             activation = MutableStateFlow(true),
         )
@@ -326,6 +327,7 @@ class EnrichmentReviewViewModelAcceptTest {
             // (that resolver's own coverage lives in
             // SongDaoParentDocumentUriResolverTest) — this suite's own posture
             // for `parentDocumentUriFor` throughout (see `parentUri` above).
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { treeUri },
             activation = MutableStateFlow(true),
             clock = { 42_000L },
@@ -530,6 +532,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
             ),
             sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { treeUri },
             activation = MutableStateFlow(true),
             clock = { 42_000L },
@@ -855,6 +858,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
             ),
             sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
             // INV-10 reproduction: the review queue composed with consent ON
             // (a real caller would never even reach this ViewModel with
@@ -1478,6 +1482,7 @@ class EnrichmentReviewViewModelAcceptTest {
             sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
                 com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(sidecarUri, "folder.jpg", "image/jpeg")
             },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentDocumentUri },
             activation = MutableStateFlow(true),
             clock = { 42_000L },
@@ -1901,6 +1906,7 @@ class EnrichmentReviewViewModelAcceptTest {
             discogsCandidateDao = db.discogsCandidateDao(),
             writeBackOrchestrator = writeBackOrchestrator,
             applyEncoder = EnrichmentApplyEncoder { _, _, _ -> "donor-blob".toByteArray() },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
             clock = { 42_000L },
         )
@@ -1970,6 +1976,7 @@ class EnrichmentReviewViewModelAcceptTest {
             pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
         ),
         sidecarArtLocator = locator,
+        hasWritableTreeGrant = { true },
         parentDocumentUriFor = { parentUri },
         activation = MutableStateFlow(true),
         clock = { 42_000L },
@@ -2036,6 +2043,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
             ),
             sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
             activation = MutableStateFlow(true),
         )
@@ -2125,6 +2133,7 @@ class EnrichmentReviewViewModelAcceptTest {
                     pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
                 ),
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
             )
@@ -2849,6 +2858,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
             ),
             sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+            hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
             activation = MutableStateFlow(true),
         )
@@ -3057,6 +3067,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 // folder — the exact condition `performAccept`'s Kept Carrier
                 // reassignment gates on.
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -3188,6 +3199,7 @@ class EnrichmentReviewViewModelAcceptTest {
                     pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
                 ),
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -3330,6 +3342,7 @@ class EnrichmentReviewViewModelAcceptTest {
                     pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
                 ),
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -3426,6 +3439,7 @@ class EnrichmentReviewViewModelAcceptTest {
                     pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
                 ),
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -3517,6 +3531,7 @@ class EnrichmentReviewViewModelAcceptTest {
                     pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
                 ),
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -3595,6 +3610,7 @@ class EnrichmentReviewViewModelAcceptTest {
                     pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
                 ),
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -3713,6 +3729,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 // since fetchFullResArt itself returns null), kept only for
                 // scaffolding parity.
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -3881,6 +3898,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 // no-sidecar reroute lands the write on the embedded leg,
                 // same as the art-less sibling fixture.
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -4019,6 +4037,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
                     com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingSidecarUri, "existing-cover", "image/jpeg")
                 },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -4160,6 +4179,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 // reassignment is the ONLY way this runner reaches the
                 // embedded leg (block comment above).
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(true),
                 clock = { 42_000L },
@@ -4316,6 +4336,7 @@ class EnrichmentReviewViewModelAcceptTest {
                     pendingSwapStore = com.voxmachinaaudio.player.data.enrichment.writeback.PendingSwapStore(RuntimeEnvironment.getApplication()),
                 ),
                 sidecarArtLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+                hasWritableTreeGrant = { true },
                 parentDocumentUriFor = { parentUri },
                 activation = MutableStateFlow(false),
                 clock = { 42_000L },

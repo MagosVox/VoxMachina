@@ -17,11 +17,14 @@
 
 package com.voxmachinaaudio.player.data.enrichment.writeback
 
+import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import com.voxmachinaaudio.player.data.saf.SafTreeUriParsing
 import com.voxmachinaaudio.player.ui.viewmodel.WriteVisibleState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The shared **dispatch spine** both enrichment arms
@@ -92,6 +95,56 @@ object SharedApplyDispatch {
             "performAccept: DEFERRED songId=$songId — this track is currently playing, refusing to swap the file the decoder may hold open",
         )
         return WriteVisibleState.RetryableFailure(DEFERRED_PLAYBACK_MESSAGE)
+    }
+
+    /** The row message when the folder holding the file was granted for reading only.
+     *  Shared by both arms; shown with the folder-picker action. */
+    const val READ_ONLY_GRANT_MESSAGE = "This folder was allowed for reading only. Allow it again to save tags."
+
+    /**
+     * **Do not dispatch a write the folder grant cannot carry.** Called by the
+     * accept paths of both review arms and by the AcoustID-side revert, before any work. [hasWritableTreeGrant] answers,
+     * from the live persisted grants, whether the tree inside [parentDocumentUri]
+     * is held with write permission. Returns [WriteVisibleState.GrantReadOnly] when
+     * it is not; `null` (proceed) when it is.
+     */
+    suspend fun checkWriteGrant(
+        hasWritableTreeGrant: suspend (Uri) -> Boolean,
+        parentDocumentUri: Uri,
+        logTag: String,
+    ): WriteVisibleState.GrantReadOnly? {
+        if (hasWritableTreeGrant(parentDocumentUri)) return null
+        Log.i(
+            logTag,
+            "write refused: no persisted write grant for the tree of $parentDocumentUri",
+        )
+        return WriteVisibleState.GrantReadOnly(READ_ONLY_GRANT_MESSAGE)
+    }
+
+    /**
+     * `true` when [grants] (persisted tree URI, isWritePermission) holds, with write
+     * permission, the same authority and tree document id as the tree inside
+     * [parentDocumentUri]. A [parentDocumentUri] with no tree id yields `false`: the
+     * provider honours only tree grants held by this app, so a write to a document
+     * URI outside any tree fails regardless.
+     */
+    fun writableTreeGrantExists(parentDocumentUri: Uri, grants: List<Pair<Uri, Boolean>>): Boolean {
+        val authority = parentDocumentUri.authority ?: return false
+        val treeId = SafTreeUriParsing.extractTreeDocId(parentDocumentUri.toString()) ?: return false
+        return grants.any { (grantUri, writable) ->
+            writable && grantUri.authority == authority &&
+                SafTreeUriParsing.extractTreeDocId(grantUri.toString()) == treeId
+        }
+    }
+
+    /** The production check: reads [resolver]'s LIVE `persistedUriPermissions` on every call. */
+    fun livePersistedWriteGrantCheck(resolver: ContentResolver): suspend (Uri) -> Boolean = { parentDocumentUri ->
+        withContext(Dispatchers.IO) {
+            writableTreeGrantExists(
+                parentDocumentUri,
+                resolver.persistedUriPermissions.map { it.uri to it.isWritePermission },
+            )
+        }
     }
 
     /**

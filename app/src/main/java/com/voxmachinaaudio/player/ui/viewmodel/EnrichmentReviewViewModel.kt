@@ -143,6 +143,10 @@ class EnrichmentReviewViewModel(
      *  per-song"). Resolving it for real is Route-layer SAF-tree scope, out
      *  of this ViewModel's own concern. */
     private val parentDocumentUriFor: suspend (Long) -> Uri?,
+    /** Whether the tree inside a resolved parent document URI is held with WRITE
+     *  permission in the live persisted grants. Consulted before any accept or
+     *  revert dispatch ([SharedApplyDispatch.checkWriteGrant]). */
+    private val hasWritableTreeGrant: suspend (Uri) -> Boolean,
     /** Egress-admission flag: `EnrichmentPreferenceStore.egressConsentEnabled`.
      *  The Route layer supplies the live flag; [performAccept] reads it at
      *  dispatch time to admit or refuse network egress. It does not gate queue
@@ -587,6 +591,10 @@ class EnrichmentReviewViewModel(
         val mimeType = song.mimeType ?: return WriteVisibleState.DoNotRetryFailure(SONG_MISSING_MESSAGE)
         val parentDocumentUri = parentDocumentUriFor(candidate.songId)
             ?: return WriteVisibleState.RetryableFailure(RETRY_MESSAGE)
+
+        // Refuse before any work when the folder was granted for reading only:
+        // the write would fail at the provider on every attempt.
+        SharedApplyDispatch.checkWriteGrant(hasWritableTreeGrant, parentDocumentUri, TAG)?.let { return it }
 
         // The swap's delete/rename (SafDocumentWritePort) cannot address a
         // `content://media` URI: DocumentsContract refuses it. A document-shaped
@@ -1469,9 +1477,16 @@ class EnrichmentReviewViewModel(
      * [WriteVisibleState.RetryableFailure]([RETRY_MESSAGE]). A missing song row
      * maps to [SONG_MISSING_MESSAGE], the same disposition the tag-leg
      * orchestrator's [FieldRevertOutcome.SongMissing] produces.
+     *
+     * **Write-grant refusal before any leg runs.** When the folder grant cannot
+     * carry a write, [WriteVisibleState.GrantReadOnly] is returned before either
+     * leg is dispatched, so nothing is touched.
      */
     private suspend fun dispatchFieldRevert(songId: Long, fields: Set<EnrichmentField>, row: EnrichmentEntity?): WriteVisibleState {
         val parentDocumentUri = parentDocumentUriFor(songId)
+        if (parentDocumentUri != null) {
+            SharedApplyDispatch.checkWriteGrant(hasWritableTreeGrant, parentDocumentUri, TAG)?.let { return it }
+        }
         return when {
             parentDocumentUri == null -> WriteVisibleState.RetryableFailure(RETRY_MESSAGE)
             row != null && row.backupTagBlob == null -> revertSidecarArtOnly(songId, parentDocumentUri)
@@ -1602,6 +1617,9 @@ class EnrichmentReviewViewModel(
      * [CHANGED_UNVERIFIED_MESSAGE] (e.g. its [SidecarRevertOutcome.SwapOrphaned]),
      * the leg reporting a real change wins: "left untouched" must never surface
      * over a sibling leg that changed a file.
+     *
+     * **Write-grant refusal.** A [WriteVisibleState.GrantReadOnly] refusal is
+     * returned before any leg runs, so it never reaches this fold.
      */
     private fun combineRevertLegs(a: WriteVisibleState, b: WriteVisibleState): WriteVisibleState {
         val severityA = revertLegSeverity(a)
@@ -1616,7 +1634,7 @@ class EnrichmentReviewViewModel(
     }
 
     private fun revertLegSeverity(state: WriteVisibleState): Int = when (state) {
-        is WriteVisibleState.DoNotRetryFailure -> 3
+        is WriteVisibleState.DoNotRetryFailure, is WriteVisibleState.GrantReadOnly -> 3
         is WriteVisibleState.RetryableFailure -> 2
         WriteVisibleState.Applied -> 1
         WriteVisibleState.Idle, WriteVisibleState.InFlight -> 0
@@ -1889,11 +1907,15 @@ class EnrichmentReviewViewModel(
 /** Per-row visible write-outcome state (a write is never silently
  *  indistinguishable from not-attempted). [Idle] and [InFlight] are
  *  never persisted, purely in-memory UI state; [Applied]/[RetryableFailure]/
- *  [DoNotRetryFailure] are the three terminal states a listener can see. */
+ *  [DoNotRetryFailure]/[GrantReadOnly] are the four terminal states a listener can see. */
 sealed class WriteVisibleState {
     data object Idle : WriteVisibleState()
     data object InFlight : WriteVisibleState()
     data object Applied : WriteVisibleState()
     data class RetryableFailure(val message: String) : WriteVisibleState()
     data class DoNotRetryFailure(val message: String) : WriteVisibleState()
+
+    /** The folder holding the file was granted for reading only; nothing was
+     *  attempted. The row shows [message] with the folder-picker action. */
+    data class GrantReadOnly(val message: String) : WriteVisibleState()
 }
