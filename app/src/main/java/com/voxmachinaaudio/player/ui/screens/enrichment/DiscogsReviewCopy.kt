@@ -49,7 +49,9 @@ object DiscogsReviewCopy {
      * [EnrichmentReviewCopy.FEATURE_SUMMARY_HEADER]'s own placement on the
      * AcoustID spoke (both spokes read
      * header → full feature description → fenced-format disclosure →
-     * toggle(s) → trimmed inline consent line beneath the toggle).
+     * toggle(s) → trimmed inline consent line beneath the toggle). The one
+     * difference on this spoke: [ACOUSTID_FIRST_ADVICE] sits between the
+     * fenced-format disclosure and the toggle.
      *
      * "Label, catalog number, country,
      * year, and more" names a representative, non-exhaustive slice of
@@ -66,6 +68,17 @@ object DiscogsReviewCopy {
             "no audio, no acoustic signature, and nothing else about you is collected or " +
             "transmitted. Every match is reviewed before it touches a file, and every one of " +
             "these changes can be undone."
+
+    /**
+     * Advice line shown in bold on the Discogs settings screen between the
+     * fenced-format disclosure and the consent toggle, whether or not consent
+     * is on. "Identify" here names the AcoustID identification action, not a
+     * claim Discogs makes. [NO_MATCH_CAUSE_EXPLANATION] gives related advice
+     * reactively, after a lookup finds no match.
+     */
+    const val ACOUSTID_FIRST_ADVICE =
+        "Discogs matches only as well as your tags. For the best results, identify your songs " +
+            "with AcoustID first, then fill in release details from Discogs."
 
     /** The dedicated Discogs egress-consent toggle + its INLINE
      *  disclosure (structural requirement: reachable directly beside the
@@ -94,9 +107,11 @@ object DiscogsReviewCopy {
      * `fingerprintScopeEntrySubtext`/`FINGERPRINT_SCOPE_SCREEN_TITLE`/
      * `fingerprintScopeSummaryLine`/`FINGERPRINT_SCOPE_BLOCKLIST_DISCLOSURE`/
      * `FINGERPRINT_SCOPE_REINCLUDE_SWEEPBACK_DISCLOSURE`: the SAME shapes,
-     * reworded for the Discogs LOOKUP framing (never "listened to"/
-     * "identify", which is the AcoustID audio-fingerprint voice; Discogs
-     * looks up existing TEXT tags, never audio). Passed as
+     * reworded for the Discogs LOOKUP framing (the folder-scope copy never
+     * says "listened to"/"identify", which is the AcoustID audio-fingerprint
+     * voice; Discogs looks up existing TEXT tags, never audio. The one
+     * exception is [ACOUSTID_FIRST_ADVICE], which uses "identify" only to
+     * name the AcoustID action). Passed as
      * [FingerprintScopeScreen][com.voxmachinaaudio.player.ui.screens.enrichment.FingerprintScopeScreen]'s
      * own optional copy parameters (that composable's own class KDoc "Reused
      * verbatim for the Discogs folder-scope" section).

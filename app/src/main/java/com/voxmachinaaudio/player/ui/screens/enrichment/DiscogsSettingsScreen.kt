@@ -35,10 +35,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.layout.ReadingColumnHost
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
+import com.voxmachinaaudio.player.ui.theme.SoftWhite
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import com.voxmachinaaudio.player.ui.theme.voxSwitchColors
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
@@ -106,10 +108,12 @@ fun DiscogsSettingsScreen(
             )
             Spacer(modifier = Modifier.height(voxDims.spacerLg))
 
-            // Feature summary (layout-parity fix) — mirrors
-            // AcoustIdSettingsScreen's own FEATURE_SUMMARY_HEADER placement
-            // exactly: header -> full feature description -> fenced-format
-            // disclosure -> toggle(s) -> trimmed inline consent line.
+            // Feature summary — mirrors AcoustIdSettingsScreen's own
+            // FEATURE_SUMMARY_HEADER placement, with one deliberate
+            // difference: header -> full feature description -> fenced-format
+            // disclosure -> AcoustID-first advice line (Discogs only; the
+            // AcoustID spoke has no counterpart) -> toggle(s) -> trimmed
+            // inline consent line.
             Text(
                 DiscogsReviewCopy.FEATURE_SUMMARY_HEADER,
                 style = MaterialTheme.typography.bodySmall,
@@ -125,6 +129,18 @@ fun DiscogsSettingsScreen(
                 EnrichmentReviewCopy.FENCED_FORMAT_DISCLOSURE,
                 style = MaterialTheme.typography.bodySmall,
                 color = LocalTextContrastColors.current.secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(voxDims.spacerMd))
+
+            // AcoustID-first advice: always shown, whether or not consent is
+            // on; bold (the Outfit family's heaviest declared face) and
+            // opaque SoftWhite so it stands apart from the dimmed summary
+            // paragraphs. Wraps in full, never truncated.
+            Text(
+                DiscogsReviewCopy.ACOUSTID_FIRST_ADVICE,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = SoftWhite,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(voxDims.spacerMd))
