@@ -69,7 +69,10 @@ sealed class MarkerGuardedSwapResult {
  * physical outcome is already final by that point, and a stale marker
  * self-heals at [SwapMarkerRecovery]'s next startup pass); [DocumentWritePort.SwapOutcome.OrphanedNeedsRecovery]
  * DELIBERATELY leaves the marker pending — same-session recovery is out of
- * scope, [SwapMarkerRecovery]'s own startup pass resolves it.
+ * scope, [SwapMarkerRecovery]'s own startup pass resolves it. A cancellation
+ * during `record()` reaps [tempUri] (the swap was never called) and rethrows;
+ * a cancellation after the swap call reaps nothing, since the temp may
+ * already be the promoted file.
  */
 suspend fun performMarkerGuardedSwap(
     documentWritePort: DocumentWritePort,
@@ -94,6 +97,10 @@ suspend fun performMarkerGuardedSwap(
         pendingSwapStore.record(marker)
         true
     } catch (e: CancellationException) {
+        // The swap was never called, so the temp is not the listener's file:
+        // reap it. If the marker was persisted before the cancel landed, the
+        // startup recovery pass finds the temp absent and clears the marker.
+        documentWritePort.reap(tempUri)
         throw e
     } catch (e: Throwable) {
         Log.e(

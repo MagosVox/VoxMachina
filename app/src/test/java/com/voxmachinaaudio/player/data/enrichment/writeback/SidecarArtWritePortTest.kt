@@ -21,7 +21,16 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.room.Room
 import com.voxmachinaaudio.player.data.db.AppDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -36,6 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * [SidecarArtWritePort] — Rite of the Attested Identity, AW-N2. `memory/
@@ -450,6 +460,127 @@ class SidecarArtWritePortTest {
         assertEquals(1, documents.reapedUris.size)
     }
 
+    private fun <T> onFakeMain(block: suspend (callerThread: Thread) -> T): T {
+        val mainExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "fake-main") }
+        try {
+            Dispatchers.setMain(mainExecutor.asCoroutineDispatcher())
+            return runBlocking {
+                withContext(Dispatchers.Main) {
+                    val caller = Thread.currentThread()
+                    assertTrue(caller.name.startsWith("fake-main"))
+                    block(caller)
+                }
+            }
+        } finally {
+            Dispatchers.resetMain()
+            mainExecutor.shutdownNow()
+        }
+    }
+
+    private fun assertOffCaller(caller: Thread, threads: List<Thread>, expectedCount: Int) {
+        assertEquals("every motion step must be observed", expectedCount, threads.size)
+        for (t in threads) {
+            assertTrue("sidecar motion step ran on the caller (main) thread: ${t.name}", t !== caller)
+            assertTrue(!t.name.startsWith("fake-main"))
+        }
+    }
+
+    /**
+     * TA1: Calls `writeConflict` (port built WITHOUT a dispatcher argument, so the default) from
+     * a Main caller named "fake-main" and asserts the temp write and the swap ran on a thread
+     * other than the caller's. Pre-change the motion ran inline on the caller thread, so it fails.
+     *
+     * TA2: Replacing a folder's cover image never freezes the screen.
+     *
+     * TA3: Preserves `threading_charter.md` tc.Th2 (off-main-thread admission: I/O must not
+     * block the main thread).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `the conflict motion runs off the caller thread under the default dispatcher`() {
+        documents.registerFile(existingSidecarUri, seedFile("original-cover-bytes"))
+        val caller = onFakeMain { c ->
+            val outcome = port.writeConflict(parentUri, existingSidecarUri, "cover.png", "image/png", "new-cover-bytes".toByteArray())
+            assertTrue(outcome is SidecarWriteOutcome.ReplaceSuccess)
+            c
+        }
+        assertOffCaller(caller, documents.callThreads, 2)
+    }
+
+    /**
+     * TA1: Calls `writeFill` (default dispatcher) from a Main caller named "fake-main" and
+     * asserts `createAndWrite` ran on another thread. Pre-change it ran on the caller thread.
+     *
+     * TA2: Saving a new folder cover image never freezes the screen.
+     *
+     * TA3: Preserves `threading_charter.md` tc.Th2 (off-main-thread admission: I/O must not
+     * block the main thread).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `fill runs off the caller thread under the default dispatcher`() {
+        val caller = onFakeMain { c ->
+            val outcome = port.writeFill(parentUri, "folder.jpg", "image/jpeg", "fresh".toByteArray())
+            assertTrue(outcome is SidecarWriteOutcome.FillSuccess)
+            c
+        }
+        assertOffCaller(caller, documents.callThreads, 1)
+    }
+
+    /**
+     * TA1: Calls `deleteFill` from a Main caller named "fake-main" and asserts the reap ran on
+     * another thread and the created document is gone. Pre-change the reap ran on the caller
+     * thread.
+     *
+     * TA2: Undoing a folder cover image never freezes the screen.
+     *
+     * TA3: Preserves `threading_charter.md` tc.Th2 (off-main-thread admission: I/O must not
+     * block the main thread).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `deleting a fill runs off the caller thread`() {
+        val created = runBlocking {
+            (port.writeFill(parentUri, "folder.jpg", "image/jpeg", "fresh".toByteArray()) as SidecarWriteOutcome.FillSuccess).newUri
+        }
+        val caller = onFakeMain { c ->
+            assertTrue(port.deleteFill(created))
+            c
+        }
+        assertOffCaller(caller, documents.reapThreads, 1)
+        assertTrue(created.toString() !in documents.liveUris())
+    }
+
+    /**
+     * TA1: Cancels the job inside the durable marker record during the conflict motion (temp
+     * sidecar already created) and asserts the temp is reaped exactly once, swap is never
+     * called and the original sidecar is still present. Pre-change nothing reaps on cancel, so
+     * the reap count is 0.
+     *
+     * TA2: Backing out of a cover replacement at the swap boundary leaves no stray temp image in
+     * the folder and the existing cover is unchanged.
+     *
+     * TA3: No governing-document law applies; the property held is that a replacement cancelled
+     * before the swap runs leaves no temp file behind.
+     */
+    @Test
+    fun `cancel inside the marker record reaps the sidecar temp exactly once and never swaps`() {
+        documents.registerFile(existingSidecarUri, seedFile("original-cover-bytes"))
+        runBlocking {
+            val job: Job = launch {
+                port.writeConflict(parentUri, existingSidecarUri, "cover.png", "image/png", "new-cover-bytes".toByteArray())
+            }
+            pendingSwaps.onRecord = { job.cancel(); yield() }
+            job.join()
+            assertTrue(job.isCancelled)
+        }
+        assertEquals("the temp must be reaped exactly once", 1, documents.reapedUris.size)
+        assertTrue(documents.reapedUris.single().toString().startsWith("content://fake/created/"))
+        assertTrue("swap must never run", callLog.none { it == "swap" })
+        assertTrue("no temp may be left behind", documents.liveUris().none { it.startsWith("content://fake/created/") })
+        assertTrue("the original sidecar is untouched", existingSidecarUri.toString() in documents.liveUris())
+    }
+
     private fun seedFile(contents: String): File =
         File(tempFolder.root, "seed-${System.nanoTime()}").apply { writeText(contents) }
 }
@@ -474,6 +605,15 @@ private class FakeSidecarDocumentWritePort(
     val reapedUris = mutableListOf<Uri>()
     private var counter = 0
 
+    /** Threads the temp write and the swap ran on, in call order (read only after the motion has finished). */
+    val callThreads = mutableListOf<Thread>()
+
+    /** Threads each [reap] ran on. */
+    val reapThreads = mutableListOf<Thread>()
+
+    /** Every document URI currently present, as strings. */
+    fun liveUris(): Set<String> = files.keys.toSet()
+
     fun registerFile(uri: Uri, file: File) {
         files[uri.toString()] = file
     }
@@ -491,6 +631,7 @@ private class FakeSidecarDocumentWritePort(
         mimeType: String,
         bytes: ByteArray,
     ): Uri? {
+        callThreads += Thread.currentThread()
         createAndWriteCalls += RecordedCreateAndWrite(displayName, bytes)
         if (failCreateAndWrite) return null
         val file = File(tempDir, "$displayName-${counter++}").apply { writeBytes(bytes) }
@@ -506,6 +647,7 @@ private class FakeSidecarDocumentWritePort(
         files[uri.toString()]?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_WRITE) }
 
     override fun reap(tempUri: Uri): Boolean {
+        reapThreads += Thread.currentThread()
         reapedUris += tempUri
         return files.remove(tempUri.toString()) != null
     }
@@ -517,6 +659,7 @@ private class FakeSidecarDocumentWritePort(
 
     override fun swap(originalUri: Uri, tempUri: Uri, finalDisplayName: String): DocumentWritePort.SwapOutcome {
         callLog += "swap"
+        callThreads += Thread.currentThread()
         swapCalls += RecordedSwap(originalUri, tempUri, finalDisplayName)
         swapOutcomeOverride?.let { return it }
         val tempFile = files[tempUri.toString()] ?: return DocumentWritePort.SwapOutcome.OriginalUntouched
@@ -543,8 +686,12 @@ private class FakeSidecarPendingSwapStore(
     var recordShouldThrow = false
     var clearShouldThrow = false
 
+    /** Runs inside [record]; a cancel here lands at the start of the guarded swap. */
+    var onRecord: (suspend () -> Unit)? = null
+
     override suspend fun record(marker: PendingSwapMarker) {
         callLog += "record"
+        onRecord?.invoke()
         if (recordShouldThrow) throw IllegalStateException("simulated record() failure")
         recordCalls += marker
         markers.removeAll { it.documentUriKey == marker.documentUriKey }

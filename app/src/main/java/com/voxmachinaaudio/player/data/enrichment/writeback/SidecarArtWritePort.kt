@@ -21,6 +21,9 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.voxmachinaaudio.player.data.saf.SafTreeUriParsing
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Outcome of [SidecarArtWritePort.writeFill] / [SidecarArtWritePort.writeConflict].
@@ -170,6 +173,8 @@ class SidecarArtWritePort(
     private val writeBackLock: WriteBackLock,
     private val pendingSwapStore: PendingSwapStorePort,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Dispatcher every sidecar write motion (fill, conflict-replace, fill delete) runs on: one hop, inside the held lock where one is taken. */
+    private val motionDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /**
@@ -207,19 +212,21 @@ class SidecarArtWritePort(
         mimeType: String,
         bytes: ByteArray,
     ): SidecarWriteOutcome = writeBackLock.withLock("$parentDocumentUri/$displayName") {
-        when (val lookup = documentWritePort.documentNamed(parentDocumentUri, displayName)) {
-            is DocumentWritePort.DocumentLookupResult.Present -> {
-                Log.w(TAG, "writeFill: target already exists at $parentDocumentUri/$displayName (lost a concurrent FILL race, or a stale locator read) — no-op, not overwriting")
-                SidecarWriteOutcome.AbortedTargetAlreadyExists
-            }
-            DocumentWritePort.DocumentLookupResult.Undetermined -> {
-                Log.e(TAG, "writeFill: could not determine whether $parentDocumentUri/$displayName already exists — failing closed, refusing to guess")
-                SidecarWriteOutcome.AbortedTargetExistenceUndetermined
-            }
-            DocumentWritePort.DocumentLookupResult.Absent -> {
-                val newUri = documentWritePort.createAndWrite(parentDocumentUri, displayName, mimeType, bytes)
-                    ?: return@withLock SidecarWriteOutcome.AbortedCreateOrWriteFailed
-                SidecarWriteOutcome.FillSuccess(newUri)
+        withContext(motionDispatcher) {
+            when (val lookup = documentWritePort.documentNamed(parentDocumentUri, displayName)) {
+                is DocumentWritePort.DocumentLookupResult.Present -> {
+                    Log.w(TAG, "writeFill: target already exists at $parentDocumentUri/$displayName (lost a concurrent FILL race, or a stale locator read) — no-op, not overwriting")
+                    SidecarWriteOutcome.AbortedTargetAlreadyExists
+                }
+                DocumentWritePort.DocumentLookupResult.Undetermined -> {
+                    Log.e(TAG, "writeFill: could not determine whether $parentDocumentUri/$displayName already exists — failing closed, refusing to guess")
+                    SidecarWriteOutcome.AbortedTargetExistenceUndetermined
+                }
+                DocumentWritePort.DocumentLookupResult.Absent -> {
+                    val newUri = documentWritePort.createAndWrite(parentDocumentUri, displayName, mimeType, bytes)
+                        ?: return@withContext SidecarWriteOutcome.AbortedCreateOrWriteFailed
+                    SidecarWriteOutcome.FillSuccess(newUri)
+                }
             }
         }
     }
@@ -234,7 +241,7 @@ class SidecarArtWritePort(
      * [TagWriteBackOrchestrator] uses, so a concurrent motion against the
      * SAME sidecar document (a second sidecar write, or a future
      * library-sync prune consulting [WriteBackLock.isLocked]) can never
-     * race this one.
+     * race this one. The motion runs on [motionDispatcher].
      */
     suspend fun writeConflict(
         parentDocumentUri: Uri,
@@ -243,7 +250,9 @@ class SidecarArtWritePort(
         mimeType: String,
         newBytes: ByteArray,
     ): SidecarWriteOutcome = writeBackLock.withLock(existingSidecarUri.toString()) {
-        performConflictMotion(parentDocumentUri, existingSidecarUri, existingSidecarDisplayName, mimeType, newBytes)
+        withContext(motionDispatcher) {
+            performConflictMotion(parentDocumentUri, existingSidecarUri, existingSidecarDisplayName, mimeType, newBytes)
+        }
     }
 
     /**
@@ -254,7 +263,7 @@ class SidecarArtWritePort(
      * already-gone document is a harmless `false`, never an error the caller
      * must handle specially).
      */
-    fun deleteFill(uri: Uri): Boolean = documentWritePort.reap(uri)
+    suspend fun deleteFill(uri: Uri): Boolean = withContext(motionDispatcher) { documentWritePort.reap(uri) }
 
     /**
      * Restores the backed-up sidecar bytes for [currentSidecarDisplayName]

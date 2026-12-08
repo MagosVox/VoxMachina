@@ -31,6 +31,9 @@ import com.voxmachinaaudio.player.data.enrichment.review.mergeAppliedJson
 import com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao
 import com.voxmachinaaudio.player.data.loudness.RemapEntry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Write-back orchestrator.
@@ -201,6 +204,12 @@ class TagWriteBackOrchestrator(
     private val artResolvePort: ArtResolvePort = object : ArtResolvePort {
         override suspend fun resolveArtAfterWrite() {}
     },
+    /**
+     * Dispatcher the tag motion runs on. [writeBack] hops onto it once,
+     * inside the held [writeBackLock], so no capture, write, fsync, witness,
+     * swap or re-read step runs on the caller's (possibly Main) thread.
+     */
+    private val motionDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /**
@@ -208,7 +217,9 @@ class TagWriteBackOrchestrator(
      * either completed or the motion has ABORTED per the failure contract —
      * never leaves the write-lock held past return (released in
      * [WriteBackLock.withLock]'s own `finally`, which wraps the ENTIRE
-     * motion including step 7/8).
+     * motion including step 7/8). The motion itself runs on
+     * [motionDispatcher]; the post-write art re-bake and the return to the
+     * caller happen back on the caller's context.
      */
     suspend fun writeBack(request: WriteBackRequest): WriteBackOutcome {
         // Programming-contract guard, not a runtime/user-facing failure —
@@ -233,7 +244,7 @@ class TagWriteBackOrchestrator(
         }
 
         val outcome = writeBackLock.withLock(request.documentUri.toString()) {
-            performMotion(request)
+            withContext(motionDispatcher) { performMotion(request) }
         }
 
         // Post-write art re-bake, at the orchestrator tail (see [artResolvePort]'s
@@ -405,49 +416,67 @@ class TagWriteBackOrchestrator(
             mimeType = request.mimeType,
         ) ?: return WriteBackOutcome.AbortedWriteFailed
 
-        val tempPfdForWrite = documentWritePort.openForWrite(temp.uri)
-        if (tempPfdForWrite == null) {
-            documentWritePort.reap(temp.uri)
-            return WriteBackOutcome.AbortedWriteFailed
-        }
-        val writeOutcome = try {
-            tagWorkerPort.writeTag(tempPfdForWrite, intendedBlob)
-        } catch (e: CancellationException) {
-            throw e
-        }
-        if (writeOutcome != TagWorkerClient.WriteOutcome.Success) {
-            documentWritePort.reap(temp.uri)
-            return WriteBackOutcome.AbortedWriteFailed
-        }
-
-        // Durability fsync via the fd-based `fsyncDocument` primitive the
-        // byte-copy and sidecar-art legs also use (a raw-path reopen is
-        // illegal under scoped storage). `fsync` is
-        // inode-scoped, not fd/stdio-buffer-scoped, so this is correct even
-        // though the bytes were written by the `:tagworker` process's
-        // taglib `fclose`, not this process.
-        if (!documentWritePort.fsync(temp.uri)) {
-            documentWritePort.reap(temp.uri)
-            return WriteBackOutcome.AbortedWriteFailed
-        }
-
-        // --- Step 5: WITNESS readback ---
-        // Three-way verdict: Unequal (genuine
-        // corruption catch) and Unavailable (witness not wired / could not
-        // compute) are BOTH fail-closed — neither lets the write count — but
-        // surfaced as DISTINCT outcomes so the rare genuine-corruption signal
-        // never drowns in expected-stub noise once a production caller is
-        // wired ahead of the FFmpeg hook landing (AudioPayloadWitness KDoc).
-        when (val verdict = audioPayloadWitness.verify(request.documentUri, temp.uri)) {
-            AudioPayloadWitness.Verdict.Equal -> Unit
-            AudioPayloadWitness.Verdict.Unequal -> {
-                documentWritePort.reap(temp.uri)
-                return WriteBackOutcome.AbortedWitnessFailed
+        // The `finally` below reaps the temp on any exit before the guarded
+        // swap (abort return, throw, cancellation). A cancel inside the marker
+        // record is reaped by [performMarkerGuardedSwap] itself. After
+        // `swapBegun` is set, only the two outcomes that prove the original
+        // intact reap explicitly: `MarkerRecordFailed` (swap never called) and
+        // `OriginalUntouched` (original not deleted). Nothing is reaped once
+        // the swap may have promoted the temp; the durable marker plus
+        // [SwapMarkerRecovery] own that window.
+        var swapBegun = false
+        val documentUriKey = request.documentUri.toString()
+        val marker: PendingSwapMarker
+        try {
+            val tempPfdForWrite = documentWritePort.openForWrite(temp.uri)
+            if (tempPfdForWrite == null) return WriteBackOutcome.AbortedWriteFailed
+            val writeOutcome = try {
+                tagWorkerPort.writeTag(tempPfdForWrite, intendedBlob)
+            } catch (e: CancellationException) {
+                throw e
             }
-            AudioPayloadWitness.Verdict.Unavailable -> {
-                documentWritePort.reap(temp.uri)
-                return WriteBackOutcome.WitnessUnavailable
+            if (writeOutcome != TagWorkerClient.WriteOutcome.Success) {
+                return WriteBackOutcome.AbortedWriteFailed
             }
+
+            // Durability fsync via the fd-based `fsyncDocument` primitive the
+            // byte-copy and sidecar-art legs also use (a raw-path reopen is
+            // illegal under scoped storage). `fsync` is
+            // inode-scoped, not fd/stdio-buffer-scoped, so this is correct even
+            // though the bytes were written by the `:tagworker` process's
+            // taglib `fclose`, not this process.
+            if (!documentWritePort.fsync(temp.uri)) {
+                return WriteBackOutcome.AbortedWriteFailed
+            }
+
+            // --- Step 5: WITNESS readback ---
+            // Three-way verdict: Unequal (genuine
+            // corruption catch) and Unavailable (witness not wired / could not
+            // compute) are BOTH fail-closed — neither lets the write count — but
+            // surfaced as DISTINCT outcomes so the rare genuine-corruption signal
+            // never drowns in expected-stub noise once a production caller is
+            // wired ahead of the FFmpeg hook landing (AudioPayloadWitness KDoc).
+            when (val verdict = audioPayloadWitness.verify(request.documentUri, temp.uri)) {
+                AudioPayloadWitness.Verdict.Equal -> Unit
+                AudioPayloadWitness.Verdict.Unequal -> {
+                    return WriteBackOutcome.AbortedWitnessFailed
+                }
+                AudioPayloadWitness.Verdict.Unavailable -> {
+                    return WriteBackOutcome.WitnessUnavailable
+                }
+            }
+
+            // --- Step 6 prelude: the marker, built before the swap flag is set ---
+            marker = PendingSwapMarker(
+                documentUriKey = documentUriKey,
+                parentDocumentUri = request.parentDocumentUri.toString(),
+                tempName = temp.displayName,
+                finalDisplayName = request.displayName,
+                createdAtMs = clock(),
+            )
+            swapBegun = true
+        } finally {
+            if (!swapBegun) documentWritePort.reap(temp.uri)
         }
 
         // --- Step 6: CRASH-ATOMIC SWAP — promote-not-reap ---
@@ -465,17 +494,10 @@ class TagWriteBackOrchestrator(
         // reuses the actual crash-safety GUARANTEE, not merely the bare
         // [DocumentWritePort.swap] primitive underneath it — see that file's
         // own KDoc for the full "why."
-        val documentUriKey = request.documentUri.toString()
         val guardedSwap = performMarkerGuardedSwap(
             documentWritePort = documentWritePort,
             pendingSwapStore = pendingSwapStore,
-            marker = PendingSwapMarker(
-                documentUriKey = documentUriKey,
-                parentDocumentUri = request.parentDocumentUri.toString(),
-                tempName = temp.displayName,
-                finalDisplayName = request.displayName,
-                createdAtMs = clock(),
-            ),
+            marker = marker,
             originalUri = request.documentUri,
             tempUri = temp.uri,
             finalDisplayName = request.displayName,
@@ -484,8 +506,9 @@ class TagWriteBackOrchestrator(
         val swappedUri: Uri = when (guardedSwap) {
             MarkerGuardedSwapResult.MarkerRecordFailed -> {
                 // The durable marker could not be persisted, so the destructive
-                // swap was never attempted — reap the temp like every other
-                // step 4/5 abort, never propagate uncaught to any of the
+                // swap was never attempted — the original is intact, so reap the
+                // temp here (the `finally` no longer covers this exit), never
+                // propagate uncaught to any of the
                 // four callers ([com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel.performAccept],
                 // [com.voxmachinaaudio.player.ui.viewmodel.DiscogsReviewViewModel.performAccept],
                 // [com.voxmachinaaudio.player.data.enrichment.revert.FieldRevertOrchestrator],

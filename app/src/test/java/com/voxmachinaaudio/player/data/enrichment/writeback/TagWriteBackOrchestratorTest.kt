@@ -26,6 +26,11 @@ import com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementEntity
 import com.voxmachinaaudio.player.data.loudness.LoudnessProvenance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -45,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * [TagWriteBackOrchestrator] — Rite of the Attested Identity, Gate 5 Phase C.
@@ -1859,6 +1865,172 @@ class TagWriteBackOrchestratorTest {
         assertEquals(WriteBackOutcome.AbortedFencedFormat, outcome)
         assertEquals(0, artResolvePort.callCount)
     }
+
+    // =========================================================================
+    // Motion thread and cancellation
+    // =========================================================================
+
+    /**
+     * TA1: Installs a single-thread dispatcher named "fake-main" as Main, calls `writeBack`
+     * (orchestrator built WITHOUT a dispatcher argument, so the default) from a
+     * `withContext(Dispatchers.Main)` caller, and asserts every fake port call of the motion
+     * (capture, createAndCopy, writeTag, fsync, swap) ran on a thread other than the caller's
+     * and not the "fake-main" thread. Pre-change the motion ran inline on the caller thread,
+     * so the thread assertion fails.
+     *
+     * TA2: Accepting a tag edit never freezes the screen: the file copy, tag write, fsync and
+     * swap are blocking I/O and must not run on the UI thread.
+     *
+     * TA3: Preserves `threading_charter.md` tc.Th2 (off-main-thread admission: I/O must not
+     * block the main thread).
+     */
+    @Test
+    fun `the tag motion runs off the caller thread under the default dispatcher`() {
+        val mainExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "fake-main") }
+        try {
+            Dispatchers.setMain(mainExecutor.asCoroutineDispatcher())
+            var callerThread: Thread? = null
+            val outcome = runBlocking {
+                withContext(Dispatchers.Main) {
+                    callerThread = Thread.currentThread()
+                    orchestrator.writeBack(request())
+                }
+            }
+
+            assertEquals(WriteBackOutcome.Success(1L), outcome)
+            assertEquals("fake-main", callerThread!!.name)
+            val motionThreads = tagWorker.callThreads + documents.callThreads
+            assertEquals("capture+write and createAndCopy+fsync+swap must all be observed", 5, motionThreads.size)
+            for (t in motionThreads) {
+                assertTrue("motion step ran on the caller (main) thread: ${t.name}", t !== callerThread)
+                assertTrue("motion step ran on the main-named thread", t.name != "fake-main")
+            }
+        } finally {
+            mainExecutor.shutdownNow()
+        }
+    }
+
+    /** Runs `writeBack` in a launched job; [arm] wires the cancellation point and receives that job. */
+    private fun runCancelledWriteBack(arm: (Job) -> Unit) = runBlocking {
+        val job = launch { orchestrator.writeBack(request()) }
+        arm(job)
+        job.join()
+        assertTrue("the motion's job must end cancelled", job.isCancelled)
+    }
+
+    private fun assertTempReapedExactlyOnceAndOriginalIntact() {
+        assertEquals("the temp must be reaped exactly once", 1, documents.reapedUris.size)
+        assertTrue(documents.reapedUris.single().toString().startsWith("content://fake/temp/"))
+        assertTrue(
+            "no temp may be left behind",
+            documents.liveUris().none { it.startsWith("content://fake/temp/") },
+        )
+        assertTrue("the original document is untouched", originalUri.toString() in documents.liveUris())
+        assertTrue("swap must never have run", callLog.none { it == "swap" })
+    }
+
+    /**
+     * TA1: Cancels the saving job from inside `writeTag` (temp created and open, tag write in
+     * flight) and asserts the temp is reaped exactly once, the original is still present, and
+     * no swap happened. Pre-change nothing reaps on cancel, so the reap count is 0.
+     *
+     * TA2: Backing out of a save mid-write leaves no stray temp copy in the user's music folder.
+     *
+     * TA3: No governing-document law applies; the property held is that a save cancelled before
+     * the swap leaves no temp file behind.
+     */
+    @Test
+    fun `cancel during the tag write reaps the temp exactly once`() {
+        runCancelledWriteBack { job ->
+            tagWorker.onWriteTag = { job.cancel(); yield() }
+        }
+        assertTempReapedExactlyOnceAndOriginalIntact()
+        assertTrue("no swap marker may have been recorded", pendingSwaps.recordCalls.isEmpty())
+    }
+
+    /**
+     * TA1: Cancels the job inside the durability fsync (a non-suspending step) so the
+     * cancellation is observed at the next suspension point, the witness; asserts one reap and
+     * no swap. Pre-change the reap count is 0.
+     *
+     * TA2: Backing out right after the bytes are written leaves no stray temp copy.
+     *
+     * TA3: No governing-document law applies; the property held is that a save cancelled before
+     * the swap leaves no temp file behind.
+     */
+    @Test
+    fun `cancel during the fsync window reaps the temp exactly once`() {
+        runCancelledWriteBack { job ->
+            documents.onFsync = { job.cancel() }
+            witness.onVerify = { yield() }
+        }
+        assertTempReapedExactlyOnceAndOriginalIntact()
+        assertTrue("no swap marker may have been recorded", pendingSwaps.recordCalls.isEmpty())
+    }
+
+    /**
+     * TA1: Cancels the job inside the audio-payload witness (after fsync, before the marker and
+     * swap) and asserts one reap and no swap. Pre-change the reap count is 0.
+     *
+     * TA2: Backing out while the saved copy is being verified leaves no stray temp copy and the
+     * original file is unchanged.
+     *
+     * TA3: No governing-document law applies; the property held is that a save cancelled before
+     * the swap leaves no temp file behind.
+     */
+    @Test
+    fun `cancel during the witness reaps the temp exactly once`() {
+        runCancelledWriteBack { job ->
+            witness.onVerify = { job.cancel(); yield() }
+        }
+        assertTempReapedExactlyOnceAndOriginalIntact()
+        assertTrue("no swap marker may have been recorded", pendingSwaps.recordCalls.isEmpty())
+    }
+
+    /**
+     * TA1: Cancels the job inside the durable marker record, the first step of the guarded swap,
+     * and asserts the temp is reaped exactly once, swap is never called, the original is intact
+     * and no temp is left. Pre-change nothing reaps on cancel, so the reap count is 0.
+     *
+     * TA2: Backing out of a save at the swap boundary leaves no stray temp copy and the original
+     * song is unchanged.
+     *
+     * TA3: No governing-document law applies; the property held is that a save cancelled before
+     * the swap runs leaves no temp file behind.
+     */
+    @Test
+    fun `cancel inside the marker record reaps the temp exactly once and never swaps`() {
+        runCancelledWriteBack { job ->
+            pendingSwaps.onRecord = { job.cancel(); yield() }
+        }
+        assertTempReapedExactlyOnceAndOriginalIntact()
+    }
+
+    /**
+     * TA1: Cancels the job inside the marker clear that follows a Promoted swap (the temp has
+     * already been renamed into the listener's file) and asserts the temp URI is never reaped and
+     * the promoted document is still present. A guard against a blanket reap-on-cancel: this
+     * passes on pre-change code too (which never reaps) and fails if the reap is not gated on
+     * the swap having begun.
+     *
+     * TA2: Cancelling just after a save lands never deletes the song the listener just saved.
+     *
+     * TA3: No governing-document law applies; the property held is that nothing is deleted once
+     * the swap has begun.
+     */
+    @Test
+    fun `cancel inside the marker clear after a promoted swap never reaps the document`() {
+        runCancelledWriteBack { job ->
+            pendingSwaps.onClear = { job.cancel(); yield() }
+        }
+        assertTrue("swap ran", callLog.contains("swap"))
+        assertTrue("the clear was reached", callLog.contains("clear"))
+        assertTrue("nothing may be reaped after the swap began", documents.reapedUris.isEmpty())
+        assertTrue(
+            "the promoted document must survive",
+            documents.liveUris().any { it.startsWith("content://fake/swapped/") },
+        )
+    }
 }
 
 // =============================================================================
@@ -1881,15 +2053,24 @@ private class FakeTagWorkerPort(
     val writtenBlobs = mutableListOf<ByteArray>()
     val mergeCalls = mutableListOf<Triple<ByteArray, ByteArray, IntArray>>()
 
+    /** Threads each port call ran on, in call order (read only after the motion has finished). */
+    val callThreads = mutableListOf<Thread>()
+
+    /** Runs inside [writeTag] before it returns; a throw here is a cancellation landing at that step. */
+    var onWriteTag: (suspend () -> Unit)? = null
+
     override suspend fun captureCompleteTag(pfd: ParcelFileDescriptor): TagWorkerClient.CaptureOutcome {
+        callThreads += Thread.currentThread()
         capturedPfds += pfd
         runCatching { pfd.close() } // mirrors TagWorkerClient's own unconditional close (jni.fd5)
         return captureResult
     }
 
     override suspend fun writeTag(pfd: ParcelFileDescriptor, blob: ByteArray): TagWorkerClient.WriteOutcome {
+        callThreads += Thread.currentThread()
         writtenBlobs += blob
         runCatching { pfd.close() }
+        onWriteTag?.invoke()
         return writeResult
     }
 
@@ -1920,6 +2101,15 @@ private class FakeDocumentWritePort(
     var createAndCopyCallCount = 0
     private var counter = 0
 
+    /** Threads each port call ran on, in call order (read only after the motion has finished). */
+    val callThreads = mutableListOf<Thread>()
+
+    /** Runs inside [fsync]; used to cancel the motion's job at that step. */
+    var onFsync: (() -> Unit)? = null
+
+    /** Every document URI currently present, as strings. */
+    fun liveUris(): Set<String> = files.keys.toSet()
+
     fun registerFile(uri: Uri, file: File) {
         files[uri.toString()] = file
     }
@@ -1930,6 +2120,7 @@ private class FakeDocumentWritePort(
         originalDisplayName: String,
         mimeType: String,
     ): DocumentWritePort.TempDocument? {
+        callThreads += Thread.currentThread()
         createAndCopyCallCount++
         if (failCreateAndCopy) return null
         val original = files[originalUri.toString()] ?: return null
@@ -1966,11 +2157,14 @@ private class FakeDocumentWritePort(
     // leg, called by TagWriteBackOrchestrator's step 4 after a Success write.
     override fun fsync(uri: Uri): Boolean {
         callLog += "fsync"
+        callThreads += Thread.currentThread()
+        onFsync?.invoke()
         return !failFsync
     }
 
     override fun swap(originalUri: Uri, tempUri: Uri, finalDisplayName: String): DocumentWritePort.SwapOutcome {
         callLog += "swap"
+        callThreads += Thread.currentThread()
         swapOutcomeOverride?.let { return it }
         val tempFile = files[tempUri.toString()] ?: return DocumentWritePort.SwapOutcome.OriginalUntouched
         files.remove(originalUri.toString())
@@ -2012,8 +2206,15 @@ private class FakePendingSwapStore(
     var recordShouldThrow = false
     var clearShouldThrow = false
 
+    /** Runs inside [clear]; a throw here is a cancellation landing in the marker clear. */
+    var onClear: (suspend () -> Unit)? = null
+
+    /** Runs inside [record]; a cancel here lands at the start of the guarded swap. */
+    var onRecord: (suspend () -> Unit)? = null
+
     override suspend fun record(marker: PendingSwapMarker) {
         callLog += "record"
+        onRecord?.invoke()
         if (recordShouldThrow) throw IllegalStateException("simulated PendingSwapStore.record() failure")
         recordCalls += marker
         markers.removeAll { it.documentUriKey == marker.documentUriKey }
@@ -2022,6 +2223,7 @@ private class FakePendingSwapStore(
 
     override suspend fun clear(documentUriKey: String) {
         callLog += "clear"
+        onClear?.invoke()
         if (clearShouldThrow) throw IllegalStateException("simulated PendingSwapStore.clear() failure")
         clearCalls += documentUriKey
         markers.removeAll { it.documentUriKey == documentUriKey }
@@ -2033,10 +2235,16 @@ private class FakePendingSwapStore(
 private class FakeAudioPayloadWitness(
     var verdict: AudioPayloadWitness.Verdict = AudioPayloadWitness.Verdict.Equal,
 ) : AudioPayloadWitness {
+    /** Runs inside [verify]; a throw (or a `yield` after a cancel) here is a cancellation landing at the witness. */
+    var onVerify: (suspend () -> Unit)? = null
+
     override suspend fun checksumOf(documentUri: Uri): String? =
         if (verdict == AudioPayloadWitness.Verdict.Unavailable) null else "checksum"
 
-    override suspend fun verify(originalUri: Uri, tempUri: Uri): AudioPayloadWitness.Verdict = verdict
+    override suspend fun verify(originalUri: Uri, tempUri: Uri): AudioPayloadWitness.Verdict {
+        onVerify?.invoke()
+        return verdict
+    }
 }
 
 private class FakeLibraryReReadPort(var result: LibraryReReadPort.ReReadResult) : LibraryReReadPort {
