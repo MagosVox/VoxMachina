@@ -33,8 +33,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -51,14 +54,17 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
+import com.voxmachinaaudio.player.ui.util.isLandscapeShaped
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -273,6 +279,16 @@ internal fun BokehAmbient(palette: AmbientPalette, bottomExtension: Float = 0f) 
     }
 }
 
+/**
+ * Width over height of the portrait ambient canvas the Aurora, Forge Hearth and Noise Wash proportions were tuned on
+ * (a 560 dpi phone, 1440 x 3120 px). The shell lays the Now Playing child out inside the Scaffold's content box
+ * (MainActivity.kt:1408-1413 applies the top and side insets, edge-to-edge) with the bottom padding of the bar slot
+ * (MainActivity.kt:1453-1458: the 1 dp rule, the 80 dp navigation bar and the navigation inset). At density 3.5
+ * (411.4 x 891.4 dp) with a 24 dp status bar and a 24 dp gesture inset, the canvas is 891.4 - 24 - 105 = 762.4 dp, or
+ * 2668 px tall: 1440 / 2668, about 0.540. Across navigation mode and density the figure ranges from about 0.527 to 0.557.
+ */
+internal const val PROCEDURAL_PORTRAIT_REFERENCE_ASPECT: Float = 1440f / 2668f
+
 // ==== FORGE HEARTH ====
 // Warm firelight from above — concentrated in top half where the gradient scrim
 // doesn't suppress it. Breathing radial glow + drifting heat band, with embers rising from the glow
@@ -307,6 +323,8 @@ internal fun ForgeHearthAmbient(palette: AmbientPalette, bottomExtension: Float 
     val emberRng = remember { java.util.Random(EMBER_SEED) }
     val emberTime = remember { mutableFloatStateOf(0f) }
     val floorShare = rememberUpdatedState(bottomExtension.coerceIn(0f, 1f))
+    // The canvas's landscape-shape, written from its measured size (never from the draw lambda); portrait until measured.
+    val landscape = remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         var last = 0L
         var upperDue = 0f
@@ -317,8 +335,8 @@ internal fun ForgeHearthAmbient(palette: AmbientPalette, bottomExtension: Float 
                 last = nanos
                 upperDue += dt * EMBER_UPPER_RATE
                 floorDue += dt * EMBER_FLOOR_RATE * floorShare.value
-                while (upperDue >= 1f) { upperDue -= 1f; emitEmber(embers, emberRng, fromFloor = false) }
-                while (floorDue >= 1f) { floorDue -= 1f; emitEmber(embers, emberRng, fromFloor = true) }
+                while (upperDue >= 1f) { upperDue -= 1f; emitEmber(embers, emberRng, fromFloor = false, landscape = landscape.value) }
+                while (floorDue >= 1f) { floorDue -= 1f; emitEmber(embers, emberRng, fromFloor = true, landscape = landscape.value) }
                 embers.step(dt, EMBER_GRAVITY, 1f)
                 emberTime.floatValue += dt
             }
@@ -327,7 +345,12 @@ internal fun ForgeHearthAmbient(palette: AmbientPalette, bottomExtension: Float 
 
     // Radial glows + ember plumes can paint past layout
     // bounds; fence the top so they cannot reach the status-bar strip.
-    Canvas(modifier = Modifier.fillMaxSize().ambientTopFence()) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { landscape.value = isLandscapeShaped(it.height.toFloat(), it.width.toFloat()) }
+            .ambientTopFence(),
+    ) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         val w = size.width; val h = size.height
         val emberClock = emberTime.floatValue // read: redraw each time the embers step
@@ -411,12 +434,29 @@ private const val EMBER_FLOOR_RATE = 4f
 private const val EMBER_GRAVITY = -0.01f
 
 /**
- * Adds one ember to [field], in canvas fractions: from the glow region (centre third, 0.35 to 0.55 of the height) or,
- * with [fromFloor], from the floor glow. It rises with a slight sideways drift and lives two to four seconds; its size
- * is a fraction of the canvas's shorter side.
+ * Maps a uniform [u] in [0, 1) to the x fraction an upper ember is emitted at. Not [landscape]: the centre third,
+ * `0.34 + 0.32 * u`. [landscape]: two flanking bands, 0.05 to 0.30 and 0.70 to 0.95 of the width, clear of the centred
+ * cover art; the lower half of [u] fills the left band and the upper half the right, each squared so embers gather toward
+ * the outer edge (as the Bokeh orbs lean to the edges).
  */
-private fun emitEmber(field: SparkField, rng: java.util.Random, fromFloor: Boolean) {
-    val x = if (fromFloor) 0.2f + 0.6f * rng.nextFloat() else 0.34f + 0.32f * rng.nextFloat()
+internal fun emberUpperX(u: Float, landscape: Boolean): Float {
+    if (!landscape) return 0.34f + 0.32f * u
+    return if (u < 0.5f) {
+        val s = u * 2f
+        (0.05f + 0.25f * s * s).coerceAtMost(0.30f)
+    } else {
+        val t = (u - 0.5f) * 2f
+        (0.95f - 0.25f * t * t).coerceAtLeast(0.70f)
+    }
+}
+
+/**
+ * Adds one ember to [field], in canvas fractions: from the glow region (0.35 to 0.55 of the height; the centre third of
+ * the width, or with [landscape] the two flanking bands of [emberUpperX]) or, with [fromFloor], from the floor glow. It
+ * rises with a slight sideways drift and lives two to four seconds; its size is a fraction of the canvas's shorter side.
+ */
+private fun emitEmber(field: SparkField, rng: java.util.Random, fromFloor: Boolean, landscape: Boolean) {
+    val x = if (fromFloor) 0.2f + 0.6f * rng.nextFloat() else emberUpperX(rng.nextFloat(), landscape)
     val y = if (fromFloor) 0.90f + 0.10f * rng.nextFloat() else 0.35f + 0.20f * rng.nextFloat()
     field.emit(
         x = x, y = y,
@@ -683,10 +723,19 @@ private fun auroraIndices(): ShortArray {
     return idx
 }
 
-/** The curtain's lower-edge offset from its nominal line at [xNorm]: a long swell plus a counter-travelling ripple. */
-private fun auroraWave(xNorm: Float, phase: Float, drift: Float, idx: Int, h: Float): Float =
-    sin(phase + xNorm * 1.7f * PI.toFloat() + idx * 2f) * h * 0.035f * (1f + drift * 0.3f) +
-        sin(-2f * phase + xNorm * 5.3f * PI.toFloat() + idx * 1.3f) * h * 0.012f
+/**
+ * The length the curtain's wave amplitude scales with. A canvas that is not landscape-shaped (or has no size) uses
+ * [height]. A landscape-shaped one uses `width / PROCEDURAL_PORTRAIT_REFERENCE_ASPECT`, the height of a portrait canvas
+ * of that width, so the swell's amplitude over the width (the slope) matches the portrait reference's.
+ */
+internal fun auroraSwellScale(width: Float, height: Float): Float =
+    if (width > 0f && height > 0f && isLandscapeShaped(height, width)) width / PROCEDURAL_PORTRAIT_REFERENCE_ASPECT
+    else height
+
+/** The curtain's lower-edge offset from its nominal line at [xNorm]: a long swell plus a counter-travelling ripple, both scaled by [swell]. */
+private fun auroraWave(xNorm: Float, phase: Float, drift: Float, idx: Int, swell: Float): Float =
+    sin(phase + xNorm * 1.7f * PI.toFloat() + idx * 2f) * swell * 0.035f * (1f + drift * 0.3f) +
+        sin(-2f * phase + xNorm * 5.3f * PI.toFloat() + idx * 1.3f) * swell * 0.012f
 
 @Composable
 internal fun AuroraAmbient(palette: AmbientPalette, bottomExtension: Float = 0f) {
@@ -723,6 +772,7 @@ internal fun AuroraAmbient(palette: AmbientPalette, bottomExtension: Float = 0f)
         // Three curtains always; two extension curtains fade in when collapsed.
         val bE = bottomExtension.coerceIn(0f, 1f)
         val bandCount = if (bE > 0.01f) AURORA_BASE_Y.size else AURORA_BASE_COUNT
+        val swell = auroraSwellScale(w, h)
         val top = h * AURORA_HEIGHT
         val below = h * AURORA_BELOW
 
@@ -739,7 +789,7 @@ internal fun AuroraAmbient(palette: AmbientPalette, bottomExtension: Float = 0f)
                     // The colour mix drifts along the width and with the phase.
                     val mix = 0.5f + 0.5f * sin(phase + xNorm * 2.2f * PI.toFloat() + idx * 1.7f)
                     columnRgb[c] = blendColor(colorA, colorB, mix).toArgb() and 0x00FFFFFF
-                    val lower = nominalLower + auroraWave(xNorm, phase, drift, idx, h)
+                    val lower = nominalLower + auroraWave(xNorm, phase, drift, idx, swell)
                     for (r in 0 until AURORA_ROWS) {
                         val u = r.toFloat() / (AURORA_ROWS - 1)
                         val v = r * AURORA_COLS + c
@@ -768,6 +818,16 @@ private const val WASH_EXTENSION_ROWS = 20
 private const val WASH_ROWS = WASH_BOX_ROWS + WASH_EXTENSION_ROWS
 private const val WASH_MAX_ALPHA = 0.42f
 
+/**
+ * The number of wash columns for a canvas of [width] x [height]: [WASH_COLS] unless the canvas is landscape-shaped (or
+ * has no size). A landscape-shaped canvas gets `WASH_COLS * (width / height) / PROCEDURAL_PORTRAIT_REFERENCE_ASPECT`
+ * columns, rounded and never fewer than [WASH_COLS], so each cell keeps the portrait reference's aspect.
+ */
+internal fun washColumnCount(width: Float, height: Float): Int {
+    if (width <= 0f || height <= 0f || !isLandscapeShaped(height, width)) return WASH_COLS
+    return round(WASH_COLS * (width / height) / PROCEDURAL_PORTRAIT_REFERENCE_ASPECT).toInt().coerceAtLeast(WASH_COLS)
+}
+
 /** Smoothstep of [x] between [lo] and [hi]. */
 internal fun smoothstep(lo: Float, hi: Float, x: Float): Float {
     val t = ((x - lo) / (hi - lo)).coerceIn(0f, 1f)
@@ -786,39 +846,48 @@ internal fun NoiseWashAmbient(palette: AmbientPalette, bottomExtension: Float = 
     val p = remember(palette) { palette.liftedForOrbs() }
 
     // Allocated once: the bitmap, its image wrapper and the pixel array a frame rewrites.
-    val bitmap = remember { Bitmap.createBitmap(WASH_COLS, WASH_ROWS, Bitmap.Config.ARGB_8888) }
+    // The column count follows the measured canvas shape (portrait until measured) and rebuilds them only when it changes.
+    var cols by remember { mutableIntStateOf(WASH_COLS) }
+    // The draw never reads `cols`: it takes its width from the bitmap it holds, so a size change landing between a
+    // composition and its draw can never pair one count with another count's buffers.
+    val bitmap = remember(cols) { Bitmap.createBitmap(cols, WASH_ROWS, Bitmap.Config.ARGB_8888) }
     val image = remember(bitmap) { bitmap.asImageBitmap() }
-    val pixels = remember { IntArray(WASH_COLS * WASH_ROWS) }
+    val pixels = remember(cols) { IntArray(cols * WASH_ROWS) }
 
     // ambientTopFence permits overdraw down to size.height * 2f — required because the
     // Canvas's size.height is the layout-allocated height (above the controls-collapsed
     // reveal zone). To paint INTO that zone, content must overflow past size.height.
     // Mirrors the ChromaticDrift / ForgeHearth fenced pattern.
-    Canvas(modifier = Modifier.fillMaxSize().ambientTopFence()) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { cols = washColumnCount(it.width.toFloat(), it.height.toFloat()) }
+            .ambientTopFence(),
+    ) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         val w = size.width; val h = size.height
         drawRect(MatteBlack)
 
+        val n = bitmap.width
+        val wide = n > WASH_COLS
         val cellH = h / WASH_BOX_ROWS
         val t = time.floatValue
         val bE = bottomExtension.coerceIn(0f, 1f)
 
-        // Field coordinates span a 10 x 14 domain (10 x 10 over the box, 4 more rows below it) at a low frequency, with a second
+        // Field coordinates span a domain 14 tall (10 over the box, 4 more rows below it) and 10 wide in portrait, widening with the column count in landscape, at a low frequency, with a second
         // octave at 0.35 weight; the extension rows below the box fade in with bE. Offsets keep them non-negative.
-        val dx = 10f / WASH_COLS
+        val dx = 10f / WASH_COLS // per-column step stays fixed: more columns widen the domain
         val dy = 10f / WASH_BOX_ROWS
         for (gy in 0 until WASH_ROWS) {
             val rowGain = if (gy < WASH_BOX_ROWS) 1f else if (bE > 0.01f) bE else 0f
             val fy = (gy + 0.5f) * dy
-            for (gx in 0 until WASH_COLS) {
+            for (gx in 0 until n) {
                 val fx = (gx + 0.5f) * dx
-                val a = valueNoise(fx * 0.6f + t, fy * 0.6f + t * 0.7f)
-                val b = valueNoise(fx * 1.3f + 17.3f + t * 1.4f, fy * 1.3f + 5.1f + t)
-                val s = smoothstep(0.30f, 0.75f, (a + 0.35f * b) / 1.35f)
-                pixels[gy * WASH_COLS + gx] = washPixel(s, p, rowGain)
+                val s = washField(fx, fy, t, wide)
+                pixels[gy * n + gx] = washPixel(s, p, rowGain)
             }
         }
-        bitmap.setPixels(pixels, 0, WASH_COLS, 0, 0, WASH_COLS, WASH_ROWS)
+        bitmap.setPixels(pixels, 0, n, 0, 0, n, WASH_ROWS)
 
         // Bottom-extension band — extends the evaluation domain: extra field rows below the box, painted at
         // y >= size.height into the overflow zone permitted by ambientTopFence, over a MatteBlack substrate.
@@ -832,12 +901,41 @@ internal fun NoiseWashAmbient(palette: AmbientPalette, bottomExtension: Float = 
         drawImage(
             image = image,
             srcOffset = IntOffset.Zero,
-            srcSize = IntSize(WASH_COLS, WASH_ROWS),
+            srcSize = IntSize(n, WASH_ROWS),
             dstOffset = IntOffset.Zero,
             dstSize = IntSize(ceil(w).toInt(), ceil(cellH * WASH_ROWS).toInt()),
             filterQuality = FilterQuality.Low,
         )
     }
+}
+
+private const val WASH_TURN_COS = 0.7986355f // cos 37 degrees
+private const val WASH_TURN_SIN = 0.6018150f // sin 37 degrees
+
+/**
+ * The contrast-mapped wash value at domain point ([fx], [fy]) and time [t]: two octaves of value noise (0.6 and 1.3
+ * frequency, the second at 0.35 weight) through a smoothstep. With [wide] (a landscape canvas, whose domain spans many
+ * lattice cells across) the second octave's coordinates are turned 37 degrees off the lattice axes and a broad, slow
+ * third octave (0.17 frequency, 0.5 weight) is added, so the pattern does not read as a tiled grid; the sum is divided
+ * by the total weight, so the smoothstep sees the same range as without it. Coordinates stay non-negative, as
+ * [valueNoise] requires.
+ */
+internal fun washField(fx: Float, fy: Float, t: Float, wide: Boolean): Float {
+    if (!wide) {
+        val a = valueNoise(fx * 0.6f + t, fy * 0.6f + t * 0.7f)
+        val b = valueNoise(fx * 1.3f + 17.3f + t * 1.4f, fy * 1.3f + 5.1f + t)
+        return smoothstep(0.30f, 0.75f, (a + 0.35f * b) / 1.35f)
+    }
+    val a = valueNoise(fx * 0.6f + t, fy * 0.6f + t * 0.7f)
+    val u = fx * 1.3f
+    val v = fy * 1.3f
+    // The turn can lower x by at most 0.6018 * v (v < 25 for a domain 14 tall), so the offset of 20 keeps it positive.
+    val b = valueNoise(
+        u * WASH_TURN_COS - v * WASH_TURN_SIN + 20f + t * 1.4f,
+        u * WASH_TURN_SIN + v * WASH_TURN_COS + 5.1f + t,
+    )
+    val c = valueNoise(fx * 0.17f + 31.7f + t * 0.4f, fy * 0.17f + 11.9f + t * 0.25f)
+    return smoothstep(0.30f, 0.75f, (a + 0.35f * b + 0.5f * c) / 1.85f)
 }
 
 private fun valueNoise(x: Float, y: Float): Float {

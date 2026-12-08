@@ -202,6 +202,186 @@ class ProceduralFieldHelpersTest {
         assertEquals(2, mirrored.size)
     }
 
+    // ---- landscape-aware helpers ----
+
+    private val ref = PROCEDURAL_PORTRAIT_REFERENCE_ASPECT
+
+    /** Portrait canvases as (width, height): the 1440-wide portrait panel and a 360 dp phone, in dp and px. */
+    private val portraitCanvases = listOf(
+        1440f to 2400f,
+        360f to 640f,
+        1080f to 1920f,
+        // Just under the landscape threshold (width = height * 1.3) stays portrait-shaped.
+        2400f * 1.29f to 2400f,
+        1000f to 1000f,
+    )
+
+    /** Landscape tablet canvases in px. */
+    private val tabletCanvases = listOf(1920f to 1000f, 1920f to 1200f)
+
+    @Test
+    fun `aurora swell scale in portrait is the canvas height`() {
+        for ((w, h) in portraitCanvases) {
+            assertEquals("scale at ${w}x$h", h, auroraSwellScale(w, h), 0f)
+        }
+    }
+
+    @Test
+    fun `wash column count in portrait is 36`() {
+        for ((w, h) in portraitCanvases) {
+            assertEquals("columns at ${w}x$h", 36, washColumnCount(w, h))
+        }
+    }
+
+    @Test
+    fun `ember upper x in portrait is the central band formula`() {
+        var u = 0f
+        while (u < 1f) {
+            assertEquals("x at $u", 0.34f + 0.32f * u, emberUpperX(u, false), 0f)
+            u += 0.005f
+        }
+    }
+
+    @Test
+    fun `aurora slope on a landscape canvas equals the portrait reference slope`() {
+        val referenceSlope = 1f / ref
+        // A portrait canvas whose aspect equals the reference has height / width = 1 / ref.
+        val refW = 1000f * ref
+        assertEquals(referenceSlope, auroraSwellScale(refW, 1000f) / refW, referenceSlope * 1e-4f)
+        for ((w, h) in tabletCanvases) {
+            val slope = auroraSwellScale(w, h) / w
+            assertEquals("slope at ${w}x$h", referenceSlope, slope, referenceSlope * 1e-4f)
+        }
+    }
+
+    @Test
+    fun `wash cells on a landscape canvas keep the portrait cell aspect within half a column`() {
+        for ((w, h) in tabletCanvases) {
+            val cols = washColumnCount(w, h)
+            assertTrue("columns $cols at ${w}x$h", cols > 36)
+            val cell = (w / cols) / (h / 50f)
+            val ideal = 36f * (w / h) / ref
+            // Rounding moves the column count by at most half a column.
+            val low = (w / (ideal + 0.5f)) / (h / 50f)
+            val high = (w / (ideal - 0.5f)) / (h / 50f)
+            assertTrue("cell aspect $cell outside [$low, $high] at ${w}x$h", cell >= low - 1e-4f && cell <= high + 1e-4f)
+        }
+    }
+
+    @Test
+    fun `ember upper x on a landscape canvas stays in the flanking bands and reaches both`() {
+        var sawLeft = false
+        var sawRight = false
+        val n = 4000
+        for (i in 0 until n) {
+            val u = i / n.toFloat()
+            val x = emberUpperX(u, true)
+            val left = x >= 0.05f - 1e-6f && x <= 0.30f + 1e-6f
+            val right = x >= 0.70f - 1e-6f && x <= 0.95f + 1e-6f
+            assertTrue("x=$x at u=$u is outside the flanking bands", left || right)
+            if (left) sawLeft = true
+            if (right) sawRight = true
+        }
+        assertTrue("left band never reached", sawLeft)
+        assertTrue("right band never reached", sawRight)
+    }
+
+    // ---- washField ----
+
+    // The field expression and its noise as they were before the wide variant existed, kept verbatim as the reference.
+    private fun refHash2d(x: Int, y: Int): Float {
+        var h = x * 374761393 + y * 668265263
+        h = (h xor (h ushr 13)) * 1274126177
+        return (h and 0x7fffffff).toFloat() / 0x7fffffff.toFloat()
+    }
+
+    private fun refValueNoise(x: Float, y: Float): Float {
+        val ix = x.toInt(); val iy = y.toInt()
+        val fx = x - ix; val fy = y - iy
+        val sx = fx * fx * (3 - 2 * fx)
+        val sy = fy * fy * (3 - 2 * fy)
+        val n00 = refHash2d(ix, iy)
+        val n10 = refHash2d(ix + 1, iy)
+        val n01 = refHash2d(ix, iy + 1)
+        val n11 = refHash2d(ix + 1, iy + 1)
+        val a = n00 + sx * (n10 - n00)
+        val b = n01 + sx * (n11 - n01)
+        return a + sy * (b - a)
+    }
+
+    private fun refWashField(fx: Float, fy: Float, t: Float): Float {
+        val a = refValueNoise(fx * 0.6f + t, fy * 0.6f + t * 0.7f)
+        val b = refValueNoise(fx * 1.3f + 17.3f + t * 1.4f, fy * 1.3f + 5.1f + t)
+        return smoothstep(0.30f, 0.75f, (a + 0.35f * b) / 1.35f)
+    }
+
+    @Test
+    fun `washField narrow is bit-identical to the portrait expression`() {
+        for (t in listOf(0f, 0.37f, 2.5f, 41.9f, 300f)) {
+            var fy = 0f
+            while (fy <= 14f) {
+                var fx = 0f
+                while (fx <= 10f) {
+                    val expected = refWashField(fx, fy, t)
+                    val actual = washField(fx, fy, t, false)
+                    assertEquals(
+                        "bits at fx=$fx fy=$fy t=$t",
+                        java.lang.Float.floatToRawIntBits(expected),
+                        java.lang.Float.floatToRawIntBits(actual),
+                    )
+                    fx += 0.173f
+                }
+                fy += 0.211f
+            }
+        }
+    }
+
+    @Test
+    fun `washField wide stays in range and finite`() {
+        for (t in listOf(0f, 1.3f, 50f, 300f)) {
+            var fy = 0f
+            while (fy <= 14f) {
+                var fx = 0f
+                while (fx <= 40f) {
+                    val v = washField(fx, fy, t, true)
+                    assertTrue("value $v at fx=$fx fy=$fy t=$t", v.isFinite() && v >= 0f && v <= 1f)
+                    fx += 0.37f
+                }
+                fy += 0.29f
+            }
+        }
+    }
+
+    @Test
+    fun `washField wide differs from narrow`() {
+        var differing = 0
+        var fy = 0f
+        while (fy <= 14f) {
+            var fx = 0f
+            while (fx <= 40f) {
+                if (washField(fx, fy, 1.3f, true) != washField(fx, fy, 1.3f, false)) differing++
+                fx += 0.37f
+            }
+            fy += 0.29f
+        }
+        assertTrue("wide never differed from narrow", differing > 100)
+    }
+
+    @Test
+    fun `noise wash draw calls washField and takes wide from the bitmap width not the column count`() {
+        val code = body(proceduralSource(), "NoiseWashAmbient")
+        assertTrue("draw must call washField(", code.contains("washField("))
+        val wideLines = code.lines().filter { it.contains("wide") }
+        assertTrue("no line sets wide", wideLines.isNotEmpty())
+        // The width may be held in a local first (`val n = bitmap.width`).
+        val widthNames = Regex("""val (\w+) = bitmap\.width""").findAll(code).map { it.groupValues[1] }.toList()
+        assertTrue(
+            "wide must come from bitmap.width: $wideLines",
+            wideLines.any { line -> line.contains("bitmap.width") || widthNames.any { Regex("""\b${it}\b""").containsMatchIn(line) } },
+        )
+        assertTrue("wide must not read cols: $wideLines", wideLines.none { Regex("""\bcols\b""").containsMatchIn(it) })
+    }
+
     // ---- source pin: dark-cover lift ----
 
     private fun proceduralSource(): String {

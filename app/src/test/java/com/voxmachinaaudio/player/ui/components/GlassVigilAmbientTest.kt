@@ -959,6 +959,131 @@ class GlassVigilAmbientTest {
         }
     }
 
+    // ── drift fit: the drift translation never exceeds the slack the zoomed picture has ──
+
+    /** The ZOOM-fill scale `applyTransform` computes for a view, as (sx, sy). */
+    private fun zoomFillScale(srcW: Int, srcH: Int, viewW: Int, viewH: Int): Pair<Double, Double> {
+        val viewAspect = viewW.toDouble() / viewH
+        val srcAspect = srcW.toDouble() / srcH
+        return if (srcAspect > viewAspect) (srcAspect / viewAspect) to 1.0 else 1.0 to (viewAspect / srcAspect)
+    }
+
+    /** The visible source width the composables derive from the screen, as they derive it. */
+    private fun visibleSrc(srcW: Int, srcH: Int, screenW: Int, screenH: Int): Pair<Int, Int> {
+        val scale = maxOf(screenW.toDouble() / srcW, screenH.toDouble() / srcH)
+        return (screenW / scale).toInt().coerceAtMost(srcW) to (screenH / scale).toInt().coerceAtMost(srcH)
+    }
+
+    /** The slack on X: how far the zoomed picture overhangs the view on one side, in view pixels. */
+    private fun slackX(sx: Double, viewW: Int): Double = (sx - 1.0) * viewW / 2.0
+
+    /** The largest X translation a film's drift asks for, in view pixels, for a source-pixel amplitude. */
+    private fun amplitudeViewPx(ax: Int, srcW: Int, viewW: Int, sx: Double): Double = ax.toDouble() / srcW * viewW * sx
+
+    @Test
+    fun driftFitFactor_isOneWhenSlackCoversAmplitude() {
+        assertEquals(1.0, driftFitFactor(amplitudePx = 100.0, slackPx = 100.0), 0.0)
+        assertEquals(1.0, driftFitFactor(amplitudePx = 100.0, slackPx = 250.0), 0.0)
+    }
+
+    @Test
+    fun driftFitFactor_scalesProportionallyBelowTheAmplitude() {
+        assertEquals(0.5, driftFitFactor(amplitudePx = 100.0, slackPx = 50.0), 1e-12)
+        assertEquals(0.25, driftFitFactor(amplitudePx = 1200.0, slackPx = 300.0), 1e-12)
+    }
+
+    @Test
+    fun driftFitFactor_isZeroWithNoSlackAndNeverNegative() {
+        assertEquals(0.0, driftFitFactor(amplitudePx = 100.0, slackPx = 0.0), 0.0)
+        assertEquals(0.0, driftFitFactor(amplitudePx = 100.0, slackPx = -5.0), 0.0)
+    }
+
+    @Test
+    fun driftFitFactor_isOneForNoAmplitude() {
+        assertEquals(1.0, driftFitFactor(amplitudePx = 0.0, slackPx = 0.0), 0.0)
+        assertEquals(1.0, driftFitFactor(amplitudePx = 0.0, slackPx = 40.0), 0.0)
+        assertEquals(1.0, driftFitFactor(amplitudePx = -3.0, slackPx = 40.0), 0.0)
+    }
+
+    /**
+     * Portrait: the G8 view (1440 x 2668 px in a 1440 x 3120 screen) and a phone view (1080 x 1920 px, full screen).
+     * Glass Vigil amplitude is 1208 source px on the G8 (996 visible) and 1115 on the phone (1215 visible); the view-pixel
+     * amplitude is 1492 against 1652 of slack, and 991 against 1167. Singularity's X amplitude is the same figure.
+     */
+    @Test
+    fun portraitViewsKeepTheirFullDrift() {
+        for ((viewW, viewH, screenW, screenH) in listOf(
+            listOf(1440, 2668, 1440, 3120),
+            listOf(1080, 1920, 1080, 1920),
+        )) {
+            val (sx, _) = zoomFillScale(GLASS_VIGIL_SRC_WIDTH, GLASS_VIGIL_SRC_HEIGHT, viewW, viewH)
+            val (visW, _) = visibleSrc(GLASS_VIGIL_SRC_WIDTH, GLASS_VIGIL_SRC_HEIGHT, screenW, screenH)
+            val ax = computeGlassVigilAmplitude(srcVisibleW = visW)
+            assertTrue("amplitude on ${viewW}x$viewH should be positive: $ax", ax > 0)
+            val amp = amplitudeViewPx(ax, GLASS_VIGIL_SRC_WIDTH, viewW, sx)
+            val slack = slackX(sx, viewW)
+            assertTrue("Glass Vigil slack $slack must cover amplitude $amp on ${viewW}x$viewH", slack >= amp)
+            assertEquals(1.0, driftFitFactor(amp, slack), 0.0)
+
+            val (sVisW, sVisH) = visibleSrc(SINGULARITY_SRC_WIDTH, SINGULARITY_SRC_HEIGHT, screenW, screenH)
+            val amps = computeSingularityAmplitudes(srcVisibleW = sVisW, srcVisibleH = sVisH)
+            val sAmp = amplitudeViewPx(amps.ax, SINGULARITY_SRC_WIDTH, viewW, sx)
+            assertTrue("Singularity slack $slack must cover amplitude $sAmp on ${viewW}x$viewH", slack >= sAmp)
+            assertEquals(1.0, driftFitFactor(sAmp, slack), 0.0)
+        }
+    }
+
+    /** Tablet landscape (view 1920 x 994 px, screen 1920 x 1200): the view is wider than 16:9, so X has no slack. */
+    @Test
+    fun tabletLandscapeHasNoHorizontalSlackAndTheFactorIsZero() {
+        val viewW = 1920
+        val viewH = 994
+        val (sx, _) = zoomFillScale(GLASS_VIGIL_SRC_WIDTH, GLASS_VIGIL_SRC_HEIGHT, viewW, viewH)
+        val slack = slackX(sx, viewW)
+        assertEquals("slack on X", 0.0, slack, 0.0)
+
+        val (visW, _) = visibleSrc(GLASS_VIGIL_SRC_WIDTH, GLASS_VIGIL_SRC_HEIGHT, 1920, 1200)
+        val ax = computeGlassVigilAmplitude(srcVisibleW = visW)
+        assertTrue("the unfitted amplitude is what panned off the edge: $ax", ax > 0)
+        val amp = amplitudeViewPx(ax, GLASS_VIGIL_SRC_WIDTH, viewW, sx)
+        val factor = driftFitFactor(amp, slack)
+        assertEquals(0.0, factor, 0.0)
+        assertTrue("fitted translation ${amp * factor} must not exceed slack $slack", amp * factor <= slack)
+
+        val (sVisW, sVisH) = visibleSrc(SINGULARITY_SRC_WIDTH, SINGULARITY_SRC_HEIGHT, 1920, 1200)
+        val amps = computeSingularityAmplitudes(srcVisibleW = sVisW, srcVisibleH = sVisH)
+        val sAmp = amplitudeViewPx(amps.ax, SINGULARITY_SRC_WIDTH, viewW, sx)
+        assertEquals(0.0, driftFitFactor(sAmp, slack), 0.0)
+    }
+
+    /** Each film's view clips to its bounds, and each holder fits its drift translation before it sets the matrix. */
+    @Test
+    fun filmViewsClipAndTransformsFitTheirDrift() {
+        for (fileName in listOf("AmbientStyleGlassVigil.kt", "AmbientStyleSingularity.kt")) {
+            val code = stripCommentLines(readComponentSource(fileName))
+            val viewArgs = balancedArgs(code, "AndroidView(") ?: error("$fileName has no AndroidView call")
+            assertTrue("$fileName AndroidView must carry clipToBounds()", viewArgs.contains("clipToBounds()"))
+
+            val at = code.indexOf("fun applyTransform(")
+            assertTrue("$fileName has no applyTransform", at >= 0)
+            val body = code.substring(at)
+            val fit = body.indexOf("driftFitFactor(")
+            val set = body.indexOf("setTransform(")
+            assertTrue("$fileName applyTransform must call driftFitFactor", fit >= 0)
+            assertTrue("$fileName applyTransform must fit the drift before setTransform", set > fit)
+        }
+    }
+
+    /** The Singularity ship's drift offsets multiply by the holder's per-axis fit factors, so the ship never leaves the fitted picture's drift. */
+    @Test
+    fun singularityShipDriftUsesTheHoldersFitFactors() {
+        val code = stripCommentLines(readComponentSource("AmbientStyleSingularity.kt"))
+        val x = Regex("""val driftXDp\b[^\n]*""").find(code)?.value ?: error("no driftXDp computation")
+        val y = Regex("""val driftYDp\b[^\n]*""").find(code)?.value ?: error("no driftYDp computation")
+        assertTrue("driftXDp must multiply by holder.driftFitX: $x", x.contains("driftFitX"))
+        assertTrue("driftYDp must multiply by holder.driftFitY: $y", y.contains("driftFitY"))
+    }
+
     private fun readComponentSource(fileName: String): String {
         val dir = "src/main/java/com/voxmachinaaudio/player/ui/components"
         val file = listOf(File("$dir/$fileName"), File("app/$dir/$fileName"))

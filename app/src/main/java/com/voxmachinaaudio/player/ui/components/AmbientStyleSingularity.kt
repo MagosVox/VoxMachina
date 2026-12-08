@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -410,7 +411,7 @@ fun SingularityAmbient(
 
     Box(modifier = modifier.fillMaxSize()) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().clipToBounds(),
             factory = { ctx ->
                 TextureView(ctx).apply {
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -515,8 +516,9 @@ fun SingularityAmbient(
                 } else 0f
             }
             // Compute the cosmos's drift offset in dp at this frame — the same offsets
-            // the TextureView Matrix applies to the video. The ship inherits these so
-            // it travels in the cosmos's reference frame.
+            // the TextureView Matrix applies to the video, including the holder's per-axis fit factors that
+            // shrink the drift to the picture's slack. The ship inherits these so it travels in the cosmos's
+            // reference frame.
             val density = context.resources.displayMetrics.density
             val viewAspect = screenWidthDp.toDouble() / screenHeightDp
             val srcAspect = SINGULARITY_SRC_WIDTH.toDouble() / SINGULARITY_SRC_HEIGHT
@@ -526,8 +528,8 @@ fun SingularityAmbient(
                 1.0 to viewAspect / srcAspect
             }
             val (txSrc, tySrc) = lissajousOffsetAt(tMillis / 1000.0, amps)
-            val driftXDp = ((txSrc / SINGULARITY_SRC_WIDTH) * screenWidthDp * sx).toFloat()
-            val driftYDp = ((tySrc / SINGULARITY_SRC_HEIGHT) * screenHeightDp * sy).toFloat()
+            val driftXDp = ((txSrc / SINGULARITY_SRC_WIDTH) * screenWidthDp * sx * holder.driftFitX).toFloat()
+            val driftYDp = ((tySrc / SINGULARITY_SRC_HEIGHT) * screenHeightDp * sy * holder.driftFitY).toFloat()
             val geom = computeTransitGeometry(
                 state = transitState,
                 tMs = tMillis,
@@ -585,6 +587,12 @@ internal class SingularityPlaybackHolder {
      *  on the hot path. Reused single-threaded (main thread only); reset + scale
      *  + post-translate on each call. */
     private val frameMatrix: Matrix = Matrix()
+
+    /** The per-axis factors the latest [applyTransform] scaled the drift by (1.0 until one runs); the ship rides the same. */
+    var driftFitX: Double = 1.0
+        private set
+    var driftFitY: Double = 1.0
+        private set
 
     /** Exposed for the DisposableEffect cleanup path. */
     var activeFrameCallback: Choreographer.FrameCallback? = null
@@ -761,8 +769,20 @@ internal class SingularityPlaybackHolder {
         // Lissajous translation in source-pixel space → translate as fraction of
         // view dimension. Reuse `frameMatrix` instead of allocating per frame.
         val (txSrc, tySrc) = lissajousOffsetAt(tSeconds, amps)
-        val txViewPx = (txSrc / SINGULARITY_SRC_WIDTH) * viewWidthPx * sx
-        val tyViewPx = (tySrc / SINGULARITY_SRC_HEIGHT) * viewHeightPx * sy
+        // Each axis is scaled down to the picture's real slack, so a view wider or taller than the drift was sized for
+        // never pans off the film.
+        val fitX = driftFitFactor(
+            (amps.ax.toDouble() / SINGULARITY_SRC_WIDTH) * viewWidthPx * sx,
+            (sx - 1.0) * viewWidthPx / 2.0,
+        )
+        val fitY = driftFitFactor(
+            (amps.ay.toDouble() / SINGULARITY_SRC_HEIGHT) * viewHeightPx * sy,
+            (sy - 1.0) * viewHeightPx / 2.0,
+        )
+        driftFitX = fitX
+        driftFitY = fitY
+        val txViewPx = (txSrc / SINGULARITY_SRC_WIDTH) * viewWidthPx * sx * fitX
+        val tyViewPx = (tySrc / SINGULARITY_SRC_HEIGHT) * viewHeightPx * sy * fitY
 
         frameMatrix.reset()
         frameMatrix.setScale(sx.toFloat(), sy.toFloat(), viewWidthPx / 2f, viewHeightPx / 2f)

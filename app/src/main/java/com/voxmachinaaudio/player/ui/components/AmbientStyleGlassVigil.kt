@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -179,6 +180,16 @@ internal fun computeGlassVigilAmplitude(srcVisibleW: Int): Int {
     return floor(headroom / 2.0 * GLASS_VIGIL_DRIFT_SAFETY).toInt()
 }
 
+/**
+ * The factor (0 to 1) a drift translation is scaled by so it never pans the picture past its own edge.
+ * [amplitudePx] is the drift's full extent in view pixels and [slackPx] the picture's overhang past the view on that
+ * axis (zero when the picture only just fills it). Returns 1.0 when the slack covers the amplitude, or when there is no
+ * amplitude, so a view with room to spare moves exactly as unscaled; otherwise `slackPx / amplitudePx`, so the motion
+ * stays smooth and only shrinks.
+ */
+internal fun driftFitFactor(amplitudePx: Double, slackPx: Double): Double =
+    if (amplitudePx <= 0.0) 1.0 else minOf(1.0, maxOf(0.0, slackPx) / amplitudePx)
+
 /** Lissajous offset at time `tSeconds` for a given X-amplitude. Y is always zero
  *  (geometry compels single-axis). Honors the ±A bound and the
  *  I12 amplitude floor.
@@ -284,7 +295,7 @@ fun GlassVigilAmbient(
         // Layer 1 — rainy-window video. ZOOM-fill via Matrix scale; Lissajous
         // single-axis X-drift translates inside the cropped window.
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().clipToBounds(),
             factory = { ctx ->
                 TextureView(ctx).apply {
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -568,7 +579,10 @@ internal class GlassVigilPlaybackHolder(
         // Lissajous translation in source-pixel space -> translate as fraction of
         // view dimension. The layer pans on X only; the Y component is ignored.
         val (txSrc, _) = driftOffsetAt(tSeconds, ax)
-        val txViewPx = (txSrc / GLASS_VIGIL_SRC_WIDTH) * viewWidthPx * sx
+        // Scaled down to the picture's real slack on X, so a view wider than the drift was sized for never pans off the film.
+        val ampViewPx = (ax.toDouble() / GLASS_VIGIL_SRC_WIDTH) * viewWidthPx * sx
+        val fit = driftFitFactor(ampViewPx, (sx - 1.0) * viewWidthPx / 2.0)
+        val txViewPx = (txSrc / GLASS_VIGIL_SRC_WIDTH) * viewWidthPx * sx * fit
 
         frameMatrix.reset()
         frameMatrix.setScale(sx.toFloat(), sy.toFloat(), viewWidthPx / 2f, viewHeightPx / 2f)
