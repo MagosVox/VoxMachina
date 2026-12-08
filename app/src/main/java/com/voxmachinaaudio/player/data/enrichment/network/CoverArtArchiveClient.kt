@@ -434,8 +434,11 @@ class CoverArtArchiveClient(
          *  an honest absence, never corruption. The accept-path write stays
          *  header-only (no bitmap decode), so the transient cost is one
          *  `ByteArray` up to 64 MB, freed post-write. In the over-budget arm below
-         *  the original and its derivative are both held briefly; the original is
-         *  dropped once the derivative is fetched.
+         *  the original and its derivative are both in memory at once; the
+         *  original is dropped once the derivative is fetched. Only an original
+         *  within [MAX_EMBEDDED_PICTURES_BYTES] is also kept on disk, in the
+         *  purgeable art cache, while an unreviewed candidate row points to its
+         *  preview.
          *
          *  Written art is the original bytes, except when the pictures handed to
          *  the tag writer would exceed [MAX_EMBEDDED_PICTURES_BYTES] together: then

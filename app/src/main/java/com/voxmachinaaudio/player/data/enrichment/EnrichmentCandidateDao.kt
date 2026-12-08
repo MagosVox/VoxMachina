@@ -74,6 +74,18 @@ interface EnrichmentCandidateDao {
     @Query("UPDATE enrichment_candidate SET artLocator = :artLocator WHERE songId = :songId AND rank = :rank")
     suspend fun updateArtLocator(songId: Long, rank: Int, artLocator: String?)
 
+    /**
+     * The non-null [artLocator] of every candidate row whose `pending_enrichment`
+     * row is still unreviewed (`reviewedAtMs IS NULL`): the local art files the
+     * review queue can still show or accept from. The art cache sweep keeps
+     * exactly these and deletes the rest.
+     */
+    @Query(
+        "SELECT artLocator FROM enrichment_candidate WHERE artLocator IS NOT NULL " +
+            "AND songId IN (SELECT songId FROM pending_enrichment WHERE reviewedAtMs IS NULL)",
+    )
+    suspend fun unreviewedArtLocators(): List<String>
+
     /** Delete every candidate row for [songId] — the explicit-call mirror of
      *  [EnrichmentCandidateEntity]'s own FK `onDelete = CASCADE` (that
      *  cascade already covers [PendingEnrichmentDao.deleteBySongId]; this

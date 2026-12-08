@@ -66,6 +66,7 @@ class EnrichmentFetchPassTest {
         server.start()
         pendingDao = FakePendingEnrichmentDao()
         candidateDao = FakeEnrichmentCandidateDao()
+        candidateDao.pendingRows = pendingDao.rows
         songDao = FakeSongDao()
         EnrichmentHostRateLimiter.resetForTest()
         EnrichmentFetchCache.resetForTest()
@@ -92,6 +93,14 @@ class EnrichmentFetchPassTest {
     // (returns a stable path, never touches disk).
     private fun fakeArtCache() = object : EnrichmentArtCache {
         override suspend fun store(key: String, bytes: ByteArray): String? = "/fake/enrichment_art/$key.jpg"
+        override fun pathFor(key: String): String? = null
+    }
+
+    // A cache whose stored preview really exists on disk: the pass reuses a cached art path only
+    // while its file is present, so a sibling-reuse test needs a real file behind the path.
+    private fun onDiskArtCache() = object : EnrichmentArtCache {
+        override suspend fun store(key: String, bytes: ByteArray): String? =
+            java.io.File.createTempFile("art-$key", ".jpg").apply { writeBytes(bytes); deleteOnExit() }.absolutePath
         override fun pathFor(key: String): String? = null
     }
 
@@ -1082,7 +1091,7 @@ class EnrichmentFetchPassTest {
                 .newBuilder().addHeader("Content-Type", "image/png").build(),
         )
 
-        EnrichmentFetchPass.run(pendingDao, songDao, acoustId(), musicBrainz(), coverArt(), fakeArtCache(), true, clock = { 0L }, candidateDao = candidateDao)
+        EnrichmentFetchPass.run(pendingDao, songDao, acoustId(), musicBrainz(), coverArt(), onDiskArtCache(), true, clock = { 0L }, candidateDao = candidateDao)
 
         // locator-resolve + byte-download, ONCE for the whole cluster (siblings
         // reuse the cached ArtResolution path — no re-fetch, no re-download).
@@ -2180,12 +2189,12 @@ class EnrichmentFetchPassTest {
 
     // -- Fakes ----------------------------------------------------------------
 
-    private class FakeSongDao : NoopSongDao() {
+    internal class FakeSongDao : NoopSongDao() {
         val rows: MutableMap<Long, SongEntity> = mutableMapOf()
         override suspend fun findSongById(id: Long): SongEntity? = rows[id]
     }
 
-    private class FakePendingEnrichmentDao : PendingEnrichmentDao {
+    internal class FakePendingEnrichmentDao : PendingEnrichmentDao {
         val rows: MutableMap<Long, PendingEnrichmentEntity> = mutableMapOf()
 
         override suspend fun findBySongId(songId: Long): PendingEnrichmentEntity? = rows[songId]
@@ -2385,8 +2394,17 @@ class EnrichmentFetchPassTest {
      *  `songId -> mutable list of rows` (mirrors [FakePendingEnrichmentDao]'s
      *  own in-memory-map shape). [pendingRow] seeds this directly as a
      *  convenience side effect (its own KDoc). */
-    private class FakeEnrichmentCandidateDao : EnrichmentCandidateDao {
+    internal class FakeEnrichmentCandidateDao : EnrichmentCandidateDao {
         val rows: MutableMap<Long, MutableList<EnrichmentCandidateEntity>> = mutableMapOf()
+
+        /** The pending-row table the real query joins against; reviewed rows are excluded. */
+        var pendingRows: Map<Long, PendingEnrichmentEntity> = emptyMap()
+
+        override suspend fun unreviewedArtLocators(): List<String> =
+            rows.entries
+                .filter { (songId, _) -> pendingRows[songId]?.reviewedAtMs == null && pendingRows.containsKey(songId) }
+                .flatMap { it.value }
+                .mapNotNull { it.artLocator }
 
         override suspend fun insertAll(rows: List<EnrichmentCandidateEntity>) {
             for (row in rows) {

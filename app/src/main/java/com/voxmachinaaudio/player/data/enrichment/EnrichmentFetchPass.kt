@@ -32,6 +32,7 @@ import com.voxmachinaaudio.player.data.enrichment.network.MusicBrainzRecordingRe
 import com.voxmachinaaudio.player.data.enrichment.network.ReleaseCandidate
 import com.voxmachinaaudio.player.data.loudness.scan.ScanGovernor
 import com.voxmachinaaudio.player.data.loudness.scan.ScanWorkClass
+import java.io.File
 import kotlin.random.Random
 
 /**
@@ -178,6 +179,18 @@ object EnrichmentFetchPass {
         // no network call, above this line's evaluation.
         if (!EnrichmentFetchAdmission.isFetchAdmitted(egressConsentEnabled)) {
             return PassResult(workRemaining = false)
+        }
+
+        // Once per admitted pass: delete every cached preview and original no
+        // unreviewed candidate row points to. A failed sweep never fails the pass.
+        try {
+            artCache.sweep {
+                candidateDao.unreviewedArtLocators().map { File(it).nameWithoutExtension }.toSet()
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "run: art cache sweep failed; continuing the pass", e)
         }
 
         val now = clock()
@@ -808,6 +821,10 @@ object EnrichmentFetchPass {
         // trusting stale state" precedent below): the ambiguous/crash-stranded
         // case falls through to a real MusicBrainz re-resolve instead of
         // silently trusting stale candidate rows.
+        //
+        // A re-admitted row keeps its existing `artLocator`, and art resolution
+        // skips rows whose locator is non-null, so a preview the sweep or the OS
+        // removed is not fetched again for it.
         if (row.readmitCount > 0) {
             val existingCandidates = candidateDao.findBySongId(row.songId)
             if (existingCandidates.isNotEmpty() && row.fetchedTitle != null) {
@@ -1046,8 +1063,11 @@ object EnrichmentFetchPass {
      * writes the outcome onto that SAME row via
      * [EnrichmentCandidateDao.updateArtLocator]. **The review UI does
      * ZERO view-time network egress**: every candidate's [EnrichmentCandidateEntity.artLocator]
-     * this stage writes is either a durable [EnrichmentArtCache]-sealed LOCAL
-     * path or an honest null, never a bare remote URL.
+     * this stage writes is either an [EnrichmentArtCache]-sealed LOCAL
+     * path or a null, never a bare remote URL. The file behind a local path
+     * lasts only while an unreviewed candidate row points to it
+     * ([EnrichmentArtCache.sweep]) and the OS may purge the cache sooner; a
+     * missing file is a cache miss, never a displayed or reused path.
      *
      * **Continues through EVERY candidate even when an
      * earlier-ranked one hits a transient — never aborts the loop.**
@@ -1318,6 +1338,14 @@ object EnrichmentFetchPass {
         object HostSuspended : CandidateArtOutcome()
     }
 
+    /** A cached art resolution is reusable when it is a durable NoArt (null
+     *  locator) or its local file still exists and is non-empty. */
+    private fun isReusable(resolution: EnrichmentFetchCache.ArtResolution): Boolean {
+        val path = resolution.artLocator ?: return true
+        val file = File(path)
+        return file.isFile && file.length() > 0L
+    }
+
     /**
      * Resolve + seal art for ONE [candidate] row — the per-candidate
      * two-leg precedence ([processArtStage]'s own KDoc):
@@ -1339,6 +1367,13 @@ object EnrichmentFetchPass {
      *    a single fetch, class KDoc's own "release-group canonical cover
      *    collapses most releases to a single fetch" payoff.
      *
+     * On the release leg, the downloaded original bytes are also kept beside the
+     * preview ([EnrichmentArtCache.storeOriginal]) when they fit
+     * [CoverArtArchiveClient.MAX_EMBEDDED_PICTURES_BYTES]; the release-group leg
+     * keeps no original. A cached local path whose file is gone or empty is
+     * treated as a cache miss and downloaded again; a cached null (durable
+     * NoArt) stays valid.
+     *
      * Returns [CandidateArtOutcome.Transient] (download failure or
      * [CoverArtResult.Silent], either leg) without writing `artLocator` AND
      * without itself calling [PendingEnrichmentDao.recordAttemptFailure] —
@@ -1358,7 +1393,7 @@ object EnrichmentFetchPass {
         artCache: EnrichmentArtCache,
     ): CandidateArtOutcome {
         val releaseMbid = candidate.releaseMbid
-        val releaseCached = EnrichmentFetchCache.cachedArt(releaseMbid)
+        val releaseCached = EnrichmentFetchCache.cachedArt(releaseMbid)?.takeIf { isReusable(it) }
         if (releaseCached != null) {
             if (releaseCached.artLocator != null) {
                 candidateDao.updateArtLocator(songId, candidate.rank, releaseCached.artLocator)
@@ -1395,6 +1430,15 @@ object EnrichmentFetchPass {
                             // DECODE failure (corrupt/undecodable image) — permanent,
                             // not transient: sealed as an honest null, never retried.
                             val localPath = artCache.store(releaseMbid, downloadResult.bytes)
+                            // The exact-pressing original rides beside its preview so the
+                            // accept step can read it instead of downloading the cover
+                            // again; only one that fits the embedded-picture budget is
+                            // kept. A failed original write changes nothing here.
+                            if (localPath != null &&
+                                downloadResult.bytes.size <= CoverArtArchiveClient.MAX_EMBEDDED_PICTURES_BYTES
+                            ) {
+                                artCache.storeOriginal(releaseMbid, downloadResult.bytes)
+                            }
                             EnrichmentFetchCache.putArt(releaseMbid, EnrichmentFetchCache.ArtResolution(localPath))
                             candidateDao.updateArtLocator(songId, candidate.rank, localPath)
                             return CandidateArtOutcome.Resolved
@@ -1486,7 +1530,7 @@ object EnrichmentFetchPass {
             candidateDao.updateArtLocator(songId, candidate.rank, null)
             return CandidateArtOutcome.Resolved
         }
-        val rgCached = EnrichmentFetchCache.cachedArt(releaseGroupMbid)
+        val rgCached = EnrichmentFetchCache.cachedArt(releaseGroupMbid)?.takeIf { isReusable(it) }
         if (rgCached != null) {
             candidateDao.updateArtLocator(songId, candidate.rank, rgCached.artLocator)
             return CandidateArtOutcome.Resolved

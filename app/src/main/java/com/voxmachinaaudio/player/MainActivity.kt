@@ -2546,6 +2546,9 @@ private fun rememberEnrichmentReviewViewModel(
                 // CoverArtArchiveClient call site (rate-limiting is a
                 // process-wide object either way; this is consistency only).
                 coverArtArchiveClient = com.voxmachinaaudio.player.data.enrichment.network.CoverArtArchiveClient.shared,
+                // The same cache directory the fetch pass writes its stored
+                // originals to; accept reads them from here.
+                artCache = com.voxmachinaaudio.player.data.enrichment.EnrichmentArtCacheImpl(enrichmentContext.cacheDir),
                 sidecarArtWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtWritePort(
                     documentWritePort = com.voxmachinaaudio.player.data.enrichment.writeback.SafDocumentWritePort(enrichmentContext.contentResolver),
                     sidecarArtBackupDao = db.sidecarArtBackupDao(),

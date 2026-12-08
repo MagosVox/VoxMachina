@@ -4495,6 +4495,172 @@ class EnrichmentReviewViewModelAcceptTest {
     }
 
     // =========================================================================
+    // Accept reads the original the fetch pass kept.
+    //
+    // Accept writes the cover original the fetch pass stored for the candidate's
+    //   own release, with no archive front request, only while egress consent is on; a missing or
+    //   unreadable stored file falls back to the archive fetch.
+    // =========================================================================
+
+    private fun keptArtCache() =
+        com.voxmachinaaudio.player.data.enrichment.EnrichmentArtCacheImpl(File(tempFolder.root, "kept-art"))
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a stored original is written with zero archive front requests`() = runBlocking {
+        // The original of rel-1 is stored. Asserts no front or front-1200 request, and the encoder's front is those bytes.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val cache = keptArtCache()
+            val stored = padded(onePixelPng, 4096)
+            assertNotNull(cache.storeOriginal("rel-1", stored))
+            val seen = serveArt(server, mapOf("/release/rel-1/front" to ArtReply(body = derivativeJpeg)))
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder, artCache = cache)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("no archive front request: $seen", seen.none { it.contains("/front") })
+            val call = encoder.calls.single()
+            assertTrue("front alone (no back is known): $call", call is EncodeCall.Pictures || call is EncodeCall.Scalar)
+            val frontBytes = when (call) {
+                is EncodeCall.Scalar -> call.art!!.bytes
+                is EncodeCall.Pictures -> call.pictures.first().bytes
+            }
+            assertTrue("the stored bytes, untouched", frontBytes.contentEquals(stored))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a stored original pairs the back of the candidate's own release`() = runBlocking {
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val cache = keptArtCache()
+            assertNotNull(cache.storeOriginal("rel-1", onePixelPng))
+            val seen = serveArt(server, mapOf("/release/rel-1/back-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg")))
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder, artCache = cache)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("the back is asked of the candidate's release: $seen", "/release/rel-1/back-1200" in seen)
+            assertTrue("no front request: $seen", seen.none { it.contains("/front") })
+            val pair = (encoder.calls.single() as EncodeCall.Pictures).pictures
+            assertEquals(2, pair.size)
+            assertTrue("front is the stored original", pair[0].bytes.contentEquals(onePixelPng))
+            assertTrue("back is the archive's back", pair[1].bytes.contentEquals(derivativeJpeg))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a stored original that is missing falls back to the archive fetch`() = runBlocking {
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val seen = serveArt(server, mapOf("/release/rel-1/front" to ArtReply(body = onePixelPng)))
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder, artCache = keptArtCache())
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("the front is fetched as before: $seen", "/release/rel-1/front" in seen)
+            val call = encoder.calls.single()
+            assertTrue(call is EncodeCall.Scalar && call.art!!.bytes.contentEquals(onePixelPng))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a stored original that cannot be decoded falls back to the archive fetch`() = runBlocking {
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val cache = keptArtCache()
+            assertNotNull(cache.storeOriginal("rel-1", "garbage, not an image".toByteArray()))
+            val seen = serveArt(server, mapOf("/release/rel-1/front" to ArtReply(body = onePixelPng)))
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder, artCache = cache)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("the front is fetched as before: $seen", "/release/rel-1/front" in seen)
+            val call = encoder.calls.single()
+            assertTrue(call is EncodeCall.Scalar && call.art!!.bytes.contentEquals(onePixelPng))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `consent revoked with a stored original present still excludes the cover`() = runBlocking {
+        // With consent revoked the stored original is not read or written: the read sits inside the consent-admitted branch.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val cache = keptArtCache()
+            assertNotNull(cache.storeOriginal("rel-1", onePixelPng))
+            val seen = serveArt(server, mapOf("/release/rel-1/back-1200" to ArtReply(body = onePixelPng)))
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder, artCache = cache, consent = false)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertEquals("no request at all: $seen", 0, server.requestCount)
+            assertTrue(
+                "no picture reaches the writer: ${encoder.calls}",
+                encoder.calls.all { it is EncodeCall.Scalar && it.art == null },
+            )
+            assertEquals(
+                "only the text is recorded as applied, never the cover",
+                """{"album_artist":"New Album Artist"}""",
+                runBlocking { db.enrichmentDao().findBySongId(1L)?.appliedFieldsJson },
+            )
+            assertTrue("the row does not read as fully applied", model.rowStates.value[1L] != WriteVisibleState.Applied)
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a stored original over the budget asks the release leg for its 1200px derivative`() = runBlocking {
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val cache = keptArtCache()
+            assertNotNull(cache.storeOriginal("rel-1", padded(onePixelPng, pictureBudget + 1)))
+            val seen = serveArt(server, mapOf("/release/rel-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg")))
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder, artCache = cache)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("derivative asked of the release leg: $seen", "/release/rel-1/front-1200" in seen)
+            val call = encoder.calls.single()
+            assertTrue(call is EncodeCall.Scalar && call.art!!.bytes.contentEquals(derivativeJpeg))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    // =========================================================================
     // Pictures handed to the tag writer fit one budget together.
     //
     // The cover fetch is served by a loopback MockWebServer routed by request path
@@ -4599,6 +4765,8 @@ class EnrichmentReviewViewModelAcceptTest {
         archiveHostOnLoopback: Boolean = false,
         sidecarLocator: com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator =
             com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator { null },
+        artCache: com.voxmachinaaudio.player.data.enrichment.EnrichmentArtCache? = null,
+        consent: Boolean = true,
     ): EnrichmentReviewViewModel {
         val baseUrl = server.url("/").toString().trimEnd('/')
         val artClient = if (archiveHostOnLoopback) {
@@ -4635,8 +4803,9 @@ class EnrichmentReviewViewModelAcceptTest {
             sidecarArtLocator = sidecarLocator,
             hasWritableTreeGrant = { true },
             parentDocumentUriFor = { parentUri },
-            activation = MutableStateFlow(true),
+            activation = MutableStateFlow(consent),
             clock = { 42_000L },
+            artCache = artCache ?: com.voxmachinaaudio.player.data.enrichment.EnrichmentArtCacheImpl(java.io.File(tempFolder.root, "no-stored-art")),
         )
     }
 

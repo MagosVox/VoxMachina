@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.voxmachinaaudio.player.audio.tagworker.TaglibNativeBridge
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentArtCache
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentDao
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentFetchAdmission
@@ -64,7 +65,10 @@ import com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackLock
 import com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackOutcome
 import com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackRequest
 import com.voxmachinaaudio.player.ui.screens.enrichment.parseAppliedFields
+import java.io.File
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +83,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -132,9 +137,9 @@ class EnrichmentReviewViewModel(
     /** Per-file ART carrier decision (embedded vs. sidecar); see
      *  [ArtCarrierDetector]'s class KDoc. */
     private val artCarrierDetector: ArtCarrierDetector,
-    /** Full-resolution re-fetch at accept: the same governed client used for
-     *  locator resolution, reused here for its `downloadArt` byte-fetch (never
-     *  the [EnrichmentField.ART] display cache). */
+    /** Full-resolution fetch at accept when no stored original exists: the same
+     *  governed client used for locator resolution, reused here for its
+     *  `downloadArt` byte-fetch (never the [EnrichmentField.ART] display cache). */
     private val coverArtArchiveClient: CoverArtArchiveClient,
     /** The sidecar art write leg (the SIDECAR carrier). */
     private val sidecarArtWritePort: SidecarArtWritePort,
@@ -186,6 +191,13 @@ class EnrichmentReviewViewModel(
      */
     private val activePlaybackSongId: () -> Long? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The fetch pass's local art cache: [fetchFullResArt] reads the stored
+     *  original of the candidate's own release from it before asking the archive.
+     *  The default stores and reads nothing. */
+    private val artCache: EnrichmentArtCache = object : EnrichmentArtCache {
+        override suspend fun store(key: String, bytes: ByteArray): String? = null
+        override fun pathFor(key: String): String? = null
+    },
 ) : ViewModel() {
 
     /** Every row the review queue renders — [ReviewQueueRow.Ready] (terminal,
@@ -718,7 +730,7 @@ class EnrichmentReviewViewModel(
             // CoverArtArchive egress. Admission goes through
             // [EnrichmentFetchAdmission], the single named derivation point.
             if (!EnrichmentFetchAdmission.isFetchAdmitted(activation.value)) {
-                Log.w(TAG, "performAccept: INV-10 egress consent OFF at accept time for songId=${candidate.songId} — refusing the CoverArtArchive re-fetch, ART excluded from this dispatch")
+                Log.w(TAG, "performAccept: INV-10 egress consent OFF at accept time for songId=${candidate.songId} — refusing the stored original and the CoverArtArchive fetch, ART excluded from this dispatch")
                 artLeg = ArtLegOutcome.ConsentRevoked
                 fieldsForTagWrite = fields - EnrichmentField.ART
             } else {
@@ -738,7 +750,7 @@ class EnrichmentReviewViewModel(
                     val releaseMbid = effectiveCandidate?.releaseMbid
                     fetchedArt = releaseMbid?.let { fetchFullResArt(it, effectiveCandidate?.releaseGroupMbid) }
                     if (fetchedArt == null) {
-                        Log.w(TAG, "performAccept: INV-ART-1 re-fetch failed for songId=${candidate.songId} (releaseMbid=$releaseMbid)")
+                        Log.w(TAG, "performAccept: front art unavailable (no stored original, archive fetch failed) for songId=${candidate.songId} (releaseMbid=$releaseMbid)")
                         artLeg = ArtLegOutcome.Failed(retryable = true)
                         fieldsForTagWrite = fields - EnrichmentField.ART
                     } else if (carrier == ArtCarrierDetector.ArtCarrier.Sidecar) {
@@ -823,14 +835,16 @@ class EnrichmentReviewViewModel(
         // as one record.
         //
         // The back leg targets the release the FRONT cover was actually pulled
-        // from ([FetchedArt.effectiveReleaseMbid], recovered from the front's
-        // resolved locator; see [resolveFrontCoverLocatorWithFallback]), not
-        // unconditionally [effectiveCandidate]'s `releaseMbid`. The two diverge
-        // when the front fell back to a release-group cover owned by a different
-        // release R': fetching the back from the candidate's own release R would
-        // embed a cross-pressing front(R') + back(R) pair. It falls back to
-        // `effectiveCandidate?.releaseMbid` only when the front's locator carried
-        // no recoverable MBID.
+        // from ([FetchedArt.effectiveReleaseMbid]: recovered from the front's
+        // resolved locator when it was downloaded, see
+        // [resolveFrontCoverLocatorWithFallback], or the key release itself when
+        // the front is the stored original), not unconditionally
+        // [effectiveCandidate]'s `releaseMbid`. The two diverge when the front
+        // fell back to a release-group cover owned by a different release R':
+        // fetching the back from the candidate's own release R would embed a
+        // cross-pressing front(R') + back(R) pair. It falls back to
+        // `effectiveCandidate?.releaseMbid` only when no effective release is
+        // known (the locator carried no recoverable MBID).
         //
         // A back that would take the front-plus-back sum over the embedded-picture
         // budget is left out (the scalar front-only encode path writes the front);
@@ -1008,9 +1022,10 @@ class EnrichmentReviewViewModel(
      *  written-picture dimension witness.
      *
      *  [effectiveReleaseMbid] is the release MBID the FRONT cover was actually
-     *  pulled from, recovered from its resolved locator
-     *  ([CoverArtArchiveClient.extractMbidFromLocator]). Populated only by
-     *  [fetchFullResArt] (the front leg) and carried forward unchanged, with
+     *  pulled from. For a downloaded cover it is recovered from the resolved
+     *  locator ([CoverArtArchiveClient.extractMbidFromLocator]); a stored
+     *  original carries the release it is keyed by, with no locator. Populated
+     *  only by [fetchFullResArt] (the front leg) and carried forward unchanged, with
      *  [leg], by [fetchFrontDerivative]; `null` on [fetchBackCoverArt]'s own
      *  [FetchedArt] (unread there). It lives on this class rather than being
      *  returned in parallel by [fetchFullResArt] because [performAccept] already
@@ -1033,13 +1048,17 @@ class EnrichmentReviewViewModel(
     private data class FrontLeg(val releaseGroup: Boolean, val mbid: String)
 
     /**
-     * Re-fetches the ORIGINAL full-resolution art bytes for [releaseMbid] at
+     * Obtains the ORIGINAL full-resolution art bytes for [releaseMbid] at
      * accept, NEVER the 512px [com.voxmachinaaudio.player.data.enrichment.EnrichmentArtCache]
      * display copy, which does not carry enough resolution to be a faithful
-     * write. One CAA re-fetch (locator resolve, with a release to release-group
+     * write. First the original the fetch pass stored for [releaseMbid]
+     * ([EnrichmentArtCache.originalPathFor], read off the main thread; no
+     * network); a missing or undecodable file falls through to one archive fetch
+     * (locator resolve, with a release to release-group
      * fallback via [resolveFrontCoverLocatorWithFallback], then byte download;
      * both governed/rate-limited via [coverArtArchiveClient]'s own discipline).
-     * Decodes BOUNDS ONLY (`BitmapFactory.Options.inJustDecodeBounds`) to recover
+     * Only the consent-admitted branch of [performAccept] calls this. Decodes
+     * BOUNDS ONLY (`BitmapFactory.Options.inJustDecodeBounds`) to recover
      * the MIME type ([android.graphics.BitmapFactory.Options.outMimeType]) and
      * dimensions in ONE pass, and never re-encodes/re-compresses the bytes (the
      * WRITTEN picture must be the exact fetched bytes, untouched). The rule as
@@ -1061,14 +1080,40 @@ class EnrichmentReviewViewModel(
      * written).
      *
      * [ArtDownloadResult.FeatureFatal] / [ArtDownloadResult.RateLimited] /
-     * [ArtDownloadResult.Failed] all map to a non-retryable `null` return: this
-     * accept path has no row-level Retry-After hint sink to fold into (that is a
-     * fetch-pass-only concern); only [ArtDownloadResult.Bytes] proceeds to the
-     * decode below.
+     * [ArtDownloadResult.Failed] all map to a `null` return, which the caller
+     * records as a retryable failure: this accept path has no row-level
+     * Retry-After hint sink to fold into (that is a fetch-pass-only concern);
+     * only [ArtDownloadResult.Bytes] proceeds to the decode below.
      */
     private suspend fun fetchFullResArt(releaseMbid: String, releaseGroupMbid: String?): FetchedArt? {
+        readStoredOriginal(releaseMbid)?.let { return it }
         val resolved = resolveFrontCoverLocatorWithFallback(releaseMbid, releaseGroupMbid) ?: return null
         return downloadFrontArt(resolved)
+    }
+
+    /** The original [artCache] holds for [releaseMbid], bounds-decoded like
+     *  [downloadFrontArt]'s bytes and served by the release leg of [releaseMbid]
+     *  itself (the leg the fetch pass stored it from). `null` when no file is
+     *  stored or it cannot be read or decoded. */
+    private suspend fun readStoredOriginal(releaseMbid: String): FetchedArt? {
+        val bytes = withContext(Dispatchers.IO) {
+            try {
+                artCache.originalPathFor(releaseMbid)?.let { File(it).readBytes() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val mime = bounds.outMimeType ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return FetchedArt(
+            bytes, mime, bounds.outWidth, bounds.outHeight,
+            effectiveReleaseMbid = releaseMbid,
+            leg = FrontLeg(releaseGroup = false, mbid = releaseMbid),
+        )
     }
 
     /**
@@ -1972,7 +2017,8 @@ class EnrichmentReviewViewModel(
 
         /** Surfaced when a listener's network-egress consent was revoked between
          *  opening the review queue and tapping Accept on an ART row: the
-         *  CoverArtArchive re-fetch is refused, never issued with consent OFF
+         *  CoverArtArchive re-fetch is refused, never issued with consent OFF, and
+         *  the stored original is not read either
          *  ([performAccept]'s ART-block comment). */
         const val EGRESS_CONSENT_REVOKED_MESSAGE = "Couldn't save artwork — network consent is off. Re-enable it to fetch artwork."
 
