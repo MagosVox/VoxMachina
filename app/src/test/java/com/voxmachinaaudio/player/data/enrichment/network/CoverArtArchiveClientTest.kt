@@ -625,6 +625,153 @@ class CoverArtArchiveClientTest {
         assertEquals(ArtDownloadResult.Failed, clientUnderTest().downloadArt(server.url("/img").toString()))
     }
 
+    // -- downloadArt: caller ceiling and the typed over-ceiling result ----------
+
+    /**
+     * A response that declares [declaredLength] bytes but carries only a few and then drops
+     * the connection. A client that reads the body hits a stream error; a client that
+     * rejects on the header alone returns a result without touching it.
+     */
+    private fun declaredOnly(declaredLength: Long, contentType: String = "image/jpeg"): MockResponse =
+        MockResponse(code = 200)
+            .newBuilder()
+            .body(okio.Buffer().write(ByteArray(16)))
+            .setHeader("Content-Length", declaredLength)
+            .addHeader("Content-Type", contentType)
+            .onResponseEnd(mockwebserver3.SocketEffect.CloseSocket())
+            .build()
+
+    private val sevenMib = 7L * 1024 * 1024
+
+    @Test
+    fun `downloadArt returns TooLarge on the first hop when the declared length is over the caller ceiling, without reading the body`() = runTest {
+        // The body is cut short after 16 bytes, so only a header reject can produce TooLarge.
+        server.enqueue(declaredOnly(declaredLength = 4096))
+        val result = clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = 1024)
+        assertEquals(ArtDownloadResult.TooLarge, result)
+    }
+
+    @Test
+    fun `downloadArt returns TooLarge for a chunked body streamed past the caller ceiling`() = runTest {
+        server.enqueue(
+            MockResponse(code = 200)
+                .newBuilder()
+                .chunkedBody(okio.Buffer().write(ByteArray(64 * 1024)), 8 * 1024)
+                .addHeader("Content-Type", "image/png")
+                .build(),
+        )
+        val result = clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = 1024)
+        assertEquals(ArtDownloadResult.TooLarge, result)
+    }
+
+    @Test
+    fun `downloadArt returns TooLarge when a redirect hop declares a length over the caller ceiling`() = runTest {
+        val port = server.port
+        server.enqueue(
+            MockResponse(code = 302).newBuilder().addHeader("Location", "http://archive.org:$port/real.jpg").build(),
+        )
+        server.enqueue(declaredOnly(declaredLength = 4096))
+        val result = clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = 1024)
+        assertEquals(ArtDownloadResult.TooLarge, result)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `downloadArt returns TooLarge at the end of a two-hop redirect chain over the caller ceiling`() = runTest {
+        val port = server.port
+        server.enqueue(
+            MockResponse(code = 302).newBuilder().addHeader("Location", "http://archive.org:$port/download/x.jpg").build(),
+        )
+        server.enqueue(
+            MockResponse(code = 302).newBuilder().addHeader("Location", "http://dn5.ca.archive.org:$port/0/items/x.jpg").build(),
+        )
+        server.enqueue(declaredOnly(declaredLength = 4096))
+        val result = clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = 1024)
+        assertEquals(ArtDownloadResult.TooLarge, result)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `downloadArt returns TooLarge for a chunked body streamed past the ceiling on a redirect hop`() = runTest {
+        val port = server.port
+        server.enqueue(
+            MockResponse(code = 307).newBuilder().addHeader("Location", "http://archive.org:$port/real.jpg").build(),
+        )
+        server.enqueue(
+            MockResponse(code = 200)
+                .newBuilder()
+                .chunkedBody(okio.Buffer().write(ByteArray(64 * 1024)), 8 * 1024)
+                .addHeader("Content-Type", "image/jpeg")
+                .build(),
+        )
+        val result = clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = 1024)
+        assertEquals(ArtDownloadResult.TooLarge, result)
+    }
+
+    @Test
+    fun `downloadArt returns Failed, never TooLarge, for an oversize body that is not an image`() = runTest {
+        // The content type is judged first: a bot-challenge page is never "a picture that was too big".
+        server.enqueue(declaredOnly(declaredLength = 4096, contentType = "text/html"))
+        assertEquals(
+            ArtDownloadResult.Failed,
+            clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = 1024),
+        )
+    }
+
+    @Test
+    fun `downloadArt returns Failed for an oversize non-image body on a redirect hop`() = runTest {
+        val port = server.port
+        server.enqueue(
+            MockResponse(code = 302).newBuilder().addHeader("Location", "http://archive.org:$port/real.jpg").build(),
+        )
+        server.enqueue(declaredOnly(declaredLength = 4096, contentType = "text/html"))
+        assertEquals(
+            ArtDownloadResult.Failed,
+            clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = 1024),
+        )
+    }
+
+    @Test
+    fun `downloadArt passes a body of exactly the ceiling`() = runTest {
+        val body = ByteArray(sevenMib.toInt()) { 0x2A }
+        server.enqueue(
+            MockResponse(code = 200).newBuilder().body(okio.Buffer().write(body)).addHeader("Content-Type", "image/jpeg").build(),
+        )
+        val result = clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = sevenMib)
+        assertTrue("expected Bytes at exactly the ceiling, got $result", result is ArtDownloadResult.Bytes)
+        assertEquals(sevenMib, (result as ArtDownloadResult.Bytes).bytes.size.toLong())
+    }
+
+    @Test
+    fun `downloadArt returns TooLarge for a body one byte over the ceiling`() = runTest {
+        val body = ByteArray(sevenMib.toInt() + 1) { 0x2A }
+        server.enqueue(
+            MockResponse(code = 200).newBuilder().body(okio.Buffer().write(body)).addHeader("Content-Type", "image/jpeg").build(),
+        )
+        assertEquals(
+            ArtDownloadResult.TooLarge,
+            clientUnderTest().downloadArt(server.url("/img").toString(), maxBytes = sevenMib),
+        )
+    }
+
+    @Test
+    fun `downloadArt with no caller ceiling returns TooLarge for a declared length over 64 MiB`() = runTest {
+        server.enqueue(declaredOnly(declaredLength = 64L * 1024 * 1024 + 1))
+        val result = clientUnderTest().downloadArt(server.url("/img").toString())
+        assertEquals(ArtDownloadResult.TooLarge, result)
+    }
+
+    @Test
+    fun `downloadArt with no caller ceiling still takes an 8 MiB body`() = runTest {
+        val body = ByteArray(8 * 1024 * 1024) { 0x2A }
+        server.enqueue(
+            MockResponse(code = 200).newBuilder().body(okio.Buffer().write(body)).addHeader("Content-Type", "image/png").build(),
+        )
+        val result = clientUnderTest().downloadArt(server.url("/img").toString())
+        assertTrue("expected Bytes, got $result", result is ArtDownloadResult.Bytes)
+        assertEquals(body.size, (result as ArtDownloadResult.Bytes).bytes.size)
+    }
+
     // -- RB-B (error taxonomy) -------------------------------------------------
 
     @Test

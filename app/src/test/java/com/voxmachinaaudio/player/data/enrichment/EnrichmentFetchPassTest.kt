@@ -1577,6 +1577,41 @@ class EnrichmentFetchPassTest {
         assertTrue(result.workRemaining)
     }
 
+    @Test
+    fun `a download that declares itself over the default ceiling is a transient failure - the row stays at ART, nothing is sealed, the host pacing widens`() = runTest {
+        songDao.rows[1L] = fakeSong(1L, durationMs = 200_000L)
+        pendingDao.rows[1L] = pendingRow(1L, EnrichmentStage.ART, releaseMbid = "rel-1")
+        // Leg 1: locator-resolve, Found. Leg 2: the byte download declares more than 64 MiB and carries a few
+        // bytes, so the oversize answer can only come from the declared length.
+        server.enqueue(
+            MockResponse(code = 200, body = "img")
+                .newBuilder().addHeader("Content-Type", "image/jpeg").build(),
+        )
+        server.enqueue(
+            MockResponse(code = 200)
+                .newBuilder()
+                .body(okio.Buffer().write(ByteArray(16)))
+                .setHeader("Content-Length", 64L * 1024 * 1024 + 1)
+                .addHeader("Content-Type", "image/jpeg")
+                .onResponseEnd(mockwebserver3.SocketEffect.CloseSocket())
+                .build(),
+        )
+
+        val result = EnrichmentFetchPass.run(pendingDao, songDao, acoustId(), musicBrainz(), coverArt(), fakeArtCache(), true, clock = { 0L }, candidateDao = candidateDao)
+
+        assertEquals("an oversize download is retried later like any failed download", EnrichmentStage.ART, pendingDao.rows[1L]!!.stage)
+        assertNull("no candidate is sealed this pass", candidateDao.rows[1L]!!.single().artLocator)
+        assertTrue(result.workRemaining)
+        assertFalse(
+            "a failed download widens pacing but never hard-suspends the host",
+            EnrichmentHostRateLimiter.isSuspended(EnrichmentHostRateLimiter.Host.COVER_ART_ARCHIVE),
+        )
+        assertTrue(
+            "the failed download widened the archive host's pacing",
+            EnrichmentHostRateLimiter.pacingWidenMs(EnrichmentHostRateLimiter.Host.COVER_ART_ARCHIVE) > 0L,
+        )
+    }
+
     // -- Noosphericus G3 fixup P2: non-IO RuntimeException symmetry across ---
     // -- all three network stages must not abort the whole pass -------------
 

@@ -296,18 +296,20 @@ class CoverArtArchiveClient(
      * severity here); [ArtDownloadResult.RateLimited] on a 429/503 (the host
      * suspension is ALREADY recorded client-side by the time this returns —
      * [retryAfterMs] is carried additionally for a
-     * fetch-time caller's own row-hint fold); [ArtDownloadResult.Failed] on
-     * everything else (unparseable URL, non-allowlisted redirect, non-image
-     * Content-Type, over-size body, a genuinely unclassified HTTP status) —
-     * fail-closed, never a partial/garbage payload. Bounded to
-     * [MAX_ART_BYTES] so a pathological original cannot OOM the worker.
+     * fetch-time caller's own row-hint fold); [ArtDownloadResult.TooLarge] on
+     * an image body over [maxBytes] (declared by Content-Length, or cut by the
+     * streaming bound); [ArtDownloadResult.Failed] on everything else
+     * (unparseable URL, non-allowlisted redirect, non-image Content-Type, a
+     * genuinely unclassified HTTP status) — fail-closed, never a
+     * partial/garbage payload. Bounded to [maxBytes] (default [MAX_ART_BYTES])
+     * so a pathological original cannot OOM the worker.
      */
-    suspend fun downloadArt(locator: String): ArtDownloadResult =
+    suspend fun downloadArt(locator: String, maxBytes: Long = MAX_ART_BYTES): ArtDownloadResult =
         withContext(Dispatchers.IO) {
             val url = locator.toHttpUrlOrNull() ?: return@withContext ArtDownloadResult.Failed
             issueRequest(url).use { r1 ->
                 when {
-                    r1.code in 300..399 -> downloadFromRedirect(r1.header("Location"))
+                    r1.code in 300..399 -> downloadFromRedirect(r1.header("Location"), maxBytes)
                     // The ONE newly-routed branch (otherwise a 401/403 would fall to
                     // the generic `else -> null`): a 401/403
                     // on the download leg's OWN request classifies
@@ -326,13 +328,13 @@ class CoverArtArchiveClient(
                     // own accepted TOCTOU (see [EnrichmentHostRateLimiter]'s
                     // class KDoc, "Accepted TOCTOU") covers the residual gap.
                     r1.code == 429 || r1.code == 503 -> recordSuspensionAndFail(r1.header("Retry-After"))
-                    r1.isSuccessful -> readImageBytes(r1)?.let { ArtDownloadResult.Bytes(it) } ?: ArtDownloadResult.Failed
+                    r1.isSuccessful -> readImageBytes(r1, maxBytes)
                     else -> ArtDownloadResult.Failed
                 }
             }
         }
 
-    private suspend fun downloadFromRedirect(location: String?): ArtDownloadResult {
+    private suspend fun downloadFromRedirect(location: String?, maxBytes: Long): ArtDownloadResult {
         var next: String? = location
         var hops = 0
         while (true) {
@@ -342,8 +344,8 @@ class CoverArtArchiveClient(
             var redirected = false
             // A literal `null` from this block is the ONLY "follow the next
             // hop" signal (the 3xx branch) — every other branch returns a
-            // real, non-null ArtDownloadResult (including a byte-decode
-            // failure, mapped to Failed below), so the `outcome != null`
+            // real, non-null ArtDownloadResult (an unreadable or oversize body
+            // included, mapped by [readImageBytes]), so the `outcome != null`
             // check afterward unambiguously distinguishes "keep looping"
             // from "terminal result".
             val outcome = issueRequest(url).use { r ->
@@ -357,7 +359,7 @@ class CoverArtArchiveClient(
                     // the redirect hop's own response, mirroring
                     // DiscogsImageFetcher.followOneRedirect's identical arm.
                     r.code == 429 || r.code == 503 -> recordSuspensionAndFail(r.header("Retry-After"))
-                    r.isSuccessful -> readImageBytes(r)?.let { ArtDownloadResult.Bytes(it) } ?: ArtDownloadResult.Failed
+                    r.isSuccessful -> readImageBytes(r, maxBytes)
                     else -> ArtDownloadResult.Failed
                 }
             }
@@ -392,23 +394,24 @@ class CoverArtArchiveClient(
         return ArtDownloadResult.RateLimited(retryAfterMs)
     }
 
-    private fun readImageBytes(response: okhttp3.Response): ByteArray? {
+    private fun readImageBytes(response: okhttp3.Response, maxBytes: Long): ArtDownloadResult {
         val contentType = response.header("Content-Type")
         // Anubis fail-closed, symmetric with validateImageResponse: a
-        // non-image body (bot-challenge HTML served 200) is never art bytes.
-        if (contentType == null || !contentType.startsWith("image/")) return null
-        val body = response.body ?: return null
-        // Early advisory reject on a declared oversize (cheap when present).
-        if (body.contentLength() > MAX_ART_BYTES) return null
+        // non-image body (bot-challenge HTML served 200) is never art bytes,
+        // and is Failed whatever its size.
+        if (contentType == null || !contentType.startsWith("image/")) return ArtDownloadResult.Failed
+        val body = response.body ?: return ArtDownloadResult.Failed
+        // A declared oversize is rejected before any body byte is read.
+        if (body.contentLength() > maxBytes) return ArtDownloadResult.TooLarge
         // STREAMING hard bound — Content-Length is advisory
         // (RFC 9110 §8.6: absent on chunked, or under-declared), so the READ
         // itself must be the ceiling, not a post-materialization check. Buffer
-        // at most MAX_ART_BYTES + 1: if that many bytes are available the body
+        // at most maxBytes + 1: if that many bytes are available the body
         // is oversize and rejected WITHOUT ever fully materializing it, so a
         // mis-declared/huge original cannot OOM the worker.
         val source = body.source()
-        if (source.request(MAX_ART_BYTES + 1)) return null
-        return source.readByteArray()
+        if (source.request(maxBytes + 1)) return ArtDownloadResult.TooLarge
+        return ArtDownloadResult.Bytes(source.readByteArray())
     }
 
     private suspend fun issueRequest(url: okhttp3.HttpUrl): okhttp3.Response =
@@ -425,7 +428,8 @@ class CoverArtArchiveClient(
     companion object {
         internal const val BASE_URL = "https://coverartarchive.org"
 
-        /** Hard ceiling on a downloaded art payload.
+        /** Default ceiling on a downloaded art payload ([downloadArt]'s `maxBytes`;
+         *  a caller may pass a lower one).
          *  **A legitimate 4K lossless PNG runs 30–48 MB** — a lower
          *  ceiling would silently reject genuine covers, not just pathological ones,
          *  leaving the accept path with no ART to write (blank cover, no error).
@@ -433,12 +437,14 @@ class CoverArtArchiveClient(
          *  guard ([readImageBytes]) still fails CLOSED and retryable above it —
          *  an honest absence, never corruption. The accept-path write stays
          *  header-only (no bitmap decode), so the transient cost is one
-         *  `ByteArray` up to 64 MB, freed post-write. In the over-budget arm below
-         *  the original and its derivative are both in memory at once; the
-         *  original is dropped once the derivative is fetched. Only an original
-         *  within [MAX_EMBEDDED_PICTURES_BYTES] is also kept on disk, in the
-         *  purgeable art cache, while an unreviewed candidate row points to its
-         *  preview.
+         *  `ByteArray` up to 64 MB, freed post-write. An accept that embeds
+         *  the picture downloads no archive original over
+         *  [MAX_EMBEDDED_PICTURES_BYTES] and takes the 1200px derivative of the
+         *  same image instead, while a folder image file keeps the full-size
+         *  original up to this default ceiling. Only an
+         *  original within [MAX_EMBEDDED_PICTURES_BYTES] is also kept on disk, in
+         *  the purgeable art cache, while an unreviewed candidate row points to
+         *  its preview.
          *
          *  Written art is the original bytes, except when the pictures handed to
          *  the tag writer would exceed [MAX_EMBEDDED_PICTURES_BYTES] together: then
@@ -629,9 +635,16 @@ sealed class ArtDownloadResult {
      */
     data class RateLimited(val retryAfterMs: Long?) : ArtDownloadResult()
 
+    /** An image body over the caller's `maxBytes`, declared by its
+     *  Content-Length or cut by the streaming bound. No body byte is read when
+     *  the length is declared over the ceiling; otherwise at most the ceiling
+     *  plus one read segment is buffered. A caller that
+     *  has a smaller alternative takes it; any other treats it as [Failed]. */
+    data object TooLarge : ArtDownloadResult()
+
     /** Everything else — an unparseable/non-allowlisted URL, the redirect
-     *  hop-ceiling exceeded, a non-image Content-Type, an over-size body, or
-     *  a genuinely unclassified HTTP status. Fail-closed, never a
-     *  partial/garbage payload. */
+     *  hop-ceiling exceeded, a non-image Content-Type, or a genuinely
+     *  unclassified HTTP status. Fail-closed, never a partial/garbage
+     *  payload. */
     data object Failed : ArtDownloadResult()
 }

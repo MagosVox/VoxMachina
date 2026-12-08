@@ -1473,7 +1473,7 @@ object EnrichmentFetchPass {
                             // made).
                             return CandidateArtOutcome.Transient("caa_art_download_rate_limited", downloadResult.retryAfterMs)
                         }
-                        ArtDownloadResult.Failed -> {
+                        ArtDownloadResult.Failed, ArtDownloadResult.TooLarge -> {
                             // Download leg FAILED after a successful resolve — treat
                             // as TRANSIENT and retry. A bot-wall/503 on the byte-download must
                             // NOT be cached as permanent absence — that would deny
@@ -1569,7 +1569,7 @@ object EnrichmentFetchPass {
                         // via this Transient's own retryAfterMs.
                         CandidateArtOutcome.Transient("caa_art_download_rate_limited", downloadResult.retryAfterMs)
                     }
-                    ArtDownloadResult.Failed -> {
+                    ArtDownloadResult.Failed, ArtDownloadResult.TooLarge -> {
                         // Same download-leg host-distress widen as
                         // the release leg's own Failed handling above.
                         EnrichmentHostRateLimiter.recordTransientDistress(EnrichmentHostRateLimiter.Host.COVER_ART_ARCHIVE)

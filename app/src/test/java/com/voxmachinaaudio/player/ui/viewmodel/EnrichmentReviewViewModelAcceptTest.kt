@@ -4639,21 +4639,68 @@ class EnrichmentReviewViewModelAcceptTest {
 
     @Test
     @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
-    fun `a stored original over the budget asks the release leg for its 1200px derivative`() = runBlocking {
+    fun `a stored original over the budget is ignored by an embedded accept, which asks the archive and writes the derivative`() = runBlocking {
+        // Asserts the archive original is asked for (resolve and download, turned away on its declared length)
+        // although a stored original exists, and the written front is the derivative, never the stored file.
         com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
         val server = MockWebServer().apply { start() }
         try {
             val cache = keptArtCache()
             assertNotNull(cache.storeOriginal("rel-1", padded(onePixelPng, pictureBudget + 1)))
-            val seen = serveArt(server, mapOf("/release/rel-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg")))
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release/rel-1/front" to ArtReply(declaredLength = 13 * mib),
+                    "/release/rel-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg"),
+                ),
+            )
             val encoder = RecordingEncoder()
             val model = fittedViewModel(server, encoder, artCache = cache)
 
             acceptWithArt(model, fittedCandidate())
 
+            assertEquals("the archive original was asked for: $seen", 2, seen.count { it == "/release/rel-1/front" })
             assertTrue("derivative asked of the release leg: $seen", "/release/rel-1/front-1200" in seen)
             val call = encoder.calls.single()
             assertTrue(call is EncodeCall.Scalar && call.art!!.bytes.contentEquals(derivativeJpeg))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a stored original over the budget is written whole beside the file by a sidecar accept with no archive front request`() = runBlocking {
+        // Asserts the stored file is used (no front or derivative request) and a file of its exact size is written
+        // through the sidecar port.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val cache = keptArtCache()
+            val stored = padded(onePixelPng, pictureBudget + 1)
+            assertNotNull(cache.storeOriginal("rel-1", stored))
+            val seen = serveArt(server, mapOf("/release/rel-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg")))
+            val existingSidecarUri = Uri.parse("content://fake/document/existing-cover")
+            documents.registerFile(existingSidecarUri, File(tempFolder.root, "existing-cover-bytes").apply { writeText("existing-cover-bytes") })
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(
+                server,
+                encoder,
+                sidecarLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                    com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingSidecarUri, "existing-cover", "image/jpeg")
+                },
+                artCache = cache,
+            )
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("no archive request at all for a stored original: $seen", seen.none { it.contains("/front") })
+            assertTrue(
+                "the stored original, full size, was written beside the file",
+                File(tempFolder.root, "saf").listFiles().orEmpty().any { it.length() == stored.size.toLong() },
+            )
+            assertEquals(WriteVisibleState.Applied, model.rowStates.value[1L])
         } finally {
             com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
             server.close()
@@ -4707,6 +4754,8 @@ class EnrichmentReviewViewModelAcceptTest {
         val contentType: String? = "image/png",
         val body: ByteArray = ByteArray(0),
         val location: String? = null,
+        /** When set, the reply declares this many bytes but carries a few and drops the connection: only a header reject can answer it. */
+        val declaredLength: Long? = null,
     )
 
     /**
@@ -4730,6 +4779,10 @@ class EnrichmentReviewViewModelAcceptTest {
                 reply.location?.let { builder.addHeader("Location", it) }
                 reply.contentType?.let { builder.addHeader("Content-Type", it) }
                 if (reply.body.isNotEmpty()) builder.body(Buffer().write(reply.body))
+                reply.declaredLength?.let {
+                    builder.body(Buffer().write(ByteArray(16))).setHeader("Content-Length", it)
+                        .onResponseEnd(mockwebserver3.SocketEffect.CloseSocket())
+                }
                 return builder.build()
             }
         }
@@ -4964,7 +5017,7 @@ class EnrichmentReviewViewModelAcceptTest {
 
             acceptWithArt(model, fittedCandidate())
 
-            assertEquals("the derivative was fetched and found still too big", 2, seen.count { it == "/release/rel-1/front-1200" })
+            assertEquals("one derivative only: resolved once and turned away once on its size, no second fetch", 2, seen.count { it == "/release/rel-1/front-1200" })
             assertCoverLeftAlone(encoder, seen, model)
         } finally {
             com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
@@ -4991,7 +5044,8 @@ class EnrichmentReviewViewModelAcceptTest {
                     "/release/rel-1/back-1200" to ArtReply(body = onePixelPng),
                 ),
                 onHit = { path, hit ->
-                    // Hit 1 resolves the front, hit 2 downloads it: suspend once the original is in hand.
+                    // Hit 1 resolves the front, hit 2 downloads it: suspend as the original is asked for, so the original is
+                    // turned away as too big and the derivative then finds the host suspended.
                     if (path == "/release/rel-1/front" && hit == 2) {
                         com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.recordSuspension(
                             com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.Host.COVER_ART_ARCHIVE,
@@ -5005,7 +5059,7 @@ class EnrichmentReviewViewModelAcceptTest {
 
             acceptWithArt(model, fittedCandidate())
 
-            assertEquals("the original was fully fetched before the suspension", 2, seen.count { it == "/release/rel-1/front" })
+            assertEquals("the original was resolved and downloaded before the suspension", 2, seen.count { it == "/release/rel-1/front" })
             assertTrue("a suspended host is never asked for the derivative: $seen", "/release/rel-1/front-1200" !in seen)
             assertCoverLeftAlone(encoder, seen, model)
         } finally {
@@ -5320,6 +5374,305 @@ class EnrichmentReviewViewModelAcceptTest {
                 File(tempFolder.root, "saf").listFiles().orEmpty().any { it.length() == original.size.toLong() },
             )
             assertEquals(WriteVisibleState.Applied, model.rowStates.value[1L])
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    // =========================================================================
+    // An embedded accept does not download a front the archive declares too big.
+    //
+    // A declared-oversize reply (ArtReply.declaredLength) carries a few bytes and then drops
+    // the connection, so the only way the accept can still reach the 1200px derivative is by
+    // turning the original away on its declared length. Had the body been read, the dropped
+    // connection would have failed the download and no derivative would have been asked for.
+    // =========================================================================
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `an embedded accept turns away a declared-oversize original unread and writes the derivative`() = runBlocking {
+        // TA1: the original declares 13 MiB. Asserts the original is asked for twice only (resolve and the
+        //   one download), front-1200 is asked for twice only (resolve and the one download), and the encoder is
+        //   handed the derivative's bytes.
+        // TA2: the saved cover is the 1200px picture of the same release, without the wasted 13 MiB transfer.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release/rel-1/front" to ArtReply(declaredLength = 13 * mib),
+                    "/release/rel-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg"),
+                ),
+            )
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertEquals("the original is resolved once and downloaded once", 2, seen.count { it == "/release/rel-1/front" })
+            assertEquals("one derivative: resolved once and downloaded once", 2, seen.count { it == "/release/rel-1/front-1200" })
+            val call = encoder.calls.single()
+            assertTrue("front alone: $call", call is EncodeCall.Scalar)
+            assertTrue("the derivative reaches the write", (call as EncodeCall.Scalar).art!!.bytes.contentEquals(derivativeJpeg))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a declared-oversize original served through a redirect is turned away unread and the derivative comes from the same release leg`() = runBlocking {
+        // TA1: the release front redirects to an archive item whose body declares 13 MiB. Asserts the redirect hop is
+        //   turned away on its declared length (the derivative is still asked of the release leg) and that front is
+        //   written as the derivative.
+        // TA2: an archive-hosted original is skipped just like a direct one.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val releaseR = "30702389-5c67-4438-9ea0-2351c8de0f1d"
+            val archive = "http://archive.org:${server.port}/download/mbid-$releaseR"
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release/rel-1/front" to ArtReply(code = 307, contentType = null, location = "$archive/orig.jpg"),
+                    "/download/mbid-$releaseR/orig.jpg" to ArtReply(declaredLength = 13 * mib),
+                    "/release/rel-1/front-1200" to ArtReply(code = 307, contentType = null, location = "$archive/orig-1200.jpg"),
+                    "/download/mbid-$releaseR/orig-1200.jpg" to ArtReply(contentType = "image/jpeg", body = derivativeJpeg),
+                ),
+            )
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder, archiveHostOnLoopback = true)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("the derivative is asked of the release leg: $seen", "/release/rel-1/front-1200" in seen)
+            val call = encoder.calls.single()
+            assertTrue("the derivative reaches the write", (call as EncodeCall.Scalar).art!!.bytes.contentEquals(derivativeJpeg))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a release-group-served original that declares itself oversize is turned away unread and the derivative comes from the release-group leg`() = runBlocking {
+        // TA1: the release has no cover, the release-group leg serves an original that declares 13 MiB. Asserts
+        //   front-1200 is asked of the release-group leg only, and the derivative is what the encoder is handed.
+        // TA2: the cover of the release group is written at 1200px, never another pressing's.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release-group/rg-1/front" to ArtReply(declaredLength = 13 * mib),
+                    "/release-group/rg-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg"),
+                    "/release/rel-1/front-1200" to ArtReply(body = padded(onePixelPng, 1024)),
+                ),
+            )
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder)
+
+            acceptWithArt(model, fittedCandidate(releaseGroupMbid = "rg-1"))
+
+            assertTrue("the derivative is asked of the release-group leg: $seen", "/release-group/rg-1/front-1200" in seen)
+            assertTrue("the release leg is never asked for a derivative: $seen", "/release/rel-1/front-1200" !in seen)
+            val call = encoder.calls.single()
+            assertTrue("the derivative reaches the write", (call as EncodeCall.Scalar).art!!.bytes.contentEquals(derivativeJpeg))
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `an art-less song looks for its sidecar once before any archive request and then skips the oversize original`() = runBlocking {
+        // TA1: no sidecar exists and the original declares 13 MiB. Asserts the sidecar is looked for exactly once and
+        //   before the first archive request, then that the derivative is written and no sidecar is created.
+        // TA2: the common art-less file skips the doomed download too, and still gets an embedded picture.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release/rel-1/front" to ArtReply(declaredLength = 13 * mib),
+                    "/release/rel-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg"),
+                ),
+            )
+            val requestsAtEachLookup = java.util.Collections.synchronizedList(mutableListOf<Int>())
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(
+                server,
+                encoder,
+                sidecarLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                    requestsAtEachLookup += seen.size
+                    null
+                },
+            )
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertEquals("one sidecar lookup, made before the archive was asked for anything", listOf(0), requestsAtEachLookup.toList())
+            val call = encoder.calls.single()
+            assertTrue("the derivative reaches the write", (call as EncodeCall.Scalar).art!!.bytes.contentEquals(derivativeJpeg))
+            assertTrue(
+                "no sidecar is fabricated for the reroute",
+                documents.createdDisplayNames.none { it == "folder.png" || it == "folder.jpg" || it == "folder.jpeg" },
+            )
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a derivative that is itself too big is turned away once, leaves the cover alone and asks for no back`() = runBlocking {
+        // TA1: the original and front-1200 both declare 13 MiB. Asserts front-1200 is asked for twice only (resolve and
+        //   the one download, no retry), no back is asked for, and the row reads "Tags saved. The cover stays as it was."
+        // TA2: a cover the file cannot hold is never written; the tags are saved and the listener's cover is untouched.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release/rel-1/front" to ArtReply(declaredLength = 13 * mib),
+                    "/release/rel-1/front-1200" to ArtReply(declaredLength = 13 * mib),
+                    "/release/rel-1/back-1200" to ArtReply(body = onePixelPng),
+                ),
+            )
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertEquals("one derivative: resolved once and turned away once", 2, seen.count { it == "/release/rel-1/front-1200" })
+            assertCoverLeftAlone(encoder, seen, model)
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `an existing sidecar takes a declared 13 MiB original in full and asks for no derivative`() = runBlocking {
+        // TA1: an existing sidecar and a real 13 MiB original. Asserts the whole original is written beside the file
+        //   and front-1200 is never asked for.
+        // TA2: a folder cover keeps its full resolution however large it is (within the default ceiling).
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val original = padded(onePixelPng, 13 * mib)
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release/rel-1/front" to ArtReply(body = original),
+                    "/release/rel-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg"),
+                ),
+            )
+            val existingSidecarUri = Uri.parse("content://fake/document/existing-cover")
+            documents.registerFile(existingSidecarUri, File(tempFolder.root, "existing-cover-bytes").apply { writeText("existing-cover-bytes") })
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(
+                server,
+                encoder,
+                sidecarLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                    com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingSidecarUri, "existing-cover", "image/jpeg")
+                },
+            )
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("no derivative request for a sidecar: $seen", "/release/rel-1/front-1200" !in seen)
+            assertTrue(
+                "the whole 13 MiB original was written beside the file",
+                File(tempFolder.root, "saf").listFiles().orEmpty().any { it.length() == original.size.toLong() },
+            )
+            assertEquals(WriteVisibleState.Applied, model.rowStates.value[1L])
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `an existing sidecar and an original declared over 64 MiB fail the cover, take no derivative and leave the sidecar untouched`() = runBlocking {
+        // TA1: an existing sidecar and an original that declares just over the default ceiling. Asserts the original is
+        //   turned away on its header, front-1200 is never asked for, the derivative is written nowhere, the
+        //   existing cover file keeps its bytes, and the tags are saved with the cover left as it was.
+        // TA2: a folder cover is never replaced by a smaller picture; the cover fails and can be retried.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release/rel-1/front" to ArtReply(declaredLength = 64 * mib + 1),
+                    "/release/rel-1/front-1200" to ArtReply(body = derivativeJpeg, contentType = "image/jpeg"),
+                ),
+            )
+            val existingSidecarUri = Uri.parse("content://fake/document/existing-cover")
+            val existingFile = File(tempFolder.root, "existing-cover-bytes").apply { writeText("existing-cover-bytes") }
+            documents.registerFile(existingSidecarUri, existingFile)
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(
+                server,
+                encoder,
+                sidecarLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                    com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingSidecarUri, "existing-cover", "image/jpeg")
+                },
+            )
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertTrue("no derivative request for a sidecar: $seen", "/release/rel-1/front-1200" !in seen)
+            assertEquals("the existing sidecar keeps its bytes", "existing-cover-bytes", existingFile.readText())
+            assertTrue(
+                "the derivative was not written anywhere",
+                File(tempFolder.root, "saf").listFiles().orEmpty().none { it.readBytes().contentEquals(derivativeJpeg) },
+            )
+            assertCoverLeftAlone(encoder, seen, model)
+        } finally {
+            com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+            server.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a back that declares more than the budget leaves is turned away unread and the front is written alone`() = runBlocking {
+        // TA1: front 4 MiB, back declares 13 MiB (the budget leaves 3 MiB). Asserts the back is asked for (resolve and
+        //   one download), the encoder gets the front alone with its original bytes, and no pair is written.
+        // TA2: a back that cannot fit costs no transfer and never costs the listener the front cover.
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply { start() }
+        try {
+            val front = padded(onePixelPng, 4 * mib)
+            val seen = serveArt(
+                server,
+                mapOf(
+                    "/release/rel-1/front" to ArtReply(body = front),
+                    "/release/rel-1/back-1200" to ArtReply(declaredLength = 13 * mib),
+                ),
+            )
+            val encoder = RecordingEncoder()
+            val model = fittedViewModel(server, encoder)
+
+            acceptWithArt(model, fittedCandidate())
+
+            assertEquals("the back was asked for once to resolve and once to download: $seen", 2, seen.count { it == "/release/rel-1/back-1200" })
+            val call = encoder.calls.single()
+            assertTrue("front alone goes through the scalar path: $call", call is EncodeCall.Scalar)
+            assertTrue("the front is the original, byte for byte", (call as EncodeCall.Scalar).art!!.bytes.contentEquals(front))
         } finally {
             com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
             server.close()
