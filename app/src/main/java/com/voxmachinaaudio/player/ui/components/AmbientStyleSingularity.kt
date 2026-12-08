@@ -563,6 +563,11 @@ fun SingularityAmbient(
  * composable's lifecycle. Held in a `remember` so config change preserves the
  * MediaPlayer where possible (TextureView re-creation will still bounce the
  * Surface). Single-threaded — all access from the main thread.
+ *
+ * [bind] opens the current path: the 4K film at first. The first player error
+ * while the 4K film is current switches the current path to its 1920 x 1080 copy
+ * ([fallbackFilmPath]) and binds again, so every later bind of this holder opens
+ * the copy. An error from the copy leaves a black surface.
  */
 internal class SingularityPlaybackHolder {
     private var mediaPlayer: MediaPlayer? = null
@@ -571,6 +576,9 @@ internal class SingularityPlaybackHolder {
     private var viewWidthPx: Int = 0
     private var viewHeightPx: Int = 0
     private var pendingAmps: SingularityAmplitudes = SingularityAmplitudes(0, 0)
+
+    /** The path [bind] opens: [SINGULARITY_ASSET_PATH] until its player reports an error. */
+    private var currentPath: String = SINGULARITY_ASSET_PATH
 
     /** Reused per-frame Matrix. Allocating a
      *  fresh Matrix in `applyTransform` at 60 Hz was ~60 small-object allocs/sec
@@ -612,7 +620,7 @@ internal class SingularityPlaybackHolder {
 
         val mp = MediaPlayer().apply {
             try {
-                val afd = context.assets.openFd(SINGULARITY_ASSET_PATH)
+                val afd = context.assets.openFd(currentPath)
                 afd.use {
                     setDataSource(it.fileDescriptor, it.startOffset, it.length)
                 }
@@ -655,10 +663,27 @@ internal class SingularityPlaybackHolder {
                 setOnPreparedListener { preparedMp ->
                     if (preparedMp === mediaPlayer) preparedMp.start()
                 }
+                // Same identity guard. The first error while the 4K film is current
+                // selects its 1080p copy and binds again; `currentPath` is the
+                // once-only guard. An error from the copy ends at the black surface.
+                setOnErrorListener { erroredMp, what, extra ->
+                    if (erroredMp === mediaPlayer && currentPath == SINGULARITY_ASSET_PATH) {
+                        currentPath = fallbackFilmPath(SINGULARITY_ASSET_PATH)
+                        Log.w(TAG, "Film refused: $SINGULARITY_ASSET_PATH (what=$what, extra=$extra); opening $currentPath")
+                        textureView.surfaceTexture?.let { st ->
+                            bind(textureView.context, textureView, st, this@SingularityPlaybackHolder.viewWidthPx, this@SingularityPlaybackHolder.viewHeightPx, pendingAmps)
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
                 prepareAsync()
             } catch (t: Throwable) {
                 // Defensive — asset missing or corrupt. Composable degrades to a
-                // black surface; no crash. Caller's gradient scrim suffices.
+                // black surface; no crash. Caller's gradient scrim suffices. A
+                // synchronous failure here leaves a black surface, on either file;
+                // the 1080p copy is selected only by the 4K player's error callback.
                 release()
             }
         }

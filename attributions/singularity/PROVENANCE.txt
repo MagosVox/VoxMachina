@@ -34,3 +34,14 @@ Verification    : SHA-256 of the working asset (ambients/238264.mp4 at repo
                   root, gitignored) matches the original download above. The
                   shipped file is the HEVC re-encode of that picture, and its
                   SHA-256 is the shipped value above.
+
+1080p copy (second file in this folder):
+Shipped path    : app/src/main/assets/ambient/singularity/singularity_1080.mp4
+Shipped SHA-256 : 92602c1fb5de7288482679368006b5c63708d74a919a6e01a093900b1296a9d4
+Shipped size    : 1,374,056 bytes
+Format          : 1920 x 1080, HEVC (libx265 medium, CRF 30, one keyframe at
+                  the start), tagged hvc1, no audio. Made from the shipped 4K
+                  film, scaled with Lanczos to exactly 1920 x 1080; frame rate
+                  and frame count equal to the 4K film's; dimensions checked
+                  with ffprobe at make time. Used only when the device's
+                  decoder reports an error on the 4K film.

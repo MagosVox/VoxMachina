@@ -30,3 +30,14 @@ License         : Pixabay Content License (post-2019-01-09). Commercial use
                   permitted, modification permitted, embedding in published
                   applications permitted. Attribution legally optional;
                   credited on the Licenses and Attributions screen.
+
+1080p copy (second file in this folder):
+Shipped path    : app/src/main/assets/ambient/noospherica/noospherica_1080.mp4
+Shipped SHA-256 : c7ed2f2a49d67cbee7138262964847155b4a256fcc68608856cc76d6845bbc6c
+Shipped size    : 6,554,179 bytes
+Format          : 1920 x 1080, HEVC (libx265 medium, CRF 30, one keyframe at
+                  the start), tagged hvc1, no audio. Made from the shipped 4K
+                  film, scaled with Lanczos to exactly 1920 x 1080; frame rate
+                  and frame count equal to the 4K film's; dimensions checked
+                  with ffprobe at make time. Used only when the device's
+                  decoder reports an error on the 4K film.

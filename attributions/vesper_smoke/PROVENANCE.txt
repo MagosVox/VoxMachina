@@ -40,3 +40,14 @@ License         : Pixabay Content License (post-2019-01-09). Commercial use
                   applications permitted. Attribution legally optional;
                   credited on the Licenses and Attributions screen. The Pixabay page for the
                   clip states that it is AI-generated.
+
+1080p copy (second file in this folder):
+Shipped path    : app/src/main/assets/ambient/vesper_smoke/vesper_smoke_1080.mp4
+Shipped SHA-256 : 9be36e75a802b84798d7c7e413bc5ed6e1a0c0716efd1d848218fffe00065393
+Shipped size    : 2,006,618 bytes
+Format          : 1920 x 1080, HEVC (libx265 medium, CRF 30, one keyframe at
+                  the start), tagged hvc1, no audio. Made from the shipped 4K
+                  film, scaled with Lanczos to exactly 1920 x 1080; frame rate
+                  and frame count equal to the 4K film's; dimensions checked
+                  with ffprobe at make time. Used only when the device's
+                  decoder reports an error on the 4K film.

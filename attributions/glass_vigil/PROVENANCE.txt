@@ -96,3 +96,14 @@ History         : Glass Vigil G1 (commit 8ab5e161c) initially shipped a
                   chain; this PROVENANCE.txt is the authoritative record.
                   The earlier `ejra_vfx_youtube_page.png` evidence is
                   removed in favor of `pexels_phil_desforges_page.png`.
+
+1080p copy (second file in this folder):
+Shipped path    : app/src/main/assets/ambient/glass_vigil/glass_vigil_1080.mp4
+Shipped SHA-256 : ab7678ccf26fb6fcbcd24067fe6afb6037cd598ab690a6e6c7e8ebbe6bdb2a59
+Shipped size    : 5,491,875 bytes
+Format          : 1920 x 1080, HEVC (libx265 medium, CRF 30, one keyframe at
+                  the start), tagged hvc1, no audio. Made from the shipped 4K
+                  film, scaled with Lanczos to exactly 1920 x 1080; frame rate
+                  and frame count equal to the 4K film's; dimensions checked
+                  with ffprobe at make time. Used only when the device's
+                  decoder reports an error on the 4K film.

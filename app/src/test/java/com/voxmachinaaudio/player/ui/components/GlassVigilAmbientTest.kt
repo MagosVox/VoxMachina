@@ -628,11 +628,91 @@ class GlassVigilAmbientTest {
     }
 
     /**
+     * TA1 (what tested): Calls `fallbackFilmPath` with each of the six film asset-path constants
+     *   (Glass Vigil, Vesper Smoke, Noospherica, Aetheric Motes, Lightfall, Singularity) and compares
+     *   the result with a literal `ambient/<film>/<film>_1080.mp4` written in the test.
+     * TA2 (user-observable): On a device whose decoder refuses a 4K film, the holder opens the path
+     *   this function returns; a wrong string means the copy is not found and the listener sees the
+     *   black degrade instead of the film. This test does not play any video.
+     * TA3 (semantics): Preserves the rule that the copy path is derived from the 4K path by one
+     *   function that both holders call; no governing-document clause is cited beyond that rule.
+     */
+    @Test
+    fun fallbackFilmPath_mapsEachFilmToItsLiteral1080Copy() {
+        assertEquals("ambient/glass_vigil/glass_vigil_1080.mp4", fallbackFilmPath(GLASS_VIGIL_ASSET_PATH))
+        assertEquals("ambient/vesper_smoke/vesper_smoke_1080.mp4", fallbackFilmPath(VESPER_SMOKE_ASSET_PATH))
+        assertEquals("ambient/noospherica/noospherica_1080.mp4", fallbackFilmPath(NOOSPHERICA_ASSET_PATH))
+        assertEquals("ambient/aetheric_motes/aetheric_motes_1080.mp4", fallbackFilmPath(AETHERIC_MOTES_ASSET_PATH))
+        assertEquals("ambient/lightfall/lightfall_1080.mp4", fallbackFilmPath(LIGHTFALL_ASSET_PATH))
+        assertEquals("ambient/singularity/singularity_1080.mp4", fallbackFilmPath(SINGULARITY_ASSET_PATH))
+    }
+
+    /**
+     * TA1 (what tested): Reads `AmbientStyleGlassVigil.kt` and `AmbientStyleSingularity.kt` as text,
+     *   takes each file's playback-holder class (comment lines removed), and asserts that the holder
+     *   calls `setOnErrorListener` exactly once, that the first `=== mediaPlayer` identity guard
+     *   after it sits within the listener (as the prepared listener's does), that the same window
+     *   holds a condition comparing `currentPath` with the 4K path, and that the holder calls
+     *   `fallbackFilmPath(` exactly once. It also checks that its own `currentPath` pattern rejects
+     *   the window with that condition cut out. Text only; no listener is run.
+     * TA2 (user-observable): A device whose decoder refuses the 4K film falls back to the 1080p copy
+     *   once, instead of showing black; a stale callback from a released player never switches the
+     *   live one. This test does not witness either.
+     * TA3 (semantics): Pins the text shape of the rule that each holder switches at most once, and of
+     *   the identity-guard rule the prepared listener already follows (`preparedMp === mediaPlayer`).
+     *   It cannot show that the condition actually stops an error loop at run time. No
+     *   governing-document clause is cited beyond that.
+     */
+    @Test
+    fun playbackHolders_setGuardedErrorListenerAndSwitchPathOnce() {
+        val holders = listOf(
+            Triple("AmbientStyleGlassVigil.kt", "class GlassVigilPlaybackHolder", "GlassVigilPlaybackHolder"),
+            Triple("AmbientStyleSingularity.kt", "class SingularityPlaybackHolder", "SingularityPlaybackHolder"),
+        )
+        for ((file, classDecl, name) in holders) {
+            val code = stripCommentLines(readComponentSource(file))
+            val at = code.indexOf(classDecl)
+            assertTrue("$name declaration not found in $file", at >= 0)
+            val holder = code.substring(at)
+            val fourKPath = if (name == "GlassVigilPlaybackHolder") "assetPath" else "SINGULARITY_ASSET_PATH"
+
+            assertEquals(
+                "$name must set exactly one error listener",
+                1,
+                Regex("""\bsetOnErrorListener\b""").findAll(holder).count(),
+            )
+            val listenerAt = holder.indexOf("setOnErrorListener")
+            val listenerWindow = holder.substring(listenerAt, minOf(holder.length, listenerAt + 400))
+            assertTrue(
+                "$name error listener must be guarded by an identity check `=== mediaPlayer`; window: $listenerWindow",
+                Regex("""===\s*mediaPlayer\b""").containsMatchIn(listenerWindow),
+            )
+            val onceOnly = Regex("""\bcurrentPath\s*==\s*""" + Regex.escape(fourKPath) + """\b""")
+            assertTrue(
+                "$name error listener must switch only while `currentPath == $fourKPath`; window: $listenerWindow",
+                onceOnly.containsMatchIn(listenerWindow),
+            )
+            assertFalse(
+                "$name once-only pattern must reject a listener window without the condition",
+                onceOnly.containsMatchIn(listenerWindow.replace(onceOnly, "true")),
+            )
+            assertEquals(
+                "$name must switch to fallbackFilmPath( exactly once",
+                1,
+                Regex("""\bfallbackFilmPath\(""").findAll(holder).count(),
+            )
+        }
+    }
+
+    /**
      * TA1 (what tested): For each of the Singularity, Glass Vigil, Vesper Smoke, Noospherica,
-     *   Aetheric Motes and Lightfall films, hashes the shipped mp4 under `app/src/main/assets/ambient/` with SHA-256 and asserts
-     *   the hex digest appears in that film's `attributions/<film>/PROVENANCE.txt`. A file and text
-     *   check; no video is decoded or played.
-     * TA2 (user-observable): The film a listener sees is the film the attribution record
+     *   Aetheric Motes and Lightfall films, hashes both the shipped 4K mp4 (`<film>_compound.mp4`) and
+     *   its 1080p fallback copy (`<film>_1080.mp4`) under `app/src/main/assets/ambient/` with SHA-256
+     *   and asserts each hex digest appears in that film's `attributions/<film>/PROVENANCE.txt`. A
+     *   missing copy fails the test. A file and text check; no video is decoded or played, and no
+     *   dimension is read.
+     * TA2 (user-observable): The film a listener sees, on the 4K path or on the 1080p copy a device
+     *   falls back to when its decoder refuses the 4K file, is the film the attribution record
      *   describes. If a clip is re-encoded or swapped without the record being updated, the
      *   licence and source statement shipped with the app no longer matches the video on screen.
      *   This test does not witness the picture.
@@ -650,7 +730,13 @@ class GlassVigilAmbientTest {
             Triple("aetheric_motes", "ambient/aetheric_motes/aetheric_motes_compound.mp4", "attributions/aetheric_motes/PROVENANCE.txt"),
             Triple("lightfall", "ambient/lightfall/lightfall_compound.mp4", "attributions/lightfall/PROVENANCE.txt"),
         )
-        for ((film, assetPath, provenancePath) in films) {
+        val shipped = films.flatMap { (film, assetPath, provenancePath) ->
+            listOf(
+                Triple(film, assetPath, provenancePath),
+                Triple("$film (1080p copy)", assetPath.replace("_compound.mp4", "_1080.mp4"), provenancePath),
+            )
+        }
+        for ((film, assetPath, provenancePath) in shipped) {
             val asset = listOf(File("src/main/assets/$assetPath"), File("app/src/main/assets/$assetPath"))
                 .firstOrNull { it.exists() } ?: error("$film: shipped asset $assetPath not found")
             val provenance = listOf(File(provenancePath), File("../$provenancePath"))

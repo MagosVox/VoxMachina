@@ -39,3 +39,14 @@ License         : Pixabay Content License (post-2019-01-09). Commercial use
                   permitted, modification permitted, embedding in published
                   applications permitted. Attribution legally optional;
                   credited on the Licenses and Attributions screen.
+
+1080p copy (second file in this folder):
+Shipped path    : app/src/main/assets/ambient/aetheric_motes/aetheric_motes_1080.mp4
+Shipped SHA-256 : 7672626ea49b01f2197fb8ad58184c378262c43bbe83c69bd399e74963bef242
+Shipped size    : 10,663,579 bytes
+Format          : 1920 x 1080, HEVC (libx265 medium, CRF 30, one keyframe at
+                  the start), tagged hvc1, no audio. Made from the shipped 4K
+                  film, scaled with Lanczos to exactly 1920 x 1080; frame rate
+                  and frame count equal to the 4K film's; dimensions checked
+                  with ffprobe at make time. Used only when the device's
+                  decoder reports an error on the 4K film.

@@ -109,7 +109,9 @@ import kotlin.math.sin
  *  - I-V Top-crush-only graduated vignette; no plinth, no solid stops.
  *  - I-L Loop seam discharged upstream in DaVinci Resolve (no in-tree blend).
  *  - I15 Shipped asset path is [GLASS_VIGIL_ASSET_PATH]; SHA-256 recorded in
- *        `attributions/glass_vigil/PROVENANCE.txt`.
+ *        `attributions/glass_vigil/PROVENANCE.txt`. Its 1920 x 1080 copy
+ *        ([fallbackFilmPath]) sits in the same folder, recorded in the same file;
+ *        it is opened only after the player bound to the 4K film reports an error.
  */
 
 /** Drift primary period, seconds. 240s = 4 minutes — shorter than the Singularity
@@ -142,6 +144,14 @@ internal const val GLASS_VIGIL_ASSET_PATH: String = "ambient/glass_vigil/glass_v
 
 /** Logcat tag for route-pin diagnostics (charter.PE2). */
 private const val TAG = "GlassVigilPlaybackHolder"
+
+/** The 1920 x 1080 copy of a film: `ambient/<film>/<film>_compound.mp4` becomes
+ *  `ambient/<film>/<film>_1080.mp4`. Shared by the two film holders. The fallback
+ *  depends on the films carrying no audio track: with an audio track the platform
+ *  player reports a video decoder failure as an info event, not an error, and the
+ *  copy would never be selected. */
+internal fun fallbackFilmPath(assetPath: String): String =
+    assetPath.removeSuffix("_compound.mp4") + "_1080.mp4"
 
 // ── Vignette knobs (top-crush-only) ───────
 // Gradient is top crush → transparent → held transparent; it adds no darkening
@@ -364,6 +374,11 @@ fun GlassVigilAmbient(
  * primary differences are (a) single-axis amplitude scalar instead of an
  * amplitude pair, and (b) no transit / overlay state. Single-threaded — all
  * access from the main thread.
+ *
+ * [bind] opens the current path: the 4K film at first. The first player error
+ * while the 4K film is current switches the current path to its 1920 x 1080 copy
+ * ([fallbackFilmPath]) and binds again, so every later bind of this holder opens
+ * the copy. An error from the copy leaves a black surface beneath the vignette.
  */
 internal class GlassVigilPlaybackHolder(
     private val assetPath: String = GLASS_VIGIL_ASSET_PATH,
@@ -377,6 +392,9 @@ internal class GlassVigilPlaybackHolder(
     private var viewWidthPx: Int = 0
     private var viewHeightPx: Int = 0
     private var pendingAx: Int = 0
+
+    /** The path [bind] opens: [assetPath] until the 4K film's player reports an error. */
+    private var currentPath: String = assetPath
 
     /** Reused per-frame Matrix — avoids ~60 small-object allocs/sec on hot path
      *   Reset + scale + post-translate
@@ -413,7 +431,7 @@ internal class GlassVigilPlaybackHolder(
 
         val mp = MediaPlayer().apply {
             try {
-                val afd = context.assets.openFd(assetPath)
+                val afd = context.assets.openFd(currentPath)
                 afd.use {
                     setDataSource(it.fileDescriptor, it.startOffset, it.length)
                 }
@@ -457,10 +475,27 @@ internal class GlassVigilPlaybackHolder(
                 setOnPreparedListener { preparedMp ->
                     if (preparedMp === mediaPlayer) preparedMp.start()
                 }
+                // Same identity guard. The first error while the 4K film is current
+                // selects its 1080p copy and binds again; `currentPath` is the
+                // once-only guard. An error from the copy ends at the black surface.
+                setOnErrorListener { erroredMp, what, extra ->
+                    if (erroredMp === mediaPlayer && currentPath == assetPath) {
+                        currentPath = fallbackFilmPath(assetPath)
+                        Log.w(logTag, "Film refused: $assetPath (what=$what, extra=$extra); opening $currentPath")
+                        textureView.surfaceTexture?.let { st ->
+                            bind(textureView.context, textureView, st, this@GlassVigilPlaybackHolder.viewWidthPx, this@GlassVigilPlaybackHolder.viewHeightPx, pendingAx)
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
                 prepareAsync()
             } catch (t: Throwable) {
                 // Defensive — asset missing or corrupt. Composable degrades to a
-                // black surface beneath the vignette; no crash.
+                // black surface beneath the vignette; no crash. A synchronous
+                // failure here leaves a black surface, on either file; the 1080p
+                // copy is selected only by the 4K player's error callback.
                 release()
             }
         }
