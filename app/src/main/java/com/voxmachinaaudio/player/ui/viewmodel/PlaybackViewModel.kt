@@ -1011,9 +1011,9 @@ class PlaybackViewModel : ViewModel() {
     /**
      * Resampler "in chain" predicate: RESAMPLER_IRON_FURNACE is a member of the live dspChain.
      *
-     * Derived from [PlaybackEngine.classificationInputFlow] (live dspChain membership),
-     * not from [StaticDiagnostics.resamplerConfig] (static snapshot, not updated by
-     * recomputeLiveFidelity after a T14 commit changes the source rate mid-session).
+     * Derived from [PlaybackEngine.classificationInputFlow] (live dspChain membership)
+     * rather than from [StaticDiagnostics.resamplerConfig], so it follows the same source as the
+     * chain itself, which is rebuilt on every resampler reconfiguration.
      *
      * Populated by the classificationInputFlow collector in [bindService], consistent with
      * all other live dspChain-derived predicates (headroomApplierActive, crossfeedActive, etc.).
@@ -7297,8 +7297,8 @@ class PlaybackViewModel : ViewModel() {
         }
         val pacing = eng.playbackDiagnostics.value.pacing ?: return
         val outputRate = eng.currentSampleRateHz ?: return
-        // Read from live resamplerInChain (dspChain membership),
-        // not static staticDiagnostics.resamplerConfig (not updated post-T14).
+        // Read from live resamplerInChain (dspChain membership), the same source as the other
+        // live dspChain-derived predicates, rather than staticDiagnostics.resamplerConfig.
         val inChain = resamplerInChain.value
         val result = dspApplyOrchestrator.applyNow(
             stage = DspApplyStage.RESAMPLER,

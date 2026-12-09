@@ -5020,12 +5020,16 @@ internal class SessionCreationDispatcher(
     /**
      * Derive and push [ResamplerConfiguration] for the post-T14 state.
      *
+     * The output rate and channel count come from the active session's spec (the rate the DAC runs
+     * at), falling back to the scan spec only when no session spec exists.
+     *
      * - Active (newInputRateHz ≠ DAC output rate): construct config from filter mode +
      *   rates and push via [setActiveResamplerConfig] + [diagnosticsPublisher.updateResamplerConfig].
      * - Bypass (newInputRateHz == DAC output rate): push null to both.
      */
     private fun updateDiagnosticsResamplerConfig(newInputRateHz: Int, appliedMode: com.voxmachinaaudio.player.audio.transform.ResamplerFilterMode? = null) {
-        val outputRateHz = currentSpec?.sampleRateHz ?: return
+        val outputSpec = getActiveSessionSpec() ?: currentSpec
+        val outputRateHz = outputSpec?.sampleRateHz ?: return
         if (newInputRateHz != outputRateHz) {
             // The mode that RUNS: the callback's applied mode, else the session resampler's, else (no session
             // resampler yet) the stored preference. Never the preference over a running mode (a refused offer).
@@ -5036,7 +5040,7 @@ internal class SessionCreationDispatcher(
                     targetRateHz = outputRateHz,
                     filterMode = fm,
                 ),
-                channels = currentSpec?.channelCount ?: 2,
+                channels = outputSpec.channelCount,
             )
             setActiveResamplerConfig(config)
             diagnosticsPublisher.updateResamplerConfig(config)
