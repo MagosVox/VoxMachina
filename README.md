@@ -1,28 +1,28 @@
 <p align="center">
-  <img src="docs/vox-machina.png" alt="Vox Machina" width="640">
+  <img src="docs/images/hero.webp" alt="Vox Machina: the bronze ring of Luminous Immersion, drawing the signal live" width="320">
 </p>
 
 <p align="center"><strong>The premier bit-perfect engine on Android for USB DACs.</strong></p>
 
 <p align="center">
-  <a href="https://play.google.com/store/apps/details?id=com.voxmachinaaudio.player"><strong>GET IT ON GOOGLE PLAY</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://voxmachina.audio">voxmachina.audio</a>
+  <a href="https://play.google.com/store/apps/details?id=com.voxmachinaaudio.player"><img src="https://img.shields.io/badge/Google_Play-Get_it-D4A544?style=for-the-badge&labelColor=050505&logo=googleplay&logoColor=D4A544" alt="Get it on Google Play"></a>
+  <a href="https://github.com/MagosVox/VoxMachina/releases/latest"><img src="https://img.shields.io/github/v/release/MagosVox/VoxMachina?style=for-the-badge&labelColor=050505&color=5C5752&label=Release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Android-10%2B-5C5752?style=for-the-badge&labelColor=050505&logo=android&logoColor=F2E8D8" alt="Android 10 or later">
+  <img src="https://img.shields.io/badge/ABI-arm64-5C5752?style=for-the-badge&labelColor=050505" alt="arm64">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-5C5752?style=for-the-badge&labelColor=050505" alt="GPL-3.0"></a>
   <br>
-  <sub>The official release.</sub>
+  <sub>The official release. <a href="https://voxmachina.audio">voxmachina.audio</a></sub>
 </p>
+
+<p align="center">PCM and DSD (Native, DoP, and DSD Modulated) over its own USB transport, UAC1
+and UAC2, USB headphones included, from your local library or your own network.
+Android and Bluetooth output remain, for those who would choose convenience.</p>
 
 <p align="center">
-  <img src="https://voxmachina.audio/hero-billy-joel.png" alt="Now Playing: DSD64 Native, Bit Perfect" width="250">
-  &nbsp;
-  <img src="https://voxmachina.audio/engine-sealed-witness.png" alt="The Pipeline Card: integrity verified on a DSD64 stream" width="250">
-  &nbsp;
-  <img src="docs/resampler.png" alt="The resampler: four filter philosophies with frequency response" width="250">
+  <img src="docs/images/verdicts.png" alt="Three tracks, three verdicts: Bit Perfect, DSD Modulated, Lossless Processing" width="860">
 </p>
 
-PCM and DSD (Native, DoP, and DSD Modulated) over its own USB transport, UAC1
-and UAC2, USB headphones included, from your local library or your own network.
-Android and Bluetooth output remain, for those who would choose convenience.
+<p align="center"><sub>Every track wears its truth.</sub></p>
 
 <p align="center"><strong>Nothing is added. Nothing is taken. The Engine does not lie.</strong></p>
 
@@ -50,11 +50,26 @@ every detail can be opened.
 
 But never as a raw forest. Truth that must be dug for is truth withheld, and
 truth thrown at you in a heap is no better. So it is given with taste:
-intuitive, seamless, effortless. Always within reach, and never in the way.
+always within reach, and never in the way.
 
-That is what we aspire to.
+That is the standard.
 
-<p align="center">+ &nbsp;&nbsp; + &nbsp;&nbsp; +</p>
+## At a glance
+
+<table>
+<tr>
+<td width="33%"><strong><a href="#the-sealed-witness">The Sealed Witness</a></strong><br>Bit-perfect proven, not declared: checksums at the output and at the USB handoff, compared live.</td>
+<td width="33%"><strong><a href="#the-passage">The Passage</a></strong><br>The Engine's own USB isochronous transport, UAC1 and UAC2. AudioFlinger never sees the audio.</td>
+<td width="33%"><strong><a href="#the-level-and-the-measure">The Level and the Measure</a></strong><br>Hardware volume and loudness normalization that leave the samples untouched.</td>
+</tr>
+<tr>
+<td><strong><a href="#the-aureate-furnace">The Aureate Furnace</a></strong><br>A float64 resampler, about 250 dB of image suppression, four filter philosophies.</td>
+<td><strong><a href="#dsd">DSD</a></strong><br>Native DSD to DSD2048, DoP, DST and DSD-in-WavPack; PCM modulated to native DSD.</td>
+<td><strong><a href="#the-chambers">The chambers</a></strong><br>Thirty-one-band equalizer, convolver, crossfeed, BassPrint. Entered at your word; absent under Bit Perfect.</td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/images/divider.png" alt="" width="420"></p>
 
 ## The doctrines
 
@@ -73,6 +88,10 @@ answers:
 Every track wears its truth: BIT PERFECT, LOSSLESS PROCESSING, DSP ACTIVE, or
 DSD MODULATED.
 
+<p align="center">
+  <img src="docs/images/paths.png" alt="Fidelity Paths and the Bit Perfect Playlist" width="590">
+</p>
+
 ## The Sealed Witness
 
 **Bit-perfect is not merely declared; it is proven.** CRC32 checksums are taken
@@ -82,6 +101,12 @@ compared in real time, per chunk.
 Match, and the signal crossed the Engine untouched; diverge, and the Engine
 names the cause. The verdict is shown live: VERIFIED, ALTERED, MISMATCH, or
 UNVERIFIABLE.
+
+<p align="center">
+  <img src="docs/images/witness.png" alt="The Pipeline Card for each verdict: integrity verified, PCM modulated to DSD256, and 44.1 kHz resampled to 384 kHz" width="860">
+</p>
+
+<p align="center"><sub>The Pipeline Card: the path each signal took, stated in full.</sub></p>
 
 ## The Passage
 
@@ -117,7 +142,8 @@ every phone. Four filter philosophies: Mathematical, Minimum Phase, Apodizing,
 Brickwall.
 
 Measured against libsoxr at its Very High Quality setting across 272 rate
-pairs: ahead or level in all but six, and those six by under 0.0002 dB. The
+pairs: level with or ahead of it in all but six, and in those six behind by
+under 0.0002 dB. The
 bench that produced those figures is in `tools/resampler_bench/`.
 
 It engages only when the source rate does not match the DAC's. When they match,
@@ -125,7 +151,7 @@ the resampler does not exist in the chain.
 
 ## DSD
 
-- Native DSD for DACs that bear the mark, DSD64 through DSD2048, and DoP.
+- Native DSD for DACs that declare it, DSD64 through DSD2048, and DoP.
 - DSD-in-WavPack and DST-compressed DSDIFF, decoded natively.
 - **The Sovereign Decimator** carries DSD to PCM when DSP or digital volume is
   active, at parity or better with the leading open-source converter on every
@@ -136,6 +162,10 @@ the resampler does not exist in the chain.
 
 A full DSP suite in float64, entered only at the listener's word. Under Bit
 Perfect, all DSP is absent; the processors never run.
+
+<p align="center">
+  <img src="docs/images/chambers.png" alt="The equalizer, BassPrint and the resampler" width="860">
+</p>
 
 - **Equalizer**: thirty-one bands, parametric or graphic, per-band bypass, and
   an AutoEQ library of thousands of measured headphone profiles.
@@ -159,24 +189,35 @@ decoder, the same witness. It surfaces complete catalogs where MediaStore
 returns fragments, with their CUE sheets, playlists and folder artwork, at
 speed.
 
+<p align="center">
+  <img src="docs/images/library.png" alt="The track list and the album view, each album marked with its format" width="590">
+</p>
+
 - **The Gilded Census**, the truth of measure: sample rate, bit depth, format,
   duration.
 - **The Gilded Lineage**, the truth of identity: title, artist, album, drawn
   from ID3, Vorbis, MP4 atoms, native FLAC and the rest into one coherent
   library.
-- **Lossless**: FLAC (also inside Ogg, MP4 and Matroska), ALAC, WAV (integer
-  and float), AIFF, WavPack, Monkey's Audio, TTA, TAK, WMA Lossless, TrueHD,
-  MLP and DTS-HD Master Audio.
-- **DSD**: DSF, DFF (DST included), DSD-in-WavPack.
-- **Lossy**: MP3, AAC, Ogg Vorbis, Opus, WMA, Musepack, AC-3, E-AC-3 and DTS.
-  Each is named by its true codec, in any container.
-- **Companions**: CUE sheets, M3U and M3U8 playlists (import and export),
-  folder-level artwork, hub-mounted drives.
-- **The Attested Identity** (opt-in): a track is identified by its acoustic
-  fingerprint through AcoustID, MusicBrainz and Discogs. Nothing is written to
-  your tags until you approve it, and any change can be undone.
+
+<table>
+<tr><td><strong>Lossless</strong></td><td>FLAC (also inside Ogg, MP4 and Matroska), ALAC, WAV (integer and float), AIFF, WavPack, Monkey's Audio, TTA, TAK, WMA Lossless, TrueHD, MLP and DTS-HD Master Audio.</td></tr>
+<tr><td><strong>DSD</strong></td><td>DSF, DFF (DST included), DSD-in-WavPack.</td></tr>
+<tr><td><strong>Lossy</strong></td><td>MP3, AAC, Ogg Vorbis, Opus, WMA, Musepack, AC-3, E-AC-3 and DTS. Each is named by its true codec, in any container.</td></tr>
+<tr><td><strong>Companions</strong></td><td>CUE sheets, M3U and M3U8 playlists (import and export), folder-level artwork, hub-mounted drives.</td></tr>
+</table>
 
 No format left behind. No folder unreached. No companion lost. No name invented.
+
+## The Attested Identity
+
+Opt-in. Where the Gilded Lineage reads what a file says of itself, the Attested
+Identity listens: a track is identified by its acoustic fingerprint through
+AcoustID, MusicBrainz and Discogs. Nothing is written to your tags until you approve it,
+and any change can be undone.
+
+<p align="center">
+  <img src="docs/images/identity.png" alt="The AcoustID settings, the review of identified tracks, and choosing between editions of an album" width="860">
+</p>
 
 ## The network
 
@@ -193,23 +234,13 @@ the DAC you have connected. Smart playlists drawn from your own listening, on
 your device alone. A home-screen widget. The Codex Machina, the Engine's
 doctrine, inside the app.
 
-No tracker. No profile. No third party. No data leaves.
-
-## In the app
-
 <p align="center">
-  <img src="docs/equalizer.jpg" alt="The equalizer: graphic and parametric, up to thirty-one bands" width="200">
-  &nbsp;
-  <img src="docs/pipeline-dsp.jpg" alt="The Pipeline Card with the full DSP chain declared" width="200">
-  &nbsp;
-  <img src="docs/fidelity-paths.jpg" alt="Fidelity Paths: Wide, Source Matching, Bit Perfect, DSD Modulated" width="200">
-  &nbsp;
-  <img src="docs/library.jpg" alt="The library" width="200">
+  <img src="docs/images/ambients.webp" alt="Four ambients behind the same track: Vesper Smoke, Noospherica, Aetheric Motes and Topographic" width="860">
 </p>
 
-More at [voxmachina.audio](https://voxmachina.audio/).
+No tracker. No profile. No third party. No data leaves.
 
-<p align="center">+ &nbsp;&nbsp; + &nbsp;&nbsp; +</p>
+<p align="center"><img src="docs/images/divider.png" alt="" width="420"></p>
 
 ## Testament
 
@@ -244,7 +275,7 @@ Lightly edited for clarity. More at [voxmachina.audio](https://voxmachina.audio)
 
 ## Privacy
 
-No data collected. No data shared. No tracker, no profile, no third party.
+No data collected. No data shared.
 What leaves the device leaves only at your word: the opt-in lookups and the
 services you switch on yourself.
 The [privacy policy](https://voxmachina.audio/privacy) says so in full.
@@ -266,14 +297,14 @@ Structured, obsessive, impossibly thorough. The proof is in the
 [doctrine](Doctrine/), and the account of how it came to be is
 [On the Binding of the Makers](https://voxmachina.audio/scriptorium/on-the-binding-of-the-makers/).
 
-<p align="center">+ &nbsp;&nbsp; + &nbsp;&nbsp; +</p>
+<p align="center"><img src="docs/images/divider.png" alt="" width="420"></p>
 
 ## Finding your way
 
 The Engine is governed by written law, and the law is published with the code.
 Start with the charter; it is short.
 
-**The law** (`Doctrine/`)
+### The law (`Doctrine/`)
 
 | Read | For |
 |---|---|
@@ -286,17 +317,17 @@ Start with the charter; it is short.
 | [`audioflinger_surface_allowlist.md`](Doctrine/audioflinger_surface_allowlist.md) and [`bounded_egress_paths.md`](Doctrine/bounded_egress_paths.md) | Every place the code may touch the Android audio path, and every place it may touch the network. Nothing else may. |
 | [`test_attestation_charter.md`](Doctrine/test_attestation_charter.md) | What a test must prove before its word is taken. |
 
-Each law file states its tier under its title. `CONTRIBUTING.md` says what the
+Each law file states its tier under its title. [`CONTRIBUTING.md`](.github/CONTRIBUTING.md) says what the
 tiers mean and how a change to the law is proposed.
 
-**The map** (`docs/`)
+### The map (`docs/`)
 
 | Read | For |
 |---|---|
 | [`ORIENTATION.md`](docs/ORIENTATION.md) | How the Engine is put together, in one page: a track's path from file to DAC, and where the code lives. |
 | [`patch_notes/`](docs/patch_notes/) | What changed, release by release. |
 
-**The code**
+### The code
 
 | Look in | For |
 |---|---|
@@ -307,7 +338,7 @@ tiers mean and how a change to the law is proposed.
 | `app/src/main/java/com/voxmachinaaudio/player/engine/` | The Engine proper: policy, regime, sessions, queue, USB. |
 | `app/src/main/java/com/voxmachinaaudio/player/ui/` | Every surface the listener sees. |
 
-**The proof** (`tools/`)
+### The proof (`tools/`)
 
 | Look in | For |
 |---|---|
@@ -363,9 +394,9 @@ Notes:
 
 ## Contributing
 
-See `CONTRIBUTING.md`.
+See [`CONTRIBUTING.md`](.github/CONTRIBUTING.md).
 
-<p align="center">+ &nbsp;&nbsp; + &nbsp;&nbsp; +</p>
+<p align="center"><img src="docs/images/divider.png" alt="" width="420"></p>
 
 ## Open here, official on Play
 

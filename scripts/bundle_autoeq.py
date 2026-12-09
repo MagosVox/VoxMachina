@@ -107,7 +107,7 @@ EXCLUDED_SOURCES: set[str] = {
 
 SCRIPT_DIR = Path(__file__).parent
 REPO_ROOT  = SCRIPT_DIR.parent
-LOCKFILE   = REPO_ROOT / "autoeq_bundle.lock"
+LOCKFILE   = SCRIPT_DIR / "autoeq_bundle.lock"
 ASSETS_DIR = REPO_ROOT / "app" / "src" / "main" / "assets"
 INDEX_OUT  = ASSETS_DIR / "autoeq_index.bin"
 PROFILES_OUT = ASSETS_DIR / "autoeq_profiles.bin"
