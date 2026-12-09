@@ -132,8 +132,10 @@ object DescriptorScanner {
         }
     }
 
+    private const val USB_DT_CONFIGURATION = 0x02
     private const val USB_DT_INTERFACE  = 0x04
     private const val USB_DT_ENDPOINT   = 0x05   // Standard endpoint descriptor (UAC1 bSynchAddress)
+    private const val USB_DT_INTERFACE_ASSOCIATION = 0x0B  // Interface Association Descriptor (USB ECN)
     private const val USB_DT_CS_INTERFACE = 0x24
     private const val USB_DT_CS_ENDPOINT  = 0x25 // Class-specific endpoint descriptor (§4.6.1.2)
 
@@ -555,6 +557,15 @@ object DescriptorScanner {
          * Populated by SynchAddressParser.parse() in parseRawDescriptors().
          */
         val synchAddressMap: MutableMap<AltKey, SynchAddressEntry> = mutableMapOf()
+
+        /**
+         * The audio structure of each configuration descriptor, in descriptor order. [AltKey] merges
+         * across configurations; this keeps them apart for the answering rule only.
+         */
+        val configs = mutableListOf<RawAudioConfig>()
+
+        /** The configuration being read; an implicit one when interfaces precede any configuration descriptor. */
+        fun currentConfig(): RawAudioConfig = configs.lastOrNull() ?: RawAudioConfig().also { configs.add(it) }
     }
 
     private fun ParseResult.toClockTopology() = ClockTopology(
@@ -640,6 +651,34 @@ object DescriptorScanner {
             val type = raw.u8(offset + 1)
 
             when (type) {
+                USB_DT_CONFIGURATION -> result.configs.add(RawAudioConfig())
+
+                USB_DT_INTERFACE_ASSOCIATION -> {
+                    if (length >= 8 && raw.u8(offset + 4) == USB_CLASS_AUDIO) {
+                        val first = raw.u8(offset + 2)
+                        result.currentConfig().functionRanges.add(first until first + raw.u8(offset + 3))
+                    }
+                }
+
+                USB_DT_ENDPOINT -> {
+                    // Isochronous endpoints of AudioStreaming alts, for the answering rule.
+                    if (length >= 7 &&
+                        currentInterfaceClass == USB_CLASS_AUDIO &&
+                        currentInterfaceSubclass == USB_SUBCLASS_AUDIO_STREAMING &&
+                        (raw.u8(offset + 3) and 0x03) == 0x01
+                    ) {
+                        result.currentConfig().streamingAlts[AltKey(currentInterfaceNumber, currentAltSetting)]
+                            ?.add(
+                                RawIsoEndpoint(
+                                    address = raw.u8(offset + 2),
+                                    attributes = raw.u8(offset + 3),
+                                    wMaxPacketSize = raw.u16Le(offset + 4),
+                                    interval = raw.u8(offset + 6),
+                                )
+                            )
+                    }
+                }
+
                 USB_DT_INTERFACE -> {
                     if (length >= 9) {
                         currentInterfaceNumber = raw.u8(offset + 2)
@@ -647,6 +686,17 @@ object DescriptorScanner {
                         currentInterfaceClass = raw.u8(offset + 5)
                         currentInterfaceSubclass = raw.u8(offset + 6)
                         pendingChannelCountHint = 0
+
+                        if (currentInterfaceClass == USB_CLASS_AUDIO) {
+                            val config = result.currentConfig()
+                            when (currentInterfaceSubclass) {
+                                USB_SUBCLASS_AUDIO_CONTROL -> config.controlInterfaces.add(currentInterfaceNumber)
+                                USB_SUBCLASS_AUDIO_STREAMING ->
+                                    config.streamingAlts.getOrPut(AltKey(currentInterfaceNumber, currentAltSetting)) {
+                                        mutableListOf()
+                                    }
+                            }
+                        }
 
                         skipCurrentAcDescriptors = false
                         if (currentInterfaceClass == USB_CLASS_AUDIO &&
@@ -668,6 +718,19 @@ object DescriptorScanner {
                     if (length >= 3) {
                         val subtype = raw.u8(offset + 2)
                         if (currentInterfaceClass == USB_CLASS_AUDIO) {
+                            if (currentInterfaceSubclass == USB_SUBCLASS_AUDIO_STREAMING &&
+                                result.audioSpecVersion >= UAC2_SPEC_VERSION
+                            ) {
+                                // Frame size per alt, scoped to this configuration (answering rule only).
+                                val config = result.currentConfig()
+                                val altKey = AltKey(currentInterfaceNumber, currentAltSetting)
+                                if (subtype == CS_AS_GENERAL && length >= 16 && raw.u8(offset + 10) in 1..16) {
+                                    config.channels[altKey] = raw.u8(offset + 10)
+                                } else if (subtype == CS_AS_FORMAT_TYPE && length >= 6 && raw.u8(offset + 3) == 1 &&
+                                    raw.u8(offset + 4) in 1..8) {
+                                    config.subslots[altKey] = raw.u8(offset + 4)
+                                }
+                            }
                             when (currentInterfaceSubclass) {
                                 USB_SUBCLASS_AUDIO_CONTROL -> {
                                     if (!skipCurrentAcDescriptors) {
@@ -1110,7 +1173,9 @@ object DescriptorScanner {
                     }
                     // Generic ISO IN endpoints without feedback usage type are NOT
                     // promoted to feedback. Polling a non-feedback endpoint produces
-                    // garbage rate values and adds spurious IN isoch traffic.
+                    // garbage rate values and adds spurious IN isoch traffic. The implicit-usage
+                    // IN endpoint of a separate capture interface is recorded as an answering
+                    // witness (resolveAnswering), not promoted.
                 }
             }
 
@@ -1380,6 +1445,26 @@ object DescriptorScanner {
                 subslotSize = format.subslotSize,
             )
 
+            // Answering witness: only an async UAC2 OUT alt with no feedback endpoint of its own.
+            val answering: AnsweringWitness? =
+                if (isUac2 && epInfo.dataEndpointSyncType == SyncType.ASYNCHRONOUS &&
+                    epInfo.feedbackEndpointAddress == 0
+                ) {
+                    // The active configuration cannot be learned without a control transfer, so it is not
+                    // guessed: an alt declared in more than one configuration is not witnessed.
+                    parseResult.configs.filter { key in it.streamingAlts }.singleOrNull()?.let { config ->
+                        resolveAnswering(
+                            config = config,
+                            playbackInterface = key.interfaceNumber,
+                            outEndpointAddress = epInfo.dataEndpointAddress,
+                            outInterval = epInfo.dataEndpointInterval,
+                            bytesPerFrame = config::frameBytes,
+                        )
+                    } ?: AnsweringWitness.Unmet(AnsweringCondition.FUNCTION)
+                } else {
+                    null
+                }
+
             profiles.add(
                 DescriptorProfile(
                     interfaceNumber = key.interfaceNumber,
@@ -1418,6 +1503,7 @@ object DescriptorScanner {
                         parseResult.unitSources,
                     ),
                     pitchControl = format.endpointPitchControl,
+                    answering = answering,
                 )
             )
         }

@@ -151,6 +151,12 @@ data class DescriptorProfile(
      * false: every existing construction compiles unchanged.
      */
     val sampleRatesFromFallback: Boolean = false,
+    /**
+     * The capture stream that answers this alt, read from the descriptors (see [AnsweringWitness]).
+     * Null unless the alt is UAC2, has an asynchronous OUT data endpoint and no feedback endpoint:
+     * every other profile is field-identical to one scanned before this field existed. Dossier-only.
+     */
+    val answering: AnsweringWitness? = null,
 ) {
     companion object {
         const val FORMAT_TYPE_PCM = 0x01

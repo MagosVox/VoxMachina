@@ -110,7 +110,7 @@ data class ScannerResult(
     /**
      * Number of alts where bSynchAddress was declared but the target feedback
      * endpoint was not found in the enumerated IN ISO endpoints.
-     * Nonzero on a UAC1 async device indicates malformed descriptors.
+     * Nonzero on a UAC1 async device means the bSynchAddress target was not found in the same alt.
      *
      * NOTE: mutable (`var`) because [DescriptorScanner] uses a throwaway [ScannerResult]
      * instance as an accumulator during [DescriptorScanner.assemble]. The final published

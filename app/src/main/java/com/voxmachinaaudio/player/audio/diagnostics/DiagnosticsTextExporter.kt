@@ -18,6 +18,7 @@
 package com.voxmachinaaudio.player.audio.diagnostics
 
 import com.voxmachinaaudio.player.audio.HvcWitnessSource
+import com.voxmachinaaudio.player.audio.exportLine
 import com.voxmachinaaudio.player.audio.TransportConfig
 import com.voxmachinaaudio.player.audio.TransportDiagnostics
 import com.voxmachinaaudio.player.audio.hvc.FeatureUnitControl
@@ -937,6 +938,8 @@ internal class DiagnosticsTextExporter(
                 // SEPARATE appendNullable call — NOT concatenated into the composed string above.
                 // String interpolation of null IntRange? yields "null", not the required "(null)".
                 appendNullable("continuousRange", dp.continuousRange)
+                // Only a profile that carries an answering witness prints it.
+                dp.answering?.let { appendNullable("", it.exportLine()) }
             }
         }
         // Dossier-only identity rows, in [DEVICE]

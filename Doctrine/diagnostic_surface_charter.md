@@ -93,6 +93,8 @@ Four guaranteed properties: **Authority** (engine is sole publisher), **Structur
 
 DeviceDiagnostics fields: vendorId, productId, deviceName, audioSpecVersion, altSettingCount, chosenAltSetting, endpointAddress, feedbackEndpointAddress, syncType, clockRangeQuerySucceeded, setCurSucceeded, discoveredSampleRates, scanLog.
 
+Per descriptor profile, one further line, printed only when the profile carries an answering witness (a UAC2 alt with an asynchronous OUT data endpoint and no feedback endpoint): `Answering source: iface N, EP 0xNN, bInterval N, alts [a:bytes/bpf, ...]`, or `Answering source: none (FUNCTION|PARTNER|INTERVAL)` naming the first unmet descriptor condition. Descriptor truth only: no device identity read, no control transfer.
+
 ### VIII. TRANSPORT DIAGNOSTICS
 
 - **Tr1** — Structured JNI `long[]` array replaces string protocol. Closes Wound 9.
