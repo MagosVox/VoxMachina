@@ -1895,6 +1895,25 @@ if(USB_ISO_INTEGRITY_TESTS)
 
     include(GoogleTest)
     gtest_discover_tests(usb_iso_integrity_tests)
+
+    # Capture-stream pacing tests. This target does not link usb_iso_transport.cpp: its test source
+    # includes it (with the harness macro) so the tests reach the transport's file-static functions
+    # and state by their real names. Same NDK cross-compile and on-device run as above.
+    add_executable(usb_iso_answering_tests
+        luminous_ring.cpp   # the USB worker's Luminous tap
+        test/usb_iso_answering_tests.cpp
+    )
+    target_include_directories(usb_iso_answering_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test
+    )
+    target_compile_options(usb_iso_answering_tests PRIVATE -Wall -Wextra -O0 -g)
+    target_link_libraries(usb_iso_answering_tests
+        log
+        z
+        GTest::gtest
+        GTest::gtest_main
+    )
 endif()
 
 # --- FFT correctness spike (debug-only) ---

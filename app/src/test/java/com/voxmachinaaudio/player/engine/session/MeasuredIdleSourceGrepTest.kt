@@ -766,8 +766,12 @@ class MeasuredIdleSourceGrepTest {
      *  boundary (Logis G2 close [P1]): a hollowing that leaves
      *  `Thread.sleep(PRE_OPEN_SETTLE_MS)` untouched but splices a freshly-
      *  named subslot-conditional sleep between the old end marker and
-     *  `sink.open` must still fall inside the asserted window. Anchored by
-     *  content, never by line number (WL-PIN-1). */
+     *  `sink.open` must still fall inside the asserted window. The window
+     *  holds the walk's sink setup, which now includes the answering capture
+     *  alt and cause the session hands the sink; the capture claim itself sits inside
+     *  `claimAudioInterfaces()` and its capture alt select sits in native,
+     *  before native's own post-SET_INTERFACE dwell, so neither adds a sleep
+     *  here. Anchored by content, never by line number (WL-PIN-1). */
     private fun preOpenSettleWindow(): String {
         val callToken = "claimAudioInterfaces()"
         val callIdx = pacedSource.indexOf(callToken)

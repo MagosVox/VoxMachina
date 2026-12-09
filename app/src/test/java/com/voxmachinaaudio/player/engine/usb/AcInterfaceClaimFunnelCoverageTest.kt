@@ -52,8 +52,10 @@ import java.io.File
  *
  * **Sole exception (INV-F, named explicitly, never funneled):** the AS-interface (Audio
  * Streaming, not Audio Control) claim in `PacedStreamingSession.kt`'s
- * `claimAudioInterfaces()`. It is a structurally different interface — never AC, never
- * subject to the theft this rite cures.
+ * `claimAudioInterfaces()`. It is one `.claimInterface(` call site serving two Audio Streaming
+ * interfaces: the target stream and, for an answering source, its capture stream. Both are
+ * structurally different from the AC interface — never AC, never subject to the theft this
+ * rite cures.
  */
 class AcInterfaceClaimFunnelCoverageTest {
 

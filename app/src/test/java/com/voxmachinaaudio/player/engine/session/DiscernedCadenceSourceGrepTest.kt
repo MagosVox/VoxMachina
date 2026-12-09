@@ -270,8 +270,8 @@ class DiscernedCadenceSourceGrepTest {
 
     /**
      * TA1 (what tested): `usb_iso_transport.cpp` declares
-     *   `kDiagArrayLength              = 37`; `UsbIsoJniBridge.kt` declares
-     *   `DIAG_ARRAY_LENGTH             = 37`; `NativeUsbByteSink.kt` reads
+     *   `kDiagArrayLength              = 38`; `UsbIsoJniBridge.kt` declares
+     *   `DIAG_ARRAY_LENGTH             = 38`; `NativeUsbByteSink.kt` reads
      *   `DIAG_FEEDBACK_WIDTH_ARRIVED`, `DIAG_FEEDBACK_SHIFT`, and
      *   `DIAG_FEEDBACK_DISCOVERY_STATE` each at least once.
      *
@@ -287,12 +287,12 @@ class DiscernedCadenceSourceGrepTest {
     @Test
     fun `pin e - kDiagArrayLength equals DIAG_ARRAY_LENGTH and the three new fields are read`() {
         assertTrue(
-            "usb_iso_transport.cpp must declare 'kDiagArrayLength              = 37'",
-            stripCommentLines(cppSource).contains("kDiagArrayLength              = 37"),
+            "usb_iso_transport.cpp must declare 'kDiagArrayLength              = 38'",
+            stripCommentLines(cppSource).contains("kDiagArrayLength              = 38"),
         )
         assertTrue(
-            "UsbIsoJniBridge.kt must declare 'DIAG_ARRAY_LENGTH             = 37'",
-            stripCommentLines(bridgeSource).contains("DIAG_ARRAY_LENGTH             = 37"),
+            "UsbIsoJniBridge.kt must declare 'DIAG_ARRAY_LENGTH             = 38'",
+            stripCommentLines(bridgeSource).contains("DIAG_ARRAY_LENGTH             = 38"),
         )
 
         val strippedSink = stripCommentLines(sinkSource)
@@ -436,9 +436,10 @@ class DiscernedCadenceSourceGrepTest {
 
     /**
      * TA1 (what tested): `UsbIsoJniBridge.kt`'s `external fun nativeOpenIsoOutput`
-     *   signature's LAST parameter is `feedbackDiscoveryPermitted`;
-     *   `usb_iso_transport.cpp`'s matching JNIEXPORT signature ends with
-     *   `jint feedback_discovery_permitted) {`.
+     *   signature has `feedbackDiscoveryPermitted` directly before the six
+     *   capture-stream parameters (the arming bit `answeringPermitted` last);
+     *   `usb_iso_transport.cpp`'s matching JNIEXPORT signature carries the same
+     *   seven in the same order and ends with `jint answering_permitted) {`.
      *
      * TA2 (user-observable): A future edit to this 28-parameter JNI call (27 until the Rite of the True Reservoir inserted
      *   reservoirCapacityOverrideBytes after maxInflightMs; this pin is unchanged, the whole order is pinned in
@@ -454,18 +455,24 @@ class DiscernedCadenceSourceGrepTest {
      *   parity); campaign doc §1.4; WL-PIN-1 §6b pin (h).
      */
     @Test
-    fun `pin h - feedbackDiscoveryPermitted is the last named parameter of both the Kotlin external fun and the native JNIEXPORT`() {
+    fun `pin h - feedbackDiscoveryPermitted stands directly before the capture-stream parameters on both sides`() {
         val kotlinWindow = signatureWindow(
             stripCommentLines(bridgeSource),
             startToken = "external fun nativeOpenIsoOutput(",
             endToken = "): Boolean",
             fileLabel = "UsbIsoJniBridge.kt",
         )
-        val kotlinLastParam = lastParameterName(kotlinWindow)
-        assertTrue(
-            "UsbIsoJniBridge.kt's nativeOpenIsoOutput's LAST parameter must be " +
-                "'feedbackDiscoveryPermitted', found: '$kotlinLastParam'",
-            kotlinLastParam.contains("feedbackDiscoveryPermitted"),
+        // Doc comments sit between the parameters; only a `name: Int|Boolean` pair is a parameter.
+        val kotlinParams = Regex("""\b(\w+):\s*(?:Int|Boolean)\b""").findAll(kotlinWindow).map { it.groupValues[1] }.toList()
+        val discoveryAt = kotlinParams.indexOf("feedbackDiscoveryPermitted")
+        assertTrue("feedbackDiscoveryPermitted is a parameter of the Kotlin external fun", discoveryAt >= 0)
+        assertEquals(
+            "directly after feedbackDiscoveryPermitted come the six capture-stream parameters, the arming bit last",
+            listOf(
+                "captureInterfaceNumber", "captureAlternateSetting", "captureEndpointAddress",
+                "captureMaxPacketSize", "captureBytesPerFrame", "answeringPermitted",
+            ),
+            kotlinParams.drop(discoveryAt + 1),
         )
 
         val nativeWindow = signatureWindow(
@@ -475,10 +482,11 @@ class DiscernedCadenceSourceGrepTest {
             fileLabel = "usb_iso_transport.cpp",
         )
         assertTrue(
-            "usb_iso_transport.cpp's nativeOpenIsoOutput JNIEXPORT signature must end with " +
-                "'jint feedback_discovery_permitted) {' — the positional last parameter, " +
-                "matching the Kotlin side (a positional slip is silent, not a link error)",
-            nativeWindow.contains("jint feedback_discovery_permitted) {"),
+            "usb_iso_transport.cpp's nativeOpenIsoOutput JNIEXPORT signature must carry " +
+                "'jint feedback_discovery_permitted, ' directly before the capture-stream parameters and end with " +
+                "'jint answering_permitted) {' (a positional slip is silent, not a link error)",
+            Regex("""jint feedback_discovery_permitted,\s*jint capture_interface_number,\s*jint capture_alternate_setting,\s*jint capture_endpoint_address,\s*jint capture_max_packet_size,\s*jint capture_bytes_per_frame,\s*jint answering_permitted\) \{""")
+                .containsMatchIn(nativeWindow),
         )
     }
 
@@ -974,7 +982,7 @@ class DiscernedCadenceSourceGrepTest {
         val lockSiteWindow = signatureWindow(
             stripped,
             startToken = "int shift = DiscoverFeedbackShift(rateHz, nominal);",
-            endToken = "if (nominal <= 0 || interpreted < nominal * (1.0 - kFeedbackBandPercent)",
+            endToken = "ApplyFeedbackRateLocked(interpreted, nominal);",
             fileLabel = "usb_iso_transport.cpp",
         )
         val purgeIdx = lockSiteWindow.indexOf("shift != g_convergence_shift")

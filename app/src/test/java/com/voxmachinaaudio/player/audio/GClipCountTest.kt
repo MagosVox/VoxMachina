@@ -314,10 +314,10 @@ class GClipCountTest {
     // ---- The parse of index 36 and the array length ----
 
     // TA1: the Kotlin side reads the native index it should: DIAG_DVC_CLAMP_COUNT = 36 equals the native kDiagDvcClampCount = 36 (and sits right after the packet clamp at 35),
-    //   DIAG_ARRAY_LENGTH = kDiagArrayLength = 37, NativeUsbByteSink fills TransportDiagnostics.dvcClampCount from that constant, and the native setter writes arr[kDiagDvcClampCount].
+    //   DIAG_ARRAY_LENGTH = kDiagArrayLength = 38, NativeUsbByteSink fills TransportDiagnostics.dvcClampCount from that constant, and the native setter writes arr[kDiagDvcClampCount].
     //   (The JNI parse itself needs an open transport; the device smoke below the line is the integrity gtest and the fill site pinned here.)
     // TA2: a version skew in the diag array silently zeroes every counter after the skew.
-    // TA3: G-CLIP; the two array-length pins (DiscernedCadence / StickyFollower) re-pinned 36 -> 37.
+    // TA3: G-CLIP; the two array-length pins (DiscernedCadence / StickyFollower) re-pinned 36 -> 37 -> 38.
     @Test
     fun `the diagnostics index 36 is declared in both tongues and read into dvcClampCount`() {
         val root = listOf(File("app/src/main"), File("src/main")).first { it.isDirectory }
@@ -327,11 +327,11 @@ class GClipCountTest {
         val sink = strip(File(root, "java/com/voxmachinaaudio/player/audio/NativeUsbByteSink.kt").readText())
         assertTrue(Regex("""kDiagPacketClampCount\s*=\s*35""").containsMatchIn(cpp))
         assertTrue(Regex("""kDiagDvcClampCount\s*=\s*36""").containsMatchIn(cpp))
-        assertTrue(Regex("""kDiagArrayLength\s*=\s*37""").containsMatchIn(cpp))
+        assertTrue(Regex("""kDiagArrayLength\s*=\s*38""").containsMatchIn(cpp))
         assertTrue(cpp.contains("arr[kDiagDvcClampCount]"))
         assertTrue(Regex("""DIAG_PACKET_CLAMP_COUNT\s*=\s*35""").containsMatchIn(bridge))
         assertTrue(Regex("""DIAG_DVC_CLAMP_COUNT\s*=\s*36""").containsMatchIn(bridge))
-        assertTrue(Regex("""DIAG_ARRAY_LENGTH\s*=\s*37""").containsMatchIn(bridge))
+        assertTrue(Regex("""DIAG_ARRAY_LENGTH\s*=\s*38""").containsMatchIn(bridge))
         assertTrue(Regex("""dvcClampCount\s*=\s*get\(UsbIsoJniBridge\.DIAG_DVC_CLAMP_COUNT\)""").containsMatchIn(sink))
     }
 }

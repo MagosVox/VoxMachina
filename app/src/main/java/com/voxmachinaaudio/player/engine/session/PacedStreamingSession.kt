@@ -35,7 +35,10 @@ import com.voxmachinaaudio.player.audio.StreamSpec
 import com.voxmachinaaudio.player.audio.SyncType
 import com.voxmachinaaudio.player.audio.TransportBudget
 import com.voxmachinaaudio.player.audio.TransportDiagnostics
+import com.voxmachinaaudio.player.audio.AnsweringWitness
+import com.voxmachinaaudio.player.audio.AnsweringCause
 import com.voxmachinaaudio.player.audio.UsbIsoMath
+import com.voxmachinaaudio.player.audio.captureAltFor
 import com.voxmachinaaudio.player.audio.boundProfileDisagreement
 import com.voxmachinaaudio.player.audio.NativeUsbByteSink
 import com.voxmachinaaudio.player.audio.UsbByteSink
@@ -286,9 +289,9 @@ class PacedStreamingSession(
      * [SessionCreationDispatcher]'s [com.voxmachinaaudio.player.engine.usb
      * .UsbConnectionManager].
      *
-     * **Not used for the AS-interface claim** ([claimAudioInterfaces], `:3757`) — that
-     * claim is deliberately never funneled; it is a distinct interface from the
-     * AC one this funnel serializes.
+     * **Not used for the AS-interface claims** ([claimAudioInterfaces]: the target stream
+     * and, for an answering source, its capture stream) — those claims are deliberately never
+     * funneled; they are distinct interfaces from the AC one this funnel serializes.
      */
     private val runOnAc: com.voxmachinaaudio.player.engine.usb.AcFunnel =
         com.voxmachinaaudio.player.engine.usb.AcFunnel.PASSTHROUGH,
@@ -1444,6 +1447,19 @@ class PacedStreamingSession(
 
     private val claimedInterfaces = mutableListOf<Int>()
 
+    /** The capture interface's claim, tracked apart from [claimedInterfaces]: the target claim keeps its
+     *  fail-fast, and a capture claim alone can never satisfy it. Empty unless the answering mode was
+     *  attempted. Released with the target claim, after the sink closes. */
+    private val captureClaimedInterfaces = mutableListOf<Int>()
+
+    /** The capture alt resolved once at the claim ([captureAltFor]) and handed to the sink: non-null only when
+     *  the profile carries a source, the capacity rule passes at this rate, and the capture interface was
+     *  claimed in full. A failed capture claim only keeps the mode off. */
+    private var answeringCaptureAlt: AnsweringWitness.CaptureAlt? = null
+
+    /** The refusal the session itself made ([AnsweringCause.CAPACITY_MISS], [AnsweringCause.CLAIM_REFUSED]). */
+    private var answeringSessionCause: AnsweringCause = AnsweringCause.OFF
+
     /** Contract flag — set after sink.close() in the finally block.
      *  releaseClaimedInterfaces() checks this to enforce ordering. Releasing interfaces while
      *  native transport holds URBs is undefined behavior in the Linux USB stack.
@@ -1577,6 +1593,8 @@ class PacedStreamingSession(
                         clockReadbackRateHz = uac2Outcome?.clockReadbackRateHz,
                         requestedRateHz = spec.sampleRateHz,
                     )
+                    answeringCaptureAlt = this@PacedStreamingSession.answeringCaptureAlt
+                    answeringSessionCause = this@PacedStreamingSession.answeringSessionCause
                 }
                 sink.open(fd, profile, spec)
             }
@@ -3756,26 +3774,54 @@ class PacedStreamingSession(
 
     private fun claimAudioInterfaces() {
         claimedInterfaces.clear()
-        // Claim ONLY the target Audio Streaming interface.
+        captureClaimedInterfaces.clear()
+        answeringCaptureAlt = null
+        answeringSessionCause = AnsweringCause.OFF
+        // Claim the target Audio Streaming interface, and ONLY that, with one auxiliary exception: the
+        // capture Audio Streaming interface of the answering source, claimed only when the profile carries
+        // a source and the capacity rule passes at this rate (so the device's input is never held for no
+        // benefit). The capture claim is tracked apart and never fails the start: a refusal only keeps the
+        // answering mode off for this start.
         // Do NOT claim the Audio Control (AC) interface for the streaming session.
         // The AC interface is claimed temporarily
         // only during clock control operations, then released. Permanently claiming
         // the AC interface can interfere with device firmware state.
+        val answeringSource = profile.answering as? AnsweringWitness.Source
+        val resolvedAlt = answeringSource?.captureAltFor(
+            spec.sampleRateHz, UsbIsoMath.packetRateHz(profile.endpointInterval, profile.usbSpeedClass))
+        if (answeringSource != null && resolvedAlt == null) answeringSessionCause = AnsweringCause.CAPACITY_MISS
+        val captureInterfaceId = if (resolvedAlt != null) answeringSource.captureInterface else -1
+        var captureClaimFailed = false
         for (i in 0 until device.interfaceCount) {
             val iface = device.getInterface(i)
-            val isTargetAS = iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
-                iface.interfaceSubclass == 0x02 &&
-                iface.id == profile.interfaceNumber
+            val isAudioStreaming = iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
+                iface.interfaceSubclass == 0x02
+            val isTargetAS = isAudioStreaming && iface.id == profile.interfaceNumber
+            val isCaptureAS = isAudioStreaming && iface.id == captureInterfaceId
 
-            if (isTargetAS) {
+            if (isTargetAS || isCaptureAS) {
                 val claimed = connection.claimInterface(iface, true)
                 Log.i(TAG, "claimInterface: AS iface.id=${iface.id} " +
                     "alt=${iface.alternateSetting} => $claimed")
-                if (claimed) {
-                    claimedInterfaces.add(i)
+                if (isTargetAS) {
+                    if (claimed) {
+                        claimedInterfaces.add(i)
+                    } else {
+                        Log.e(TAG, "claimInterface FAILED for AS iface.id=${iface.id}")
+                    }
+                } else if (claimed) {
+                    captureClaimedInterfaces.add(i)
                 } else {
-                    Log.e(TAG, "claimInterface FAILED for AS iface.id=${iface.id}")
+                    captureClaimFailed = true
+                    Log.w(TAG, "claimInterface FAILED for capture AS iface.id=${iface.id}; answering mode stays off")
                 }
+            }
+        }
+        if (resolvedAlt != null) {
+            if (captureClaimedInterfaces.isNotEmpty() && !captureClaimFailed) {
+                answeringCaptureAlt = resolvedAlt
+            } else {
+                answeringSessionCause = AnsweringCause.CLAIM_REFUSED
             }
         }
         // Fail fast if no audio interfaces were claimed.
@@ -3792,11 +3838,11 @@ class PacedStreamingSession(
     private fun releaseClaimedInterfaces() {
         // V2 contract: native transport must be fully shut down before releasing
         // interfaces. Releasing while URBs are in flight is undefined behavior.
-        if (!sinkClosed && claimedInterfaces.isNotEmpty()) {
+        if (!sinkClosed && (claimedInterfaces.isNotEmpty() || captureClaimedInterfaces.isNotEmpty())) {
             Log.e(TAG, "CONTRACT VIOLATION: releaseClaimedInterfaces() called before sink.close(). " +
                 "Native transport may still hold URBs. Proceeding to avoid interface leak.")
         }
-        for (i in claimedInterfaces) {
+        for (i in claimedInterfaces + captureClaimedInterfaces) {
             try {
                 val iface = device.getInterface(i)
                 connection.releaseInterface(iface)
@@ -3806,6 +3852,8 @@ class PacedStreamingSession(
             }
         }
         claimedInterfaces.clear()
+        captureClaimedInterfaces.clear()
+        answeringCaptureAlt = null
     }
 
     private fun emptyTransportDiag() = TransportDiagnostics()

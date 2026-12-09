@@ -140,8 +140,8 @@ class ReservoirTrueSourceGrepTest {
     // ---- (a) the whole parameter order ---------------------------------
 
     // TA1 (what tested): the Kotlin `external fun nativeOpenIsoOutput` and the native JNIEXPORT
-    //   `..._nativeOpenIsoOutput` carry the SAME ordered parameter list: 28 parameters on each side (hand
-    //   count: the 27 of the Discerned Cadence plus reservoirCapacityOverrideBytes); position by position the
+    //   `..._nativeOpenIsoOutput` carry the SAME ordered parameter list: 34 parameters on each side (hand
+    //   count: the 27 of the Discerned Cadence, reservoirCapacityOverrideBytes, and the six of the capture stream); position by position the
     //   native name equals the Kotlin name under camelCase -> snake_case and the native type is the JNI type
     //   of the Kotlin type; `reservoirCapacityOverrideBytes` stands directly after `maxInflightMs`.
     // TA2 (user-observable): a positional slip here is silent -- no link error, every later argument shifts
@@ -156,8 +156,8 @@ class ReservoirTrueSourceGrepTest {
     fun `the open's whole parameter list is identical in order on both sides`() {
         val k = kotlinParams("nativeOpenIsoOutput")
         val n = nativeParams("nativeOpenIsoOutput")
-        assertEquals("Kotlin parameter count", 28, k.size)
-        assertEquals("native parameter count", 28, n.size)
+        assertEquals("Kotlin parameter count", 34, k.size)
+        assertEquals("native parameter count", 34, n.size)
         for (i in k.indices) {
             assertEquals("position $i name", camelToSnake(k[i].first), n[i].first)
             assertEquals("position $i type of ${k[i].first}", jniType(k[i].second), n[i].second)

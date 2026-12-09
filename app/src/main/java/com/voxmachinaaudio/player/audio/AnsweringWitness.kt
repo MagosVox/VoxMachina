@@ -50,6 +50,39 @@ sealed interface AnsweringWitness {
     data class CaptureAlt(val alt: Int, val maxPacketBytes: Int, val bytesPerFrame: Int)
 }
 
+/**
+ * Why the drain does, or does not, read the device's capture stream this open. Native reports 0..4 at diagnostics
+ * index 37; the two Kotlin-side refusals are carried beside it by [NativeUsbByteSink] (the capacity rule found no
+ * alt that holds the rate's window, or the capture claim was refused), and show only while native reports OFF.
+ */
+enum class AnsweringCause {
+    /** No answering source, or the mode was not armed. */
+    OFF,
+    /** The drain reads the capture stream. */
+    ARMED,
+    /** The capture alt select was refused, or the capture description was incomplete. */
+    ALT_REFUSED,
+    /** The capture slots could not be allocated. */
+    ALLOC_FAILED,
+    /** A capture SUBMITURB was refused: disarmed for the rest of the open. */
+    SUBMIT_REFUSED,
+    /** The profile has a source but no capture alt holds this rate's window. */
+    CAPACITY_MISS,
+    /** The profile has a source and a capture alt, but the capture interface claim was refused. */
+    CLAIM_REFUSED;
+
+    companion object {
+        /** Native's code; any value outside 0..4 fails closed to [OFF]. */
+        fun fromNative(code: Int): AnsweringCause = when (code) {
+            1 -> ARMED
+            2 -> ALT_REFUSED
+            3 -> ALLOC_FAILED
+            4 -> SUBMIT_REFUSED
+            else -> OFF
+        }
+    }
+}
+
 /** Section order of the rule: the function, then the partner, then the interval. */
 enum class AnsweringCondition { FUNCTION, PARTNER, INTERVAL }
 
@@ -136,6 +169,22 @@ internal fun resolveAnswering(
         bInterval = outInterval,
         alts = alts,
     )
+}
+
+/**
+ * The partner alt that can carry this stream's capture window at [sampleRateHz], or null when none can (the
+ * capacity condition: the mode is not armed for that rate). A window of one service interval holds
+ * ceil(rate / packet rate) + 1 frames, so an alt qualifies when its `wMaxPacketSize` holds that many of its
+ * own frames; among those, the smallest `wMaxPacketSize` wins and a tie goes to the lowest alt number.
+ * Pure: the session calls it once, at the capture claim, and hands the resolved alt to the sink, which reads
+ * the capture geometry for native from it, so the claim and the geometry cannot disagree.
+ */
+internal fun AnsweringWitness.Source.captureAltFor(sampleRateHz: Int, packetRateHz: Int): AnsweringWitness.CaptureAlt? {
+    if (sampleRateHz <= 0 || packetRateHz <= 0) return null
+    val framesPerWindow = (sampleRateHz + packetRateHz - 1) / packetRateHz + 1
+    return alts
+        .filter { it.alt > 0 && it.bytesPerFrame > 0 && it.maxPacketBytes >= framesPerWindow * it.bytesPerFrame }
+        .minWithOrNull(compareBy({ it.maxPacketBytes }, { it.alt }))
 }
 
 /** IN, isochronous, asynchronous, usage bits 5:4 = 10 (implicit feedback data). */

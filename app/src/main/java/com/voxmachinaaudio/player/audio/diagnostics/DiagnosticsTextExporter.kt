@@ -525,6 +525,8 @@ internal class DiagnosticsTextExporter(
             appendNullable("feedbackWidthArrived", null)
             appendNullable("feedbackShift", null)
             appendNullable("feedbackDiscoveryState", null)
+            appendNullable("feedbackSourceCapture", null)
+            appendNullable("answeringCause", null)
             return
         }
         appendNullable("packetLengthBytes", t.packetLengthBytes)
@@ -564,6 +566,8 @@ internal class DiagnosticsTextExporter(
         appendNullable("feedbackWidthArrived", t.feedbackWidthArrived)
         appendNullable("feedbackShift", t.feedbackShift)
         appendNullable("feedbackDiscoveryState", t.feedbackDiscoveryState)
+        appendNullable("feedbackSourceCapture", t.feedbackSourceCapture)
+        appendNullable("answeringCause", t.answeringCause.name)
     }
 
 
@@ -821,6 +825,7 @@ internal class DiagnosticsTextExporter(
             appendNullable("chosenAltSetting", null)
             appendNullable("endpointAddress", null)
             appendNullable("feedbackEndpointAddress", null)
+            appendNullable("captureEndpointAddress", null)
             appendNullable("feedbackMaxPacketSize", null)
             appendNullable("syncType", null)
             appendNullable("clockRangeQuerySucceeded", null)
@@ -859,6 +864,7 @@ internal class DiagnosticsTextExporter(
         appendNullable("chosenAltSetting", d.chosenAltSetting)
         appendNullable("endpointAddress", "0x${d.endpointAddress.toString(16)}")
         appendNullable("feedbackEndpointAddress", "0x${d.feedbackEndpointAddress.toString(16)}")
+        appendNullable("captureEndpointAddress", "0x${d.captureEndpointAddress.toString(16)}")
         appendNullable("feedbackMaxPacketSize", d.feedbackMaxPacketSize)
         appendNullable("syncType", d.syncType)
         appendNullable("clockRangeQuerySucceeded", d.clockRangeQuerySucceeded)

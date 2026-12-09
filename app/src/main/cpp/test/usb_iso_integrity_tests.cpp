@@ -141,7 +141,7 @@ void TestHarness_CallResetIntegrityWorkerSide(int gen);
 extern "C" jint Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeReservoirCapacityFor(
         JNIEnv* env, jclass clazz, jint sampleRateHz, jint bytesPerFrame, jint overrideBytes);
 // The real open, with every argument the caller chooses (TestHarness_OpenIsoOutputOnFd fixes the in-flight figure at 100).
-// The 28 parameters after JNIEnv / jclass are the Kotlin external fun's, in order (pinned by ReservoirTrueSourceGrepTest).
+// The 34 parameters after JNIEnv / jclass are the Kotlin external fun's, in order (pinned by ReservoirTrueSourceGrepTest).
 extern "C" jboolean Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeOpenIsoOutput(
         JNIEnv* env, jclass clazz,
         jint deviceFd, jint interfaceNumber, jint alternateSetting, jint endpointAddress,
@@ -151,7 +151,9 @@ extern "C" jboolean Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_native
         jint clockSourceId, jint acInterfaceNumber, jint maxInflightMs, jint reservoirCapacityOverrideBytes,
         jint pipelineDomain, jint gainShiftBits, jint integrityEligible, jint integrityCheckpointInterval,
         jint postSetInterfaceDelayMs, jint setInterfaceRetryCount, jboolean forceIfaceReset,
-        jint feedbackDiscoveryPermitted);
+        jint feedbackDiscoveryPermitted, jint captureInterfaceNumber, jint captureAlternateSetting,
+        jint captureEndpointAddress, jint captureMaxPacketSize, jint captureBytesPerFrame,
+        jint answeringPermitted);
 void TestHarness_ReplicatedGenChangedReset(int gen);
 void TestHarness_ReplicatedSessionOpenReset();
 uLong TestHarness_GetSourceCrc();
@@ -2043,8 +2045,8 @@ TEST(DiscernedCadenceDiagnostics, IndicesThirtyTwoToThirtyFourReadBackSeededValu
     TestHarness_SetFeedbackShift(-2);
     TestHarness_SetFeedbackDiscoveryState(kDiscoveryLocked);
 
-    jlong buf[37] = {};
-    TestHarness_FillDiagnosticsArray(buf, 37);
+    jlong buf[38] = {};
+    TestHarness_FillDiagnosticsArray(buf, 38);
 
     EXPECT_EQ(buf[32], 3);
     EXPECT_EQ(buf[33], -2);
@@ -2144,8 +2146,8 @@ TEST(PacketClamp, ClampIsCountedAndReadsBackAtIndexThirtyFive) {
     EXPECT_EQ(TestHarness_ComputeNextIsoPacketLength(), 24);
     EXPECT_EQ(TestHarness_GetDiagPacketClampCount(), base + 2);
 
-    jlong buf[37] = {};
-    TestHarness_FillDiagnosticsArray(buf, 37);
+    jlong buf[38] = {};
+    TestHarness_FillDiagnosticsArray(buf, 38);
     EXPECT_EQ(buf[35], base + 2) << "diagnostics index 35 must carry the clamp count";
 
     TestHarness_SetMaxPacketSize(0);
@@ -2160,7 +2162,7 @@ TEST(PacketClamp, ClampIsCountedAndReadsBackAtIndexThirtyFive) {
 //   real FillDiagnosticsArrayLocked carries, at index 36, the counter's value (unchanged by the bracketed call), the packet-clamp witness at 35 is untouched by the gain call, and a 36-slot buffer is REFUSED by the fill (len <
 //   kDiagArrayLength leaves the array untouched: the version-skew guard of the array length).
 // TA2 (user-observable): the listener's export names the digital volume control's clamps from the one index the transport reports them at; a stale 36-wide reader reads nothing rather than a shifted wrong value.
-// TA3 (semantics): kDiagDvcClampCount = 36, kDiagArrayLength = 37; Doctrine/charter.md -- never hide truth.
+// TA3 (semantics): kDiagDvcClampCount = 36, kDiagArrayLength = 38 (index 37 is the capture-source bit); Doctrine/charter.md -- never hide truth.
 TEST(DvcClampCount, ReadsBackAtIndexThirtySix_AndAShortArrayIsRefused) {
     TestHarness_SetNormLive(1.0f);
     const long long base = TestHarness_GetDiagDvcClampCount();
@@ -2171,8 +2173,8 @@ TEST(DvcClampCount, ReadsBackAtIndexThirtySix_AndAShortArrayIsRefused) {
     EXPECT_EQ(TestHarness_GetDiagDvcClampCount(), base) << "the harness brackets the counter: it leaves it as it found it";
     EXPECT_EQ(samples[0], 32767); EXPECT_EQ(samples[1], -32768); EXPECT_EQ(samples[2], 32767);
 
-    jlong buf[37] = {};
-    TestHarness_FillDiagnosticsArray(buf, 37);
+    jlong buf[38] = {};
+    TestHarness_FillDiagnosticsArray(buf, 38);
     EXPECT_EQ(buf[36], base) << "diagnostics index 36 must carry the DVC clamp count (the counter itself: the harness does not leave a call's clamps in it)";
     EXPECT_EQ(buf[35], packetBase) << "the packet-clamp witness at 35 is untouched";
 
@@ -2549,13 +2551,13 @@ TEST_F(TrueBoundaryNormTest, LeversStayLivePerChannelAcrossTheSplit) {
 // TA3: no readout changes meaning; only its value becomes true.
 // Fails if: FillDiagnosticsArrayLocked reads the lever without the factor.
 TEST_F(TrueBoundaryNormTest, DiagnosticsReportTheEffectiveProduct) {
-    jlong buf[37] = {};
+    jlong buf[38] = {};
     TestHarness_SetNormLive(0.5f);
-    TestHarness_FillDiagnosticsArray(buf, 37);
+    TestHarness_FillDiagnosticsArray(buf, 38);
     EXPECT_EQ(buf[26], 32768);
     EXPECT_EQ(buf[27], 32768);
     TestHarness_SetNormLive(1.0f);
-    TestHarness_FillDiagnosticsArray(buf, 37);
+    TestHarness_FillDiagnosticsArray(buf, 38);
     EXPECT_EQ(buf[26], 65536);
     EXPECT_EQ(buf[27], 65536);
 }
@@ -2569,7 +2571,8 @@ bool OpenWithInflight(int fd, int maxPacketSize, int bytesPerFrame, int maxInfli
         /*channels*/ 2, /*subslot*/ 4, bytesPerFrame, /*interval*/ 1, /*packet rate*/ 8000,
         /*fb size*/ 4, /*clock*/ 0, /*ac iface*/ 0, maxInflightMs, /*reservoir override*/ 0, /*domain*/ 0,
         /*gain shift*/ 0, /*integrity*/ 0, /*ckpt interval*/ 0, /*post delay*/ 0, /*retries*/ 1,
-        /*force reset*/ JNI_FALSE, /*discovery*/ 0) != JNI_FALSE;
+        /*force reset*/ JNI_FALSE, /*discovery*/ 0, /*capture iface*/ -1, /*capture alt*/ -1,
+        /*capture ep*/ -1, /*capture max packet*/ 0, /*capture bytes per frame*/ 0, /*answering*/ 0) != JNI_FALSE;
 }
 }  // namespace
 
@@ -4486,17 +4489,17 @@ TEST_F(ReturnedLevelDuckTest, TheEngagedBoundIsExactlyCeilingTimesDuckAndAOneCei
 // TA3: displayed = applied.
 // Fails if: the diagnostics form the gain differently from ApplyGain.
 TEST_F(ReturnedLevelDuckTest, TheDiagnosticsSlotsReportTheEffectiveGainsTheStageApplies) {
-    jlong buf[37] = {};
+    jlong buf[38] = {};
     TestHarness_SetDuckScale(0.25f);
     TestHarness_SetNormLivePair(4.0f, 1.125f);
     Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeSetGain(nullptr, nullptr, 0.25f, 0.25f);
-    TestHarness_FillDiagnosticsArray(buf, 37);
+    TestHarness_FillDiagnosticsArray(buf, 38);
     EXPECT_EQ(buf[26], 18432);
     EXPECT_EQ(buf[27], 18432);
     TestHarness_SetDuckScale(1.0f);
     TestHarness_SetNormLivePair(0.5f, FLT_MAX);
     Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeSetGain(nullptr, nullptr, 1.0f, 0.5f);
-    TestHarness_FillDiagnosticsArray(buf, 37);
+    TestHarness_FillDiagnosticsArray(buf, 38);
     EXPECT_EQ(buf[26], 32768);
     EXPECT_EQ(buf[27], 16384);
     Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeSetGain(nullptr, nullptr, 1.0f, 1.0f);

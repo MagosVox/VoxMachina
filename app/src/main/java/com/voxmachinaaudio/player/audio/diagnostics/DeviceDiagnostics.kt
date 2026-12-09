@@ -69,6 +69,9 @@ data class DeviceDiagnostics(
     /** Feedback endpoint wMaxPacketSize from descriptor (0 = not available). */
     val feedbackMaxPacketSize: Int = 0,
 
+    /** IN endpoint address of the capture stream the chosen profile's answering source names; 0 when it carries none. */
+    val captureEndpointAddress: Int = 0,
+
     /** Sync type of chosen endpoint. */
     val syncType: SyncType,
 

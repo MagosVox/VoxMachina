@@ -1174,8 +1174,10 @@ object DescriptorScanner {
                     // Generic ISO IN endpoints without feedback usage type are NOT
                     // promoted to feedback. Polling a non-feedback endpoint produces
                     // garbage rate values and adds spurious IN isoch traffic. The implicit-usage
-                    // IN endpoint of a separate capture interface is recorded as an answering
-                    // witness (resolveAnswering), not promoted.
+                    // IN endpoint of a separate capture interface is not promoted here either: an alt
+                    // with no OUT data endpoint never enters this map. The answering rule reads it from
+                    // the raw descriptor parse (resolveAnswering); the session then claims that
+                    // interface and the transport's drain reads its packet lengths as the rate.
                 }
             }
 

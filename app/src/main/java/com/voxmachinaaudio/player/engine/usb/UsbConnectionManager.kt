@@ -868,6 +868,7 @@ internal class UsbConnectionManager(
             endpointAddress = profile.endpointAddress,
             feedbackEndpointAddress = profile.feedbackEndpointAddress,
             feedbackMaxPacketSize = profile.feedbackMaxPacketSize,
+            captureEndpointAddress = (profile.answering as? com.voxmachinaaudio.player.audio.AnsweringWitness.Source)?.inEndpointAddress ?: 0,
             syncType = profile.syncType,
             clockRangeQuerySucceeded = clockRangeQuerySucceeded,
             setCurSucceeded = false,

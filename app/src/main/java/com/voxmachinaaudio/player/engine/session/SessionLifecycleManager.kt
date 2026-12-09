@@ -1177,7 +1177,9 @@ internal class SessionLifecycleManager(
                     scanRateHz = getCurrentSpec()?.sampleRateHz ?: 0,
                     readbackRateHz = snap.session.clockReadbackRateHz,
                     feedbackDeviationPpm = snap.transport.feedbackRateDeviationPpm,
-                    feedbackTrusted = snap.transport.feedbackTrusted,
+                    // A trusted rate read from the capture stream is withheld from the clock verdict: it
+                    // would rest on the capture clock being the playback clock, which only a device witness shows.
+                    feedbackTrusted = snap.transport.feedbackTrusted && !snap.transport.feedbackSourceCapture,
                     prior = getCurrentScannerResult()?.quirkProfile?.rateSwitchPrior
                         ?: com.voxmachinaaudio.player.audio.device.RateSwitchPrior.UNKNOWN,
                 )

@@ -109,6 +109,9 @@ data class TransportDiagnostics(
     /** Interpretation
      *  discovery state, decoded at the sink boundary into [FeedbackDiscoveryState]. */
     val feedbackDiscoveryState: FeedbackDiscoveryState = FeedbackDiscoveryState.NOT_PERMITTED,
+    /** Why the drain does or does not read the device's capture stream this open (native's cause code at
+     *  diagnostics index 37, plus the two Kotlin-side refusals). */
+    val answeringCause: AnsweringCause = AnsweringCause.OFF,
     // Sovereign Cadence: reservoir diagnostics (§TC5)
     /** Transport strategy: "INLINE" or "RESERVOIR". */
     val transportStrategy: String = "INLINE",
@@ -159,4 +162,7 @@ data class TransportDiagnostics(
      *  level change, no output-bit change. It is the transport's reading; the per-session carrier
      *  (`SessionClipCounts.dvcClamps`) folds it in at the publisher. A confession, not a tier. */
     val dvcClampCount: Long = 0,
-)
+) {
+    /** True when the feedback drain reads the device's capture stream: the cause is [AnsweringCause.ARMED]. */
+    val feedbackSourceCapture: Boolean get() = answeringCause == AnsweringCause.ARMED
+}

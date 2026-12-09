@@ -267,6 +267,8 @@ object UsbIsoMath {
         feedbackEndpointAddress: Int,
         syncType: SyncType,
     ): Int {
+        // A session whose drain reads the capture stream (the answering mode) has no feedback endpoint, so this
+        // stays 0 for it: its capture packets carry no declared feedback width.
         if (feedbackEndpointAddress <= 0 || syncType != SyncType.ASYNCHRONOUS) return 0
         val raw = if (descriptorMaxPacketSize > 0) {
             descriptorMaxPacketSize

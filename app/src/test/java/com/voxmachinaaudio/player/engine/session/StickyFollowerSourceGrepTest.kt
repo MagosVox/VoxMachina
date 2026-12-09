@@ -66,7 +66,7 @@ import java.io.File
  *     by old line number, though this pin locates by signature, never by
  *     line).
  * (c) **Diagnostics-array length unchanged (zero renumber)** — native
- *     `kDiagArrayLength` and Kotlin `DIAG_ARRAY_LENGTH` both now read 37 (36 plus the
+ *     `kDiagArrayLength` and Kotlin `DIAG_ARRAY_LENGTH` both now read 38 (37 plus the
  *     packet-clamp witness APPENDED at index 35 by the Shaped Bit native fixup gate, A6, and the DVC clamp count at index 36 by Even Interval G-CLIP; no index renumbered);
  *     `DIAG_FEEDBACK_TRUSTED` and `DIAG_FEEDBACK_CONVERGENCE` still read the
  *     same 24/25 indices they held before this rite — no struck symbol was
@@ -324,14 +324,14 @@ class StickyFollowerSourceGrepTest {
     fun `diagnostics array length and surviving feedback indices are unchanged`() {
         val strippedCpp = stripCommentLines(cppSource)
         assertEquals(
-            "usb_iso_transport.cpp must declare 'kDiagArrayLength' as 37 exactly once",
-            1, strippedCpp.split("kDiagArrayLength              = 37").size - 1,
+            "usb_iso_transport.cpp must declare 'kDiagArrayLength' as 38 exactly once",
+            1, strippedCpp.split("kDiagArrayLength              = 38").size - 1,
         )
 
         val strippedBridge = stripCommentLines(bridgeSource)
         assertEquals(
-            "UsbIsoJniBridge.kt must declare 'DIAG_ARRAY_LENGTH' as 37 exactly once",
-            1, strippedBridge.split("DIAG_ARRAY_LENGTH             = 37").size - 1,
+            "UsbIsoJniBridge.kt must declare 'DIAG_ARRAY_LENGTH' as 38 exactly once",
+            1, strippedBridge.split("DIAG_ARRAY_LENGTH             = 38").size - 1,
         )
         assertTrue(
             "UsbIsoJniBridge.kt must declare DIAG_FEEDBACK_TRUSTED = 24 (unchanged index)",

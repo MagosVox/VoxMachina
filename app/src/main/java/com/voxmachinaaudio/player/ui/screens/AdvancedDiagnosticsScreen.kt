@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
+import com.voxmachinaaudio.player.audio.AnsweringCause
 import com.voxmachinaaudio.player.audio.DescriptorProfile
 import com.voxmachinaaudio.player.audio.HvcWitnessSource
 import com.voxmachinaaudio.player.audio.diagnostics.PlaybackDiagnostics
@@ -427,8 +428,12 @@ fun AdvancedDiagnosticsScreen(
             // Gated on feedbackDrainActive,
             // NOT on fbRate > 0.0 below — this line must render for every ASYNC
             // session whether or not trust was ever reached, and never for a
-            // session without a feedback endpoint.
-            if (diag.transport?.feedbackDrainActive == true) {
+            // session without a feedback endpoint, nor for one whose drain reads the
+            // device's capture stream (a capture attempt was made on this open: the answering
+            // cause is not OFF, armed or disarmed): that stream has no
+            // declared feedback width, discovery state or shift to report.
+            if (diag.transport?.feedbackDrainActive == true &&
+                (diag.transport?.answeringCause ?: AnsweringCause.OFF) == AnsweringCause.OFF) {
                 val requestedWidth = diag.transportConfig?.feedbackWidthRequested ?: 0
                 val arrivedWidth = diag.transport?.feedbackWidthArrived ?: 0
                 val shift = diag.transport?.feedbackShift ?: 0
@@ -766,7 +771,13 @@ fun AdvancedDiagnosticsScreen(
                 "${it.name}$qualifier"
             } ?: "—"
             DiagLine("Speed Class", speedClassLabel)
-            DiagLine("Feedback EP", diag.device?.feedbackEndpointAddress?.let { "0x${it.toString(16)}" } ?: "—")
+            // For a session whose drain reads the capture stream, the endpoint the rate is read from.
+            val feedbackEpAddress = if ((diag.transport?.answeringCause ?: AnsweringCause.OFF) != AnsweringCause.OFF) {
+                diag.device?.captureEndpointAddress
+            } else {
+                diag.device?.feedbackEndpointAddress
+            }
+            DiagLine("Feedback EP", feedbackEpAddress?.let { "0x${it.toString(16)}" } ?: "—")
             // Read the live dacCapabilities chain for the
             // continuous-range presence flag; do NOT widen discoveredSampleRates.
             val hasContinuous = diag.device?.dacCapabilities?.descriptorProfiles?.any { it.continuousRange != null } == true

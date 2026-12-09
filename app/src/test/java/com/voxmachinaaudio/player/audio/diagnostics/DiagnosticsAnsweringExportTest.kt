@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.audio.diagnostics
 
+import com.voxmachinaaudio.player.audio.AnsweringCause
 import com.voxmachinaaudio.player.audio.AnsweringCondition
 import com.voxmachinaaudio.player.audio.AnsweringWitness
 import com.voxmachinaaudio.player.audio.AnsweringWitness.CaptureAlt
@@ -24,6 +25,7 @@ import com.voxmachinaaudio.player.audio.AnsweringWitness.Source
 import com.voxmachinaaudio.player.audio.AnsweringWitness.Unmet
 import com.voxmachinaaudio.player.audio.DescriptorProfile
 import com.voxmachinaaudio.player.audio.SyncType
+import com.voxmachinaaudio.player.audio.TransportDiagnostics
 import com.voxmachinaaudio.player.audio.dsd.DsdCapabilityScanner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -131,5 +133,46 @@ class DiagnosticsAnsweringExportTest {
         assertFalse("alt 2 carries no witness: ${all[profileLine(2) + 2]}", all[profileLine(2) + 2].contains("Answering source"))
         assertTrue(all[profileLine(3) + 2], all[profileLine(3) + 2].contains("Answering source: iface 2, EP 0x81, bInterval 1, alts [1:400/16]"))
         assertEquals(2, all.count { it.contains("Answering source") })
+    }
+
+    private fun deviceWith(capture: Int) = DeviceDiagnostics(
+        vendorId = 0x1234, productId = 0x5678, deviceName = "Test DAC", audioSpecVersion = 0x0200,
+        altSettingCount = 1, chosenAltSetting = 1, endpointAddress = 0x01, feedbackEndpointAddress = 0,
+        captureEndpointAddress = capture,
+        syncType = SyncType.ASYNCHRONOUS, clockRangeQuerySucceeded = false, setCurSucceeded = false,
+        discoveredSampleRates = setOf(48_000), scanLog = emptyList(),
+    )
+
+    // TA1 (what tested): the [DEVICE] section exports `captureEndpointAddress` in both of its branches: with a device
+    //   it prints the address in hex (0x82; 0x0 when the profile names no capture stream), without one it prints the
+    //   null token, so the key is never absent.
+    // TA2 (user-observable): a report names the capture endpoint a session was paced from.
+    // Fails if: either branch drops the key.
+    @Test
+    fun `the device section exports the capture endpoint address with and without a device`() {
+        val withDevice = exporter.build(PlaybackDiagnostics(device = deviceWith(0x82)))
+        assertTrue(withDevice, withDevice.contains("captureEndpointAddress: 0x82"))
+        val none = exporter.build(PlaybackDiagnostics(device = deviceWith(0)))
+        assertTrue(none, none.contains("captureEndpointAddress: 0x0"))
+        val noDevice = exporter.build(PlaybackDiagnostics())
+        assertTrue(noDevice, noDevice.contains("captureEndpointAddress: $NULL_TOKEN"))
+        for (out in listOf(withDevice, none, noDevice)) {
+            assertEquals(1, out.lines().count { it.trim().startsWith("captureEndpointAddress:") })
+        }
+    }
+
+    // TA1 (what tested): the [TRANSPORT] section exports `answeringCause` as the enum's name for every cause, and the
+    //   null token without a transport.
+    // TA2 (user-observable): a report says why a capture stream is, or is not, being followed.
+    // Fails if: a cause is dropped from the export or the key is absent without a transport.
+    @Test
+    fun `the transport section exports the answering cause by name`() {
+        for (cause in AnsweringCause.values()) {
+            val out = exporter.build(PlaybackDiagnostics(transport = TransportDiagnostics(answeringCause = cause)))
+            assertTrue(out, out.contains("answeringCause: ${cause.name}"))
+            assertEquals(cause.name, 1, out.lines().count { it.trim().startsWith("answeringCause:") })
+        }
+        val noTransport = exporter.build(PlaybackDiagnostics())
+        assertTrue(noTransport, noTransport.contains("answeringCause: $NULL_TOKEN"))
     }
 }

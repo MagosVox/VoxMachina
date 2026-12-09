@@ -108,6 +108,15 @@ class NativeUsbByteSink : UsbByteSink {
      *  explicitly permitted. */
     var feedbackDiscoveryPermitted: Boolean = false
 
+    /** The capture alt the session resolved once, at the capture claim: non-null only when the profile carries
+     *  an answering source, the capacity rule passes at this rate, and the capture interface was claimed.
+     *  Set before [open]; null by default. [open] hands native the capture geometry only when this is non-null. */
+    var answeringCaptureAlt: AnsweringWitness.CaptureAlt? = null
+
+    /** Why the session left the mode off before native was asked: [AnsweringCause.CAPACITY_MISS] or
+     *  [AnsweringCause.CLAIM_REFUSED]; [AnsweringCause.OFF] otherwise. Shown only while native reports OFF. */
+    var answeringSessionCause: AnsweringCause = AnsweringCause.OFF
+
     // Kotlin-side counters
     private var totalBytesWritten = 0L
     private var totalFramesWritten = 0L
@@ -179,6 +188,12 @@ class NativeUsbByteSink : UsbByteSink {
         // helper compares the typed enum directly, no ABI contact).
         val syncTypeRaw = streamSpec.syncType.toNativeSyncType()
 
+        // The capture stream that answers this alt: the profile's own answering source and the alt the session
+        // resolved at the claim. Sentinels -1 / 0 when the mode is not armed.
+        val answeringSource = endpointProfile.answering as? AnsweringWitness.Source
+        val answeringAlt = answeringCaptureAlt
+        val answeringArmed = answeringSource != null && answeringAlt != null
+
         val opened = UsbIsoJniBridge.nativeOpenIsoOutput(
             deviceFd = deviceFd,
             interfaceNumber = endpointProfile.interfaceNumber,
@@ -212,6 +227,12 @@ class NativeUsbByteSink : UsbByteSink {
             setInterfaceRetryCount = setInterfaceRetryCount,
             forceIfaceReset = forceIfaceReset,
             feedbackDiscoveryPermitted = if (feedbackDiscoveryPermitted) 1 else 0,
+            captureInterfaceNumber = if (answeringArmed) answeringSource!!.captureInterface else -1,
+            captureAlternateSetting = if (answeringArmed) answeringAlt!!.alt else -1,
+            captureEndpointAddress = if (answeringArmed) answeringSource!!.inEndpointAddress else -1,
+            captureMaxPacketSize = if (answeringArmed) answeringAlt!!.maxPacketBytes else 0,
+            captureBytesPerFrame = if (answeringArmed) answeringAlt!!.bytesPerFrame else 0,
+            answeringPermitted = if (answeringArmed) 1 else 0,
         )
 
         if (!opened) {
@@ -524,6 +545,8 @@ class NativeUsbByteSink : UsbByteSink {
             packetClampCount        = get(UsbIsoJniBridge.DIAG_PACKET_CLAMP_COUNT),
             dvcClampCount           = get(UsbIsoJniBridge.DIAG_DVC_CLAMP_COUNT),
             // periodic feedback-interpretation fields.
+            answeringCause          = AnsweringCause.fromNative(get(UsbIsoJniBridge.DIAG_ANSWERING_CAUSE).toInt())
+                .let { if (it == AnsweringCause.OFF) answeringSessionCause else it },
             feedbackWidthArrived    = get(UsbIsoJniBridge.DIAG_FEEDBACK_WIDTH_ARRIVED).toInt(),
             feedbackShift           = get(UsbIsoJniBridge.DIAG_FEEDBACK_SHIFT).toInt(),
             // Decode the raw native int into the typed enum HERE,

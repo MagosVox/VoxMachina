@@ -247,6 +247,10 @@ struct FeedbackUrbSlot {
     usbdevfs_urb* urb;
     unsigned char buffer[kFeedbackBufferSize];
     bool submitted;
+    // Capture-stream reading only: the heap buffer that urb->buffer points at, and the packet count of the
+    // URB. nullptr / 1 for an explicit-feedback slot, whose URB reads `buffer` above.
+    unsigned char* heap_buffer;
+    int packet_count;
 };
 
 
@@ -292,9 +296,80 @@ static int    g_convergence_count = 0;
 static int    g_convergence_shift = 0;
 static double g_adaptive_accumulator = 0.0;    // Feedback-driven packet accumulator
 
+// =====================================================================
+// Answering mode — the feedback drain read a second way
+// =====================================================================
+// A UAC2 playback alt with an asynchronous OUT endpoint and no feedback endpoint can be answered by the
+// device's own capture stream (implicit feedback, USB 2.0 §5.12.4.3). In this mode the existing drain slots
+// point at the capture IN endpoint instead of a feedback endpoint; each reaped capture URB yields ONE rate
+// sample (frames per packet x packet rate over its good packets) that enters the band, smoothing,
+// convergence and trust body (ApplyFeedbackRateLocked) exactly as an explicit sample does. The sizer is
+// untouched. The capture payload is never read: only each packet's length is used.
+//
+// Every one of these is inert unless g_answering_mode is true. g_answering_mode is true only when
+// nativeOpenIsoOutput was called with answering_permitted == 1 and complete capture geometry, the capture slots
+// were allocated, and the capture alt select succeeded: the mode is armed exactly when the alt is selected.
+static constexpr int kAnsweringWindowMs = 16;            // length of one capture URB
+static constexpr int kAnsweringMaxPacketsPerUrb = 128;   // usbfs ceiling per isochronous URB
+// Largest fractional clock error a capture window can lawfully show: +-500 ppm for the host (USB 2.0 7.1.11)
+// plus +-500 ppm for the device crystal.
+static constexpr double kCaptureWindowClockErrorFraction = 0.001;
+static constexpr int kCaptureMaxPacketLimit = 3072;      // 3 x 1024: the most a high-speed isochronous endpoint carries per interval
+// Cause code reported at diagnostics index 37.
+static constexpr int kAnsweringOff = 0;                  // no source, or not armed by Kotlin
+static constexpr int kAnsweringArmed = 1;                // following the capture stream
+static constexpr int kAnsweringAltRefused = 2;           // capture geometry incomplete, or the alt select was refused
+static constexpr int kAnsweringAllocFailed = 3;          // the capture slots could not be allocated
+static constexpr int kAnsweringSubmitRefused = 4;        // a capture SUBMITURB was refused: disarmed for this open
+static int  g_answering_cause = kAnsweringOff;
+static bool g_answering_mode = false;                    // armed and following the capture stream
+static int  g_capture_interface = -1;                    // >= 0 while the capture alt is held (alt 0 is owed at close)
+static int  g_capture_endpoint_address = -1;
+static int  g_capture_max_packet_size = 0;               // wMaxPacketSize of the chosen capture alt, bytes per interval
+static int  g_capture_bytes_per_frame = 0;
+static bool g_answering_started = false;                 // first full window seen; samples are taken from then on
+static bool g_answering_first_reap_logged = false;       // one-shot step log, per open
+
+// The capture slots, allocated before the capture alt is selected and committed to the drain slots only once the
+// select succeeded (a refused select frees them, never submitted).
+struct AnsweringStage {
+    usbdevfs_urb* urbs[kFeedbackQueueDepth];
+    unsigned char* buffers[kFeedbackQueueDepth];
+    int packets;
+    int buffer_size;
+    bool staged;
+};
+static AnsweringStage g_answering_stage = {};
+
+static void FreeAnsweringStageLocked() {
+    if (!g_answering_stage.staged) return;
+    for (int i = 0; i < kFeedbackQueueDepth; i++) {
+        free(g_answering_stage.urbs[i]);
+        free(g_answering_stage.buffers[i]);
+        g_answering_stage.urbs[i] = nullptr;
+        g_answering_stage.buffers[i] = nullptr;
+    }
+    g_answering_stage.staged = false;
+}
+
+// Per-open reset of the whole answering state; called by the transport reset and by the partial-open cleanup.
+// Slots already committed to the drain are owned by TeardownFeedbackDrainLocked, never freed here.
+static void ResetAnsweringStateLocked() {
+    FreeAnsweringStageLocked();
+    g_answering_cause = kAnsweringOff;
+    g_answering_mode = false;
+    g_capture_interface = -1;
+    g_capture_endpoint_address = -1;
+    g_capture_max_packet_size = 0;
+    g_capture_bytes_per_frame = 0;
+    g_answering_started = false;
+    g_answering_first_reap_logged = false;
+}
+
 static constexpr int    kConvergenceThreshold = 64;     // Valid samples before trust
 // Trust, once granted, is a one-way latch for the life of the transport open — there is no
-// trust-LOSS site for this constant to gate, only the pre-trust
+// anomaly-driven trust-LOSS site for this constant to gate (the one mid-open trust reset is
+// DisarmAnsweringLocked, capture source only), only the pre-trust
 // convergence-break reset below (a ≥16-run of consecutive pre-trust
 // anomalies zeroes convergence progress). This constant has exactly one job.
 static constexpr int    kTrustLossThreshold = 16;       // Consecutive pre-trust anomalies
@@ -332,7 +407,9 @@ static constexpr int kMaxShift = 5;                  // 2^-5..2^+5 candidate sea
 static constexpr int kNoShiftFound = -1000000;       // DiscoverFeedbackShift sentinel — outside [-5,5]
 
 // Trust is a one-way latch: once `g_feedback_trusted` is set true it is never set
-// false again for the life of the transport open. A trusted rejection
+// false again for the life of the transport open, with one exception: DisarmAnsweringLocked
+// (a refused capture submit, capture source only) resets it and the sizer returns to the nominal
+// rate. An explicit feedback source never loses trust. A trusted rejection
 // updates diagnostics only (`g_diag_feedback_anomalies`) and holds the last
 // accepted `g_feedback_smoothed` value — the sizer keeps pacing on it. The
 // pre-trust bare re-arm (in the band-rejection branch below) still fires while
@@ -919,24 +996,31 @@ static void DestroyReservoir() {
 }
 
 static void TeardownFeedbackDrainLocked(int fd);
+static void QuiesceAnsweringLocked(int fd);
 
 /**
  * Clean up a partially opened transport.
  *
  * Called when nativeOpenIsoOutput fails AFTER USBDEVFS_SETINTERFACE succeeds
- * (e.g., reservoir OOM, worker thread creation failure). Tears down feedback
- * drain, resets alt to 0, and closes the fd.
+ * (e.g., reservoir OOM, worker thread creation failure). When the capture alt is
+ * held it is quiesced first (its URBs discarded, its interface set to alt 0); then
+ * tears down feedback drain, resets alt to 0, closes the fd and resets the
+ * answering state. A capture URB not yet completed here is retained, as an
+ * explicit feedback URB is.
  *
  * Precondition: g_transport_mutex is held by the caller.
- * Precondition: No URBs are in flight (worker hasn't started / no INLINE writes).
+ * Precondition: No OUT URBs are in flight (worker hasn't started / no INLINE writes).
+ * Capture URBs may be in flight (the drain is submitted before the worker starts).
  */
 static void CleanupPartialOpenLocked(int fd, int iface_num) {
+    if (g_capture_interface >= 0) QuiesceAnsweringLocked(fd);
     TeardownFeedbackDrainLocked(fd);
     usbdevfs_setinterface si = {};
     reinterpret_cast<unsigned int*>(&si)[0] = iface_num;
     si.altsetting = 0;
     ioctl(fd, USBDEVFS_SETINTERFACE, &si);
     close(fd);
+    ResetAnsweringStateLocked();
 }
 
 static std::thread g_worker_thread;
@@ -2615,6 +2699,91 @@ static int DiscoverFeedbackShift(double rateHz, double nominalHz) {
 }
 
 /**
+ * The band, smoothing, convergence and trust body: takes one decoded rate in Hz and the nominal rate in Hz.
+ * Called DIRECT by ProcessFeedbackSampleLocked (an explicit feedback sample, after decode and the octave
+ * shift) and by ProcessAnsweringUrbLocked (one rate from a capture URB). One body, so the two sources share
+ * the band rejection, the EMA, the anomaly streak, the convergence count and the one-way trust latch.
+ */
+static void ApplyFeedbackRateLocked(double interpreted, double nominal) {
+    // ±2% nominal-relative rejection.
+    // Real clock drift is ±50 ppm (±0.005%). Anything outside ±2% is
+    // definitionally wrong — reject without feeding EMA.
+    if (nominal <= 0 || interpreted < nominal * (1.0 - kFeedbackBandPercent)
+                     || interpreted > nominal * (1.0 + kFeedbackBandPercent)) {
+        g_feedback_anomaly_streak++;
+        // Convergence tolerates sparse pre-trust anomalies.
+        // Only a run of kTrustLossThreshold (16) consecutive
+        // pre-trust anomalies breaks it. A pre-trust
+        // streak below the threshold leaves g_convergence_count
+        // untouched; further anomalies past the threshold re-zero an
+        // already-zero counter (idempotent, not a bug). A reset on every
+        // rejection would starve a device whose feedback pipe carries one
+        // out-of-band sample per <64, steadily, of ever reaching
+        // the 64 in-band hits it needs. "64 in-band samples without a 16-anomaly gap"
+        // is what the comment below, the KDoc, and the
+        // "CONVERGING (n/64)" screen label must agree on — the
+        // label carries no "consecutive" claim.
+        if (!g_feedback_trusted && g_feedback_anomaly_streak >= kTrustLossThreshold) {
+            g_convergence_count = 0;
+        }
+        // Trust is a
+        // one-way latch — a rejection while trusted does not reset
+        // any counter or drop trust. It updates
+        // g_diag_feedback_anomalies below and nothing else;
+        // g_feedback_smoothed is left exactly as it was (hold-last)
+        // so the sizer keeps pacing on the last accepted value.
+        // A provisional lock
+        // is not a verdict. While LOCKED and not yet trusted, ANY
+        // band rejection returns discovery to UNDISCOVERED — a BARE
+        // re-arm (no
+        // trust was ever held to lose; spending a re-arm budget on a
+        // still-settling PLL or a DAC reporting the previous rate
+        // after a power-of-two change would be the wrong semantic).
+        // The lock is re-examined on the very next decodable sample.
+        if (!g_feedback_trusted && g_feedback_discovery == kFeedbackDiscoveryLocked) {
+            g_feedback_discovery = kFeedbackDiscoveryUndiscovered;
+            g_feedback_shift = 0;
+            g_feedback_shift_factor = 1.0;
+        }
+        g_diag_feedback_anomalies++;
+    } else {
+        g_feedback_anomaly_streak = 0;
+
+        if (g_feedback_smoothed < 1.0) {
+            g_feedback_smoothed = interpreted;  // Cold-start seed
+        } else {
+            g_feedback_smoothed = 0.99 * g_feedback_smoothed + 0.01 * interpreted;
+        }
+        g_feedback_rate_q16.store((int64_t)(g_feedback_smoothed * 65536.0));
+
+        // A valid sample while already trusted needs no further bookkeeping here —
+        // the EMA update above already advanced g_feedback_smoothed,
+        // and g_feedback_trusted is a one-way latch (never cleared
+        // again this open). Only the pre-trust convergence count below still
+        // moves.
+        if (!g_feedback_trusted) {
+            // Convergence: trust after N in-band samples toward
+            // convergence (tolerant of sparse
+            // pre-trust anomaly streaks below kTrustLossThreshold;
+            // see the reset site above and the shift-scoping
+            // purge at the lock site).
+            g_convergence_count++;
+            if (g_convergence_count >= kConvergenceThreshold) {
+                g_feedback_trusted = true;
+                // Seed adaptive accumulator from integer remainder
+                // to minimize phase discontinuity at trust transition.
+                g_adaptive_accumulator = (double)g_stream_frame_remainder;
+                LOGI("Feedback trust established at %.2f Hz "
+                     "(nominal %d Hz, delta %.1f ppm) — held for the "
+                     "life of this transport open",
+                     g_feedback_smoothed, g_sample_rate_hz,
+                     (g_feedback_smoothed - nominal) / nominal * 1e6);
+            }
+        }
+    }
+}
+
+/**
  * The reap-path body: everything ProcessReapedFeedbackUrb does once it has
  * read status/actual/buffer off the reaped URB — decode, discovery, band,
  * EMA, convergence, trust loss. Extracted so
@@ -2748,83 +2917,107 @@ static void ProcessFeedbackSampleLocked(int status, int actual, const uint8_t* b
                 // below as an anomaly.
             }
 
-            // ±2% nominal-relative rejection.
-            // Real clock drift is ±50 ppm (±0.005%). Anything outside ±2% is
-            // definitionally wrong — reject without feeding EMA.
-            if (nominal <= 0 || interpreted < nominal * (1.0 - kFeedbackBandPercent)
-                             || interpreted > nominal * (1.0 + kFeedbackBandPercent)) {
-                g_feedback_anomaly_streak++;
-                // Convergence tolerates sparse pre-trust anomalies.
-                // Only a run of kTrustLossThreshold (16) consecutive
-                // pre-trust anomalies breaks it. A pre-trust
-                // streak below the threshold leaves g_convergence_count
-                // untouched; further anomalies past the threshold re-zero an
-                // already-zero counter (idempotent, not a bug). A reset on every
-                // rejection would starve a device whose feedback pipe carries one
-                // out-of-band sample per <64, steadily, of ever reaching
-                // the 64 in-band hits it needs. "64 in-band samples without a 16-anomaly gap"
-                // is what the comment below, the KDoc, and the
-                // "CONVERGING (n/64)" screen label must agree on — the
-                // label carries no "consecutive" claim.
-                if (!g_feedback_trusted && g_feedback_anomaly_streak >= kTrustLossThreshold) {
-                    g_convergence_count = 0;
-                }
-                // Trust is a
-                // one-way latch — a rejection while trusted does not reset
-                // any counter or drop trust. It updates
-                // g_diag_feedback_anomalies below and nothing else;
-                // g_feedback_smoothed is left exactly as it was (hold-last)
-                // so the sizer keeps pacing on the last accepted value.
-                // A provisional lock
-                // is not a verdict. While LOCKED and not yet trusted, ANY
-                // band rejection returns discovery to UNDISCOVERED — a BARE
-                // re-arm (no
-                // trust was ever held to lose; spending a re-arm budget on a
-                // still-settling PLL or a DAC reporting the previous rate
-                // after a power-of-two change would be the wrong semantic).
-                // The lock is re-examined on the very next decodable sample.
-                if (!g_feedback_trusted && g_feedback_discovery == kFeedbackDiscoveryLocked) {
-                    g_feedback_discovery = kFeedbackDiscoveryUndiscovered;
-                    g_feedback_shift = 0;
-                    g_feedback_shift_factor = 1.0;
-                }
-                g_diag_feedback_anomalies++;
-            } else {
-                g_feedback_anomaly_streak = 0;
-
-                if (g_feedback_smoothed < 1.0) {
-                    g_feedback_smoothed = interpreted;  // Cold-start seed
-                } else {
-                    g_feedback_smoothed = 0.99 * g_feedback_smoothed + 0.01 * interpreted;
-                }
-                g_feedback_rate_q16.store((int64_t)(g_feedback_smoothed * 65536.0));
-
-                // A valid sample while already trusted needs no further bookkeeping here —
-                // the EMA update above already advanced g_feedback_smoothed,
-                // and g_feedback_trusted is a one-way latch (never cleared
-                // again this open). Only the pre-trust convergence count below still
-                // moves.
-                if (!g_feedback_trusted) {
-                    // Convergence: trust after N in-band samples toward
-                    // convergence (tolerant of sparse
-                    // pre-trust anomaly streaks below kTrustLossThreshold;
-                    // see the reset site above and the shift-scoping
-                    // purge at the lock site).
-                    g_convergence_count++;
-                    if (g_convergence_count >= kConvergenceThreshold) {
-                        g_feedback_trusted = true;
-                        // Seed adaptive accumulator from integer remainder
-                        // to minimize phase discontinuity at trust transition.
-                        g_adaptive_accumulator = (double)g_stream_frame_remainder;
-                        LOGI("Feedback trust established at %.2f Hz "
-                             "(nominal %d Hz, delta %.1f ppm) — held for the "
-                             "life of this transport open",
-                             g_feedback_smoothed, g_sample_rate_hz,
-                             (g_feedback_smoothed - nominal) / nominal * 1e6);
-                    }
-                }
-            }
+            ApplyFeedbackRateLocked(interpreted, nominal);
         }
+    }
+}
+
+static void ResetFeedbackTrustStateLocked();
+
+/**
+ * One reaped capture URB: at most one rate sample, formed from packet LENGTHS only (the payload is never read).
+ *
+ * A packet is good when its status is 0 and its length is a whole number of capture frames; only good packets
+ * enter either sum, so an errored packet never counts as zero frames. rate = good frames / good packets x packet
+ * rate. When fewer than half the packets are good the URB is a delivery fault: counted, no sample, the anomaly
+ * streak and trust unmoved (as a malformed explicit arrival is handled).
+ *
+ * Samples start with the first URB in which EVERY packet is good and non-empty: an earlier, partial window (a
+ * device starting mid-window) would seed the smoothing low. Earlier URBs are skipped and counted as empty reaps.
+ *
+ * The sample enters the one band/smoothing/convergence/trust body (ApplyFeedbackRateLocked). The octave
+ * discovery and the 3/4-byte width gate belong to explicit samples and never apply here.
+ */
+static void ProcessAnsweringUrbLocked(const usbdevfs_urb* urb, int packet_count) {
+    const int bytes_per_frame = g_capture_bytes_per_frame;
+    int good_packets = 0;
+    long long good_frames = 0;
+    bool every_packet_full = true;
+    for (int p = 0; p < packet_count; p++) {
+        const int status = urb->iso_frame_desc[p].status;
+        const int actual = urb->iso_frame_desc[p].actual_length;
+        const bool whole = (status == 0) && (actual % bytes_per_frame == 0);
+        if (whole) {
+            good_packets++;
+            good_frames += actual / bytes_per_frame;
+        }
+        if (!whole || actual == 0) every_packet_full = false;
+    }
+
+    if (good_packets * 2 < packet_count) {
+        g_diag_feedback_anomalies++;
+        return;
+    }
+    // Before sampling starts, a window with an empty or bad packet is an empty reap, not a sample.
+    if (!g_answering_started && !every_packet_full) {
+        g_diag_feedback_empty_reaps++;
+        return;
+    }
+
+    // Capture-only band, in frames per window: the good packets of a window span good_packets / packet_rate
+    // seconds, so the device delivers about sample_rate * good_packets / packet_rate frames, within one frame of
+    // window quantisation and the clock error of both ends. A window outside it (a lost or duplicated packet, a
+    // stalled stream) is a fault: counted, no sample, streak and trust unmoved. The start window must pass too.
+    const double expected_frames = (double)g_sample_rate_hz * (double)good_packets / (double)g_packet_period_hz;
+    if (std::fabs((double)good_frames - expected_frames) > 1.0 + kCaptureWindowClockErrorFraction * expected_frames) {
+        g_diag_feedback_anomalies++;
+        return;
+    }
+
+    const double rate_hz = (double)good_frames / (double)good_packets * (double)g_packet_period_hz;
+    if (!g_answering_started) {
+        g_answering_started = true;
+        LOGI("Answering: first full capture window (%d packets) %.2f Hz (nominal %d Hz) - sampling begins",
+             packet_count, rate_hz, g_sample_rate_hz);
+    }
+
+    const bool was_trusted = g_feedback_trusted;
+    ApplyFeedbackRateLocked(rate_hz, (double)g_sample_rate_hz);
+    if (!was_trusted && g_feedback_trusted) {
+        LOGI("Answering: capture rate trusted at %.2f Hz", g_feedback_smoothed);
+    }
+}
+
+/**
+ * Disarm the mode for the rest of this open: the capture drain stops resubmitting, the trust state is reset (the
+ * sizer reads the nominal rate again) and the cause is recorded. The capture alt stays held until the close
+ * sets it back to alt 0.
+ */
+static void DisarmAnsweringLocked(int cause) {
+    if (!g_answering_mode) return;
+    g_answering_mode = false;
+    g_answering_cause = cause;
+    ResetFeedbackTrustStateLocked();
+    LOGW("Answering: capture drain disarmed (cause %d); sizing returns to the nominal rate", cause);
+}
+
+/**
+ * One reaped capture slot: its sample, then the resubmit. After a disarm the slot is only reaped (no sample, no
+ * resubmit). The first refused resubmit disarms the mode.
+ */
+static void ProcessReapedCaptureUrb(FeedbackUrbSlot& slot, int fd) {
+    if (!g_answering_mode) return;
+    if (!g_answering_first_reap_logged) {
+        g_answering_first_reap_logged = true;
+        LOGI("Answering: first capture URB reaped (%d packets)", slot.packet_count);
+    }
+    ProcessAnsweringUrbLocked(slot.urb, slot.packet_count);
+    if (ioctl(fd, USBDEVFS_SUBMITURB, slot.urb) == 0) {
+        slot.submitted = true;
+        g_diag_feedback_submitted++;
+    } else {
+        g_diag_feedback_last_errno = errno;
+        DisarmAnsweringLocked(kAnsweringSubmitRefused);
     }
 }
 
@@ -2835,6 +3028,11 @@ static void ProcessReapedFeedbackUrb(usbdevfs_urb* reaped, int fd) {
 
         slot.submitted = false;
         g_diag_feedback_reaped++;
+
+        if (slot.heap_buffer != nullptr) {   // a capture slot
+            ProcessReapedCaptureUrb(slot, fd);
+            return;
+        }
 
         ProcessFeedbackSampleLocked(
             slot.urb->iso_frame_desc[0].status,
@@ -2944,8 +3142,82 @@ static void ResetFeedbackTrustStateLocked() {
     g_diag_feedback_width_arrived = 0;
 }
 
+/**
+ * Answering mode, step one: allocate the capture slots, BEFORE the capture alt is selected. Each slot is one URB
+ * of kAnsweringWindowMs of packets (128 at high speed bInterval 1, 16 at full speed), with a heap buffer sized for
+ * the chosen capture alt's wMaxPacketSize per packet and one descriptor per packet. Everything is allocated first
+ * and kept in g_answering_stage; a failure frees what was allocated. Nothing here touches the drain slots, so a
+ * slot retained from a wedged close keeps its own allocation (URB and buffer leak together, never freed).
+ */
+static bool StageAnsweringSlotsLocked(int endpoint_address, int max_packet_size) {
+    FreeAnsweringStageLocked();
+    const int packets = std::clamp(g_packet_period_hz * kAnsweringWindowMs / 1000, 1, kAnsweringMaxPacketsPerUrb);
+    const size_t urb_size = sizeof(usbdevfs_urb) + sizeof(usbdevfs_iso_packet_desc) * (size_t)packets;
+    const size_t buffer_size = (size_t)packets * (size_t)max_packet_size;
+
+    g_answering_stage.staged = true;   // so FreeAnsweringStageLocked frees a partial allocation
+    for (int i = 0; i < kFeedbackQueueDepth; i++) {
+        g_answering_stage.urbs[i] = (usbdevfs_urb*) calloc(1, urb_size);
+        g_answering_stage.buffers[i] = (unsigned char*) calloc(1, buffer_size);
+        if (!g_answering_stage.urbs[i] || !g_answering_stage.buffers[i]) {
+            FreeAnsweringStageLocked();
+            LOGW("Answering: capture slot allocation failed (%zu + %zu bytes per slot)", urb_size, buffer_size);
+            return false;
+        }
+        usbdevfs_urb* urb = g_answering_stage.urbs[i];
+        urb->type              = USBDEVFS_URB_TYPE_ISO;
+        urb->endpoint          = endpoint_address;
+        urb->flags             = USBDEVFS_URB_ISO_ASAP;
+        urb->buffer            = g_answering_stage.buffers[i];
+        urb->buffer_length     = (int)buffer_size;
+        urb->number_of_packets = packets;
+        for (int p = 0; p < packets; p++) urb->iso_frame_desc[p].length = max_packet_size;
+    }
+    g_answering_stage.packets = packets;
+    g_answering_stage.buffer_size = (int)buffer_size;
+    return true;
+}
+
+/**
+ * Answering mode, step two (the mode is armed, so the stage is full): point the drain slots at the staged capture
+ * URBs. Cannot fail. The smoothing is seeded at the nominal rate, so the first window moves it by the crystal's
+ * error alone rather than seeding it from one partial window.
+ */
+static void CommitAnsweringSlotsLocked() {
+    for (int i = 0; i < kFeedbackQueueDepth; i++) {
+        auto& slot = g_feedback_slots[i];
+        slot.submitted = false;
+        slot.urb = g_answering_stage.urbs[i];
+        slot.heap_buffer = g_answering_stage.buffers[i];
+        slot.packet_count = g_answering_stage.packets;
+        g_answering_stage.urbs[i] = nullptr;
+        g_answering_stage.buffers[i] = nullptr;
+    }
+    g_answering_stage.staged = false;
+
+    g_feedback_packet_size_actual = g_capture_max_packet_size;
+    g_feedback_smoothed           = (double)g_sample_rate_hz;
+    g_feedback_rate_q16.store(0);
+    g_feedback_drain_active       = true;
+    g_diag_feedback_submitted     = 0;
+    g_diag_feedback_reaped        = 0;
+    g_diag_feedback_anomalies     = 0;
+    g_answering_started           = false;
+    g_answering_first_reap_logged = false;
+    LOGI("Answering: capture drain ep=0x%02x depth=%d packets/URB=%d (%d ms) maxPacket=%d bytesPerFrame=%d packetRateHz=%d",
+         g_capture_endpoint_address, kFeedbackQueueDepth, g_feedback_slots[0].packet_count, kAnsweringWindowMs,
+         g_capture_max_packet_size, g_capture_bytes_per_frame, g_packet_period_hz);
+}
+
 static void InitFeedbackDrainLocked() {
     ResetFeedbackTrustStateLocked();
+
+    // Answering mode: the discovery state stays NOT_PERMITTED (the reset above) whatever
+    // g_feedback_discovery_permitted says, so diagnostics never report a discovery that does not run.
+    if (g_answering_mode) {
+        CommitAnsweringSlotsLocked();
+        return;
+    }
 
     if (g_feedback_endpoint_address <= 0) {
         LOGI("Feedback drain: no endpoint — inactive");
@@ -3009,6 +3281,8 @@ static void InitFeedbackDrainLocked() {
     for (int i = 0; i < kFeedbackQueueDepth; i++) {
         auto& slot = g_feedback_slots[i];
         slot.submitted = false;
+        slot.heap_buffer = nullptr;   // an explicit slot never carries a capture buffer (a retained one is leaked, never freed here)
+        slot.packet_count = 1;
         memset(slot.buffer, 0, kFeedbackBufferSize);
 
         size_t urb_size = sizeof(usbdevfs_urb)
@@ -3043,6 +3317,7 @@ static void SubmitPendingFeedbackUrbs(int fd) {
     for (int i = 0; i < kFeedbackQueueDepth; i++) {
         auto& slot = g_feedback_slots[i];
         if (slot.submitted) continue;
+        if (slot.heap_buffer != nullptr && !g_answering_mode) continue;   // a disarmed capture slot is not resubmitted
         if (ioctl(fd, USBDEVFS_SUBMITURB, slot.urb) == 0) {
             slot.submitted = true;
             g_diag_feedback_submitted++;
@@ -3050,7 +3325,13 @@ static void SubmitPendingFeedbackUrbs(int fd) {
             int err = errno;
             g_diag_feedback_last_errno = err;
             LOGW("Feedback URB[%d] SUBMITURB failed: errno=%d (%s) ep=0x%02x",
-                 i, err, strerror(err), g_feedback_endpoint_address);
+                 i, err, strerror(err),
+                 slot.heap_buffer != nullptr ? g_capture_endpoint_address : g_feedback_endpoint_address);
+            // A refused capture submit disarms the mode for this open (nothing is resubmitted afterwards).
+            if (slot.heap_buffer != nullptr) {
+                DisarmAnsweringLocked(kAnsweringSubmitRefused);
+                return;
+            }
         }
     }
 }
@@ -3083,17 +3364,54 @@ static void TeardownFeedbackDrainLocked(int fd) {
             // genuinely in-flight: retain is strictly safer than freeing.)
             ioctl(fd, USBDEVFS_DISCARDURB, slot.urb);
             any_retained = true;
+            // A retained capture slot keeps its heap_buffer: the pointer is its identity, so a late reap of this URB
+            // is still read as a capture completion (inert once disarmed), never as an explicit sample. The buffer
+            // is never freed while its URB is submitted: this teardown frees only the reaped branch below, and the
+            // next init (CommitAnsweringSlotsLocked, or the explicit slot loop) overwrites the pointers without
+            // freeing, so a retained URB and its buffer leak together.
             continue;
         }
         // Reaped (submitted == false) → kernel is done with this urb → safe to free.
         free(slot.urb);
         slot.urb = nullptr;
+        free(slot.heap_buffer);   // nullptr (a no-op) for an explicit slot
+        slot.heap_buffer = nullptr;
     }
     // Keep the drain flag TRUE if any feedback urb was retained un-reaped, so the
     // diagnostic surface (kDiagFeedbackActive) honestly reports feedback is still
     // kernel-owned. Next open's InitFeedbackDrainLocked re-asserts it; terminal close
     // (destroy_all_async) is the real reclaim. Only a fully-reaped drain clears it.
     g_feedback_drain_active = any_retained;
+}
+
+// =====================================================================
+// Answering mode: quiesce the capture interface
+// =====================================================================
+
+/**
+ * Quiesce the capture stream: discard the submitted capture URBs, then set the capture interface to alt 0 (the
+ * kernel completes the discarded URBs onto the reapable list). Nothing is reaped here: the capture slots ride the
+ * existing teardown. CancelInFlightUrbs' reap loop and the dequeue loop after it mark a reaped FEEDBACK_IN slot
+ * unsubmitted without resubmitting it, and TeardownFeedbackDrainLocked frees each reaped slot (URB and buffer) and
+ * retains, never frees, one the kernel has not completed (URB and buffer leak together).
+ *
+ * Two call sites, two outcomes. At ResetTransportLocked (straight after the playback alt 0, before
+ * CancelInFlightUrbs) the reap loops named above reap and free the capture slots. At the top of
+ * CleanupPartialOpenLocked nothing is reaped: every capture slot still submitted is retained with its buffer by
+ * TeardownFeedbackDrainLocked and reclaimed by the terminal fd close, as explicit feedback slots are at that site.
+ * Only while the capture alt is held (g_capture_interface >= 0): armed, or disarmed mid-open by a refused submit.
+ * Precondition: g_transport_mutex held.
+ */
+static void QuiesceAnsweringLocked(int fd) {
+    for (int i = 0; i < kFeedbackQueueDepth; i++) {
+        if (g_feedback_slots[i].submitted) ioctl(fd, USBDEVFS_DISCARDURB, g_feedback_slots[i].urb);
+    }
+    usbdevfs_setinterface si = {};
+    reinterpret_cast<unsigned int*>(&si)[0] = g_capture_interface;
+    si.altsetting = 0;
+    ioctl(fd, USBDEVFS_SETINTERFACE, &si);
+    LOGI("Answering: capture interface %d set to alt 0", g_capture_interface);
+    g_capture_interface = -1;
 }
 
 // =====================================================================
@@ -3231,6 +3549,9 @@ static void ResetTransportLocked() {
         // usb_disable_endpoint synchronously usb_kill_urb's every in-flight URB on
         // the interface (OUT *and* feedback), completing them onto the reapable async
         // list before the drain below frees them. (Also releases interface bandwidth.)
+        // In answering mode the drain's URBs live on a second interface (the capture
+        // stream), so that interface gets its own quiesce right after this one
+        // (QuiesceAnsweringLocked: discard, alt 0); the reaps below then serve its URBs too.
         // BUT correctness does NOT rest on that synchrony — vendor HCs (Qualcomm/
         // MediaTek/Exynos, cf. DrainInFlightUrbsLocked) may complete URBs lazily. The
         // actual WAF guarantee is the RETAIN discipline below: a slot is freed ONLY
@@ -3243,6 +3564,9 @@ static void ResetTransportLocked() {
         reinterpret_cast<unsigned int*>(&si)[0] = g_interface_number;
         si.altsetting = 0;
         ioctl(fd, USBDEVFS_SETINTERFACE, &si);
+
+        // Answering mode only: quiesce the capture interface before any reap below.
+        if (g_capture_interface >= 0) QuiesceAnsweringLocked(fd);
 
         // Drain-reap OUT (free-on-reap via ProcessReapedOutUrb) + reap feedback
         // (mark-unsubmitted, NO resubmit). RETAINS any un-reaped OUT residual —
@@ -3313,6 +3637,9 @@ static void ResetTransportLocked() {
     g_feedback_endpoint_address = -1;
     g_feedback_max_packet_size = 0;
     g_feedback_endpoint_interval = 1;
+    // Answering mode: disarmed, capture geometry back to the -1 sentinels. A capture slot retained by a wedged
+    // close is leaked with its buffer (see TeardownFeedbackDrainLocked); nothing here frees it.
+    ResetAnsweringStateLocked();
     g_endpoint_sync_type = -1;
     g_max_packet_size = 0;
     g_sample_rate_hz = 0;
@@ -3483,7 +3810,11 @@ static constexpr int kDiagFeedbackDiscoveryState   = 34;
 // Witness for the packet-size clamp (appended; no renumber).
 static constexpr int kDiagPacketClampCount         = 35;
 static constexpr int kDiagDvcClampCount            = 36;
-static constexpr int kDiagArrayLength              = 37;
+// Answering cause code: 0 off or no source, 1 armed (the drain reads the device's capture stream), 2 the capture
+// alt select was refused or the geometry incomplete, 3 the capture slots could not be allocated, 4 a capture
+// SUBMITURB was refused (disarmed for the rest of the open).
+static constexpr int kDiagAnsweringCause           = 37;
+static constexpr int kDiagArrayLength              = 38;
 
 static void FillDiagnosticsArrayLocked(jlong* arr, jsize len) {
     if (len < kDiagArrayLength) return;
@@ -3551,6 +3882,7 @@ static void FillDiagnosticsArrayLocked(jlong* arr, jsize len) {
     arr[kDiagFeedbackDiscoveryState] = g_feedback_discovery;
     arr[kDiagPacketClampCount]       = g_diag_packet_clamp_count;
     arr[kDiagDvcClampCount]          = g_diag_dvc_clamp_count;
+    arr[kDiagAnsweringCause]         = g_answering_cause;
 }
 
 // Deprecated — retained temporarily for backward compatibility.
@@ -3695,7 +4027,13 @@ Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeOpenIsoOutput(
         jint post_set_interface_delay_ms,
         jint set_interface_retry_count,
         jboolean force_iface_reset,
-        jint feedback_discovery_permitted) {
+        jint feedback_discovery_permitted,
+        jint capture_interface_number,
+        jint capture_alternate_setting,
+        jint capture_endpoint_address,
+        jint capture_max_packet_size,
+        jint capture_bytes_per_frame,
+        jint answering_permitted) {
 
     std::lock_guard<std::mutex> lock(g_transport_mutex);
 
@@ -3918,6 +4256,57 @@ Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeOpenIsoOutput(
         close(g_device_fd);
         g_device_fd = -1;
         return JNI_FALSE;
+    }
+
+    // Answering mode: allocate the capture slots, then select the capture alt BEFORE the dwell below, so the dwell
+    // covers it; the mode is armed exactly when the alt is selected. ONE attempt: no retry, no timeout or
+    // bandwidth retry, and no write to g_last_error (a refusal, the host's bandwidth refusal included, only leaves
+    // the mode off for this open; today's sizing carries on, and the cause is reported at diagnostics index 37).
+    // Every condition is checked here, so the mode is unreachable for a session that was not armed with a complete
+    // capture description: Kotlin's arming bit, a descriptor-witnessed capture interface other than the playback
+    // one, an IN endpoint, a frame size, and a packet that holds at least one frame and is within the high-speed
+    // ceiling; and the playback alt has no feedback endpoint of its own and is asynchronous (sync type 1).
+    if (answering_permitted == 1) {
+        const bool geometry_complete =
+            feedback_endpoint_address <= 0 && g_endpoint_sync_type == 1 &&
+            capture_interface_number >= 0 && capture_interface_number != interface_number &&
+            capture_alternate_setting > 0 && (capture_endpoint_address & 0x80) != 0 &&
+            capture_bytes_per_frame > 0 && capture_max_packet_size >= capture_bytes_per_frame &&
+            capture_max_packet_size <= kCaptureMaxPacketLimit;
+        if (!geometry_complete) {
+            g_answering_cause = kAnsweringAltRefused;
+            LOGW("Answering: capture geometry incomplete or out of range; mode off for this open");
+        } else if (!StageAnsweringSlotsLocked(capture_endpoint_address, capture_max_packet_size)) {
+            g_answering_cause = kAnsweringAllocFailed;
+        } else {
+            usbdevfs_setinterface capture_si = {};
+            reinterpret_cast<unsigned int*>(&capture_si)[0] = capture_interface_number;
+            capture_si.altsetting = capture_alternate_setting;
+            if (ioctl(g_device_fd, USBDEVFS_SETINTERFACE, &capture_si) == 0) {
+                g_capture_interface = capture_interface_number;
+                g_capture_endpoint_address = capture_endpoint_address;
+                g_capture_max_packet_size = capture_max_packet_size;
+                g_capture_bytes_per_frame = capture_bytes_per_frame;
+                g_answering_mode = true;
+                g_answering_cause = kAnsweringArmed;
+                LOGI("Answering: capture interface %d alt %d selected (ep=0x%02x maxPacket=%d bytesPerFrame=%d)",
+                     capture_interface_number, capture_alternate_setting, capture_endpoint_address,
+                     capture_max_packet_size, capture_bytes_per_frame);
+            } else {
+                const int capture_errno = errno;  // read before the logger can disturb it
+                FreeAnsweringStageLocked();
+                g_answering_cause = kAnsweringAltRefused;
+                LOGW("Answering: capture alt select refused errno=%d (%s); mode off for this open",
+                     capture_errno, strerror(capture_errno));
+                if (capture_errno != EINVAL) {
+                    // The device may have half-applied the select (a timeout): one best-effort alt 0, result ignored.
+                    usbdevfs_setinterface capture_zero = {};
+                    reinterpret_cast<unsigned int*>(&capture_zero)[0] = capture_interface_number;
+                    capture_zero.altsetting = 0;
+                    ioctl(g_device_fd, USBDEVFS_SETINTERFACE, &capture_zero);
+                }
+            }
+        }
     }
 
     // Post-SET_INTERFACE dwell before
@@ -5678,7 +6067,8 @@ int TestHarness_OpenIsoOutputOnFd(int fd, int max_packet_size, int bytes_per_fra
         /*channels*/ 2, /*subslot*/ 4, bytes_per_frame, /*interval*/ 1, /*packet rate*/ 8000,
         /*fb size*/ 4, /*clock*/ 0, /*ac iface*/ 0, /*inflight ms*/ 100, /*reservoir override*/ 0, /*domain*/ 0,
         /*gain shift*/ 0, /*integrity*/ 0, /*ckpt interval*/ 0, /*post delay*/ 0, /*retries*/ 1,
-        /*force reset*/ JNI_FALSE, /*discovery*/ 0) ? 1 : 0;
+        /*force reset*/ JNI_FALSE, /*discovery*/ 0, /*capture iface*/ -1, /*capture alt*/ -1,
+        /*capture ep*/ -1, /*capture max packet*/ 0, /*capture bytes per frame*/ 0, /*answering*/ 0) ? 1 : 0;
 }
 const char* TestHarness_GetLastError() { return g_last_error.c_str(); }
 long long TestHarness_GetDiagPacketClampCount() { return g_diag_packet_clamp_count; }
@@ -5707,6 +6097,16 @@ int TestHarness_ConfigureFeedbackDrainForSyncType(int syncType) {
     g_endpoint_sync_type = syncType & 0x03;
     InitFeedbackDrainLocked();
     return g_feedback_drain_active ? 1 : 0;
+}
+
+// ---- Answering mode ----------------------------------------------------------------------------------------
+// DIRECT: the real QuiesceAnsweringLocked then the real TeardownFeedbackDrainLocked, on fd -1 (every ioctl fails
+// harmlessly): discard, capture alt 0, then free-or-retain of each slot. The tests that include this file reach
+// every other answering static (g_answering_mode, the stage, StageAnsweringSlotsLocked, ResetAnsweringStateLocked,
+// ProcessAnsweringUrbLocked, ProcessReapedFeedbackUrb) directly, so no further wrapper exists.
+void TestHarness_QuiesceAndTeardownAnswering() {
+    if (g_capture_interface >= 0) QuiesceAnsweringLocked(-1);
+    TeardownFeedbackDrainLocked(-1);
 }
 
 // DIRECT: calls the real, unmodified FillDiagnosticsArrayLocked() — the SAME

@@ -88,6 +88,20 @@ internal object UsbIsoJniBridge {
          *  otherwise. Native default (0/absent) is NOT_PERMITTED — a discovered
          *  interpretation shift is never attempted for a readback-null session. */
         feedbackDiscoveryPermitted: Int,
+        /** Capture interface number of the answering source (the playback alt's implicit-feedback partner); -1 when the mode is not armed. */
+        captureInterfaceNumber: Int,
+        /** Capture alt chosen by the capacity rule; -1 when not armed. */
+        captureAlternateSetting: Int,
+        /** Capture IN endpoint address (bit 7 set); -1 when not armed. */
+        captureEndpointAddress: Int,
+        /** The chosen capture alt's `wMaxPacketSize`, normalized to bytes per service interval; 0 when not armed. */
+        captureMaxPacketSize: Int,
+        /** The chosen capture alt's bytes per frame (subslot size x channels); 0 when not armed. */
+        captureBytesPerFrame: Int,
+        /** 1 only when the session armed the answering mode (source present, capacity rule passed at this rate,
+         *  capture claim succeeded), 0 otherwise. Native reads it as `== 1`, so any other value fails closed,
+         *  and it additionally requires complete capture geometry above before it selects the capture alt. */
+        answeringPermitted: Int,
     ): Boolean
 
     @JvmStatic
@@ -379,5 +393,7 @@ internal object UsbIsoJniBridge {
     internal const val DIAG_PACKET_CLAMP_COUNT       = 35
     // samples the native digital volume control saturated (count-only).
     internal const val DIAG_DVC_CLAMP_COUNT          = 36
-    internal const val DIAG_ARRAY_LENGTH             = 37
+    // Answering cause code: 0 off, 1 armed (the drain reads the capture stream), 2 alt refused, 3 allocation failed, 4 submit refused.
+    internal const val DIAG_ANSWERING_CAUSE          = 37
+    internal const val DIAG_ARRAY_LENGTH             = 38
 }

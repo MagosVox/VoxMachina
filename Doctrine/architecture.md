@@ -1132,7 +1132,9 @@ the diagnostics export.
 
 ### USB Feedback — Decode by Arrival, Discovery Under a Readback Gate, Sticky Trust
 Applies only to ASYNC endpoints — the feedback drain is inactive for any other
-sync type (`InitFeedbackDrainLocked`, `usb_iso_transport.cpp:2947-3034`).
+sync type (`InitFeedbackDrainLocked`, `usb_iso_transport.cpp`). The drain has two readings: an explicit feedback
+endpoint (the decode, discovery and width gate below), and the device's capture stream when the playback alt has
+no feedback endpoint of its own (the second reading, the capture-stream bullet of this section).
 - **Decode by arrival.** Each feedback URB requests the descriptor / speed-class width (the kernel rejects an
   over-long isochronous packet with `-EMSGSIZE`, so the host cannot over-request); `ProcessFeedbackSampleLocked`
   (`:2619`) decodes by what ARRIVED through the pure `DecodeFeedbackSample` (`:2536`): 4 bytes = 16.16 × 8000,
@@ -1147,8 +1149,9 @@ sync type (`InitFeedbackDrainLocked`, `usb_iso_transport.cpp:2947-3034`).
   provenance, kept apart from the live `g_feedback_shift`). Discovery fixes the reading; it never widens acceptance.
 - **Readback gate (fail closed).** Discovery runs only when an INDEPENDENT rate witness exists:
   `PacedStreamingSession.computeFeedbackDiscoveryPermitted` (`:731`) = `clockReadbackRateHz != null &&
-  clockReadbackRateHz == requested`, crossing JNI as the last parameter of `nativeOpenIsoOutput` and read natively
-  as `== 1`. Why: a shift chosen because it lands nearest nominal is an inference, and it must never be the sole
+  clockReadbackRateHz == requested`, crossing JNI as the `feedbackDiscoveryPermitted` parameter of
+  `nativeOpenIsoOutput` and read natively as `== 1` (the open's last parameter is `answeringPermitted`, read the
+  same way). Why: a shift chosen because it lands nearest nominal is an inference, and it must never be the sole
   basis of the Clock Proof `FEEDBACK_MATCH` label (`ClockProofEvaluator.kt:87`).
 - **Typed state.** `FeedbackDiscoveryState` (`audio/TransportDiagnostics.kt:32`: `NOT_PERMITTED` / `UNDISCOVERED` /
   `LOCKED`) is decoded once at the sink boundary by `fromNative`; any other native value — including the retired
@@ -1160,6 +1163,31 @@ sync type (`InitFeedbackDrainLocked`, `usb_iso_transport.cpp:2947-3034`).
   (so a steadily noisy pipe can still converge). Struck by the amendment: `LoseFeedbackTrustLocked`, the
   re-arm budget, the `EXHAUSTED` state and the reservoir-drift distress detector — a spurious trust-loss
   TRANSITION had been the audible static on the biased-reporting async DAC (bench passed on the TC44Grip, 2026-09-17).
+- **The drain's second reading: the capture stream.** A UAC2 playback alt that is asynchronous and declares no
+  feedback endpoint can be answered by the device's capture stream (USB 2.0 §5.12.4.3, implicit feedback data;
+  `AnsweringWitness` on the `DescriptorProfile`). The session resolves the capture alt once, at the capture claim
+  (`captureAltFor`: the profile carries a source and the capacity rule holds a window at the open's rate) and hands
+  it to the sink only when the capture interface was claimed; every failure leaves today's sizing. Native checks the
+  whole capture description (the arming bit, an IN endpoint, a frame size, a packet of at least one frame and at
+  most 3072 bytes), allocates the capture slots, then selects the capture alt (one attempt, no retry; a refusal
+  other than `EINVAL` is followed by one best-effort alt 0): the mode is armed exactly when the alt is selected.
+  The same drain slots then point at the capture endpoint: 16 ms URBs (128 packets at high speed bInterval 1, 16
+  at full speed). A reaped capture URB yields ONE rate, formed from packet lengths alone (good packets only: status
+  0 and a whole number of frames; fewer than half good is a delivery fault; sampling starts at the first window in
+  which every packet is good and non-empty), which first passes the capture source's own band, in frames per window (the good packets must carry
+  `sample_rate * good_packets / packet_rate` frames within one frame plus 0.1%, the clock error of the host and the
+  device crystal at +-500 ppm each; a window outside it is a counted fault with no sample, the start window
+  included), then enters the same `ApplyFeedbackRateLocked` band, smoothing,
+  convergence and trust body as an explicit sample, the smoothing seeded at the nominal rate. The octave discovery
+  and the width gate never apply; the discovery state is forced to `NOT_PERMITTED`; the sizer code is unchanged. The
+  capture payload is never read. A refused capture submit disarms the mode for the rest of the open (the trust state
+  is reset and sizing returns to the nominal rate). Teardown discards the capture URBs and sets the capture alt to 0
+  after the playback alt 0. At a normal close the existing reap loops and `TeardownFeedbackDrainLocked` then free
+  each reaped slot and retain any the kernel has not returned; at the partial-open cleanup nothing is reaped, every
+  submitted capture slot is retained with its buffer and the terminal fd close reclaims it, as for explicit feedback
+  at that site. Diagnostics index 37 reports the cause (0 off, 1 armed, 2 alt refused,
+  3 allocation failed, 4 submit refused); Clock Proof's `FEEDBACK_MATCH` is withheld for it. A session without an
+  answering source runs exactly the explicit reading.
 - **Proof.** `TestHarness_FeedFeedbackSample` calls the real `ProcessFeedbackSampleLocked` DIRECT (gtest target
   `usb_iso_integrity_tests`, runnable on the emulator via adb); every new diagnostics index owes a native-WRITE proof
   (`TestHarness_FillDiagnosticsArray`), since no JVM pin can show the native side fills a slot.
@@ -1200,7 +1228,9 @@ SET_CUR transfer reports only an outcome, never a value.
   SET_INTERFACE alt 0 — at close (`:3270`) and after the forced alt-0 bounce at open (`:3861`) — the Linux `QUIRK_FLAG_IFACE_DELAY`
   precedent, for a UAC2 dongle that latches the wrong word width when alt N follows alt 0 too fast. The dwell after
   SET_INTERFACE alt N is `PlaybackStateStore.DEFAULT_POST_SET_INTERFACE_DELAY_MS` = 150 ms (`:109`, was 100, and 50 before that), the
-  Kotlin value being the source of truth passed down JNI.
+  Kotlin value being the source of truth passed down JNI. In answering mode the capture interface's alt select
+  (one attempt, never retried) sits before this dwell, so the dwell covers it; the capture interface is set to alt 0
+  at close, straight after the playback alt 0 and before any reap.
 - **Pre-open settle.** `PacedStreamingSession.PRE_OPEN_SETTLE_MS` = 60 ms (`:791`), ONE symmetric value for every
   start, no longer split by incoming subslot size or direction.
 

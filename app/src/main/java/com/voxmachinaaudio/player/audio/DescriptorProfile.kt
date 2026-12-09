@@ -154,7 +154,9 @@ data class DescriptorProfile(
     /**
      * The capture stream that answers this alt, read from the descriptors (see [AnsweringWitness]).
      * Null unless the alt is UAC2, has an asynchronous OUT data endpoint and no feedback endpoint:
-     * every other profile is field-identical to one scanned before this field existed. Dossier-only.
+     * every other profile is field-identical to one scanned before this field existed. The export prints it; the
+     * session reads it to claim the capture interface and [NativeUsbByteSink.open] reads it to hand the capture
+     * geometry to native, so a profile copy on any path to the sink must carry it.
      */
     val answering: AnsweringWitness? = null,
 ) {
