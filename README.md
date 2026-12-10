@@ -69,6 +69,28 @@ That is the standard.
 </tr>
 </table>
 
+## Testament
+
+<table>
+<tr>
+<td width="33%" valign="top"><em>“VOX is spectacular! It sounds like it's the only true bit-perfect Android music player. It's so clean. Maybe better than WASAPI exclusive from my PC. Also, there are no audio hiccups while opening or using other apps.”</em><br><br><sub>— Head-Fi</sub></td>
+<td width="33%" valign="top"><em>“For me it is the cleanest sounding bit-perfect mode… very natural, even organic and very transparent. It also has a classy UI. Scanning is very fast, UI is fast.”</em><br><br><sub>— Head-Fi</sub></td>
+<td width="33%" valign="top"><em>“When I actually tried switching between UAPP and Vox Machina on the same device, it wasn't difficult to notice which one was actually better.”</em><br><br><sub>— Head-Fi</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><em>“I have USB Audio Player Pro, Neutron Audio Player, NePlayer, Onkyo, and JRiver installed — bought all of them, and they're all great. But this one, via cable, blows them all away. Bit-perfect is especially something special.”</em><br><br><sub>— Play Store reviewer</sub></td>
+<td width="33%" valign="top"><em>“Sound has proper dynamic heft — not lean, very open and 3D. Transparency is grain-free, so it doesn't mess with timbre.”</em><br><br><sub>— Play Store reviewer</sub></td>
+<td width="33%" valign="top"><em>“A very good, clean-sheet USB DAC music player. It shows details of your USB DAC and audio path that you can't find anywhere else. Honestly and transparently. No secrets here.”</em><br><br><sub>— Play Store reviewer</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><em>“All my music files showing — 36,806 tracks. Scan and load time is way way faster than the only music player I use that can load more than 30k files.”</em><br><br><sub>— Audio Science Review forum</sub></td>
+<td width="33%" valign="top"><em>“The first music player app with worldbuilding and major creativity behind it. All other music players just play your music — Vox Machina has a story to tell.”</em><br><br><sub>— Play Store reviewer</sub></td>
+<td width="33%" valign="top"><em>“One can feel the care and labor poured into its creation through every detail. The Engine endures.”</em><br><br><sub>— Play Store reviewer</sub></td>
+</tr>
+</table>
+
+<p align="center"><sub>Lightly edited for clarity. Head-Fi, in <a href="https://www.head-fi.org/threads/vox-machina-best-android-usb-audio-music-player.980218/">Vox Machina</a> and <a href="https://www.head-fi.org/threads/what-is-the-best-android-music-app-for-sound-quality.980070/">the best Android music app for sound quality</a>. More at <a href="https://voxmachina.audio/#testament">voxmachina.audio</a>.</sub></p>
+
 <p align="center"><img src="docs/images/divider.png" alt="" width="420"></p>
 
 ## The doctrines
@@ -241,27 +263,6 @@ doctrine, inside the app.
 No tracker. No profile. No third party. No data leaves.
 
 <p align="center"><img src="docs/images/divider.png" alt="" width="420"></p>
-
-## Testament
-
-> I have USB Audio Player Pro, Neutron Audio Player, NePlayer, Onkyo, and JRiver
-> installed — bought all of them, and they're all great. But this one, via
-> cable, blows them all away.
->
-> — Play Store reviewer
-
-> All my music files showing — 36,806 tracks. Scan and load time is way way
-> faster than the only music player I use that can load more than 30k files.
->
-> — Audio Science Review forum
-
-> A very good, clean-sheet USB DAC music player. It shows details of your USB
-> DAC and audio path that you can't find anywhere else. Honestly and
-> transparently. No secrets here.
->
-> — Play Store reviewer
-
-Lightly edited for clarity. More at [voxmachina.audio](https://voxmachina.audio).
 
 ## Limits, declared
 
