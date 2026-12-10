@@ -89,7 +89,7 @@ That is the standard.
 </tr>
 </table>
 
-<p align="center"><sub>Lightly edited for clarity. Head-Fi, in <a href="https://www.head-fi.org/threads/vox-machina-best-android-usb-audio-music-player.980218/">Vox Machina</a> and <a href="https://www.head-fi.org/threads/what-is-the-best-android-music-app-for-sound-quality.980070/">the best Android music app for sound quality</a>. More at <a href="https://voxmachina.audio/#testament">voxmachina.audio</a>.</sub></p>
+<p align="center"><sub>Lightly edited for clarity. More at <a href="https://voxmachina.audio/#testament">voxmachina.audio</a>.</sub></p>
 
 <p align="center"><img src="docs/images/divider.png" alt="" width="420"></p>
 
