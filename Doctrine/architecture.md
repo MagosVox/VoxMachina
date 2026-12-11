@@ -17,14 +17,14 @@ Source → Decoder → BufferedSourcePipeline (producer -18, ring buffer)
   → [EQ — hot-swap] → [Convolver — hot-swap]
   → FloatPayloadAssembler → PcmPacker → USB
 ```
-- No `GainSource` stands in the chain: `audio/source/GainSource.kt` (the ducking wrapper) is constructed nowhere, so its box was struck from the diagram.
+- No `GainSource` stands in the chain: `audio/source/GainSource.kt` (the ducking wrapper) is constructed nowhere.
 - **The float32 word is the HAND-OFF, not the interior**. Every stage receives and emits interleaved float32. The resampler (the Furnace), the EQ (graphic and parametric) and the Convolver compute inside in float64, and a float rounding happens only at a stage's exit. Their designs are made wider still and rounded once: the EQ's biquad coefficients, and the spectra of the graphic FIR and the room IR, are formed in double-double. The domain's name stays "Float32": it names the word on the wire between stages. Mechanisms: arch.DSP.1(c).
 - Seek: async fire-and-forget via `requestSeek()` on pipeline
 - Source→output domain conversion lives at the commit layer (drain-swap +
   engine seek handler), using the ratio
   `capturedSourceRateHz / capturedOutputRateHz`. Under identity conversion
-  (source rate == spec rate) the ratio is 1 and the pre-SR behavior is
-  preserved exactly.
+  (source rate == spec rate) the ratio is 1 and the conversion is
+  exact identity.
 - DSD→PCM variant: DsdByteSource → DsdToPcmSource → BufferedDsdPcmPipeline (producer -18)
   - **Two-stage fallback (Sovereign Reach):**
     - Stage 1 — Decimation: `RegimeClassifier.selectDsdIntermediateRateHz(dsdRate)` returns
@@ -90,12 +90,14 @@ Source → Decoder → BufferedByteSourcePipeline (producer -18, ring buffer)
 - DVC ON: existing post-reservoir Living Gain `ApplyGain`
   multiplies + truncates in the integer domain. Same gain stage that serves
   float-derived integer reservoir output. Fidelity tier: LOSSLESS_PROCESSING_ATT.
-  **Effective gain = lever pair × normalization factor (True Boundary G2, 2026-10-30):**
+
+  **Effective gain = lever pair × normalization factor:**
   DVC, ducking and balance are composed in Kotlin into the live lever pair; the DIGITAL
   normalization factor is a separate native scalar (`g_norm_live`), staged per track on
   the §SC11 boundary marker's written-byte cursor and **promoted at assembly, byte-exact,
   at the boundary byte** from a drain-side pending FIFO (`ApplyGainAcrossPendingNorm`
   splits the chunk at the threshold). The unity bypass tests the effective product.
+
   **The one entry ahead of the cursor:** the single
   exception to staging on the written-byte cursor. At most one pending entry sits ahead of
   the written cursor, and it is the newest: B's entry moved to a Wide crossfade's edge, or the
@@ -105,6 +107,7 @@ Source → Decoder → BufferedByteSourcePipeline (producer -18, ring buffer)
   reset drops it; a stage behind it first moves it to the cursor; a skip withdrawal pops it and
   clamps its copy there. The one `moved` bit steers the withdrawal's copy length and nothing
   else; no further entry attribute may drive the copy without its own amendment.
+
   **The normalization ceiling:** the factor
   travels with its ceiling as ONE unit: one pending FIFO entry, and one packed lock-free
   64-bit atomic live (`g_norm_live`); no chunk sees a factor with another's ceiling.
@@ -123,6 +126,7 @@ Source → Decoder → BufferedByteSourcePipeline (producer -18, ring buffer)
   event) is untouched. Diagnostics report the effective product (lever × the bounded
   factor, formed by the same function as `ApplyGain`) at ASSEMBLY time (leads the
   audible byte by the in-flight depth).
+
   **The HARDWARE realization of the audible-boundary rule:** under the HARDWARE sink the normalization is the DAC Feature Unit's
   SET_CUR offset, and every HVC dispatch, for every reason (track change, rocker, slider,
   toggle, attach, resume, late correction), reads it inside `hvcDispatchMutex` from the
@@ -173,7 +177,7 @@ DSF/DFF → DsdByteSource → SwappableDsdByteSource
 
 ### PlaybackEngine
 - Owns coordinator/session/queue/USB state. Lives in PlaybackService. Charter §I.6, Law F1.
-- **Great Fragmentation.** `PlaybackEngine` is now a thin owner that
+- `PlaybackEngine` is a thin owner that
   wires extracted managers and exposes the public coordinator/queue/diagnostics API.
   Domain logic lives in dedicated collaborators:
   - [`PlaybackCoordinator`](#playbackcoordinator) — device/connection/session lifecycle state machine
@@ -190,7 +194,7 @@ DSF/DFF → DsdByteSource → SwappableDsdByteSource
   `SessionCreationDispatcher` through getter lambdas. The prewarm slot
   `activePrewarmedPayload` lives in `QueueEventBridge` as an `AtomicReference` with ONE owner:
   every queue-side writer swaps (`getAndSet`), and the dispatcher's sole access is
-  `claimPrewarmPayload()` = `getAndSet(null)` (the fields themselves will migrate later).
+  `claimPrewarmPayload()` = `getAndSet(null)`.
 
 ### PacedStreamingSession
 - Pacing loop at THREAD_PRIORITY_URGENT_AUDIO (-19)
@@ -241,7 +245,7 @@ All governed by BUFFER_INGRESS_CHARTER.md (B1-B12).
   session and dispatches no coordinator terminal of its own. The coordinator holds a
   `StartRequested` that arrives in STOPPING and re-issues it from the terminal (the tap is
   never lost); `SessionCreated` is accepted only in STARTING.
-  Three consequences are canon (nuclear regression audit, 2026-09-10): (i) a held request
+  Three consequences are canon: (i) a held request
   has no exit but a terminal — every path that ends a launch owes the FSM exactly one, or
   the tap becomes silence with no message; (ii) accepting `SessionCreated` only in STARTING
   forecloses building a second session beside a running one — gapless is the drain-swap
@@ -249,17 +253,21 @@ All governed by BUFFER_INGRESS_CHARTER.md (B1-B12).
   CLAIM, not an inference: `SessionLifecycleManager.startOwner` is reset at adoption
   (section 3), claimed first by `executeStartSession` (the pacing loop's `finally` then owns
   cleanup and terminal; a start that throws before the loop is launched cleans its own
-  adoption under that claim, emits its own ERROR completion event and keeps the claim —
-  nuclear fixup 2) or by the stop/invalidate no-owner branch (a never-started session;
+  adoption under that claim, emits its own ERROR completion event and keeps the claim)
+  or by the stop/invalidate no-owner branch (a never-started session;
   both callers claim by the same CAS, no `trialJob` or cleanup-flag proxy survives),
   and installer section 5 decides from that owner — seeds; decimator-only for a
   started-then-stopped launch (no terminal of its own); or drop + CANCELLED regardless of
   the guard for a launch whose `SessionCreated` the FSM dropped.
 - Houses pure classification helpers: `classifyDsdRegime`, `maybeOverrideDsdSpecForDsp`,
-  `buildDsdPcmFallbackRegime`. The `maybeOverrideDsdSpecForDsp` helper runs before session
-  dispatch under `ClassificationTruthManager.lock` (`classificationInputLock`); when
-  the classifier picks DSD Native or DoP but live DSP state (DVC, Convolver, EQ) forbids
-  that route, the helper rewrites the spec to the PCM fallback rate. Integer PCM sources
+  `buildDsdPcmFallbackRegime`. The `maybeOverrideDsdSpecForDsp` helper runs at two points of a session
+  build: before launch, as the early DSD-override decision, and under `ClassificationTruthManager.lock`
+  (`classificationInputLock`), as Guardrail 2's in-lock revalidation (the room's intent, part 4, under
+  [`DspChainManager`](#dspchainmanager)); when
+  the classifier picks DSD Native or DoP but live DSP state (DVC, the room's convolver, EQ, crossfeed, auditory comp,
+  a resolvable tempered stage) forbids that route, the helper rewrites the spec to the PCM fallback rate; when no
+  PCM fallback can be named it refuses (`DspOverrideResult.Refused`, carrying the classifier's typed reason) and
+  the early call rejects the track. Integer PCM sources
   are not subject to this path (integer bypass + DVC is lawful via post-reservoir `ApplyGain`).
 - **Single-flight invariant:** `sessionCreationJob` is cancelled and joined
   before launching a new creation coroutine, preventing concurrent `nativeOpenIsoOutput`
@@ -269,8 +277,7 @@ All governed by BUFFER_INGRESS_CHARTER.md (B1-B12).
 
 ### SessionLifecycleManager
 - Owns session-completion handling, rate-switch outcomes, and the trial-job seam that
-  bridges `OneFilePlaybackOrchestrator` results into engine session state. Extracted from
-  `PlaybackEngine` in the Great Fragmentation. `SLM` reads the orchestrator
+  bridges `OneFilePlaybackOrchestrator` results into engine session state. `SLM` reads the orchestrator
   via the engine's `@Volatile orchestrator` field — torn-read protection on rapid skip.
 
 ### PlaybackCoordinator
@@ -289,8 +296,7 @@ All governed by BUFFER_INGRESS_CHARTER.md (B1-B12).
   Pure Kotlin — Android-dependent operations (format probe, duration extraction,
   pipeline construction) route through a `PlaybackSourceResolver` interface (production
   binding: `AndroidPlaybackSourceResolver`).
-- Sealed `PreparedPipeline` (Flac / Ffmpeg) gives a single `close()` disposal path,
-  replacing the prior dual-nullable-field pattern.
+- Sealed `PreparedPipeline` (Flac / Ffmpeg) gives a single `close()` disposal path.
 - Exposes `buildPipeline` to the engine; `SessionLifecycleManager` consumes the
   `OneFilePlaybackResult` and folds it into session state. The orchestrator does NOT
   command playback start — `PlaybackCoordinator.isStartLawful` + `StartRequested` decide.
@@ -309,9 +315,10 @@ All governed by BUFFER_INGRESS_CHARTER.md (B1-B12).
   field and mirrors it through a `StateFlow` so structural and dynamic truth are read
   from a single source. All mutations go through `setActiveClassificationInput` under
   the manager's own `lock` (this IS the `classificationInputLock` cited elsewhere in
-  doctrine — formerly an unnamed engine-owned `Any` lock, now owned by the manager).
-- `mutateDynamicTruth(transform)` — single producer-complete setter used by
-  `setDigitalVolumeDb`, `setChannelBalanceDb`, `setResamplerFilterMode`. Bumps version
+  doctrine).
+- `mutateDynamicTruth(transform)` — the single producer-complete setter used by
+  `setDigitalVolumeDb`, `setChannelBalanceDb`, `setResamplerFilterMode`, so every user-driven
+  `DynamicTruth` field is published atomically under `classificationInputLock`. It bumps the version
   monotonically and emits a single new snapshot, eliminating per-field-write torn reads.
 - `recomputeLiveFidelity(resamplerActive)` — invoked after every DSP hot-swap and after
   T14 commits. Reads the cached snapshot, delegates DSP-chain rebuild to
@@ -328,11 +335,15 @@ All governed by BUFFER_INGRESS_CHARTER.md (B1-B12).
   `ClassificationTruthManager.recomputeLiveFidelity`, and entering it under a hot-swap
   lock inverts ordering against `classificationInputLock`.
 - IR re-resample (IR auto-resample): `applyConvolverHotSwap` calls `reresampleIrIfNeeded`
-  which delegates to [`IrResampleDispatcher`](#ir-resample-dispatcher). Re-resample
-  failure or hot-construct failure routes to `onStructuralConfigStale` (HC1 fail-safe,
-  Constitutional Amendment).
+  which delegates to [`IrResampleDispatcher`](#ir-resample-dispatcher). IR auto-resample session-rate-mismatch handling re-resamples the retained `rawSamples` through the resampler's minimum-phase ([`IrResampleDispatcher`](#ir-resample-dispatcher)) before construction; resample-failure or hot-construct-failure fires `onStructuralConfigStale` (HC1 fail-safe, Constitutional Amendment) to force a clean rebuild at the next track boundary.
 - `roomIrFlow`: the IR of the room that plays, derived and never latched as `activeConvolverProcessor?.committedIrFacts?.ir ?: loadedConvolverIr`, mirrored by the ViewModel for the DSP screen's box, chart and badges. It is set only by the private `republishRoomIr()` (inside its own leaf lock), called from the custom setters of `loadedConvolverIr` and `activeConvolverProcessor` and right after a successful `commitFlip`; it does not mean "an IR is wanted" (a cleared IR with a room still fading leaves it non-null; `loadedConvolverIr` is the wanted IR); the leaf lock is taken under `convolverHotSwapLock` or `installLock` (or under none), and nothing is acquired under it.
-- The room's intent: the room's desired state is held in ONE place, the engine's `convolverConfiguration` (master enable, IR URI, IR name) with `loadedConvolverIr` (the wanted IR at its last fit). Both setters are private. They are written only by three DELTA acts applied under `convolverHotSwapLock` to the engine's current intent (`setRoomEnabled`, `loadRoom`, `clearRoom`; each one engine call) and by the cold seed (`seedDspSettings`, first wins), and by the startup restore's `restoreRoom` (only while its one `roomRestorePending` flag is set), and by the re-fit write-back of `reresampleIrIfNeeded` (which preserves `rawSamples`, the IR's identity). The configuration is published as `roomIntentFlow` inside that lock through a leaf lock, as `roomIrFlow` is; the flow carries the configuration only, never the IR. The ViewModel's configuration is a one-writer mirror of that flow (a collector on `Dispatchers.Main`), the store is read in `PlaybackService.onCreate` to seed the engine and is then a write-behind sink of the ViewModel's mirror. `applyConvolverHotSwap` is the one idempotent RECONCILE of that intent against what is built, with nothing recorded of what was built: "built matches" is read from the live processor (the committed kernel's `rawSamples` identity and rate, not busy), "failed matches" from the one failure record (`RoomBuildFailure` is the rate and the reason; the failed IR's `rawSamples` identity is held privately in `DspChainManager` beside it, written and cleared at the same sites under the same lock, and never published); a match returns without bumping the commit generation, so a no-op never supersedes a build in flight. Each act clears the failure record when it changes its key, before the adoption backstop. A session build reads the intent once for its float build (`roomIntentSnapshot`, taken in `runLaunch` right after the adoption gate rises, after the prior-job join) and threads it; the early DSD-override decision reads its own snapshot before launch; Guardrail 2's in-lock revalidation reads it live (lock-free, so it may tear between its two reads: the adoption-end reconcile is the backstop). When the last adoption ends, `endSessionAdoption` reconciles once, checking for a live session and applying inside `convolverHotSwapLock`, so a stop cannot fall between the check and the apply. The saved IR is opened again when the player starts: `PlaybackService.onCreate` settles the four saved DSP settings (EQ, room, crossfeed, auditory compensation) into the engine through `seedDspSettings` before any session can exist, then launches the room's startup restore off Main through the one decode body the picker also uses (`readAndDecode`). While it runs it is pending, one flag under `convolverHotSwapLock`; the first act to arrive (its commit or failure, an abandon, a pick or a Clear) ends it, and every later act does nothing. No session ever waits for it: every session start on either lane (the USB lane in `executeCreateSession` once past its entry guards and before the early DSD-override snapshot, so a launch that halts without playing leaves it; the heretical lane in `create` just before it reads the room) first abandons a restore still pending, which states "not opened in time" on the card and leaves the room off until it is picked again. A commit therefore lands only before any session exists, so the room never switches on mid-song and the early DSD-override snapshot and Guardrail 2 always read the same room. A pick or Clear always outranks it. The ViewModel mirrors and writes; opening the app applies nothing to the audio. A file that cannot be opened, or that was not opened in time, is stated on the card in one sentence naming it while the store keeps its URI and name; the card derives it (the picker's own error, else the engine's restore failure), latching nothing.
+- **The room's intent.** The room's desired state is held in ONE place, the engine's `convolverConfiguration` (master enable, IR URI, IR name) with `loadedConvolverIr` (the wanted IR at its last fit).
+  1. **Writers.** Both setters are private. They are written only by three DELTA acts applied under `convolverHotSwapLock` to the engine's current intent (`setRoomEnabled`, `loadRoom`, `clearRoom`; each one engine call) and by the cold seed (`seedDspSettings`, first wins), and by the startup restore's `restoreRoom` (only while its one `roomRestorePending` flag is set), and by the re-fit write-back of `reresampleIrIfNeeded` (which preserves `rawSamples`, the IR's identity). `setRoomEnabled`, `loadRoom`, `clearRoom` and the cold seed (`seedDspSettings`) each write the engine's intent and route through the reconcile (`applyConvolverHotSwap`) under `convolverHotSwapLock`; the startup restore's `restoreRoom` writes the IR under the same lock WITHOUT a reconcile, since it commits only before any session exists (a session start abandons a pending restore), so the first session builds the room it holds.
+  2. **Publication.** The configuration is published as `roomIntentFlow` inside that lock through a leaf lock, as `roomIrFlow` is; the flow carries the configuration only, never the IR. The ViewModel's configuration is a one-writer mirror of that flow (a collector on `Dispatchers.Main`), the store is read in `PlaybackService.onCreate` to seed the engine and is then a write-behind sink of the ViewModel's mirror.
+  3. **The reconcile.** `applyConvolverHotSwap` is the one idempotent RECONCILE of that intent against what is built, with nothing recorded of what was built: "built matches" is read from the live processor (the committed kernel's `rawSamples` identity and rate, not busy), "failed matches" from the one failure record (`RoomBuildFailure` is the rate and the reason; the failed IR's `rawSamples` identity is held privately in `DspChainManager` beside it, written and cleared at the same sites under the same lock, and never published); a match returns without bumping the commit generation, so a no-op never supersedes a build in flight. Each act clears the failure record when it changes its key, before the adoption backstop. The audible reservoir is drained on the user's Apply Now tap (`DspApplyOrchestrator`). The old native handle is destroyed on `Dispatchers.IO` after a 500 ms defer (belt: `ConvolverProcessor.nativeCallLock`; suspender: 500 ms defer).
+  4. **What a session reads.** A session build reads the intent once for its float build (`roomIntentSnapshot`, taken in `runLaunch` right after the adoption gate rises, after the prior-job join) and threads it; the early DSD-override decision reads its own snapshot before launch; Guardrail 2's in-lock revalidation reads it live (lock-free, so it may tear between its two reads: the adoption-end reconcile is the backstop). When the last adoption ends, `endSessionAdoption` reconciles once, checking for a live session and applying inside `convolverHotSwapLock`, so a stop cannot fall between the check and the apply.
+  5. **The startup restore.** The saved IR is opened again when the player starts: `PlaybackService.onCreate` settles the four saved DSP settings (EQ, room, crossfeed, auditory compensation) into the engine through `seedDspSettings` before any session can exist, then launches the room's startup restore off Main through the one decode body the picker also uses (`readAndDecode`). While it runs it is pending, one flag under `convolverHotSwapLock`; the first act to arrive (its commit or failure, an abandon, a pick or a Clear) ends it, and every later act does nothing. No session ever waits for it: every session start on either lane (the USB lane in `executeCreateSession` once past its entry guards and before the early DSD-override snapshot, so a launch that halts without playing leaves it; the heretical lane in `create` just before it reads the room) first abandons a restore still pending, which states "not opened in time" on the card and leaves the room off until it is picked again. A commit therefore lands only before any session exists, so the room never switches on mid-song and the early DSD-override snapshot and Guardrail 2 always read the same room. A pick or Clear always outranks it.
+  6. **The card.** The ViewModel mirrors and writes; opening the app applies nothing to the audio. A file that cannot be opened, or that was not opened in time, is stated on the card in one sentence naming it while the store keeps its URI and name; the card derives it (the picker's own error, else the engine's restore failure), latching nothing.
 - `recomputeLiveFidelity` rebuilds the in-chain DSP stage list reactively in response
   to EQ / Convolver / Crossfeed / Auditory-Comp transitions plus T14 (which toggles
   `RESAMPLER_IRON_FURNACE` chain membership via `isResamplerActive`) and per-chunk
@@ -350,8 +361,7 @@ All governed by BUFFER_INGRESS_CHARTER.md (B1-B12).
   also be acceptable; Mathematical / Brickwall would not. The IR path is excluded from the fidelity
   floor of the playback conversions (IR path excluded): it keeps minimum phase and is
   held to the stopband, alias and THD+N cells only. The cascade's DC response is unity, so a resampled
-  IR's tap sum scales by the rate ratio as it always did (the parked IR-gain defect is neither cured
-  nor worsened).
+  IR's tap sum scales by the rate ratio.
 - One-shot per call, the IR's LEADING portion in one call: the yield is capped at what the convolver
   accepts (the room's ceiling at the session's rate, `ceiling(rate)`) plus the kernel's tail — the dispatcher reads the minimum-phase
   description (its block latency and span) and feeds min(n, ceil(ceiling · Q / P) + span + block latency)
@@ -376,22 +386,16 @@ All governed by BUFFER_INGRESS_CHARTER.md (B1-B12).
 ### RegimeClassifier
 - 4-policy classify (WIDE / SOURCE_MATCHING / BIT_PERFECT / MODULATED_DSD)
 - Lossless allowlist gate, codecClass parameter
-- **Pure function of structural inputs only (DSD Structural Fallback Purification + Constitutional Amendment):**
+- **Pure function of structural inputs only:**
   `RegimeClassifier.classify()` accepts `(profiles, requestedSampleRateHz, requestedChannelCount,
   policy, quirkProfile, sourceFormat, codecClass, dacDsdProfile, dsdOverride)`. No DSP-intent
-  parameters (`eqActive`, `digitalVolumeActive`, `convolverActive`) — all three were retired
-  as classification inputs. The classifier does not know about live DSP state.
-- **DSP-aware DSD fallback relocated to session-build time:** `PlaybackEngine.executeCreateSession()`
-  contains a `maybeOverrideDsdSpecForDsp(spec, ctx)` helper that runs before session dispatch,
-  inside the existing `classificationInputLock`. When the classifier selects a DSD Native or DoP
-  route but live DSP state (DVC, Convolver, EQ) makes that route impossible (convolution on raw
-  DSD bits is physically impossible; DVC + BP requires PCM fallback via Contained Heresy), the
-  helper rewrites the spec to the PCM fallback rate before dispatch. Integer PCM sources are NOT
-  subject to this path — integer bypass + DVC is lawful via the post-reservoir `ApplyGain` stage.
+  parameter (`eqActive`, `digitalVolumeActive`, `convolverActive`) is a classification input.
+  The classifier does not know about live DSP state.
+- **The DSP-aware DSD fallback is decided at session-build time**, by `maybeOverrideDsdSpecForDsp`
+  (see [`SessionCreationDispatcher`](#sessioncreationdispatcher)).
 - Contained Heresy: BIT_PERFECT + float domain → downgrades to SOURCE_MATCHING for DSD routing
-- `selectPcmFallbackRateHz(dsdRate, profiles)` returns the DAC's highest advertised rate across
-  ALL families, with a short-circuit returning the intermediate rate when the DAC natively
-  advertises it (Sovereign Reach two-stage path). The advertised-rate candidate union spans both
+- `selectPcmFallbackRateHz(dsdRate, profiles)` is the Stage 2 rule of the DSD→PCM variant (Float32,
+  above). The advertised-rate candidate union spans both
   the discrete `sampleRates` set AND each profile's continuous-range bounds (`continuousRange:
   IntRange?`, the `bSamFreqType == 0` `[tLower, tUpper]` bounds preserved by `DescriptorScanner`); a UAC1 endpoint advertising a continuous range can therefore
   serve as a fallback target at its range ceiling, not merely at canonical discrete points.
@@ -413,29 +417,29 @@ A source's account of its own bytes is not a fidelity witness (Charter §XI.1): 
 witnesses the bytes, and a DSD it cannot admit is refused with a typed reason on every lane —
 never a `null` that falls through to FFmpeg, whose `dsf_probe` accepts on magic alone and would
 decode the file to PCM silently.
-- **Route by magic.** `parseDsdHeader` (`audio/dsd/DsdHeaderProbe.kt:97`): a local file's label
+- **Route by magic.** `parseDsdHeader` (`audio/dsd/DsdHeaderProbe.kt`): a local file's label
   (MIME / extension / displayName) remains a positive admission, but the label-positive path peeks the
-  first four bytes of the SAME open (`PushbackInputStream`, `:252`) and routes a mislabelled sibling
-  container by its real magic (`DSD ` → DSF, `FRM8` → DFF, `wvpk` → WavPack-DSD; `SniffedKind`, `:311`).
+  first four bytes of the SAME open (`PushbackInputStream`) and routes a mislabelled sibling
+  container by its real magic (`DSD ` → DSF, `FRM8` → DFF, `wvpk` → WavPack-DSD; `SniffedKind`).
   Magic is the whole witness when labels are silent or only the generic `audio/dsd` MIME is present.
 - **Provenance switch.** `trustPositiveLabels = false` is passed at ONE site — the HTTP branch of
-  `QueueEventBridge.tryParseDsdHeaderSuspending` (`:7366`) — because a server's MIME is an
+  `QueueEventBridge.tryParseDsdHeaderSuspending` — because a server's MIME is an
   unauthenticated claim and must never suppress the sniff.
 - **Typed structural reject.** `rethrowStructuralReject = true` (opt-in; the default is byte-identical, so
   Assay and Loudness are untouched) rethrows a parser refusal made after the magic was recognised as
-  `DsdStructuralRejectException` (`:297`). Both arms of `tryParseDsdHeaderSuspending` report it as
+  `DsdStructuralRejectException`. Both arms of `tryParseDsdHeaderSuspending` report it as
   `ProbeFailureReason.UnsupportedContainerVariant`.
-- **Decoded-codec backstop.** `DsdCodecNames.isDsdCodec` (`audio/dsd/DsdCodecNames.kt:43`; `dsd_lsbf` /
+- **Decoded-codec backstop.** `DsdCodecNames.isDsdCodec` (`audio/dsd/DsdCodecNames.kt`; `dsd_lsbf` /
   `dsd_msbf` / `_planar` ∪ `dst`) refuses a DSD that the decoder reports and the header probe did not
-  recognise: the network resolver (`AndroidPlaybackSourceResolver.kt:798`, Step 6-bis-D) and its local twin
-  (`:83`, `probeFormat` → `DecodedDsdRefusedException` → `OneFilePlaybackOrchestrator` catch, `:381`). Declared
+  recognise: the network resolver (`AndroidPlaybackSourceResolver.kt`) and its local twin
+  (`probeFormat` → `DecodedDsdRefusedException` → `OneFilePlaybackOrchestrator` catch). Declared
   limit: WavPack-DSD decodes under `wavpack` and rests on the header sniff alone.
 - **Heretical lane.** Dark of the queue bridge, so it has its own door: `PlaybackService.probeActiveDsdWitness`
-  (`:6753`) yields the tri-state `HereticalDsdWitness` (`Absent` / `Present` / `ContainerRefused`,
-  `heretical/dsd/HereticalDsdWitness.kt:26`), memoized per URI; its marker exception crosses the heretical
+  yields the tri-state `HereticalDsdWitness` (`Absent` / `Present` / `ContainerRefused`,
+  `heretical/dsd/HereticalDsdWitness.kt`), memoized per URI; its marker exception crosses the heretical
   wall without importing engine types.
-- **One readout.** Keyed on the REASON, never the URI: `QueueEventBridge.dsdRefusalErrorCode` (`:330`) maps every
-  `UnsupportedContainerVariant` to `ErrorCode.SKIP_DSD_CONTAINER_REFUSED` (E35, `engine/ErrorCode.kt:180`,
+- **One readout.** Keyed on the REASON, never the URI: `QueueEventBridge.dsdRefusalErrorCode` maps every
+  `UnsupportedContainerVariant` to `ErrorCode.SKIP_DSD_CONTAINER_REFUSED` (E35, `engine/ErrorCode.kt`,
   inside the fold-exempt track-rejection range E20–E39); only true network reasons keep E15. Prewarm and
   immediate-cut refuse by throwing `NetworkPipelineOpenException` so that cold start shows ONE card.
 
@@ -443,7 +447,7 @@ decode the file to PCM silently.
 - QueueManager: linear + shuffle. addTrack, insertAfterCurrent, removeTrack.
 - Commit paths: SOURCE_SWAP (drain-swap), TRANSPORT_CYCLE, COLD_START
 - Drain-swap (§TR6): universal — float (SwappablePcmSource), integer (SwappableByteSource), DSD (SwappableDsdByteSource), DSD→PCM (SwappablePcmSource wrapping BufferedDsdPcmPipeline)
-- PrewarmController: time-based threshold (2s). All 5 domains prewarmed.
+- PrewarmController: time-based threshold (2 s for a local or SAF next track, 8 s for an HTTP(S) one). All 5 domains prewarmed.
 
 #### Drain-Swap Phase Discipline (§TR6)
 
@@ -456,8 +460,8 @@ Drain-swap commit is split into two phases:
   track's first frame is emitted (`HotSwappableResamplerSource.atOutgoingEnd`; see the HWSS section).
 - **Phase B (display, `applyBoundaryTransition`):** `trackOffsetFrames`, `currentTrackDurationFrames`,
   `queueSessionGeneration`, `currentTrackGeneration`, scrobble, `PublishSnapshot`, `TrackTransitionEvent`,
-  **source metadata** (moved from Phase A — display-surface field must
-  update at audible boundary, not 2 s early when the producer commits).
+  **source metadata** (a display-surface field: it must update at the audible boundary, not 2 s early
+  when the producer commits).
 
 `PendingTransition.displayCommands` carries Phase A's `commitDrainSwap` return commands
 (`EmitTransitionEvent` + `PublishSnapshot`) to Phase B for §D2/§D3-ordered dispatch.
@@ -484,7 +488,8 @@ dispatches — queue appears dead after the next natural end.
 
 #### §TR6(a) Dual-Layer Generation Guard
 
-Two layers protect against stale-generation drain-swap commits (a third element, the commit-in-flight exclusion of queue edits, and a fourth, the commit's hold check, follow them):
+Two layers protect against stale-generation drain-swap commits, and both are doctrinally required. Two
+further elements follow them: the commit-in-flight exclusion of queue edits, and the commit's hold check.
 - **(i) Preventive** — in `tryCommitPending` on all three swappables (`SwappablePcmSource`,
   `SwappableByteSource`, `SwappableDsdByteSource`): generation check BEFORE `current.getAndSet`.
   On stale: close pending source, clear all pending-slot fields, invoke `onStaleGenDiscard`
@@ -493,16 +498,17 @@ Two layers protect against stale-generation drain-swap commits (a third element,
 - **(ii) Reactive** — retained in `commitCallback`: §PS3 Capture-Clear-Invoke releases the lock
   BEFORE `cb?.invoke()`, creating a narrow slow-stale window; reactive guard re-reads generation
   and dispatches `[StopSession, PublishSnapshot]` via `pendingPostCallbackCommands`.
-Both guards are doctrinally required. A third element, the commit-in-flight exclusion:
-`tryCommitPending` raises a flag inside `pendingLock` on the fresh decision and clears it after the callback returns;
-`withCommitExcluded` runs a caller block inside `pendingLock` so a queue edit can cancel the staged swap before the
-physical swap or wait for the commit. The callback still runs OUTSIDE `pendingLock` (§PS3); the lock order is
-`queueLock` then `pendingLock`. The `onStaleGenDiscard` bridge wires
-`session.signalDrainSwapPending()` when `inDrainPhase`, captured at dispatch time (not callback time).
-*(amended 2026-12-08)* A fourth element, the hold check: inside the commit's `queueLock` hold, before any queue act,
-the cancellation epoch and then the generation, both captured at the swap's dispatch (the `SwapSource` dispatch), are re-read. A commit failing
-either takes no queue act (no pointer advance, no ledger count, no audible-from flag, no void, no `StopSession`);
-the superseding command owns the pointer and the session, and the landed physical swap is not undone.
+- **The commit-in-flight exclusion.** `tryCommitPending` raises a flag inside `pendingLock` on the fresh decision
+  and clears it after the callback returns; `withCommitExcluded` runs a caller block inside `pendingLock` so a queue
+  edit can cancel the staged swap before the physical swap or wait for the commit. The callback still runs OUTSIDE
+  `pendingLock` (§PS3); the lock order is `queueLock` then `pendingLock`.
+- **The hold check.** Inside the commit's `queueLock` hold, before any queue act, the cancellation epoch and then the
+  generation, both captured at the swap's dispatch (the `SwapSource` dispatch), are re-read. A commit failing either
+  takes no queue act (no pointer advance, no ledger count, no audible-from flag, no void, no `StopSession`); the
+  superseding command owns the pointer and the session, and the landed physical swap is not undone.
+
+The `onStaleGenDiscard` bridge wires `session.signalDrainSwapPending()` when `inDrainPhase`, captured at dispatch
+time (not callback time).
 
 #### Re-entrancy Guard in NativeResamplingPcmSource
 
@@ -512,19 +518,18 @@ chain (single-thread re-entrancy, not a concurrency issue). `HWSS.readInterleave
 outgoing resampler before entering; `reconfigure()` retires it while that read is still on the stack.
 The frames the in-flight upstream read returns are the INCOMING track's, at the incoming rate.
 
-The guard no longer discards. The retiring-kernel contract:
+The guard does not discard. The retiring-kernel contract:
 1. **Retire: drain, then close.** `reconfigure()` first DRAINS the outgoing kernel (`drainTail()`: its Kotlin
    overflow, then the native flush until it answers 0 — the kernel's look-ahead, its group delay plus block
    latency; safe re-entrantly, it touches neither I/O buffer) into the wrapper's tail queue, then closes it
    (`close()` zeroes the JNI handle). The tail is served, whole and in order, after the commit callback
    returns and before the successor's first output: the outgoing track plays out to its last sample.
 2. **Strand, do not discard.** The `if (handle == 0L)` guard immediately after `upstream.readInterleaved()`
-   in the inner loop now STRANDS that read: the frames are kept (`strandedInput`) and the loop exits. The
+   in the inner loop STRANDS that read: the frames are kept (`strandedInput`) and the loop exits. The
    wrapper takes them (`takeStrandedInput`) and hands them to the successor kernel (`pushBackInput`), which
    processes them first, in order; where the successor is a bypass (the incoming track is at the output rate)
    they are queued behind the tail. No frame of the incoming track is consumed at the wrong rate and none is
-   dropped. (Before this change the guard discarded up to `INPUT_CHUNK_FRAMES`, ~21 ms at 48 kHz, of the
-   incoming track.)
+   dropped.
 3. **The boundary is placed at the exact audible output index.** The kernel's look-ahead puts the outgoing
    track's last output behind the decode cursor, so the marker, track offset and normalization staging are
    not taken at the commit: `reconfigure` (inside the committing read, before anything is replaced or reset)
@@ -552,32 +557,24 @@ history, and the boundary index is the output the kernel still owes the outgoing
 - Single source of truth for the user-driven seek-flush mechanic ("Apply Now")
   shared by every DSP stage. Owns per-stage dirty StateFlows, the 30 s
   visibility timer per stage, and the seek-target math (delegates to
-  `ApplyNowSeekMath`). Replaces the per-consumer ad-hoc dirty + timer +
-  visibility-predicate machinery that lived in EqScreen and MainActivity
-  before the rider landed.
+  `ApplyNowSeekMath`).
 - Lives in `engine/dsp/`. Constructed by `PlaybackViewModel` with
   `viewModelScope` and a `seekHandler` lambda that captures the engine field
   by reference (so the seek call sees the live engine after `bind()`).
 - Pure/impure split: `DspApplyDecisions` (pure object) holds blocked-reason
-  precedence + button-state truth table — 32 unit tests on the `DistressCanary`
+  precedence + button-state truth table, on the `DistressCanary`
   pattern. `DspApplyOrchestrator` (impure class) is a thin shell that wires
-  the pure layer to coroutines, the engine, and per-stage StateFlows — 26
-  unit tests using `Dispatchers.Unconfined` (no `kotlinx-coroutines-test` dep,
-  matches the project's JUnit-only test idiom).
+  the pure layer to coroutines, the engine, and per-stage StateFlows; its
+  unit tests use `Dispatchers.Unconfined` (no `kotlinx-coroutines-test` dep).
 - Per-stage policy (`StagePolicy`): rewindMs, displayMode (`HIDE_WHEN_BLOCKED`
   vs `GREY_WITH_REASON`), visibilityTimeoutMs, enforcedReasons set. EQ uses
   100 ms / hide / 30 s / minimal-reasons; Resampler uses 500 ms / grey-with-
-  reason / 30 s / full 5-row reason inventory. Per-stage values are correct
-  (biquad tail vs the resampler cascade's look-ahead) — unifying would either glitch or annoy.
-  The Resampler's 500 ms is the RESERVOIR term only: its Apply Now rewind is that term plus the new
+  reason / 30 s / full 5-row reason inventory. The values are per stage (biquad tail vs the
+  resampler cascade's look-ahead). The Resampler's 500 ms is the RESERVOIR term only: its Apply Now rewind is that term plus the new
   kernel's tail (its group delay plus block latency, from `describe`; `DspApplyOrchestrator.rewindMsFor`),
   so the rewind is never less than the new kernel's tail and covers what the toggled kernel has not yet
   produced.
-- **`mutateDynamicTruth(transform)` primitive:** Single producer-complete
-  setter used by `setDigitalVolumeDb`, `setChannelBalanceDb`, `setResamplerFilterMode`.
-  Ensures all user-driven DynamicTruth fields are published atomically via the
-  `classificationInputLock`. Eliminates the pre-II.5 pattern of direct per-field writes
-  that left 8 of 13 dynamic fields stale on the pipeline card.
+- **`mutateDynamicTruth(transform)` primitive:** see [`ClassificationTruthManager`](#classificationtruthmanager).
 - **`inChain` predicate for Apply Now visibility:** `PlaybackViewModel.applyEqNow()` and
   `EqScreen.kt`'s `showApply` predicate gate on `!session.isBitPerfect` rather than
   "is the stage's master-enable on?" — correctly answers "can a flush have an audible
@@ -597,7 +594,7 @@ history, and the boundary index is the output the kernel still owes the outgoing
 - The orchestrator surface is extensible: stages register a `DspApplyStage` enum entry
   plus a `StagePolicy` in `DefaultStagePolicies`. Consumers tap the same
   `markDirty` / `applyNow` / `dirtyFlow` / `visibilityTimedOutFlow` / `buttonState` /
-  `blockedReason` API surface. Crossfeed and Auditory Compensation have shipped as
+  `blockedReason` API surface. Crossfeed and Auditory Compensation are
   live DSP stages (see `StageClassification.DspStage.CROSSFEED` and
   `AUDITORY_COMPENSATION`, both classified at `StageTier.DSP_ACTIVE`) and are managed
   by [`DspChainManager`](#dspchainmanager) with their own per-stage hot-swap locks.
@@ -613,32 +610,80 @@ history, and the boundary index is the output the kernel still owes the outgoing
 
 ### DSP Chain Configuration Contract
 
-**arch.DSP.1 — Audio-Thread-Only / Configuration-at-Construction-Time (default posture).** DSP stages default to construction-time configuration: bound at session-construction, read-only on the audio thread thereafter. Configuration changes route through the DSP Apply Orchestrator, which flushes the pacing loop via seek and rebuilds the affected stage in a new session. Atomics, mutexes, and partial-state races MUST NOT appear in the hot path. A DSP stage MAY declare a live-apply path that mutates configuration mid-session without orchestrator involvement, but the path MUST be explicitly named and bounded (e.g. the Resampler's *Malleable Furnace* filter-mode drain, whose protocol is arch.DSP.1(a)). Silent live-apply is forbidden — any mid-session mutation that lacks a named, documented protocol is a violation of arch.DSP.1.
+**arch.DSP.1 — Audio-Thread-Only / Configuration-at-Construction-Time (default posture).** DSP stages default to construction-time configuration: bound at session-construction, read-only on the audio thread thereafter. Configuration changes route through the DSP Apply Orchestrator, which flushes the pacing loop via seek and rebuilds the affected stage in a new session. Atomics, mutexes, and partial-state races MUST NOT appear in the hot path. A DSP stage MAY declare a live-apply path that mutates configuration mid-session without orchestrator involvement, but the path MUST be explicitly named and bounded (e.g. the Resampler's filter-mode drain, whose protocol is arch.DSP.1(a)). Silent live-apply is forbidden — any mid-session mutation that lacks a named, documented protocol is a violation of arch.DSP.1.
 
-**arch.DSP.1(a) — The Resampler's named live-apply: the filter-mode toggle.** The Resampler is ONE cascade kernel built in four modes (see Resampler Filter Modes). Its filter mode changes mid-session by exactly this protocol and by no other. (i) **The offer** — `offerFilterMode(mode)` (any thread) records the listener's preference, is probed against the memory ceiling at the offer and refused typed (the pending slot and the running mode untouched, the reason returned to the caller). An admitted offer STAGES the successor at once: the kernel is built ahead, off the pacing thread, on the wrapper's own stage thread, keyed by (source rate, target rate, mode; the channel count with them) and by the input-history ring it will share. The wrapper holds TWO staged slots — a toggle slot and a next-rate slot (the next track's kernel, staged when that track is prepared, §TR6(d)) — so a toggle tapped between a track's prepare and its commit cannot destroy the next track's kernel. A staged kernel never installed is destroyed; none outlives the session. (ii) **The drain** — on the pacing thread, at the top of the next `readInterleaved`, the wrapper installs the staged successor only when its build is finished AND it is still keyed to the running pair, mode and ring; a key mismatch discards the stale kernel and stages again, an unfinished build is left to finish, and in both cases the running kernel keeps playing and the offer stays pending. No coefficient is built on the pacing thread for a toggle. A refused or failed build keeps the running kernel and the running mode and reports the typed reason (`onFilterModeRefused`), never swallowed. The drain also waits while a crossfade window is in progress, a replay is still discarding, or the running kernel's ring catch-up is unfinished (each completes on reads, so the wait terminates). (iii) **Warm replay** — every input frame the running kernel consumes also passes into the wrapper's input-history ring; the successor is fed the ring from a frame f0 (a multiple of the pair's reduced input ratio Q, so its phase is zero there) and its first K outputs are discarded, so its output continues at exactly the output index the outgoing kernel reached, with a populated history and not from zero. The replay is a catch-up: it is bounded per read, and the outgoing kernel plays meanwhile, so no read on the pacing thread grows with the pair's ratio. Where the ring holds no lawful f0 (the outgoing kernel at its end, no description for either mode, a pair whose window exceeds the ring's bound, replay disabled) the toggle is a DECLARED cold splice, logged, never silent: the outgoing kernel's look-ahead is then flushed into the tail ahead of the successor's output and the successor starts empty on the continuing input. (iv) **Retirement without the flush** — on a replay the outgoing kernel gives up only the output it had already produced (its overflow); its native flush is NOT drained, because the flush zero-extends past the point at which the stream continues (the flush belongs to the gapless swap and the track end, Law TR6(d)). (v) **Across the phase class** — linear-phase and minimum-phase modes differ in group delay, so exact replay cannot hold; both kernels run for a window — the successor's tail at the output rate, floored at `WarmReplay.FADE_MIN_MS` (10 ms) and capped at `WarmReplay.FADE_MAX_MS` (150 ms) — fed from the one ring, and their outputs are mixed with complementary linear ramps, so the time-axis step is not a click (`WarmReplay.CROSSFADE_ACROSS_CLASSES`). A newer offer waits until the window ends; a drain-swap commit or a cut inside the window ends it at once. On the engine lane the toggle is delivered by Apply Now (charter D5) and is LIVE: the ceiling is probed before anything moves, the rewind seek is the reservoir term plus the new kernel's tail, then the mode is offered. The seek reset clears the ring; a build still running at the seek lets the outgoing kernel refill the ring, and the later install plans a warm replay or a fade; only a build finished before the seek yields a cold start, at the seek position, where it is lawful. Silent live-apply remains forbidden: a mid-session resampler change that does not pass through this protocol is a violation of arch.DSP.1.
+**arch.DSP.1(a) — The Resampler's named live-apply: the filter-mode toggle.** The Resampler is ONE cascade kernel built in four modes (see Resampler Filter Modes). Its filter mode changes mid-session by exactly this protocol and by no other.
+- **arch.DSP.1(a)(i) — The offer.** `offerFilterMode(mode)` (any thread) records the listener's preference, is probed against the memory ceiling at the offer and refused typed (the pending slot and the running mode untouched, the reason returned to the caller). An admitted offer STAGES the successor at once: the kernel is built ahead, off the pacing thread, on the wrapper's own stage thread, keyed by (source rate, target rate, mode; the channel count with them) and by the input-history ring it will share. The wrapper holds TWO staged slots — a toggle slot and a next-rate slot (the next track's kernel, staged when that track is prepared, §TR6(d)) — so a toggle tapped between a track's prepare and its commit cannot destroy the next track's kernel. A staged kernel never installed is destroyed; none outlives the session.
+- **arch.DSP.1(a)(ii) — The drain.** On the pacing thread, at the top of the next `readInterleaved`, the wrapper installs the staged successor only when its build is finished AND it is still keyed to the running pair, mode and ring; a key mismatch discards the stale kernel and stages again, an unfinished build is left to finish, and in both cases the running kernel keeps playing and the offer stays pending. No coefficient is built on the pacing thread for a toggle. A refused or failed build keeps the running kernel and the running mode and reports the typed reason (`onFilterModeRefused`), never swallowed. The drain also waits while a crossfade window is in progress, a replay is still discarding, or the running kernel's ring catch-up is unfinished (each completes on reads, so the wait terminates).
+- **arch.DSP.1(a)(iii) — Warm replay.** Every input frame the running kernel consumes also passes into the wrapper's input-history ring; the successor is fed the ring from a frame f0 (a multiple of the pair's reduced input ratio Q, so its phase is zero there) and its first K outputs are discarded, so its output continues at exactly the output index the outgoing kernel reached, with a populated history and not from zero. The replay is a catch-up: it is bounded per read, and the outgoing kernel plays meanwhile, so no read on the pacing thread grows with the pair's ratio. Where the ring holds no lawful f0 (the outgoing kernel at its end, no description for either mode, a pair whose window exceeds the ring's bound, replay disabled) the toggle is a DECLARED cold splice, logged, never silent: the outgoing kernel's look-ahead is then flushed into the tail ahead of the successor's output and the successor starts empty on the continuing input.
+- **arch.DSP.1(a)(iv) — Retirement without the flush.** On a replay the outgoing kernel gives up only the output it had already produced (its overflow); its native flush is NOT drained, because the flush zero-extends past the point at which the stream continues (the flush belongs to the gapless swap and the track end, Law TR6(d)).
+- **arch.DSP.1(a)(v) — Across the phase class.** Linear-phase and minimum-phase modes differ in group delay, so exact replay cannot hold; both kernels run for a window — the successor's tail at the output rate, floored at `WarmReplay.FADE_MIN_MS` (10 ms) and capped at `WarmReplay.FADE_MAX_MS` (150 ms) — fed from the one ring, and their outputs are mixed with complementary linear ramps, so the time-axis step is not a click (`WarmReplay.CROSSFADE_ACROSS_CLASSES`). A newer offer waits until the window ends; a drain-swap commit or a cut inside the window ends it at once.
 
-**arch.DSP.1(c) — The EQ and Convolver stage edges.** The EQ and the Convolver change mid-session by exactly these protocols and by no other. (i) **Same-geometry kernel change (H1)** — a graphic EQ edit at the session's rate, and a room IR swap with the room on, are PREPARED off every lock and off the pacing thread on `DspChainManager`'s scope (the IR resample with them): the native plan or kernel is designed in full (double-double, the EQ pre-gain FOLDED into the graphic FIR before its one rounding) touching no live state. The commit is keyed by a monotone configuration generation, the processor's identity and the adoption gate (`!_sessionAdopting`), all checked under the stage's hot-swap lock on every request path (immediate and debounced); a stale or superseded preparation is discarded. **I-ADOPTION-GATED, for the Convolver:** the adoption gate drops the apply, never the act. The room's delta act has already written the engine's intent; a hot-swap that lands while a session is being adopted drops at the gate, and a build in flight when adoption begins is voided at its commit (`convolverKeyHolds`); when the LAST adoption ends (`endSessionAdoption`, count zero, with a live paced session, the check and the apply under `convolverHotSwapLock`, called from outside every lock) the room is reconciled against the intent, and it is a no-op when the adopted processor already holds the wanted IR. A room act is reconciled at the end of adoption; never lost. (EQ, crossfeed and auditory compensation still drop it: the user re-applies.) With a live session the change is a WARM FLIP, never a switch at a block boundary: the prepared change becomes the incoming form, warmed from the stage's input-history ring and crossed over the prime-held window of (ii)-(iii), so the old filter's sound passes into the new one without a step (SEAMLESSNESS BEFORE EFFICIENCY; the hard O(1) switch at a block boundary, with the folded pre-gain, was a broadband step). Only with NO live session, when nothing plays and no window could advance, does the EQ plan commit in O(1) under `nativeCallLock`: a pointer exchange that keeps the frequency-domain delay line, the partial-block rings and the output ring. That plan commit reports a STATUS and hands the old plan through an out-parameter; a handle is never judged by its sign (arm64 tagged heap pointers are negative as `jlong`). The retired plan, or a flip's retired state, is freed off the pacing thread. Diagnostic caches (peak, pre-gain, mode, IR descriptors) are set at commit, never at request. (ii) **Latency-changing edges (H2)** — EQ on/off, graphic↔parametric, a refused or failed swap, room on/off and the room's policy retirement change the stage's group delay, so exact continuation cannot hold. The stage runs a STAGE-INTERNAL crossfade (`common/StageCrossfade.kt`, the helper lifted from arch.DSP.1(a)(v) and shared with the Resampler): the outgoing form plays at full weight until the incoming form's prime (its pre-roll zeros) has drained — the PRIME HOLD — and only then do complementary linear ramps run over `CrossfadeWindow.framesForContentFloor` = 4·max(outgoing tail, incoming tail), clamped to [10 ms, 150 ms], so the window is never shorter than the latency step |ΔD| and no input frame's total content weight falls below 0.75. No frame is cut. (iii) **Warm and declared cold** — the EQ-internal flip graphic↔parametric warms its incoming form from the processor's own input-history ring (built at processor construction, pacing-thread-only), bounded per read — an incoming graphic FIR by filling its delay line with forward transforms only, an incoming parametric cascade by replaying the ring through its biquads with the output discarded (biquads do NOT settle in milliseconds: a low or high-Q band rings for hundreds of ms, so a cold parametric entry would play its settle at full weight after the window) — then a catch-up replay whose output is discarded; the window opens at the catch-up's end, and any of the incoming prime the replay has not yet drained is covered by the prime hold. Where the ring holds fewer frames than the incoming graphic kernel's taps, or the warm cannot read its history, the flip is a DECLARED cold start, logged, never silent. The ring is cleared at every reset, so until it wraps it holds the stage's whole history since that reset and a parametric warm is exact. DECLARED standing residue: once the ring has wrapped, bands whose settle outlasts its span (about 1.58 s at 44.1 kHz, about 91 ms at 768 kHz) keep a residual transient. This is declared here, not flagged per flip. Since §13.43 the room keeps the same input-history ring and warms an incoming state for a live IR change the same way, by forward transforms only (`nativeWarmFromHistory`). Absent→present edges (EQ enabled from off or from a neutral table — `EqConfiguration.isFlat()`, the bands, preamp AND headroom all neutral — and the room switched on) are a DECLARED cold fade-in from dry, made lawful by the prime hold; a room switched on enters cold from dry, with nothing to warm from. The EQ's construction is untouched by this protocol: a neutral EQ stays absent. (iv) **Retirement** — an off edge fades to dry and then RETIRES through `DspChainManager` (the stage's watcher, off the pacing thread): the engine and session fields are nulled under the hot-swap lock, `onDspStateChanged` runs, the HeadroomApplier engages from that republish, and the native handle is destroyed after the 500 ms defer. The pacing thread only flips volatiles. A refused or failed EQ or room commit takes the same lawful path (fade out, retire, rebuild with a declared cold fade-in); no in-place rebuild cuts the stream. (v) **Waits and ends** — a window whose session is gone (stop, USB detach, teardown) ends at the stage watcher's next poll (within 20 ms) by the seek's rule, a fade-out retiring and a fade-in or flip completing cold, and a stage turned off with no live session retires at once: no stage is ever left mid-window with no pacing thread to advance it. An edit arriving while a window runs WAITS and is re-applied from the LATEST configuration when the window settles (the room's intent is reconciled at that settle and at the end of a session's adoption); no edge begins while the end-of-stream tail is armed (`FloatPayloadAssembler.holdEdges`), and the tail drains `tailFrames` = max(outgoing, incoming) during a window; a seek inside a window ends it and installs the successor cold, which is lawful at a seek. **The room's decay is played out at the end of a stream.** The Convolver's `tailFrames` is block + taps − 1 of the form that is playing (during a flip window, of the larger of the outgoing and incoming rooms), so the ring-out is written whole, never cut, on BOTH lanes (the heretical session loops admit the chain's owed tail past their content bound, and the room's own figure is its length); `WetForm.tailFrames` stays the one-block latency the stage crossfader reads. The graphic EQ's `tailFrames` is likewise block + taps − 1 of the live form (during a window, the larger of the two; 0 when the graphic FIR is not live), and `NativeForm.tailFrames` stays its one-block latency (under the content cut-off law). The chain's owed tail is the sum of the tempered stage's, the EQ's and the room's. A staged gapless join carries the decay into the next track; a cold join (a transport cycle) is the end of a stream and plays the whole decay first. The heretical lane has no gapless join (each track is its own session), so every heretical track change is a cold join: the chain's whole decay (the room's, and the graphic EQ's ring-out) plays between tracks, a pause about as long as the loaded room. The published position never runs past the known duration while the decay plays. **A room that fails to build is stated on BOTH lanes, never dropped silently:** the engine lane states it as a typed fact (`RoomBuildFailure`, derived live: the room is wanted and none is built) in the Convolver's own row on the Pipeline Card; the heretical lane states it in its DSP warnings. The heretical lane builds these stages at session creation only and has no edges. Silent live-apply remains forbidden: a mid-session EQ or Convolver change that does not pass through this protocol is a violation of arch.DSP.1.
+  On the engine lane the toggle is delivered by Apply Now (charter D5) and is LIVE: the ceiling is probed before anything moves, the rewind seek is the reservoir term plus the new kernel's tail, then the mode is offered. The seek reset clears the ring; a build still running at the seek lets the outgoing kernel refill the ring, and the later install plans a warm replay or a fade; only a build finished before the seek yields a cold start, at the seek position, where it is lawful.
 
-**arch.DSP.1(d) — The tempered stage.** (i) **The slot** — `TemperedProcessor`, first in the float chain, ahead of the headroom block, on the ordinary path and on the end-of-stream flush; `y = H_t·(x + σ·synth(x) + g·(a + k·d(t))·LP1(x) + u·HP1(x))` in double (three tiers; **the upper term**, `HP1` a first-order high-pass at `TemperedConstants.UPPER_CORNER_HZ` (3 kHz) from `ButterworthDesign.highPass` at the rate the stage runs, `u ≥ 0` the compensation's size (`Tempered.upperGain`). The upper term is no tier and has no control: **its size is a function of the lift's modelled loudness alone**, `1 + u ≤ √E₀` with `E₀` the K-weighted energy of the three tiers; no figure measured from the track's upper band may raise or aim it, and stored upper-band loudness figures may only REDUCE it, so that the term's own gain never carries the top of the upper band above its unprocessed level once the level is returned (proven at the shelf's top and in K-weighted energy; the reach of "never past dry" below the top is not claimed here). A later term amends this clause by name), LP1 the scan's own first-order low-pass at `f_c` from the same `ButterworthDesign.lowPass` call; `synth` the sub-octave synthesiser selected by corner from a bank built at construction, `d(t)` the punch follower on the channel mean. Built for every float session whose policy admits the chain (identity costs nothing and leaves every sample bit-identical); its ring-out joins the tail the flush owes, sized from the filters' live state down to one 24-bit LSB (amended G3b). On the heretical lane (amended G4, 2026-11-15) the stage is built only when the track resolves and the slider is above 0 (the Tempered bit is read once per `create`, with no rate, and joins `dspActive`); it is first in `HereticalDspChainSource.readInterleaved`, ahead of the EQ, its ring-out joins that chain's tail, and a construction that throws leaves the stage absent and the session says so. **The gate.** The engine's slider field carries the gate's SOURCE term: it holds the listener's notch when the BassPrint switch is on and the normalisation source in force is LOUDNESS, and 0 otherwise (`TemperedPreferenceStore.gateOpen` and `effectiveNotch`, the one predicate). On the USB lane a closed gate is therefore the slider at 0 to the stage, the publisher, the credit and the DSD demotion alike. Penitent closes the gate too, by a second term that is NOT in the field: the heretical lane, the only reader of the field on that path, reads its notch once per `create` through the gated read (`getTemperedNotch`) and builds at 0 under Penitent. A new reader of the field on the heretical path must go through that read. The gate writes nothing to the stored switch or notch. (ii) **The publication** — `TemperedPublisher` resolves the playing track's row at the live slider and under the session's assembly policy (the policy the session was assembled under, stamped at its cold start and dropped when that session ends, so an idle resolve reads the live policy) and never latches a resolution; the stage's `a`, `H_t` and the upper term's size change only at a reset site. (iii) **The reset sites and the chain-time / write-time split** — a pre-hold stage resets at `placeBoundary`'s ENTRY, before the Passage hold and before any deferred body, so B's first chunk (the read is truncated at the index) is processed from rest under B's own resolution on every route (plain placement, Passage RELEASE and MIX, DSD continuation); post-hold gain stages keep writing in the deferred body. The T14 cut carries B's resolution in its request and the cut resets the stage unconditionally after its flush. A cold start at 0 starts from rest; a seek (the seek binder's roster), the Apply Now rewind and every restart at position are mid-track reset sites. A change of the normalisation source that opens or closes the gate re-feeds the effective notch and applies through that same Apply Now route at once, exactly as a slider release does: on PCM the rewind, with (v)'s fade; on a DSD session the regime rebuild of (viii); on the heretical lane its rebuild. It is no new reset site and no new protocol. On the heretical lane (amended G4) every seek, rebuild and route-disconnect resume is a fresh `create`, and its reset is that `create`'s: position 0 is a reset from rest (a fresh stage at frame 0 is a cold start); a position above 0 is a mid-track reset at the REQUESTED source-domain frame, on every decoder (FFmpeg, libFLAC, MediaCodec) and for a DSD source at the decimated seek frame, exactly as the USB seek binder resets at the requested frame: no landing is read, and a seek never makes BassPrint step aside. A decoder that lands early (a lossy frame, MediaCodec's previous sync point, a failed seek) leaves the follower's decimation phase off the scan's grid, as the USB lane's own frame-granular decoders do; the overshoot is bounded and counted by the session's clip ledger (a recorded residue). The identity of the request one `create` builds (songId, URI, MIME, DSD witness) is ONE read of the queue's current track, as USB reads its one request; the request guard, `REQUEST_SUPERSEDED` and the stamp lock are retired. Recorded residue: a queue tap (a new queue, a queue jump, removing the playing entry) landing during a build can briefly start the track the queue has left, whole and coherent, until the queued stop lands. **One build at a time.** As the USB successor joins the prior creation, the heretical lane holds ONE build in flight (`HereticalQueueWorker.launchBuild`): every create (play, natural advance, next, previous, the seek and rebuild restart) cancels the prior build and begins only after it has ended, and `stop()` ends the build in flight before it tears down the session. A build superseded after its `create` returned RELEASES its session in place (AAudio `close()`; the AudioTrack and DSD sessions return from `start()` before opening the sink) and never hands it to the lifecycle manager: no row, no controller move, no event, no sound. Recorded lane residues: a stalled network open (MediaExtractor, no timeout) holds stop, skip and the flip to USB until it returns (under the accepted Wayward network ingress); a natural advance outside `skipMutex` can still land between `endBuild` and the session stop (pre-existing). **A release during a build, and a same-track relaunch.** As USB re-marks the stage at a new session's first snapshot, the heretical collector re-marks TEMPERED once per new session (its `sessionStartTs`) when the built notch differs from the live slider, so a release made while a create was in flight is applied; as USB's publisher keeps the row it holds for a same-track relaunch, the heretical factory reuses its last landed read for the same (song, notch, policy) with no read, holds no failed read, and clears it at any create for another song. On the Penitent deferred-output arm the stage is reset after the seek is applied and before the sink starts. The AAudio reconnect swaps the sink and keeps the chain: the signal is continuous, so there is no reset. (iv) **The named exception, for this stage alone** — the stage drops its ring-out at a join; no other stage may cite it against the no-cut-off law. (v) **The mid-track fade** — after a mid-track reset the stage's ADDED contribution fades in over `CrossfadeWindow.MIN_MS` (10 ms) by `CrossfadeRamp`'s complementary linear law; `H_t` applies to the dry signal from the first sample. It is a function of time since reset only, never used at a join. The upper term is part of that added contribution and fades with the lift, in tier 1's wet leg (Coda G2: a continuity rule, so that a high-pass started cold mid-track enters under the ramp and not as a step); from rest it applies at once, its filter seeded with the track's first sample so that it enters with no step (cured 2026-11-15; the bound is unaffected, the seed being a prehistory held at that sample). Tier 2 takes no fade: after a mid-track reset its divider is fed zeros until the tail ℓ1 of both composite fronts (the source band-pass, then each all-pass branch of the quadrature pair) falls to 1e-3, a margin `√2·P_full`·1e-3 carried in the bound beside `P_A·(1+ε_A)` and the absolute rate term (amended G3d, 2026-11-14: the phase-halving divider, `|out| ≤ A` for any divider state); tier 3's `d` is held at 0 for the follower's settle window (2.212 s, derived) and its decimation phase is set from the track frame at every reset (amended G3b). (vi) **What a limiter is (ratified)** — any gain, clamp or saturation whose value depends on the signal's level, instantaneous or enveloped, and whose effect is to hold the output below a ceiling. Every bound in the stage is a per-track constant fixed at scan time or a function of time since reset, so the stage holds no limiter. The upper term's size and its clamps are likewise constants of the track, the slider and the session's rate, resolved before the track plays (Coda G2). (vii) **The rate contract** — the USB lane runs the stage at the specification rate and the heretical lane at the source rate; the scalars are measured at the source rate (DSD through the production decimator); the coefficients are designed at the rate the stage runs; on the heretical lane the stage's resolution that feeds the credit is made at the chain's TRUE source rate (for a DSD-decimated source the decimator's intermediate rate: the lane's decimator and the scanner's share `selectDsdIntermediateRateHz`'s candidates and one native core, so the row's scan rate is the key), never rate-free. **The upper term's peak is bounded without a meter of its own:** at every rate the term enters `B` as `2u·P_full`, since the first-order high-pass's impulse response has ℓ1 norm below 2 and that bounds the true peak of its output by twice the true peak of its input; the scan's stored upper-band peak is NOT read by the bound (the 4× meter under-reads a high-passed peak by up to 3.5 dB on clipped content near half the sample rate, pinned by test); a rate whose Nyquist is at or below the corner runs no upper term. **No heretical ceiling margin.** The heretical stage is first in its chain, ahead of the EQ and therefore ahead of the lane's resampler (on the USB lane the whole chain runs after the resampler). It holds its own output to the file's peak through `H_t`, as on USB; the resampler's overshoot after the stage is treated as this lane already treats it for every dry or EQ'd file. No gain cap is keyed to the filter mode, and a filter-mode change while the stage runs is the lane's live hot swap, unchanged from before the stage. No limiter is added. (viii) **Native DSD** — a resolvable track at a slider above 0 demotes native DSD or DoP to PCM, shown (a track at or above the notch's target is not resolvable, since the stage only lifts, and keeps native DSD or DoP; amended 2026-11-13); a session whose regime is fixed native or DoP publishes identity until DSD_REGIME_REBUILD or the next build, and a DSD successor whose resolvability differs changes regime through the format-change route, with its gap. On the heretical lane (amended G4) the same holds: a resolvable track declines native DSD and plays as PCM, shown; a session already on native DSD stamps credit 0 and publishes identity until the next PCM build. (ix) **The USB clip margin and the session's policy** — when a USB session's stage holds tier 3 across rate families (`known_issue_tier3_cross_family_follower_grid`), the DIGITAL applied level is lowered by a clip pad, `TemperedResolution.crossFamilyCeilingMarginDb`, hand-figured from the stage's form (at most 0.248 dB at the full slider, 0 within one family or with tier 3 withheld; the figure rests on `B ≥ P_full + T3`, which the upper term's place in `B` only strengthens), on every outcome of the loudness level, a boost and a cut alike (so the pad is never doubled with the boost bound); HARDWARE takes none (the Feature Unit carries no digital pad). The resolution carries the pad beside the credit (`LoudnessLevel.marginDb`, from one evaluation), so the native pair, the displayed level and the parity read one value. The cold start also stamps the policy the session was ASSEMBLED under (`TemperedPublisher.assemblyPolicy`): a session built under a policy that refuses the chain resolves identity at every join and reset site, its credit 0, whatever the live policy has become; a session built under one that admits the stage and switched live to one that refuses it keeps the stage until the next track (the session's policy governs). Silent live-apply remains forbidden: a mid-session change to the stage that does not pass through a reset site named here is a violation of arch.DSP.1.
+Silent live-apply remains forbidden: a mid-session resampler change that does not pass through this protocol is a violation of arch.DSP.1.
 
-**arch.DSP.1(b) — The Passage's named live-apply.** The config is immutable, published through one @Volatile reference, read whole once per chunk by the pacing thread. The hold and its states belong to the pacing thread alone. No lock and no read-modify-write atomic in the hot path. A slider change applies from the next engagement; a held tail keeps its length. **The edge queue:** a second Passage-owned, pacing-thread-only structure, one entry per crossfade whose two levels differ when the sink carries normalization, in wire order. Other threads read one @Volatile immutable (front, pending) pair, republished on every append, pop and clear and on the per-chunk compare, and only when it changes: no lock, no read-modify-write atomic, no allocation per chunk. An entry pops when the deployed position (emitted frames less the sink's source depth) reaches its edge frame. Normalization writes route UPDATE_PENDING while the front edge is pending. *Under HARDWARE:* with a usable volume control, an entry carries the outgoing state (the `displayed` value class), which the heard-level resolver answers while that entry is pending; a toggle leaves it in place. Each pop, and a seek's disposal of a non-empty queue, fires the engine's one coalesced HARDWARE resync. At the T14 cut an edge at or behind the cut (the last guard before it) is kept and fires its step at its crossing, as the native FIFO keeps an entry at or below the cut; only edges beyond the cut are dropped, the cap applies at the first moved one, and the outgoing state is the first beyond-cut entry's, else `displayed`; the kept entries are re-based to the post-cut frame domain, ahead of the skip's entry, and the skip's level callback receives that outgoing state by value.
+**arch.DSP.1(b) — The Passage's named live-apply.** The config is immutable, published through one @Volatile reference, read whole once per chunk by the pacing thread. The hold and its states belong to the pacing thread alone. No lock and no read-modify-write atomic in the hot path. A slider change applies from the next engagement; a held tail keeps its length.
 
-**arch.DSP.2 — Convolver: mid-session IR hot-swap is lawful.** The Convolver lives on the live-DSP track maintained by [`DspChainManager`](#dspchainmanager). `setRoomEnabled`, `loadRoom`, `clearRoom` and the cold seed (`seedDspSettings`) each write the engine's intent and route through the reconcile (`applyConvolverHotSwap`) under `convolverHotSwapLock`; the startup restore's `restoreRoom` writes the IR under the same lock WITHOUT a reconcile, since it commits only before any session exists (a session start abandons a pending restore), so the first session builds the room it holds; a reconcile dropped by the adoption gate is applied when adoption ends (`endSessionAdoption`). With the room on, an IR swap is the same-geometry kernel change of arch.DSP.1(c)(i), a warm flip; room on, off and policy retirement are the stage edges of arch.DSP.1(c)(ii)–(iv), with retirement nulling the engine and session fields under the lock only after the fade to dry. The audible reservoir is drained on the user's Apply Now tap (`DspApplyOrchestrator`). The old native handle is destroyed on `Dispatchers.IO` after a 500 ms defer (belt: `ConvolverProcessor.nativeCallLock`; suspender: 500 ms defer). IR auto-resample session-rate-mismatch handling re-resamples the retained `rawSamples` through the resampler's minimum-phase ([`IrResampleDispatcher`](#ir-resample-dispatcher)) before construction; resample-failure or hot-construct-failure fires `onStructuralConfigStale` (HC1 fail-safe, Constitutional Amendment) to force a clean rebuild at the next track boundary.
+**The edge queue:** a second Passage-owned, pacing-thread-only structure, one entry per crossfade whose two levels differ when the sink carries normalization, in wire order. Other threads read one @Volatile immutable (front, pending) pair, republished on every append, pop and clear and on the per-chunk compare, and only when it changes: no lock, no read-modify-write atomic, no allocation per chunk. An entry pops when the deployed position (emitted frames less the sink's source depth) reaches its edge frame. Normalization writes route UPDATE_PENDING while the front edge is pending.
 
-**arch.DSP.3 — TG.5: private graphic-EQ convolver state.** The graphic-EQ FIR synthesis path owns a private convolver-state instance that is isolated from the user-supplied IR convolver stage. The two convolver surfaces may coexist in the same session without sharing state. A graphic edit at the same rate swaps this state's kernel in place, keeping its history (arch.DSP.1(c)(i)); graphic-mode entry and exit run beside the outgoing form as a warmed or declared-cold incoming state under arch.DSP.1(c)(ii)–(iii), never as an in-place reset of the playing state.
+*Under HARDWARE:* with a usable volume control, an entry carries the outgoing state (the `displayed` value class), which the heard-level resolver answers while that entry is pending; a toggle leaves it in place. Each pop, and a seek's disposal of a non-empty queue, fires the engine's one coalesced HARDWARE resync.
 
-**arch.DSP.4 — TG.6: equalizer frame-count preservation.** The equalizer stage returns exactly the frame count handed in. Internal block-buffering used by the graphic-mode FIR path is transparent to the pacing loop. This invariant is load-bearing: the pacing loop's clock coherence depends on strict frame-count preservation across every DSP stage.
+At the T14 cut an edge at or behind the cut (the last guard before it) is kept and fires its step at its crossing, as the native FIFO keeps an entry at or below the cut; only edges beyond the cut are dropped, the cap applies at the first moved one, and the outgoing state is the first beyond-cut entry's, else `displayed`; the kept entries are re-based to the post-cut frame domain, ahead of the skip's entry, and the skip's level callback receives that outgoing state by value.
 
-**arch.DSP.5 — Randomized-DSP seeding per session.** Randomized-DSP stages (RNG-driven dither, TPDF, and any future stochastic processing) reached by the production engine MUST re-seed their generator state per session from a non-replayable source (monotonic clock, system entropy, or equivalent). The re-seed prevents cross-session correlation in random output and ensures dither decorrelation across reconnects. This is the invariant; Honest Quantization II (TPDF LCG at native transport) is the first named instance. Two narrow exemptions apply: (a) process-lifetime singleton fallback sources that are unreachable from the production engine and exist only to satisfy null-source callers outside the engine's session path; (b) test harnesses that supply deterministic seeds via isolated save/restore patterns for golden-vector verification.
+**arch.DSP.1(c) — The EQ and Convolver stage edges.** The EQ and the Convolver change mid-session by exactly these protocols and by no other.
+- **arch.DSP.1(c)(i) — Same-geometry kernel change (H1).** A graphic EQ edit at the session's rate, and a room IR swap with the room on, are PREPARED off every lock and off the pacing thread on `DspChainManager`'s scope (the IR resample with them): the native plan or kernel is designed in full (double-double, the EQ pre-gain FOLDED into the graphic FIR before its one rounding) touching no live state. The commit is keyed by a monotone configuration generation, the processor's identity and the adoption gate (`!_sessionAdopting`), all checked under the stage's hot-swap lock on every request path (immediate and debounced); a stale or superseded preparation is discarded.
+
+  **I-ADOPTION-GATED, for the Convolver:** the adoption gate drops the apply, never the act. The room's delta act has already written the engine's intent; a hot-swap that lands while a session is being adopted drops at the gate, and a build in flight when adoption begins is voided at its commit (`convolverKeyHolds`); when the LAST adoption ends (`endSessionAdoption`, count zero, with a live paced session, the check and the apply under `convolverHotSwapLock`, called from outside every lock) the room is reconciled against the intent, and it is a no-op when the adopted processor already holds the wanted IR. A room act is reconciled at the end of adoption; never lost. (EQ, crossfeed and auditory compensation still drop it: the user re-applies.) With a live session the change is a WARM FLIP, never a switch at a block boundary: the prepared change becomes the incoming form, warmed from the stage's input-history ring and crossed over the prime-held window of arch.DSP.1(c)(ii)-(iii), so the old filter's sound passes into the new one without a step (SEAMLESSNESS BEFORE EFFICIENCY). Only with NO live session, when nothing plays and no window could advance, does the EQ plan commit in O(1) under `nativeCallLock`: a pointer exchange that keeps the frequency-domain delay line, the partial-block rings and the output ring. That plan commit reports a STATUS and hands the old plan through an out-parameter; a handle is never judged by its sign (arm64 tagged heap pointers are negative as `jlong`). The retired plan, or a flip's retired state, is freed off the pacing thread. Diagnostic caches (peak, pre-gain, mode, IR descriptors) are set at commit, never at request.
+- **arch.DSP.1(c)(ii) — Latency-changing edges (H2).** EQ on/off, graphic↔parametric, a refused or failed swap, room on/off and the room's policy retirement change the stage's group delay, so exact continuation cannot hold. The stage runs a STAGE-INTERNAL crossfade (`common/StageCrossfade.kt`, the helper lifted from arch.DSP.1(a)(v) and shared with the Resampler): the outgoing form plays at full weight until the incoming form's prime (its pre-roll zeros) has drained — the PRIME HOLD — and only then do complementary linear ramps run over `CrossfadeWindow.framesForContentFloor` = 4·max(outgoing tail, incoming tail), clamped to [10 ms, 150 ms], so the window is never shorter than the latency step |ΔD| and no input frame's total content weight falls below 0.75. No frame is cut.
+- **arch.DSP.1(c)(iii) — Warm and declared cold.** The EQ-internal flip graphic↔parametric warms its incoming form from the processor's own input-history ring (built at processor construction, pacing-thread-only), bounded per read — an incoming graphic FIR by filling its delay line with forward transforms only, an incoming parametric cascade by replaying the ring through its biquads with the output discarded (biquads do NOT settle in milliseconds: a low or high-Q band rings for hundreds of ms, so a cold parametric entry would play its settle at full weight after the window) — then a catch-up replay whose output is discarded; the window opens at the catch-up's end, and any of the incoming prime the replay has not yet drained is covered by the prime hold. Where the ring holds fewer frames than the incoming graphic kernel's taps, or the warm cannot read its history, the flip is a DECLARED cold start, logged, never silent. The ring is cleared at every reset, so until it wraps it holds the stage's whole history since that reset and a parametric warm is exact. DECLARED standing residue: once the ring has wrapped, bands whose settle outlasts its span (about 1.58 s at 44.1 kHz, about 91 ms at 768 kHz) keep a residual transient. This is declared here, not flagged per flip. The room keeps the same input-history ring and warms an incoming state for a live IR change the same way, by forward transforms only (`nativeWarmFromHistory`). Absent→present edges (EQ enabled from off or from a neutral table — `EqConfiguration.isFlat()`, the bands, preamp AND headroom all neutral — and the room switched on) are a DECLARED cold fade-in from dry, made lawful by the prime hold; a room switched on enters cold from dry, with nothing to warm from. The EQ's construction is untouched by this protocol: a neutral EQ stays absent.
+- **arch.DSP.1(c)(iv) — Retirement.** An off edge fades to dry and then RETIRES through `DspChainManager` (the stage's watcher, off the pacing thread): the engine and session fields are nulled under the hot-swap lock, `onDspStateChanged` runs, the HeadroomApplier engages from that republish, and the native handle is destroyed after the 500 ms defer. The pacing thread only flips volatiles. A refused or failed EQ or room commit takes the same lawful path (fade out, retire, rebuild with a declared cold fade-in); no in-place rebuild cuts the stream.
+- **arch.DSP.1(c)(v) — Waits and ends.** A window whose session is gone (stop, USB detach, teardown) ends at the stage watcher's next poll (within 20 ms) by the seek's rule, a fade-out retiring and a fade-in or flip completing cold, and a stage turned off with no live session retires at once: no stage is ever left mid-window with no pacing thread to advance it. An edit arriving while a window runs WAITS and is re-applied from the LATEST configuration when the window settles (the room's intent is reconciled at that settle and at the end of a session's adoption); no edge begins while the end-of-stream tail is armed (`FloatPayloadAssembler.holdEdges`), and the tail drains `tailFrames` = max(outgoing, incoming) during a window; a seek inside a window ends it and installs the successor cold, which is lawful at a seek.
+
+  **The room's decay is played out at the end of a stream.** The Convolver's `tailFrames` is block + taps − 1 of the form that is playing (during a flip window, of the larger of the outgoing and incoming rooms), so the ring-out is written whole, never cut, on BOTH lanes (the heretical session loops admit the chain's owed tail past their content bound, and the room's own figure is its length); `WetForm.tailFrames` stays the one-block latency the stage crossfader reads. The graphic EQ's `tailFrames` is likewise block + taps − 1 of the live form (during a window, the larger of the two; 0 when the graphic FIR is not live), and `NativeForm.tailFrames` stays its one-block latency (under the content cut-off law). The chain's owed tail is the sum of the tempered stage's, the EQ's and the room's. A staged gapless join carries the decay into the next track; a cold join (a transport cycle) is the end of a stream and plays the whole decay first. The heretical lane has no gapless join (each track is its own session), so every heretical track change is a cold join: the chain's whole decay (the room's, and the graphic EQ's ring-out) plays between tracks, a pause about as long as the loaded room. The published position never runs past the known duration while the decay plays.
+
+  **A room that fails to build is stated on BOTH lanes, never dropped silently:** the engine lane states it as a typed fact (`RoomBuildFailure`, derived live: the room is wanted and none is built) in the Convolver's own row on the Pipeline Card; the heretical lane states it in its DSP warnings. The heretical lane builds these stages at session creation only and has no edges.
+
+Silent live-apply remains forbidden: a mid-session EQ or Convolver change that does not pass through this protocol is a violation of arch.DSP.1.
+
+**arch.DSP.1(d) — The tempered stage.**
+- **arch.DSP.1(d)(i) — The slot.** `TemperedProcessor`, first in the float chain, ahead of the headroom block, on the ordinary path and on the end-of-stream flush; `y = H_t·(x + σ·synth(x) + g·(a + k·d(t))·LP1(x) + u·HP1(x))` in double (three tiers; **the upper term**, `HP1` a first-order high-pass at `TemperedConstants.UPPER_CORNER_HZ` (3 kHz) from `ButterworthDesign.highPass` at the rate the stage runs, `u ≥ 0` the compensation's size (`Tempered.upperGain`). The upper term is no tier and has no control: **its size is a function of the lift's modelled loudness alone**, `1 + u ≤ √E₀` with `E₀` the K-weighted energy of the three tiers; no figure measured from the track's upper band may raise or aim it, and stored upper-band loudness figures may only REDUCE it, so that the term's own gain never carries the top of the upper band above its unprocessed level once the level is returned (proven at the shelf's top and in K-weighted energy; the reach of "never past dry" below the top is not claimed here). A later term amends this clause by name), LP1 the scan's own first-order low-pass at `f_c` from the same `ButterworthDesign.lowPass` call; `synth` the sub-octave synthesiser selected by corner from a bank built at construction, `d(t)` the punch follower on the channel mean. Built for every float session whose policy admits the chain (identity costs nothing and leaves every sample bit-identical); its ring-out joins the tail the flush owes, sized from the filters' live state down to one 24-bit LSB. On the heretical lane the stage is built only when the track resolves and the slider is above 0 (the Tempered bit is read once per `create`, with no rate, and joins `dspActive`); it is first in `HereticalDspChainSource.readInterleaved`, ahead of the EQ, its ring-out joins that chain's tail, and a construction that throws leaves the stage absent and the session says so.
+
+  **The gate.** The engine's slider field carries the gate's SOURCE term: it holds the listener's notch when the BassPrint switch is on and the normalisation source in force is LOUDNESS, and 0 otherwise (`TemperedPreferenceStore.gateOpen` and `effectiveNotch`, the one predicate). On the USB lane a closed gate is therefore the slider at 0 to the stage, the publisher, the credit and the DSD demotion alike. Penitent closes the gate too, by a second term that is NOT in the field: the heretical lane, the only reader of the field on that path, reads its notch once per `create` through the gated read (`getTemperedNotch`) and builds at 0 under Penitent. A new reader of the field on the heretical path must go through that read. The gate writes nothing to the stored switch or notch.
+- **arch.DSP.1(d)(ii) — The publication.** `TemperedPublisher` resolves the playing track's row at the live slider and under the session's assembly policy (the policy the session was assembled under, stamped at its cold start and dropped when that session ends, so an idle resolve reads the live policy) and never latches a resolution; the stage's `a`, `H_t` and the upper term's size change only at a reset site.
+- **arch.DSP.1(d)(iii) — The reset sites and the chain-time / write-time split.** A pre-hold stage resets at `placeBoundary`'s ENTRY, before the Passage hold and before any deferred body, so B's first chunk (the read is truncated at the index) is processed from rest under B's own resolution on every route (plain placement, Passage RELEASE and MIX, DSD continuation); post-hold gain stages keep writing in the deferred body. The T14 cut carries B's resolution in its request and the cut resets the stage unconditionally after its flush. A cold start at 0 starts from rest; a seek (the seek binder's roster), the Apply Now rewind and every restart at position are mid-track reset sites. A change of the normalisation source that opens or closes the gate re-feeds the effective notch and applies through that same Apply Now route at once, exactly as a slider release does: on PCM the rewind, with arch.DSP.1(d)(v)'s fade; on a DSD session the regime rebuild of arch.DSP.1(d)(viii); on the heretical lane its rebuild. It is no new reset site and no new protocol. On the heretical lane every seek, rebuild and route-disconnect resume is a fresh `create`, and its reset is that `create`'s: position 0 is a reset from rest (a fresh stage at frame 0 is a cold start); a position above 0 is a mid-track reset at the REQUESTED source-domain frame, on every decoder (FFmpeg, libFLAC, MediaCodec) and for a DSD source at the decimated seek frame, exactly as the USB seek binder resets at the requested frame: no landing is read, and a seek never makes BassPrint step aside. A decoder that lands early (a lossy frame, MediaCodec's previous sync point, a failed seek) leaves the follower's decimation phase off the scan's grid, as the USB lane's own frame-granular decoders do; the overshoot is bounded and counted by the session's clip ledger (a recorded residue). The identity of the request one `create` builds (songId, URI, MIME, DSD witness) is ONE read of the queue's current track, as USB reads its one request. Recorded residue: a queue tap (a new queue, a queue jump, removing the playing entry) landing during a build can briefly start the track the queue has left, whole and coherent, until the queued stop lands.
+
+  **One build at a time.** As the USB successor joins the prior creation, the heretical lane holds ONE build in flight (`HereticalQueueWorker.launchBuild`): every create (play, natural advance, next, previous, the seek and rebuild restart) cancels the prior build and begins only after it has ended, and `stop()` ends the build in flight before it tears down the session. A build superseded after its `create` returned RELEASES its session in place (AAudio `close()`; the AudioTrack and DSD sessions return from `start()` before opening the sink) and never hands it to the lifecycle manager: no row, no controller move, no event, no sound. Recorded lane residues: a stalled network open (MediaExtractor, no timeout) holds stop, skip and the flip to USB until it returns (under the accepted Wayward network ingress); a natural advance outside `skipMutex` can still land between `endBuild` and the session stop (pre-existing).
+
+  **A release during a build, and a same-track relaunch.** As USB re-marks the stage at a new session's first snapshot, the heretical collector re-marks TEMPERED once per new session (its `sessionStartTs`) when the built notch differs from the live slider, so a release made while a create was in flight is applied; as USB's publisher keeps the row it holds for a same-track relaunch, the heretical factory reuses its last landed read for the same (song, notch, policy) with no read, holds no failed read, and clears it at any create for another song. On the Penitent deferred-output arm the stage is reset after the seek is applied and before the sink starts. The AAudio reconnect swaps the sink and keeps the chain: the signal is continuous, so there is no reset.
+- **arch.DSP.1(d)(iv) — The named exception, for this stage alone.** The stage drops its ring-out at a join; no other stage may cite it against the no-cut-off law.
+- **arch.DSP.1(d)(v) — The mid-track fade.** After a mid-track reset the stage's ADDED contribution fades in over `CrossfadeWindow.MIN_MS` (10 ms) by `CrossfadeRamp`'s complementary linear law; `H_t` applies to the dry signal from the first sample. It is a function of time since reset only, never used at a join. The upper term is part of that added contribution and fades with the lift, in tier 1's wet leg (a continuity rule, so that a high-pass started cold mid-track enters under the ramp and not as a step); from rest it applies at once, its filter seeded with the track's first sample so that it enters with no step (the bound is unaffected, the seed being a prehistory held at that sample). Tier 2 takes no fade: after a mid-track reset its divider is fed zeros until the tail ℓ1 of both composite fronts (the source band-pass, then each all-pass branch of the quadrature pair) falls to 1e-3, a margin `√2·P_full`·1e-3 carried in the bound beside `P_A·(1+ε_A)` and the absolute rate term (the phase-halving divider: `|out| ≤ A` for any divider state); tier 3's `d` is held at 0 for the follower's settle window (2.212 s, derived) and its decimation phase is set from the track frame at every reset.
+- **arch.DSP.1(d)(vi) — What a limiter is (ratified).** Any gain, clamp or saturation whose value depends on the signal's level, instantaneous or enveloped, and whose effect is to hold the output below a ceiling. Every bound in the stage is a per-track constant fixed at scan time or a function of time since reset, so the stage holds no limiter. The upper term's size and its clamps are likewise constants of the track, the slider and the session's rate, resolved before the track plays.
+- **arch.DSP.1(d)(vii) — The rate contract.** The USB lane runs the stage at the specification rate and the heretical lane at the source rate; the scalars are measured at the source rate (DSD through the production decimator); the coefficients are designed at the rate the stage runs; on the heretical lane the stage's resolution that feeds the credit is made at the chain's TRUE source rate (for a DSD-decimated source the decimator's intermediate rate: the lane's decimator and the scanner's share `selectDsdIntermediateRateHz`'s candidates and one native core, so the row's scan rate is the key), never rate-free.
+
+  **The upper term's peak is bounded without a meter of its own:** at every rate the term enters `B` as `2u·P_full`, since the first-order high-pass's impulse response has ℓ1 norm below 2 and that bounds the true peak of its output by twice the true peak of its input; the scan's stored upper-band peak is NOT read by the bound (the 4× meter under-reads a high-passed peak by up to 3.5 dB on clipped content near half the sample rate, pinned by test); a rate whose Nyquist is at or below the corner runs no upper term.
+
+  **No heretical ceiling margin.** The heretical stage is first in its chain, ahead of the EQ and therefore ahead of the lane's resampler (on the USB lane the whole chain runs after the resampler). It holds its own output to the file's peak through `H_t`, as on USB; the resampler's overshoot after the stage is treated as this lane already treats it for every dry or EQ'd file. No gain cap is keyed to the filter mode, and a filter-mode change while the stage runs is the lane's live hot swap, unchanged from before the stage. No limiter is added.
+- **arch.DSP.1(d)(viii) — Native DSD.** A resolvable track at a slider above 0 demotes native DSD or DoP to PCM, shown (a track at or above the notch's target is not resolvable, since the stage only lifts, and keeps native DSD or DoP); a session whose regime is fixed native or DoP publishes identity until DSD_REGIME_REBUILD or the next build, and a DSD successor whose resolvability differs changes regime through the format-change route, with its gap. On the heretical lane the same holds: a resolvable track declines native DSD and plays as PCM, shown; a session already on native DSD stamps credit 0 and publishes identity until the next PCM build.
+- **arch.DSP.1(d)(ix) — The USB clip margin and the session's policy.** When a USB session's stage holds tier 3 across rate families (`known_issue_tier3_cross_family_follower_grid`), the DIGITAL applied level is lowered by a clip pad, `TemperedResolution.crossFamilyCeilingMarginDb`, hand-figured from the stage's form (at most 0.248 dB at the full slider, 0 within one family or with tier 3 withheld; the figure rests on `B ≥ P_full + T3`, which the upper term's place in `B` only strengthens), on every outcome of the loudness level, a boost and a cut alike (so the pad is never doubled with the boost bound); HARDWARE takes none (the Feature Unit carries no digital pad). The resolution carries the pad beside the credit (`LoudnessLevel.marginDb`, from one evaluation), so the native pair, the displayed level and the parity read one value. The cold start also stamps the policy the session was ASSEMBLED under (`TemperedPublisher.assemblyPolicy`): a session built under a policy that refuses the chain resolves identity at every join and reset site, its credit 0, whatever the live policy has become; a session built under one that admits the stage and switched live to one that refuses it keeps the stage until the next track (the session's policy governs).
+
+Silent live-apply remains forbidden: a mid-session change to the stage that does not pass through a reset site named here is a violation of arch.DSP.1.
+
+**arch.DSP.2 — Convolver: mid-session IR hot-swap is lawful.** The Convolver lives on the live-DSP track maintained by [`DspChainManager`](#dspchainmanager). With the room on, an IR swap is the same-geometry kernel change of arch.DSP.1(c)(i), a warm flip; room on, off and policy retirement are the stage edges of arch.DSP.1(c)(ii)–(iv). The room's writers, its reconcile (`applyConvolverHotSwap`), the reservoir drain on Apply Now, the old handle's release and the IR re-resample are stated once, under [`DspChainManager`](#dspchainmanager) (The room's intent; IR re-resample).
+
+**arch.DSP.3 — Private graphic-EQ convolver state.** The graphic-EQ FIR synthesis path owns a private convolver-state instance that is isolated from the user-supplied IR convolver stage. The two convolver surfaces may coexist in the same session without sharing state. A graphic edit at the same rate swaps this state's kernel in place, keeping its history (arch.DSP.1(c)(i)); graphic-mode entry and exit run beside the outgoing form as a warmed or declared-cold incoming state under arch.DSP.1(c)(ii)–(iii), never as an in-place reset of the playing state.
+
+**arch.DSP.4 — Equalizer frame-count preservation.** The equalizer stage returns exactly the frame count handed in. Internal block-buffering used by the graphic-mode FIR path is transparent to the pacing loop. This invariant is load-bearing: the pacing loop's clock coherence depends on strict frame-count preservation across every DSP stage.
+
+**arch.DSP.5 — Randomized-DSP seeding per session.** Randomized-DSP stages (RNG-driven dither, TPDF, and any future stochastic processing) reached by the production engine MUST re-seed their generator state per session from a non-replayable source (monotonic clock, system entropy, or equivalent). The re-seed prevents cross-session correlation in random output and ensures dither decorrelation across reconnects. This is the invariant; the TPDF LCG at the native transport is the first named instance. Two narrow exemptions apply: (a) process-lifetime singleton fallback sources that are unreachable from the production engine and exist only to satisfy null-source callers outside the engine's session path; (b) test harnesses that supply deterministic seeds via isolated save/restore patterns for golden-vector verification.
 
 **arch.DSP.6 — The chain is not bent for older hardware (Foundational).** The DSP chain's ordering and structure are never altered to accommodate weak or older phones: no fusing of stages, no reordering of stages (crossfeed, aux and the rest), no special-cased topology. Real-time cost is priced against current flagship-class hardware; older hardware serves only as a lower witness. Where older hardware falls over its budget, that is recorded as a known issue and is never cured by contorting the chain. Precision and cost cures inside a single stage (a faster transform, dropping a provably free pass) remain lawful.
 
 ### HotSwappableResamplerSource
 
-Float sessions under any fixed-output-rate policy (WIDE or single-rate DAC) now have a
+Float sessions under any fixed-output-rate policy (WIDE or single-rate DAC) have a
 **`HotSwappableResamplerSource` (HWSS)** as a permanent layer between `SwappablePcmSource`
-and downstream consumers, replacing the static `IronFurnaceResamplerSource` that was inserted
-once by `TransformationFactory` at session-build time.
+and downstream consumers.
 
 ```
 FlacPcmSource / decoder (native rate)
@@ -697,11 +742,11 @@ FloatPayloadAssembler              ← EQ, crossfeed, headroom, packing
   filter-mode toggle is that lane's production path of the warm replay (the engine lane's rides an Apply Now seek).
 - **`isResamplerActive: Boolean`** — read by `recomputeLiveFidelity()` (engine thread, via
   `AtomicReference`) to manage `RESAMPLER_IRON_FURNACE` dspChain membership.
-- **Engine-thread post-T14 duties (Law T14(b), post-Truthful-Cadence):** after `ack.await()` resolves with `T14Result.Success`,
-  the engine thread calls `onT14ResamplerCommitted(newInputRateHz)`:
-  1. ~~`activeDspProcessingRateHz = newInputRateHz`~~ — **retired (Truthful Cadence, 2026-05-06)**. The field carries the session-invariant spec rate; no T14 write occurs.
-  2. `recomputeLiveFidelity()` — updates `RESAMPLER_IRON_FURNACE` dspChain membership
-  3. `updateDiagnosticsResamplerConfig(newInputRateHz)` — pushes updated `ResamplerConfiguration` (or null) to
+- **Engine-thread post-T14 duties (Law T14(b)):** after `ack.await()` resolves with `T14Result.Success`,
+  the engine thread calls `onT14ResamplerCommitted(newInputRateHz)`. `activeDspProcessingRateHz` carries the
+  session-invariant spec rate; no T14 write to it occurs. The call:
+  1. `recomputeLiveFidelity()` — updates `RESAMPLER_IRON_FURNACE` dspChain membership
+  2. `updateDiagnosticsResamplerConfig(newInputRateHz)` — pushes updated `ResamplerConfiguration` (or null) to
      `EngineDiagnosticsPublisher`, assembled from the built kernel's `describe` (stage list, delays, bytes) and
      the running mode, never from constants
 - **Build placement and the user-skip bound.** A kernel is built ahead, off the pacing thread, wherever a window
@@ -711,18 +756,12 @@ FloatPayloadAssembler              ← EQ, crossfeed, headroom, packing
   kernel when one is finished for that rate, else it is built inline, inside the atomic unit — bounded by the memory
   ceiling (refused typed at admission, never at the cut) and, for the linear-phase modes, measured: create ≤ 5.6 ms
   on the SD855, `describe` ≈ 1 µs, inside one pacing chunk (≈ 10 ms). The minimum-phase modes' create figure is
-  unmeasured at this writing (G1-B).
-- **Starvation clock reset at drain-swap CAS:** at both
-  `_drainSwapPending.compareAndSet(true, false)` consumption sites in `PacedStreamingSession`,
-  both `lastSuccessfulReadNanos = System.nanoTime()` and `starvationAccumulatedNs = 0` are
-  reset as a paired operation, preventing Phase 2 drain-wait time (up to 30+ seconds on a deep
-  reservoir) from counting against the new source's starvation timeout.
+  unmeasured.
 
 ### ConvolverIr Auto-Resample
 
 The partitioned overlap-save convolver requires the IR to be resampled to match the session's
-output rate. The IR was baked once at load time; IR auto-resample extends this to
-survive session rate changes.
+output rate. IR auto-resample keeps that match across session rate changes.
 
 - **`ConvolverIr.rawSamples: FloatArray`** — retains the raw IR samples exactly as loaded from
   disk, before any resampling. Populated by `IrLoader` through the full load path.
@@ -731,19 +770,20 @@ survive session rate changes.
 - **Session-build-time re-resample:** When `SessionFactory` builds a new session and the prior
   IR's `loadedIrSourceSampleRateHz != newSessionRateHz`, the resampler `MINIMUM_PHASE` cascade (the minimum-phase
   transforms of the cascade's stages — the same kernel as playback) runs again over the retained `rawSamples` in one
-  call over the IR's leading portion (capped as the dispatcher entry above states, G1-C), producing fresh coefficients for the new convolver
+  call over the IR's leading portion (capped as the dispatcher entry above states), producing fresh coefficients for the new convolver
   instance. Expensive compute runs on `Dispatchers.IO`; only the short check-commit section
   is serialized via `convolverHotSwapLock`.
 - **`DynamicTruth.convolver.activeIrSampleRateHz`** — tracks the rate at which the IR is
   currently being convolved (= new session rate after resample). Pipeline card displays a
   "loaded at X kHz / active at Y kHz" annotation when X ≠ Y.
-- **Resurrection guard:** All three writers of `loadedConvolverIr` are serialized through
+- **Resurrection guard:** The writers of `loadedConvolverIr` (the room's intent, part 1, under
+  [`DspChainManager`](#dspchainmanager)) are serialized through
   `synchronized(convolverHotSwapLock)` using a reference-identity guard (`loadedConvolverIr !== ir`),
   closing the null-`sourceUri` equivalence hole affecting synthetic/test IRs.
 
 ### Prewarm Payloads (SessionPayload sealed hierarchy)
-| Payload | Domain | Contains |
-|---------|--------|----------|
+| Payload | Session family | Contains |
+|---------|----------------|----------|
 | FloatPayload | Float (FLAC/FFmpeg) | BufferedSourcePipeline.Pipeline |
 | IntegerPayload | Integer bypass | BufferedByteSourcePipeline.Pipeline |
 | DopPayload | DoP | DsdByteSource, DsdStreamInfo, DsdRate |
@@ -768,7 +808,11 @@ DSD fidelity: Native = BIT_PERFECT, DoP = LOSSLESS_PROCESSING, PCM fallback (dec
 
 **`MODULATED_DSD` is a posture, lit by the picker.** It names a creed — a PCM source modulated to native DSD in the float domain — whose modulating session is the native modulator with the session family and its typed voice. The picker is the one production write path (below). Throughout, the Engine refuses the value unless the attached DAC has a witnessed native DSD alternate at a rate the modulator produces - the ADMISSIBLE set, `modulatedDacAdmissibleRates` (witnessed native alternates with a profile, intersected with `DsdModulatorSupport.TARGET_RATES`), never the raw native set (a DAC whose native DSD lies only above the modulator's targets is refused as one with none, so the row never enables onto a state where no track can play) (`fidelityPolicyRefusalFor` → `FidelityPolicyRefusal.NO_WITNESSED_NATIVE_DSD_ALT`, returned by `setFidelityPolicy` and by `fidelityPolicyRefusal`, and returned typed by `PlaybackService.applyFidelityPolicy`; a refusal at the service's relay or at `acquireUsb` re-aligns the selected policy to the Engine's. The typed return value is the channel; the listener-facing surface is the picker's, below).
 
-**Two postures, one derivation.** Two siblings of `isHeretical()` carry the posture, because the creed's refusals are not BIT_PERFECT's. `FidelityPolicy.refusesSoftwareVolume()` is true for the creed alone — the creed's own posture; BIT_PERFECT permits digital volume ("its sole heresy"). `FidelityPolicy.refusesProcessorChain()` is true for BIT_PERFECT **and** the creed — the chain refusal they share (EQ / convolver / crossfeed / auditory-comp). **A policy change takes effect at the next track, as for the sacred three: the derivation keys on the session's policy.** The effective software volume is a pure function of a policy, `GainController.digitalVolumeEffective(policy)` = `digitalVolumeEnabledLive && !policy.refusesSoftwareVolume()`. The Engine evaluates it for the **current session's policy** (`PlaybackEngine.digitalVolumeEffective`: the Iron Seal's captured structural policy, the adopted regime's policy for a DSD session, the live policy only when no session exists) — read by the structural-stale detector and by the rocker router and volume-panel scale in `PlaybackService`, so inside the window the rockers stay on the sink the playing session was built with — and, at the capture sites, for the policy of the regime **being assembled** (the dispatcher's and the queue bridge's snapshot lambdas), so a creed session is built with the volume off and a WIDE session built after leaving the creed is built with the volume as stored. Every greyed control shares that one session lock base: the Settings DVC switch greys on the session's regime policy exactly as the EQ / convolver lockouts do, and is a presentation projection of the same formula (it inlines `stored && !lockPolicy.refusesSoftwareVolume()`). The service refreshes the volume routing through one collector on the session-start publication (the adopted regime's policy), so every entrance (the service relay, `acquireUsb`, `flipHereticalToUsb`, the ViewModel's direct engine calls) follows the session and a live policy change never re-routes the rockers mid-track. The stored toggle, slider, balance and processor configurations are **never written** by the posture and are restored by leaving it (the `DsdTransportOverride`-collapse-under-BIT_PERFECT precedent: stored preserved, effective derived). The processor enablers (`maybeOverrideDsdSpecForDsp`, the buildFloat EQ / convolver / crossfeed / auditory-comp enablers, `eqStatus`), the five `DspChainManager` hot-swap gates, `recomputeLiveFidelity`, the classifier's override collapse, the dispatcher's latch-clear and the lockout surfaces bind directly to `refusesProcessorChain()`, so a stored-on processor is no enabler under the creed and a DSD file is never decimated to PCM on its account. Readers whose meaning is identity, proof or badge keep deciding by name (the engine's rate setter and the `modulatedRateStale` detector term are the creed's own axis). The hardware (HVC feature-unit) volume avenue is untouched; with the effective volume off, the rockers route to it.
+**Two postures, one derivation.** Two siblings of `isHeretical()` carry the posture, because the creed's refusals are not BIT_PERFECT's. `FidelityPolicy.refusesSoftwareVolume()` is true for the creed alone — the creed's own posture; BIT_PERFECT permits digital volume ("its sole heresy"). `FidelityPolicy.refusesProcessorChain()` is true for BIT_PERFECT **and** the creed — the chain refusal they share (EQ / convolver / crossfeed / auditory-comp).
+
+**A policy change takes effect at the next track, as for the sacred three: the derivation keys on the session's policy.** The effective software volume is a pure function of a policy, `GainController.digitalVolumeEffective(policy)` = `digitalVolumeEnabledLive && !policy.refusesSoftwareVolume()`. The Engine evaluates it for the **current session's policy** (`PlaybackEngine.digitalVolumeEffective`: the Iron Seal's captured structural policy, the adopted regime's policy for a DSD session, the live policy only when no session exists) — read by the structural-stale detector and by the rocker router and volume-panel scale in `PlaybackService`, so inside the window the rockers stay on the sink the playing session was built with — and, at the capture sites, for the policy of the regime **being assembled** (the dispatcher's and the queue bridge's snapshot lambdas), so a creed session is built with the volume off and a WIDE session built after leaving the creed is built with the volume as stored.
+
+The Settings DVC switch greys on the Settings lock base of `registry.L12` (the session's policy while the USB pipeline is active, else the live selection) and is a presentation projection of the same formula (it inlines `stored && !lockPolicy.refusesSoftwareVolume()`); the EQ / convolver / crossfeed / auditory-comp lockouts read `sessionPolicyOf` with no USB-pipeline gate (`registry.L12`). The service refreshes the volume routing through one collector on the session-start publication (the adopted regime's policy), so every entrance (the service relay, `acquireUsb`, `flipHereticalToUsb`, the ViewModel's direct engine calls) follows the session and a live policy change never re-routes the rockers mid-track. The stored toggle, slider, balance and processor configurations are **never written** by the posture and are restored by leaving it (the `DsdTransportOverride`-collapse-under-BIT_PERFECT precedent: stored preserved, effective derived). The processor enablers (`maybeOverrideDsdSpecForDsp`, the buildFloat EQ / convolver / crossfeed / auditory-comp enablers, `eqStatus`), the five `DspChainManager` hot-swap gates, `recomputeLiveFidelity`, the classifier's override collapse, the dispatcher's latch-clear and the lockout surfaces bind directly to `refusesProcessorChain()`, so a stored-on processor is no enabler under the creed and a DSD file is never decimated to PCM on its account. Readers whose meaning is identity, proof or badge keep deciding by name (the engine's rate setter and the `modulatedRateStale` detector term are the creed's own axis). The hardware (HVC feature-unit) volume avenue is untouched; with the effective volume off, the rockers route to it.
 
 **Regime readers.** `DsdRegimeRouter` routes a DSD file under the creed native-or-refused (`tryNative ?: Rejected(NO_NATIVE_DSD)`; no DoP, no PCM tail), and refuses multichannel DSD as `MODULATED_DSD_UNDELIVERABLE`. `RegimeClassifier` admits a PCM source under the creed through its modulated arm (a `MODULATED_PCM` regime on the native alternate at the live target rate, or a typed `MODULATED_DSD_*` refusal; `sourceKind` makes a file-DSD / modulated boundary a REGIME_BREAK), and collapses any `Force*` transport override to Auto under it (stored value preserved); the same collapse holds under Wide and Bit Perfect, so Source Matching alone honours the override. `RegimeRanker` never ranks a PCM alternate for the creed. The audio-focus row ignores a duckable transient under the creed whatever the session-captured volume flag says (the focus handler is handed the session regime's policy, the right base: the row follows the playing session and changes at the next track). Phase 2 of the transformation order declares `PCM_TO_DSD_MODULATION`.
 
@@ -778,7 +822,7 @@ DSD fidelity: Native = BIT_PERFECT, DoP = LOSSLESS_PROCESSING, PCM fallback (dec
 
 **Consumption.** A stored creed is never judged against the null-profile window of a cold start: `CreedWitnessTrigger` (`service/`) holds it pending (Bit Perfect stands in, the store untouched) until a DAC profile is witnessed. A witnessed profile **with** an admissible rate (DAC native ∩ the modulator's targets) restores the creed (typed admission, `persist = false`); a witnessed profile **without** one while the creed is pending or current **consumes** it: the store is rewritten to Bit Perfect through the locked body of `applyFidelityPolicy` together with the durable notice flag (one `DataStore` edit), and ONE toast is raised at RESUMED by `MainActivity` from `PlaybackViewModel.creedConsumedNotice`, which then acknowledges the flag. The notice carries the CAUSE the witness saw, decided at the consume instant from the profile witnessed (`CreedConsumedCause`: the container sibling sentence only for a DAC that advertises native DSD in a container the Engine cannot send, otherwise the default sentence) and persisted in the same `DataStore` edit as the flag; the Activity never reads live diagnostics to choose the sentence, and a flag raised by an older build, with no stored cause, reads as the default sentence. No held state, no re-apply, no second notice; a detach (null profile) decides nothing. **One exception, narrowing the consumption rule for this one cause.** The creed offers only rates the DAC ADVERTISED: a rate credited from the fallback probe list because the clock-range query failed (`DescriptorProfile.sampleRatesFromFallback`, gathered as `DacDsdProfile.fallbackCreditedNativeRates`) leaves the creed's target set, while the sacred three's crediting and `nativeProfiles` (first alternate wins) are unchanged, and the creed resolves its own alternate through `creedNativeProfile` (the advertised one first). When the creed is refused ONLY because every offered rate is so credited (`FidelityPolicyRefusal.DAC_RATES_UNREAD`), the witness returns `Hold`. The cold-start pending window is reused: Bit Perfect stands in with `persist = false`, no notice flag and no cause, and the stored creed waits as `pending`. The next witnessed profile applies the creed, consumes it on a true cause, or holds it again. Every greyed or refused surface says the DAC's sample rates could not be read. The processor lockouts speak the creed's own words under it (`LocalLockedByCreed`, provided once at the composition root from `PlaybackViewModel.processorLockedByCreed`; the Apply Now reason via `DspApplySessionConditions.lockedByCreed`), and the Signal Path and Now Playing readouts are untouched (the creed's badge colour remains provisional).
 
-**Divergence.** The creed's global target DSD rate (`PlaybackStateStore.modulatedTargetDsdRate`, **nullable: null = unset**; the provisional DSD64 default was retired) is a stored intent mirrored to `PlaybackEngine.modulatedTargetDsdRateLive`. The rate a session is built at is the **effective** rate, `effectiveModulatedRate(stored, cap, dac, sourceRateHz)` (`ModulatedRateCap.kt`; nullable result): first the **DAC leg** (below), then `min(dacResolved, cap)`, lifted to the lowest admissible rate in `[cap, stored]` for the source (one predicate, `modulatedRateRefusal`, shared by the classifier, the step-down and the effective-rate lift). It is captured at session assembly as `sessionModulatedTargetDsdRate`, and the structural-stale axis compares the **effective** rate with the session's, **only while the creed is current**, so a rate change under any other policy never forces a transport cycle. A change of the policy itself forces the stale latch (`forceStructuralConfigStale`), and the HC1 latch stays monotonic.
+**Divergence.** The creed's global target DSD rate (`PlaybackStateStore.modulatedTargetDsdRate`, **nullable: null = unset**) is a stored intent mirrored to `PlaybackEngine.modulatedTargetDsdRateLive`. The rate a session is built at is the **effective** rate, `effectiveModulatedRate(stored, cap, dac, sourceRateHz)` (`ModulatedRateCap.kt`; nullable result): first the **DAC leg** (above), then `min(dacResolved, cap)`, lifted to the lowest admissible rate in `[cap, stored]` for the source (one predicate, `modulatedRateRefusal`, shared by the classifier, the step-down and the effective-rate lift). It is captured at session assembly as `sessionModulatedTargetDsdRate`, and the structural-stale axis compares the **effective** rate with the session's, **only while the creed is current**, so a rate change under any other policy never forces a transport cycle. A change of the policy itself forces the stale latch (`forceStructuralConfigStale`), and the HC1 latch stays monotonic.
 
 **The Engine-held rate cap and the certainty-gated step-down.** The Engine never lowers a persisted user value: the stored rate stays byte-identical, and the cap is the Engine's own, held in memory and **scoped to the USB connection** (`PlaybackEngine` holds it; it is published on `PlaybackDiagnostics` as `modulatedRateCap` beside `modulatedStoredRate`). It is cleared by a new connection (the `UsbConnectionManager` reset hook) and by the listener selecting a rate (`clearModulatedRateCap()`, called from the dropdown's SELECTION event through `PlaybackService.selectModulatedTargetDsdRate`, even for the rate already stored). It is never an automatic upgrade of the listener's value. A step-down happens only on a **certain** cause: `ModulatorCostWatch` (a time-based window of 3.0 s; a verdict needs at least 10 samples spanning at least 2.5 s, every sample starving on the witness `starvationSilenceFrames` delta, the decoder holding at most 0.35 of the window and the modulator at least 0.80 of the rest; the startup and seek gates are the `DistressCanaryGates`; a gated observation clears the window) yields a `ModulatorCostVerdict`, and `ModulatorStepDown` steps **from the session's rate** one eligible step (`nextLowerModulatedRate`, source-aware), applies a cap only when the new rate is below the effective rate, and returns a typed outcome. The Engine acts on the verdict on the command context, guarded by both queue generations, as a restart of the current track at its position (the `pendingStartPaused` of the launch preserved), and confesses it as `E18`. A pre-admission witness (the modulator's own load at least 1.0 over the first fill EXCLUDING its first 200 ms of warm-up, with the decoder never empty; where no such steady-state figure exists, the fill must also have overrun 1.2 x the 0.5 s fill) steps down at admission by the same arm. An uncertain starvation, or one at the floor with no lower eligible rate, is confessed typed as `E40` (never silent) and the rate is unchanged. So is a certain starvation on a session built under the creed after the live policy has left it (the "policy-left" arm). Confessions are keyed on the SESSION's domain (`PacedStreamingSession.isModulatedDsd`); the cap and the step-down stay keyed on the live policy. Only SUSTAINED starvation is confessed (the ≥ 2.5 s all-starving window); bursty starvation is a known limit. A creed left during the first fill rebuilds the track cold under the live policy at its position (`Step.CreedLeft`), never with the floor's E17. Loop-stability resets are `E19`, independent of the verdict. Every threshold is hand-figured and unmeasured, so the cost thresholds, the step-down incidence and the clip count on real material remain known limits until a device leg measures them.
 
@@ -788,11 +832,11 @@ DSD fidelity: Native = BIT_PERFECT, DoP = LOSSLESS_PROCESSING, PCM fallback (dec
 
 **Override edits act only where the override acts.** Whether an edit of the DSD transport override acts on a session is ONE decision, `dsdOverrideEditActs`, shared by the setter (cancel a pending swap) and the divergence detector (set the structural latch). It compares the EFFECTIVE values (`effectiveDsdTransportOverride`) under every policy. Under Wide, Bit Perfect and the creed both effective values are Auto, so an edit there cycles no transport and cancels no swap; under Source Matching, the one policy that honours the override, any edit acts.
 
-**One policy base per session build.** A session build reads ONE policy, the assembly policy. It is captured once at assembly start: the policy the spec was classified under, or, for a scan-probe spec that carries none, the live policy at that instant. It is carried non-null on the build context and passed to every helper as a required parameter. Every build-arm read resolves to it. The live reads that remain form a closed exempt set, each commented in place and counted by a source scan: the capture, the BASELINE_LOCKED re-classify, the latch compare against live, and the configured-policy publication. The latch clear takes the assembly policy as its classified-under input, so a flip between assembly start and the clear leaves the latch set; this amends H7 part 1. The nullable classified-under policy is kept for the Passage alone, so a scan-probe session stays Passage-ineligible (the scan-probe ineligibility stands unamended).
+**One policy base per session build.** A session build reads ONE policy, the assembly policy. It is captured once at assembly start: the policy the spec was classified under, or, for a scan-probe spec that carries none, the live policy at that instant. It is carried non-null on the build context and passed to every helper as a required parameter. Every build-arm read resolves to it. The live reads that remain form a closed exempt set, each commented in place and counted by a source scan: the capture, the BASELINE_LOCKED re-classify, the latch compare against live, and the configured-policy publication. The latch clear takes the assembly policy as its classified-under input, so a flip between assembly start and the clear leaves the latch set; this is H7 part 1 as amended. The nullable classified-under policy is kept for the Passage alone, so a scan-probe session stays Passage-ineligible (the scan-probe ineligibility stands unamended).
 
 **The witness of the playing session.** Every UI reader of the policy the playing session was built under asks ONE function, `sessionPolicyOf`, derived on every read and never latched (the Quenched Cog rule). With no render it is null. For a PCM render it is the policy of the session's classification snapshot when that snapshot belongs to the render (domain, rate, depth, channels, payload format), else the published stamp. For a DSD or modulated render it is the published stamp, which is the build's own policy there. The configured policy is read only as the intent (the Whetstone offer, the Wide controls, the mismatch banner).
 
-**The Whetstone offer (G-7).** The Whetstone is offered iff the next build would pack PCM below 32 bits, and hidden where DSD reaches the DAC as DSD (`annexActive`).
+**The Whetstone offer.** The Whetstone is offered iff the next build would pack PCM below 32 bits, and hidden where DSD reaches the DAC as DSD (`annexActive`).
 - Under Wide the Wide target's depth decides, and the render is never read.
 - Under Source Matching a DSD source with no render is hidden (P-1 (a)), and a decimated render at 32-bit output is not offered (P-1 (b)).
 - A render is read as the witness of the next build only when it was built under Source Matching. A render built under another policy is treated as no render, so a DSD source over it is hidden.
@@ -846,7 +890,7 @@ Each of the four is lawful by name today, because Bit Perfect is the only value 
 2. The wayward fork inside that relay, which takes a wayward value to its own path before the Engine is invoked.
 3. The "Bit-Perfect" playlist. `startBitPerfectPlayback` sets the Engine's policy to Bit Perfect directly, around the service and without persisting it. The next ordinary `startQueuePlayback` restores the saved policy through the Engine's typed admission; a refusal there is re-aligned through `realignSelectedPolicyToEngine`, and the stored selection is never touched.
 
-The third door is intended, per the sweep's classification (D9, recorded by the G3 spec). Its override is transient by design, and a gate that adds an admission rule must cover it as well as the relay.
+The third door is intended. Its override is transient by design, and a gate that adds an admission rule must cover it as well as the relay.
 
 **RULE: a proof reader keys on the domain first (D12) (Foundational).** A reader whose meaning is proof (a bit-perfect badge, a Bypass reel, an integrity claim) decides first on the session's domain or render kind, and only then on the policy. The order matters because of the Sealed Heresy. A Bit Perfect DSD→PCM fallback is classified as Source Matching and stamped back as Bit Perfect. A reader that asked the policy first would call a decimated render bit-perfect. `deriveConsignmentReel` is the model: the DSD and decimated arms come before the Bypass arm.
 
@@ -866,7 +910,7 @@ The engine's diagnostic surface is split into two tiers, unified for classificat
 - Output sample rate, bit depth, channel count, payload format, USB transport config, resampler config,
   channel transforms, `resampled` flag, DSD cascade geometry fields.
 
-**Rate domains (Truthful Cadence, 2026-05-06).** The DSP chain is split by `HotSwappableResamplerSource` into two rate domains. Pre-resampler operations (source admission, decimator, DSD pipeline) operate in the source domain. Post-resampler processors (the tempered stage, EQ, Crossfeed, AuditoryComp, Convolver) operate in the spec domain (`ctx.spec.sampleRateHz`). Every post-resampler processor MUST be constructed and reconfigured against the spec rate. The field `activeDspProcessingRateHz` carries the spec-domain rate.
+**Rate domains (§TR6(e)).** The DSP chain is split by `HotSwappableResamplerSource` into two rate domains. Pre-resampler operations (source admission, decimator, DSD pipeline) operate in the source domain. Post-resampler processors (the tempered stage, EQ, Crossfeed, AuditoryComp, Convolver) operate in the spec domain (`ctx.spec.sampleRateHz`). Every post-resampler processor MUST be constructed and reconfigured against the spec rate. The field `activeDspProcessingRateHz` carries the spec-domain rate.
 
 **`DynamicTruthSnapshot`** — runtime mutable, reactive:
 - EQ row: master enable, bands, preamp, headroom, auto-attenuation, peak gain
@@ -883,9 +927,9 @@ version stamp and emits a single new snapshot. Authoritative classifiers (the fi
 from this single `StateFlow<ClassificationInputSnapshot>` and nothing else — independent reads from
 structural and dynamic flows are forbidden (temporal seam risk).
 
-**`structuralConfigStale`** — narrowed to two axes only: DVC master enable change (compared as the
+**`structuralConfigStale`** — has two axes only: DVC master enable change (compared as the
 EFFECTIVE value, `digitalVolumeEffective`, not the stored toggle) + DSD transport override change
-(FORCER/DETECTOR/CLEARER trichotomy). All formerly-live DSP-state axes
+(FORCER/DETECTOR/CLEARER trichotomy). The DSP-state axes
 (EQ, Convolver, Channel Balance, volume slider, filter mode) are NOT structural rebuild triggers —
 they are live dynamic state. Two further inputs latch it without being DSP-state axes: a fidelity-policy
 change (forced) and, only while `MODULATED_DSD` is current, a divergence of the EFFECTIVE target DSD rate
@@ -893,8 +937,8 @@ change (forced) and, only while `MODULATED_DSD` is current, a divergence of the 
 
 The fidelity computer reads from a single `ClassificationInputSnapshot` and iterates
 `StructuralTruth.dspChain`, classifying each in-chain stage via the canonical `StageClassification.kt`
-table (`diag.F4` Stage Applicability + `diag.F5` Classification Purity). Legacy flags `dsdDecimated`,
-`quantized`, `dspActive`, `sessionConvolverEnabled` have been retired as classification inputs.
+table (`diag.F4` Stage Applicability + `diag.F5` Classification Purity). `dsdDecimated`,
+`quantized`, `dspActive` and `sessionConvolverEnabled` are not classification inputs.
 
 ### Authored Downmix — the design floor
 
@@ -909,7 +953,7 @@ An authored downmix is a fold of a multichannel source to two channels by a matr
 ### HeadroomApplier — Dynamic Wiring
 
 `HeadroomApplier` is NOT structurally wired — it is stripped and re-added dynamically
-via `recomputeLiveFidelity()` based on the runtime condition `!dspRefused && eqProcessorProvider() == null` (`dspRefused` = `policy.refusesProcessorChain()` — BIT_PERFECT or the creed; formerly the bare `bitPerfect`). Only `recomputeLiveFidelity` and the `DspChainManager` hot-swap gates read the policy of the published regime selection (`currentFidelityPolicy()`, `PlaybackEngine.kt:3493-3498`); the per-chunk assembler below still reads its session-captured `bitPerfect`.
+via `recomputeLiveFidelity()` based on the runtime condition `!dspRefused && eqProcessorProvider() == null` (`dspRefused` = `policy.refusesProcessorChain()` — BIT_PERFECT or the creed). Only `recomputeLiveFidelity` and the `DspChainManager` hot-swap gates read the policy of the published regime selection (`PlaybackEngine.currentFidelityPolicy()`); the per-chunk assembler below still reads its session-captured `bitPerfect`.
 
 - **Canonical −2 dB attenuation** applies when EQ is absent (LOSSLESS_PROCESSING tier).
   When EQ is active (DSP_ACTIVE tier), EQ owns all pre-EQ gain; HeadroomApplier is
@@ -917,7 +961,7 @@ via `recomputeLiveFidelity()` based on the runtime condition `!dspRefused && eqP
   **Scoped exception:** the tempered stage's per-track `H_t` is
   not pre-EQ gain in that sense. It is the stage's own room for its own lift, never above the file's own peak, and it
   runs with the HeadroomApplier or the EQ alike (arch.DSP.1(d)).
-- **The tempered stage (G2b)** is the seventh hot-managed stage: stripped and re-added with the EQ group, first of it
+- **The tempered stage** is the seventh hot-managed stage: stripped and re-added with the EQ group, first of it
   (TEMPERED → EQ → Crossfeed → AuditoryComp → Convolver), while the stage the listener hears runs a tempered
   resolution (`DspChainManager.temperedStageActive`, written from the publisher's display change) and the policy
   admits the chain.
@@ -926,8 +970,8 @@ via `recomputeLiveFidelity()` based on the runtime condition `!dspRefused && eqP
   HEADROOM_APPLIER anchors only on `PCM_PACKER_*` (a later anchor point, after EQ/Conv).
 - **Per-chunk runtime derivation** in `FloatPayloadAssembler.assembleChunk`: the condition
   `!bitPerfect && eqProcessorProvider() == null` (`bitPerfect` is the flag the assembler captured
-  at session build, `FloatPayloadAssembler.kt:93,137` — not the live posture predicate; the creed
-  builds no float-assembler session at G0) is evaluated per chunk, with a single
+  at session build, `FloatPayloadAssembler.bitPerfect` — not the live posture predicate; the creed
+  builds no float-assembler session) is evaluated per chunk, with a single
   `eqProcessorSnapshot` local cached for TOCTOU safety. Transitions use a **20ms linear ramp**
   (per-frame interpolation) to avoid audible clicks. Mid-ramp target reversals restart from
   current interpolation position toward the new target — no overshoot. BP sessions short-circuit
@@ -950,7 +994,7 @@ the pair's ratio, and symmetric halfband stages for octave steps, composed per p
 lives in C++ (the generator `tools/resampler_filter_design.py` is the oracle whose rows pin that rule; it emits no
 coefficient tables). The sampling phase comes from an exact integer accumulator, so every output interval is true. Every
 stage is synthesised at create from its parameters, in the double domain, with the resampler's own deterministic sin/cos;
-the arithmetic is never contracted and byte-pinned host ≡ device ≡ scalar ≡ vector and all four modes are witnessed bit-identical between host and device on the golden vectors (0 ulp; P-5). Input and output are interleaved float32 with double accumulation. The kernel takes at most
+the arithmetic is never contracted and byte-pinned host ≡ device ≡ scalar ≡ vector and all four modes are witnessed bit-identical between host and device on the golden vectors (0 ulp). Input and output are interleaved float32 with double accumulation. The kernel takes at most
 128 frames per stage call, writes at most the room it is given and queues the rest in a fixed ring, flushes a finite tail
 and then 0, trims its leading delay at create, reset and seek, and delivers exactly ceil(n · P / Q) output frames for n
 input frames after flush.
@@ -1006,12 +1050,12 @@ and the Queue Charter's §TR6, and its three guards are detailed under the Queue
   atomic reference with one owner: queue writers swap it, and the dispatcher's only access is
   `claimPrewarmPayload()` (`QueueEventBridge`). The swappable seam for the running domain
   is handed the pending source through `prepareSwap(expectedGeneration, generationFn,
-  onStaleGenDiscard)` (`SwappablePcmSource.kt:413`); the same API exists on `SwappableByteSource`
+  onStaleGenDiscard)` (`SwappablePcmSource.prepareSwap`); the same API exists on `SwappableByteSource`
   and `SwappableDsdByteSource`, and the DSD→PCM path rides `SwappablePcmSource` wrapping its
   decimator pipeline.
 - **Commit at the drain.** The swap itself happens on the pacing thread, inside the seam's own read:
   when the current source is drained to end-of-stream, `tryCommitPending()`
-  (`SwappablePcmSource.kt:149`) checks the generation (the preventive guard, §TR6(a)(i)), swaps
+  (`SwappablePcmSource.tryCommitPending`) checks the generation (the preventive guard, §TR6(a)(i)), swaps
   `current` to the pending source, and fires `onSwapCommitted`. No gap: the next read returns the
   new track's first frames.
 - **Phase A, causal** — the bridge's `commitCallback` runs in that
@@ -1021,7 +1065,7 @@ and the Queue Charter's §TR6, and its three guards are detailed under the Queue
   boundary — in the callback when no float resampler is in the path, otherwise at the exact output index
   where the incoming track's first frame is emitted (the resampler's look-ahead lies between the commit and
   that index). The reactive guard (§TR6(a)(ii)) re-reads the
-  generation after the lock is released and dispatches stop and snapshot if it moved. *(amended 2026-12-08)* The
+  generation after the lock is released and dispatches stop and snapshot if it moved. The
   commit's queue hold re-checks the cancellation epoch and then the generation before it advances the pointer.
 - **Phase B, display** — `applyBoundaryTransition(PendingTransition)` (`QueueEventBridge`)
   lands when the audible boundary is reached, not when the producer committed two seconds earlier:
@@ -1034,7 +1078,9 @@ and the Queue Charter's §TR6, and its three guards are detailed under the Queue
   swap-invariant (`diag.T1(a)`).
 - **Three riders on the same CAS.** `_drainSwapPending` (`PacedStreamingSession`) is set by
   the bridge when a drain is in flight and consumed by `compareAndSet(true, false)` at the two
-  drain-wait sites (the two `_drainSwapPending.compareAndSet(true, false)` sites). The consumption resets the starvation clock (§SC4), so a deep reservoir's drain-wait never counts against the new source; it
+  drain-wait sites. The consumption resets the starvation clock (§SC4): `lastSuccessfulReadNanos = System.nanoTime()`
+  and `starvationAccumulatedNs = 0` are reset as a paired operation, so a deep reservoir's drain-wait (up to 30+
+  seconds) never counts against the new source's starvation timeout; it
   bumps the Sealed Witness generation through `bumpIntegrityGeneration()` with the byte-granular
   straddle split (§TR6(c)); and it clears the emission-complete flag so §TR6 observers see the
   boundary.
@@ -1049,7 +1095,7 @@ and the Queue Charter's §TR6, and its three guards are detailed under the Queue
   finished staged next-rate kernel when one exists for that rate, else it is built inside the unit (a user skip has no
   prewarm window of its own), bounded as the HWSS section states. A same-regime cut carries
   none of the blind settle dwells. The
-  `armT14 / disarmT14` generation pair on every swappable (`SwappablePcmSource.kt:78-86`) keeps a
+  `armT14 / disarmT14` generation pair on every swappable (`SwappablePcmSource.armT14` / `disarmT14`) keeps a
   cancelled prior-generation coroutine's `finally` from clobbering a successor's arm. After a T14
   success the engine thread recomputes live fidelity and pushes the resampler configuration (assembled from
   the built kernel's `describe`) to diagnostics; the heretical lane carries its own `HotSwappableResamplerSource` twin.
@@ -1067,13 +1113,13 @@ changed a byte. The kernel, the host controller, the cable and the DAC are outsi
 It is the mechanism behind the integrity row of the pipeline card and the `[INTEGRITY]` section of
 the diagnostics export.
 
-- **Eligible sessions** (`SessionFactory.kt:612, 935, 1189`; mirrored at
-  `PacedStreamingSession.kt:713-719`): `INTEGER_PASSTHROUGH`, `DSD_NATIVE`, and `FLOAT32` only under
-  BIT_PERFECT with a DSD source (the decimation path — Sealed Witness Amendment 1);
+- **Eligible sessions** (`SessionFactory.createSession`, `createIntegerSession`, `createDsdNativeSession`; mirrored at
+  `PacedStreamingSession.integrityEligibleFor`): `INTEGER_PASSTHROUGH`, `DSD_NATIVE`, and `FLOAT32` only under
+  BIT_PERFECT with a DSD source (the decimation path);
   `DOP` and `DSD_MODULATED` are never eligible (a modulated stream is the Engine's own product, not file bytes).
   Ordinary float sessions are not attested: there the transform (EQ, resampler, convolver) is the
   point, and the fidelity tier already says so. `integrityEligible` gates every native CRC block.
-- **Two taps bracketing `ApplyGain`** (since True Boundary G2 the worker call is `ApplyGainAcrossPendingNorm`, which may call `ApplyGain` twice on the sub-ranges of one chunk; the taps and their `hash_offset`/`hash_bytes` window are unchanged)**.** The *source* CRC32 is computed in Kotlin by the payload
+- **Two taps bracketing `ApplyGain`** (the worker call is `ApplyGainAcrossPendingNorm`, which may call `ApplyGain` twice on the sub-ranges of one chunk; the taps and their `hash_offset`/`hash_bytes` window are unchanged)**.** The *source* CRC32 is computed in Kotlin by the payload
   assembler over its own output bytes — `IntegerPayloadAssembler` (post-`formatInto`, equal to
   reservoir content), `FloatPayloadAssembler` (post-pack), `DsdNativePayloadAssembler`
   (pre-reversal; a *reconciled* CRC models the DSF bit-reversal or channel transpose so the
@@ -1086,13 +1132,12 @@ the diagnostics export.
   entries appended per Kotlin chunk. The checkpoint interval is the chunk size in bytes
   (`framesPerChunk × bytesPerFrame`), session-static. The native worker splits its transport hash at
   those same byte boundaries and publishes a checkpoint snapshot — `{checkpointCrc, checkpointBytes,
-  L crc, R crc, snapshotGeneration}` — under a single-writer seqlock. `buildIntegrity()` (`PacedStreamingSession.kt:1914`) looks the
+  L crc, R crc, snapshotGeneration}` — under a single-writer seqlock. `buildIntegrity()` (`PacedStreamingSession.kt`) looks the
   Kotlin entry up at `(generationForLedgerLookup, checkpointBytes)` and compares.
 - **Two generation counters, by design.** `g_integrity_live_generation` is bumped the instant a seek
   or drain-swap commits (pacing thread); `g_integrity_snapshot_generation` is the generation the
   worker stamped into its checkpoint at the same seqlocked instant as the checkpoint's bytes and CRCs.
-  They diverge during the reset transient, and only the snapshot generation may key a ledger lookup —
-  that rule is what closed the false-MISMATCH-on-seek tear.
+  They diverge during the reset transient, and only the snapshot generation may key a ledger lookup.
 - **Arming and reset.** `nativeArmIntegrityCrcs()` sets a watermark at the cumulative bytes written
   once the pre-roll silence has been submitted, so silence is never hashed. The arm, the flush and the
   bump all set the watermark in the same real drain units as the one drain cursor; the witness keeps
@@ -1104,11 +1149,11 @@ the diagnostics export.
   one stale chunk into the just-zeroed running accumulators; any checkpoint it reaches carries the old
   generation's stamp, which the generation-keyed ledger lookup refuses (no false MISMATCH), and the
   worker's next generation check resets.
-- **Mono-on-stereo sessions** (Whole Witness G2-Amendment-1): per-channel L/R CRCs are stride-picked
+- **Mono-on-stereo sessions**: per-channel L/R CRCs are stride-picked
   post-gain from the URB buffer, in the same block and window as the transport CRC; the Kotlin source CRC hashes a *modeled padded per-channel reference* (the
   upstream mono bytes run through the pipeline's own formatter with a one-channel spec) so the
   comparison is independent of the duplication wrap. The digest carries `channelDupeMatch`.
-- **Verdict** (`IntegrityDigest.kt:265–273`): **VERIFIED** — source equals checkpoint;
+- **Verdict** (`IntegrityDigest.deriveIntegrityStatus`): **VERIFIED** — source equals checkpoint;
   **ALTERED** — they differ and DVC is on (gain plus TPDF dither after the reservoir is the expected
   cause, not corruption); **MISMATCH** — they differ and DVC is off (pipeline corruption);
   **UNVERIFIABLE** — no comparable pair; structurally unreachable for every DSD shape the Engine
@@ -1136,64 +1181,65 @@ the diagnostics export.
 ### USB Feedback — Decode by Arrival, Discovery Under a Readback Gate, Sticky Trust
 Applies only to ASYNC endpoints — the feedback drain is inactive for any other
 sync type (`InitFeedbackDrainLocked`, `usb_iso_transport.cpp`). The drain has two readings: an explicit feedback
-endpoint (the decode, discovery and width gate below), and the device's capture stream when the playback alt has
-no feedback endpoint of its own (the second reading, the capture-stream bullet of this section).
-- **Decode by arrival.** Each feedback URB requests the descriptor / speed-class width (the kernel rejects an
-  over-long isochronous packet with `-EMSGSIZE`, so the host cannot over-request); `ProcessFeedbackSampleLocked`
-  (`:2619`) decodes by what ARRIVED through the pure `DecodeFeedbackSample` (`:2536`): 4 bytes = 16.16 × 8000,
-  3 bytes = 10.14 × 1000. `actual == 0` is an empty reap; any other length is a delivery fault (diagnostic counter
-  only; the anomaly streak and convergence are not touched). The gate is on the arrived length, never on a
-  decoded value, so a literal zero payload still reaches the band test as a value fault.
-- **Interpretation discovery.** A device may report the right clock in the wrong units (×2^k).
-  `DiscoverFeedbackShift` (`:2573`) tries octave shifts k ∈ [−`kMaxShift`, +`kMaxShift`] (5), k = 0 first, for the
-  candidate nearest nominal inside [0.75, 1.5] × nominal (mainline `sound/usb/endpoint.c`'s window); the lock is
-  PROVISIONAL — until trust is earned, any band rejection returns the state to UNDISCOVERED (a bare re-arm), and a
-  re-lock on a DIFFERENT shift purges both the convergence credit and the EMA seed (`g_convergence_shift`
-  provenance, kept apart from the live `g_feedback_shift`). Discovery fixes the reading; it never widens acceptance.
-- **Readback gate (fail closed).** Discovery runs only when an INDEPENDENT rate witness exists:
-  `PacedStreamingSession.computeFeedbackDiscoveryPermitted` (`:731`) = `clockReadbackRateHz != null &&
-  clockReadbackRateHz == requested`, crossing JNI as the `feedbackDiscoveryPermitted` parameter of
-  `nativeOpenIsoOutput` and read natively as `== 1` (the open's last parameter is `answeringPermitted`, read the
-  same way). Why: a shift chosen because it lands nearest nominal is an inference, and it must never be the sole
-  basis of the Clock Proof `FEEDBACK_MATCH` label (`ClockProofEvaluator.kt:87`).
-- **Typed state.** `FeedbackDiscoveryState` (`audio/TransportDiagnostics.kt:32`: `NOT_PERMITTED` / `UNDISCOVERED` /
-  `LOCKED`) is decoded once at the sink boundary by `fromNative`; any other native value — including the retired
-  `EXHAUSTED = 3` — fails closed to `NOT_PERMITTED`. Diagnostics are exported and rendered by NAME.
-- **Trust is a one-way latch (sticky-band).** `kConvergenceThreshold` (64) in-band samples
-  earn trust; thereafter it is never dropped for the life of the transport open, and a trusted out-of-band sample
-  updates the anomaly counter and holds the last smoothed value. Before trust, only a run of
-  `kTrustLossThreshold` (16) consecutive anomalies zeroes convergence progress; sparse anomalies below it do not
-  (so a steadily noisy pipe can still converge). Struck by the amendment: `LoseFeedbackTrustLocked`, the
-  re-arm budget, the `EXHAUSTED` state and the reservoir-drift distress detector — a spurious trust-loss
-  TRANSITION had been the audible static on the biased-reporting async DAC (bench passed on the TC44Grip, 2026-09-17).
-- **The drain's second reading: the capture stream.** A UAC2 playback alt that is asynchronous and declares no
-  feedback endpoint can be answered by the device's capture stream (USB 2.0 §5.12.4.3, implicit feedback data;
-  `AnsweringWitness` on the `DescriptorProfile`). The session resolves the capture alt once, at the capture claim
-  (`captureAltFor`: the profile carries a source and the capacity rule holds a window at the open's rate) and hands
-  it to the sink only when the capture interface was claimed; every failure leaves today's sizing. Native checks the
-  whole capture description (the arming bit, an IN endpoint, a frame size, a packet of at least one frame and at
-  most 3072 bytes), allocates the capture slots, then selects the capture alt (one attempt, no retry; a refusal
-  other than `EINVAL` is followed by one best-effort alt 0): the mode is armed exactly when the alt is selected.
-  The same drain slots then point at the capture endpoint: 16 ms URBs (128 packets at high speed bInterval 1, 16
-  at full speed). A reaped capture URB yields ONE rate, formed from packet lengths alone (good packets only: status
-  0 and a whole number of frames; fewer than half good is a delivery fault; sampling starts at the first window in
-  which every packet is good and non-empty), which first passes the capture source's own band, in frames per window (the good packets must carry
-  `sample_rate * good_packets / packet_rate` frames within one frame plus 0.1%, the clock error of the host and the
-  device crystal at +-500 ppm each; a window outside it is a counted fault with no sample, the start window
-  included), then enters the same `ApplyFeedbackRateLocked` band, smoothing,
-  convergence and trust body as an explicit sample, the smoothing seeded at the nominal rate. The octave discovery
-  and the width gate never apply; the discovery state is forced to `NOT_PERMITTED`; the sizer code is unchanged. The
-  capture payload is never read. A refused capture submit disarms the mode for the rest of the open (the trust state
-  is reset and sizing returns to the nominal rate). Teardown discards the capture URBs and sets the capture alt to 0
-  after the playback alt 0. At a normal close the existing reap loops and `TeardownFeedbackDrainLocked` then free
-  each reaped slot and retain any the kernel has not returned; at the partial-open cleanup nothing is reaped, every
-  submitted capture slot is retained with its buffer and the terminal fd close reclaims it, as for explicit feedback
-  at that site. Diagnostics index 37 reports the cause (0 off, 1 armed, 2 alt refused,
-  3 allocation failed, 4 submit refused); Clock Proof's `FEEDBACK_MATCH` is withheld for it. A session without an
-  answering source runs exactly the explicit reading.
-- **Proof.** `TestHarness_FeedFeedbackSample` calls the real `ProcessFeedbackSampleLocked` DIRECT (gtest target
-  `usb_iso_integrity_tests`, runnable on the emulator via adb); every new diagnostics index owes a native-WRITE proof
-  (`TestHarness_FillDiagnosticsArray`), since no JVM pin can show the native side fills a slot.
+endpoint (clauses 1 to 5: the decode, discovery and width gate), and the device's capture stream when the playback alt has
+no feedback endpoint of its own (clause 6).
+1. **Decode by arrival.** Each feedback URB requests the descriptor / speed-class width (the kernel rejects an
+   over-long isochronous packet with `-EMSGSIZE`, so the host cannot over-request); `ProcessFeedbackSampleLocked`
+   (`usb_iso_transport.cpp`) decodes by what ARRIVED through the pure `DecodeFeedbackSample`: 4 bytes = 16.16 × 8000,
+   3 bytes = 10.14 × 1000. `actual == 0` is an empty reap; any other length is a delivery fault (diagnostic counter
+   only; the anomaly streak and convergence are not touched). The gate is on the arrived length, never on a
+   decoded value, so a literal zero payload still reaches the band test as a value fault.
+2. **Interpretation discovery.** A device may report the right clock in the wrong units (×2^k).
+   `DiscoverFeedbackShift` tries octave shifts k ∈ [−`kMaxShift`, +`kMaxShift`] (5), k = 0 first, for the
+   candidate nearest nominal inside [0.75, 1.5] × nominal (mainline `sound/usb/endpoint.c`'s window); the lock is
+   PROVISIONAL — until trust is earned, any band rejection returns the state to UNDISCOVERED (a bare re-arm), and a
+   re-lock on a DIFFERENT shift purges both the convergence credit and the EMA seed (`g_convergence_shift`
+   provenance, kept apart from the live `g_feedback_shift`). Discovery fixes the reading; it never widens acceptance.
+3. **Readback gate (fail closed).** Discovery runs only when an INDEPENDENT rate witness exists:
+   `PacedStreamingSession.computeFeedbackDiscoveryPermitted` = `clockReadbackRateHz != null &&
+   clockReadbackRateHz == requested`, crossing JNI as the `feedbackDiscoveryPermitted` parameter of
+   `nativeOpenIsoOutput` and read natively as `== 1` (the open's last parameter is `answeringPermitted`, read the
+   same way). A shift chosen because it lands nearest nominal is an inference, and it must never be the sole
+   basis of the Clock Proof `FEEDBACK_MATCH` label (`ClockProofEvaluator`).
+4. **Typed state.** `FeedbackDiscoveryState` (`audio/TransportDiagnostics.kt`: `NOT_PERMITTED` / `UNDISCOVERED` /
+   `LOCKED`) is decoded once at the sink boundary by `fromNative`; any other native value — including 3 — fails
+   closed to `NOT_PERMITTED`. Diagnostics are exported and rendered by NAME.
+5. **Trust is a one-way latch (sticky-band).** `kConvergenceThreshold` (64) in-band samples
+   earn trust; thereafter it is never dropped for the life of the transport open, and a trusted out-of-band sample
+   updates the anomaly counter and holds the last smoothed value. Before trust, only a run of
+   `kTrustLossThreshold` (16) consecutive anomalies zeroes convergence progress; sparse anomalies below it do not
+   (so a steadily noisy pipe can still converge).
+6. **The drain's second reading: the capture stream.** A UAC2 playback alt that is asynchronous and declares no
+   feedback endpoint can be answered by the device's capture stream (USB 2.0 §5.12.4.3, implicit feedback data;
+   `AnsweringWitness` on the `DescriptorProfile`).
+   - *Resolution and arming.* The session resolves the capture alt once, at the capture claim
+     (`captureAltFor`: the profile carries a source and the capacity rule holds a window at the open's rate) and hands
+     it to the sink only when the capture interface was claimed; every failure leaves today's sizing. Native checks the
+     whole capture description (the arming bit, an IN endpoint, a frame size, a packet of at least one frame and at
+     most 3072 bytes), allocates the capture slots, then selects the capture alt (one attempt, no retry; a refusal
+     other than `EINVAL` is followed by one best-effort alt 0): the mode is armed exactly when the alt is selected.
+   - *The rate.* The same drain slots then point at the capture endpoint: 16 ms URBs (128 packets at high speed bInterval 1, 16
+     at full speed). A reaped capture URB yields ONE rate, formed from packet lengths alone (good packets only: status
+     0 and a whole number of frames; fewer than half good is a delivery fault; sampling starts at the first window in
+     which every packet is good and non-empty), which first passes the capture source's own band, in frames per window (the good packets must carry
+     `sample_rate * good_packets / packet_rate` frames within one frame plus 0.1%, the clock error of the host and the
+     device crystal at +-500 ppm each; a window outside it is a counted fault with no sample, the start window
+     included), then enters the same `ApplyFeedbackRateLocked` band, smoothing,
+     convergence and trust body as an explicit sample, the smoothing seeded at the nominal rate. The octave discovery
+     and the width gate never apply; the discovery state is forced to `NOT_PERMITTED`; the sizer code is unchanged. The
+     capture payload is never read.
+   - *Refusal and teardown.* A refused capture submit disarms the mode for the rest of the open (the trust state
+     is reset and sizing returns to the nominal rate). Teardown discards the capture URBs and sets the capture alt to 0
+     after the playback alt 0. At a normal close the existing reap loops and `TeardownFeedbackDrainLocked` then free
+     each reaped slot and retain any the kernel has not returned; at the partial-open cleanup nothing is reaped, every
+     submitted capture slot is retained with its buffer and the terminal fd close reclaims it, as for explicit feedback
+     at that site.
+   - *Diagnostics.* Diagnostics index 37 reports the cause (0 off, 1 armed, 2 alt refused,
+     3 allocation failed, 4 submit refused); Clock Proof's `FEEDBACK_MATCH` is withheld for it. A session without an
+     answering source runs exactly the explicit reading.
+7. **Proof.** `TestHarness_FeedFeedbackSample` calls the real `ProcessFeedbackSampleLocked` DIRECT (gtest target
+   `usb_iso_integrity_tests`, runnable on the emulator via adb); every new diagnostics index owes a native-WRITE proof
+   (`TestHarness_FillDiagnosticsArray`), since no JVM pin can show the native side fills a slot.
 
 ### USB Sample-Rate Request — The SET_CUR Readback Witness
 USB Audio 1.0 §5.2.3.2.3.1: a device that cannot honour a requested
@@ -1203,13 +1249,12 @@ SET_CUR transfer reports only an outcome, never a value.
   issues SET_CUR, sleeps the settle (`postSetCurDelayOverrideMs ?: quirkProfile.postSetCurDelayMs`), then reads
   GET_CUR on a wall-clock budget (`SetCurWitness.READ_SERIES_BUDGET_MS` 500 ms, interval 25 ms; the iteration cap is
   never the primary bound). Pure rules in `engine/session/SetCurWitness.kt`: `seriesStep` / `deadlineVerdict` —
-  a plausible mismatch before any match is "not yet committed" (the slow-commit cure); a mismatch after a match,
+  a plausible mismatch before any match is "not yet committed"; a mismatch after a match,
   or as the last report at the deadline, is a refusal; two consecutive informative matches are `Verified`; no
   plausible value at all is `UnverifiedAccept` — the Engine proceeds and SAYS SO.
-- **Plausibility, not membership.** `UsbIsoMath.isInformativeReadback` (`audio/UsbIsoMath.kt:223`): `0 < v ≤
+- **Plausibility, not membership.** `UsbIsoMath.isInformativeReadback` (`audio/UsbIsoMath.kt`): `0 < v ≤
   RATE_CEILING_HZ` (the top of the Engine's own rate-admission band). Null, zero, negative or above-ceiling is
-  ABSENCE — non-fatal on BOTH UAC paths, logged and never published. (The earlier UAC1 path treated a readback
-  of 0 as fatal; that is gone.) No device tables, no "near enough".
+  ABSENCE — non-fatal on BOTH UAC paths, logged and never published. No device tables, no "near enough".
 - **Three truthful refusals.** `SetCurRefusalKind` — `NO_RESPONSE` (the failed transfer blocked to ~its timeout:
   an inference from elapsed time, `NO_RESPONSE_ELAPSED_FLOOR_MS` 900), `TRANSFER_REFUSED`, `REPORTED_DIFFERENT_RATE`.
   The configurator THROWS NOTHING: it returns the verdict in-band so `PacedStreamingSession` writes the record once,
@@ -1219,7 +1264,7 @@ SET_CUR transfer reports only an outcome, never a value.
 - **Declared UAC2 asymmetry.** UAC2 keeps ONE readback with no re-read series (no loop inside the AC funnel,
   INV-K′) and populates no `SetCurWitness`; its throw sites can mark only `[refused]` or `[reported-different-rate]`.
   Whether to read at all is the per-device `ClockReadbackSupport` quirk (`PROBE` / `SKIP`,
-  `audio/device/DeviceQuirkProfile.kt:24`; default `PROBE`, and no registry profile sets `SKIP` today).
+  `audio/device/DeviceQuirkProfile.kt`; default `PROBE`, and no registry profile sets `SKIP` today).
 - **The record outlives its session.** The dossier is exported AFTER an E06 has ended the session, so
   `SessionLifecycleManager` appends the terminal `SetCurWitness` to `PlaybackDiagnostics.setCurWitnessHistory`
   (bounded, preserved by `resetSession()`, exported as `[SETCUR_WITNESS_HISTORY]`).
@@ -1227,15 +1272,15 @@ SET_CUR transfer reports only an outcome, never a value.
 ### Blind Settle Dwells — The Measured Idle
 - Three blind dwells sit on every NON-gapless session open (cold tap; tap or skip across a regime change;
   regime-break auto-advance). A same-regime cut (T14) and a drain-swap carry none.
-- **Post-SET_INTERFACE settle.** `kAltIdleSettleMs` = 50 ms (`usb_iso_transport.cpp:129`, was 8), applied after every
-  SET_INTERFACE alt 0 — at close (`:3270`) and after the forced alt-0 bounce at open (`:3861`) — the Linux `QUIRK_FLAG_IFACE_DELAY`
+- **Post-SET_INTERFACE settle.** `kAltIdleSettleMs` = 50 ms (`usb_iso_transport.cpp`), applied after every
+  SET_INTERFACE alt 0 — at close and after the forced alt-0 bounce at open — the Linux `QUIRK_FLAG_IFACE_DELAY`
   precedent, for a UAC2 dongle that latches the wrong word width when alt N follows alt 0 too fast. The dwell after
-  SET_INTERFACE alt N is `PlaybackStateStore.DEFAULT_POST_SET_INTERFACE_DELAY_MS` = 150 ms (`:109`, was 100, and 50 before that), the
+  SET_INTERFACE alt N is `PlaybackStateStore.DEFAULT_POST_SET_INTERFACE_DELAY_MS` = 150 ms, the
   Kotlin value being the source of truth passed down JNI. In answering mode the capture interface's alt select
   (one attempt, never retried) sits before this dwell, so the dwell covers it; the capture interface is set to alt 0
   at close, straight after the playback alt 0 and before any reap.
-- **Pre-open settle.** `PacedStreamingSession.PRE_OPEN_SETTLE_MS` = 60 ms (`:791`), ONE symmetric value for every
-  start, no longer split by incoming subslot size or direction.
+- **Pre-open settle.** `PacedStreamingSession.PRE_OPEN_SETTLE_MS` = 60 ms, ONE symmetric value for every
+  start, not split by incoming subslot size or direction.
 
 ## Sanctum Identity Persistence — Stable-Anchor Recovery
 
@@ -1244,19 +1289,18 @@ by-value library identities**: `albumId` (synthetic hash of folded tag strings),
 (`normalizeArtistId` fold, `data/sanctum/SanctumLaurelReducers.kt`), `songId` (MediaStore
 `_ID` / filesystem synthetic). Any event that re-keys one of these — a retag, a rebuild, a
 MediaStore re-index, an archive restore onto a new device — strands the historical rows on the
-old id and splits the Refrain. This has been patched per-axis more than once; the general cure
+old id and splits the Refrain. The general cure
 is a named pattern, not a per-axis fix.
 
 **Stable-anchor recovery — two halves:**
 1. **Write-time stable-anchor stamp.** At event close the writer stamps a durable descriptor
-   beside the volatile id (`albumDisplayName` / `albumDisplayArtist`, `SanctumWriter.kt:1299`;
-   the entity KDoc states the purpose — *survive a future identity re-key*,
-   `SanctumEventEntity.kt:59`). The stamp is an **additive nullable column**, lawful under
+   beside the volatile id (`albumDisplayName` / `albumDisplayArtist`, written by `SanctumWriter`;
+   the `SanctumEventEntity` KDoc states the purpose — *survive a future identity re-key*). The stamp is an **additive nullable column**, lawful under
    the Sanctum-inviolate rule (no frozen-row rewrite; precedent `MIGRATION_27_28`).
 2. **Read-time live-anchor remap, merge-before-limit.** At Refrain read the stored (possibly
    stale) id is resolved to the CURRENT id by matching the stamped anchor against live library
-   rows, in one hop, merging BEFORE any top-N cut (`SanctumViewModel.computeAlbumRefrain:773`,
-   `SanctumEventDao.kt:349-375`).
+   rows, in one hop, merging BEFORE any top-N cut (`SanctumViewModel.computeAlbumRefrain`,
+   `SanctumEventDao`).
 
 **Rule (law):** never persist a second volatile-id mirror to "track transitions" — derive
 old→current from live truth at read. A transition log fails device-restore (the new device
@@ -1277,7 +1321,7 @@ re-key it; it fails safe (null-drop, never misattribute), no anchor built.
 re-index, file move, archive restore), NOT retag — a retag changes the stamped anchor text
 itself, and the pre-retag rows resolve as accepted loss. Annal-only restore (files absent from
 the new device) recovers nothing. Cross-device extractor delta crossing the 30ms duration bucket
-(`Fingerprinter.kt:62`) silently drops. All residuals are drop-not-misattribute.
+(`Fingerprinter`) silently drops. All residuals are drop-not-misattribute.
 
 **Stricter sibling specialization — the loudness store:** `loudness_measurements` (`data/loudness/`) instantiates this pattern with a
 FORMAT-DISCRIMINATED anchor (fingerprint + bitDepth + sampleRate + mimeType + fileSize) because
@@ -1307,18 +1351,17 @@ revision of the general pattern's limits, which stand as declared for the Sanctu
 - **Sidecar-first read.** `data/lyrics/SidecarLrc.kt` finds the sibling `<stem>.lrc` beside a SAF or MediaStore row
   as a tri-state `SidecarLrcResult` (`Found` / `Absent` / `Undetermined`; `Undetermined` fails closed and does not
   claim that no sidecar exists), read under a 256 KiB cap. Decoding follows the Engine's one charset chain — strict
-  Unicode, then `LegacyCjkSniff` (`:106`: Shift_JIS / EUC-KR / GB18030 / Big5 by bounded script scoring; the sidecar
-  ONLY), then Windows-1252. `LibrarySyncManager.readLyricCandidatesForSong` (`:781`) returns
+  Unicode, then `LegacyCjkSniff` (Shift_JIS / EUC-KR / GB18030 / Big5 by bounded script scoring; the sidecar
+  ONLY), then Windows-1252. `LibrarySyncManager.readLyricCandidatesForSong` returns
   `LyricReadAnswer(read, settled)`; only a settled answer is ever cached.
 - **Screen seam.** `ui/verse/VerseModel.kt` `VerseFeed` is the one interface the band reads;
   `ui/screens/NowPlayingVerseFeed.kt` is its production implementer (one read per displayed `trackKey`, fired only
   while the transport controls are hidden, refused for network tracks — `VerseCarrierRead.decide`,
-  `ui/verse/VerseCarrier.kt:45`).
-- **Seek display hoist**. `SeekDisplayState` (`ui/screens/SeekDisplayState.kt:117`) was the private
-  state of `ElegantSlider`; it now lives at screen level (`NowPlayingScreen.kt:1182`) so the verse reads what the
-  bar shows. Gesture handlers (plus one stamp of the seek target in ms at dispatch) are its only writers; the verse
+  `ui/verse/VerseCarrier.kt`).
+- **Seek display hoist**. `SeekDisplayState` (`ui/screens/SeekDisplayState.kt`) lives at screen level
+  (`NowPlayingScreen`), not inside `ElegantSlider`, so the verse reads what the bar shows. Gesture handlers (plus one stamp of the seek target in ms at dispatch) are its only writers; the verse
   reads through `SeekDisplayReader`, which omits the slider's composition-time release clause. On that record
-  `VerseSeekHold` (`ui/screens/VerseSeekHold.kt:82`) follows a live scrub and holds a seek's target against the
+  `VerseSeekHold` (`ui/screens/VerseSeekHold.kt`) follows a live scrub and holds a seek's target against the
   transiently-zero engine position (the USB generation-coherence window) until the engine speaks — no timer, so the
   verse never glides to line 0 and back.
 - **The band** (`ui/verse/`). `VerseBand`: one centred `LazyColumn` — tracked with distance-based alpha when
@@ -1327,15 +1370,14 @@ revision of the general pattern's limits, which stand as declared for the Sanctu
   band in the footprint the hidden controls vacate, as a LATER SIBLING of the pointer-swallow Box (a child would
   receive only consumed events) — Geometric Canon Amendment VII. `VerseControls` (toggle and source swap) and
   `VerseTuning` (the one home of every figure) complete it.
-- **Choice survival.** `PlaybackViewModel.isVerseShown` (`:1280`, single writer `toggleVerseShown`) outlives the
+- **Choice survival.** `PlaybackViewModel.isVerseShown` (single writer `toggleVerseShown`) outlives the
   controls, the track, the overlay and the screen, and ends with the process.
 - **Debug harness.** `VerseHarness`, `VerseFixtures` and `VerseDebugConfig` (`HARNESS = BuildConfig.DEBUG && false`) sit
   in main source behind a structural gate, so a release carries none of them and no build flavour is needed.
 
 ## The Luminous Ring — the native-to-UI sample channel
 
-*(The FIRST
-native-to-UI sample channel: the next tap copies this canon, not whatever G1 happened to build.)* One native
+*(The first native-to-UI sample channel: the next tap copies this canon.)* One native
 library (`luminous_ring.h` / `.cpp`) is shared by every producer; a Kotlin facade outside `ui/` reads it. The ring
 carries what a route handed over, reduced for display, and makes no fidelity claim.
 - **Shape.** A process-lifetime static ring of fixed 64-byte entries (`kFormatVersion` = 2, `kRingCapacity` = 16384:
@@ -1346,8 +1388,8 @@ carries what a route handed over, reduced for display, and makes no fidelity cla
   exact RMS, side RMS (the stereo width) and zero-crossing rate (the brightness proxy) over any window by summing
   entries; the full-scale flags and count; and the DSD fields (mode, sub-slice count, word width; per-channel density
   min/max in the min/max words, no full-scale flag). Sums are accumulated in double inside the point and rounded once
-  to float32 (relative error ~6e-8; no overflow at 768 kHz, 96 frames per point). The format is FIXED WHOLE: G2 fills
-  the DSD fields, it never reopens the layout.
+  to float32 (relative error ~6e-8; no overflow at 768 kHz, 96 frames per point). The format is FIXED WHOLE, the DSD
+  fields included: the layout is never reopened.
 - **Invariants.**
   1. *Never freed.* `Ring::Global()` is a leaked singleton, so no reader can hold a dangling buffer.
   2. *Read-only.* A tap never writes the audio buffer it reads. It sits after gain and before the wire on the USB
@@ -1362,9 +1404,9 @@ carries what a route handed over, reduced for display, and makes no fidelity cla
      display entry, display only. Displacement is restricted to display channels: an audio-path buffer must
      never copy it. Three producer threads exist: the ISO worker, the AAudio callback, the AudioTrack pacing
      thread.
-  5. *Epochs.* An epoch marks a stamp-domain discontinuity or discarded content. G1 bumps it at ownership take-over
-     (transport open / sink swap), at release, at AudioTrack recreate (the new track's frame domain restarts) and on
-     (re)arm after a lease lapse; G2's only added site is the USB reservoir flush. A producer drops its open partial slice
+  5. *Epochs.* An epoch marks a stamp-domain discontinuity or discarded content. It is bumped at ownership take-over
+     (transport open / sink swap), at release, at AudioTrack recreate (the new track's frame domain restarts), on
+     (re)arm after a lease lapse, and at the USB reservoir flush. A producer drops its open partial slice
      when the epoch moves; one copy holds exactly one epoch and a reader never draws across one, so content
      discarded and never heard is never shown.
   6. *Fixed time span, exact.* A point spans `kSliceMicros` (125 us) at every rate; a fractional accumulator (grid
@@ -1405,7 +1447,7 @@ carries what a route handed over, reduced for display, and makes no fidelity cla
   `HereticalAudioTrackSink`'s concrete write methods, counting ACCEPTED frames only; `ENCODING_DSD` likewise in
   `HereticalDsdAudioTrackSink` (its AudioTrack counters are bit-clock frames, divided by 8 into the byte-frame
   stamp domain).
-- **The USB producer (G2).** One `Producer` per transport session, owned by the ISO worker: its token is taken at
+- **The USB producer.** One `Producer` per transport session, owned by the ISO worker: its token is taken at
   TRANSPORT OPEN (before the worker thread starts) and released at close (after it is joined, `ResetTransportLocked`;
   also on a failed thread creation), so the reducer is single-threaded. The tap reads `packet_buffer` immediately
   after gain / DVC (`ApplyGainAcrossPendingNorm`) and BEFORE the post-gain transport CRC, outside every
@@ -1419,8 +1461,8 @@ carries what a route handed over, reduced for display, and makes no fidelity cla
   frames: the drain cursor `g_cumulative_drained_bytes` divided by bytes per frame (the channel WORD for DSD). That
   cursor is written only by `ReadFromReservoir`, by `FlushReservoir` (re-based to the old value) and at open/close,
   so it continues across the gapless drain swap and a Passage withdrawal; silence drains nothing and advances no
-  stamp. Epoch sites for USB: transport open (take), release, lease re-arm and the reservoir flush; the only ADDED
-  site is the flush (`nativeFlushReservoir`, bumped under `g_transport_mutex`, which the worker holds from
+  stamp. Epoch sites for USB: transport open (take), release, lease re-arm and the reservoir
+  flush (`nativeFlushReservoir`, bumped under `g_transport_mutex`, which the worker holds from
   `ReadFromReservoir` through the tap, so a pre-flush chunk in hand is tapped in the old epoch). The drain swap
   discards nothing and is NOT an epoch. Payload: the container is the subslot; the effective depth and
   justification come from the same encoded shift the gain stage uses; DoP and native DSD are named by the pipeline
@@ -1431,7 +1473,7 @@ carries what a route handed over, reduced for display, and makes no fidelity cla
   real-time thread), with kind `kPresentationWire`. WIRE leads the heard sound by the DAC's internal latency, which
   no descriptor declares. Playing is reported as: not paused, not seeking, and source bytes in flight
   (`g_inflight_source_bytes` > 0); a pause, seek or starved silence therefore holds the reader's clock.
-- **DSD density (G2).** One reducer for all three framings: native USB (raw, 4 bytes = 32 bits per channel
+- **DSD density.** One reducer for all three framings: native USB (raw, 4 bytes = 32 bits per channel
   word), DoP (DOP_24: data in bytes 0-1 = 16 bits, marker in byte 2, stripped), and `ENCODING_DSD` (1 byte =
   8 bits). Words fill a density WINDOW that is a fixed time: 32 bit-periods at the DSD64 rate of the stream's family
   (44.1k family 2.8224 MHz, 48k family 3.072 MHz), i.e. `32 * (bitRate / dsd64Rate) / bitsPerWord` whole words
@@ -1454,14 +1496,14 @@ carries what a route handed over, reduced for display, and makes no fidelity cla
 ### Silent Petition — Play's In-App Review Card
 Not engine-core, and the Engine asks nothing: Google Play
 shows its own card, once.
-- **Threshold.** `SilentPetitionGate.hasCrossed` (`petition/SilentPetition.kt:57`) — a pure predicate in the shape of
+- **Threshold.** `SilentPetitionGate.hasCrossed` (`petition/SilentPetition.kt`) — a pure predicate in the shape of
   `AuguryThresholdGate`: one hour (3 600 000 ms) of cumulative AUDIBLE playback, the Sanctum's
   `sumAllAudibleDurationMsUnion`, counted from this version's baseline and re-read on each Sanctum change tick.
 - **Baseline store.** `persistence/SilentPetitionStore.kt`: its own DataStore file `silent_petition_prefs` holding the
   petitioned flag and a write-once baseline; an unreadable store reads as petitioned (fail closed). It is excluded from
   backup and device transfer (`backup_rules.xml`, `data_extraction_rules.xml`) because the Sanctum it is baselined
   against does not travel.
-- **Launch discipline.** `SilentPetition.install` (one line, `MainActivity.kt:459`) evaluates on every RESUMED entry
+- **Launch discipline.** `SilentPetition.install` (one line, in `MainActivity`) evaluates on every RESUMED entry
   and nothing below it. A process-static latch is claimed at the launch decision and released on every pre-launch
   failure; `launchReviewFlow` is called only while still RESUMED, its Task is not awaited and nothing is read back
   (Google's rules: no prompt before it, no overlay, no call-to-action as trigger).
