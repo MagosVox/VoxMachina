@@ -82,9 +82,9 @@ A candidate list `(sizeSp, measuredWidthPx)` is built from `voxDims.headerFontSi
 - The component picks the lowest tier that fits and renders deterministically — no continuous interpolation between tiers or sizes.
 
 ### registry.H4-rm — Reduce-motion fallback (CANON)
-When the user has disabled transition animations via system Accessibility settings, Tier 2 (marquee) yields to **Tier 1 + ellipsis**. This is a documented accessibility-versus-aesthetic yield: some long titles will truncate for reduce-motion users. Audit flags reduce-motion truncations per case for surface review.
+When reduce-motion is on (the signal below), Tier 2 (marquee) yields to **Tier 1 + ellipsis**. This is a documented accessibility-versus-aesthetic yield: some long titles will truncate for reduce-motion users. Audit flags reduce-motion truncations per case for surface review.
 
-**Implementation note (canonical signal):** Android's `AccessibilityManager` does not expose `isReduceMotionEnabled` on its public API. The canonical signal is `Settings.Global.TRANSITION_ANIMATION_SCALE` — when it equals `0f`, the user has disabled animations via Accessibility settings or Developer Options. Read via `Settings.Global.getFloat(context.contentResolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f`. Cache the read inside `remember(context)` — the value changes only via app restart or system settings update, not per frame. (`LocalAccessibilityManager.current` is not the right primitive here despite the name; use the Settings.Global signal.)
+**Implementation note (canonical signal):** Android's `AccessibilityManager` exposes no reduce-motion flag on its public API. The canonical signal is three-key, any-zero: reduce-motion is on when any of `Settings.Global.WINDOW_ANIMATION_SCALE`, `TRANSITION_ANIMATION_SCALE` or `ANIMATOR_DURATION_SCALE` is `0f`. The keys do not move together on every build, so a single-key read can miss the setting. Read the signal through `rememberReduceMotion()` (`ui/util/LocalReduceMotion.kt`) or `LocalReduceMotion.current` where it is provided, never through an inline `Settings.Global.getFloat` read. `LocalAccessibilityManager.current` is not the signal.
 
 ### registry.H4-audit — Escalation flagging (CANON)
 Audit adds a check: any title that escalates **past Tier 1** on any canonical screen-class bucket is **flagged for advisory review** — not a finding by itself (escalation is permitted), but a signal that says "this title is reaching marquee on Compact; is the bucket math sound, or is the label genuinely too long for this surface?" Recurrent escalations on a fixed label argue for a Tier 3 amendment; on a proper-noun title, they're expected and acceptable.
@@ -220,10 +220,6 @@ Every gate that adds or changes a user-visible line classifies each line by role
 
 ### registry.V6 — The Codex is whole, in the orthodox creed's voice (CANON) (Foundational). The Codex is written for and by the orthodox creed: its entries profess the sacred-path disciplines in categorical terms, and the entry on the heretical path carries the confession of the exception. The categorical claims and that confession are one intended structure, not a contradiction. The Codex is judged as a whole, never entry by entry in isolation: a categorical claim about the sacred path is lawful where a sibling entry confesses the exception.
 
-### Note — the lock base (NOT canon, not a `registry.*` entry)
-Lock base. A policy change takes effect at the next track, and every greyed control - the EQ / convolver / crossfeed / resampler lockouts and the Settings DVC switch alike - is session-keyed on the same base, the session regime's policy (`device.regimeSelection.policy`); none greys at once on the live selection. Off a USB pipeline (a Heretical session) the live selection stands in, so a selection there greys at once, which touches no audio (see One lock base). BassPrint's gate is not a fidelity-policy lockout and is not on this base: it is keyed on the normalisation source in force and on Penitent, it greys at once, and its change reaches the audio at once through the stage's Apply Now route (arch.DSP.1(d)(i), (iii)). Under Bit Perfect the policy lockout governs the BassPrint surface and the gate's line is not shown.
-
-One lock base. The Settings Playback transition heading ("Crossfade", or "Seamless" with the skip clause) is derived from `lockPolicy` in `SettingsPlaybackSection`: the session's policy while a session is active and its pipeline is not Heretical (`SettingsScreen` passes `sessionPolicy` only then), else the selected policy. The heading and the Digital Volume switch (`DvcSection`, via `SettingsOutputSection`) both read this base; the EQ / convolver / crossfeed / resampler lockouts are guarded instead by the session's render truth, which only a USB session sets. The crossfade sliders are shown or absent, never greyed, by the selected policy, as the Wide pickers are. The heading never reads a scan-stamped policy under a Heretical session.
 
 ---
 
@@ -342,18 +338,12 @@ Every theme color token belongs to **exactly one** semantic category. Cross-cate
 | **Status** | `WarningAmber`, `DarkError` | warning / error states; `HeaderAccent.Warning` | general accent, fidelity surfaces, ornament |
 | **Ornament** | `Auramite`, `AuramiteDim`, `GraphiteMetal` | dialog borders (`auramiteBorder`), sleeve placeholder, metallic chrome | text body, warnings, fidelity |
 
-### registry.C2 — Cross-category aliases (MIGRATING)
-Two distinct cross-category aliases exist in the current palette. Both must be broken.
+### registry.C2 — Cross-category aliases broken (CANON)
+The two cross-category aliases below are broken.
 
-**Alias 1 — `BadgeBitPerfect = WarningAmber` (`0xFFFFA000`).** Fidelity-state token aliased to status token. Makes amber ambiguous between "bit-perfect (good)" and "warning (bad)" at the visual layer.
-- **Resolution:** `BadgeBitPerfect` retains current `0xFFFFA000` (the amber users know as the BP badge). `WarningAmber` is given a **distinct hex** with sufficient hue separation while remaining within Vox aesthetic.
-- Until alias break completes, `HeaderAccent.Fidelity` and `HeaderAccent.Warning` paint identically; context (the title text itself) disambiguates.
-
-**Alias 2 — `BadgeLosslessProcessing = WarmWhiteAccent` (`0xFFF2E8D8`).** Fidelity-state token aliased to text-category token (the primary text accent / canonical header color). A future tuning of `WarmWhiteAccent` for legibility would silently alter the Lossless Processing fidelity badge.
-- **Resolution:** `BadgeLosslessProcessing` is given a **distinct hex** visually adjacent to `WarmWhiteAccent` (preserving the cool/warm-white aesthetic intent of the original alias) but with sufficient separation that text and badge can drift independently.
-- Surfaces using `BadgeLosslessProcessing` audited to confirm they are genuinely fidelity-context surfaces; non-fidelity uses (if any) recolored at the call site per `registry.C4` posture.
-
-Both alias-breaks land together to keep the palette transition coherent.
+- **`BadgeBitPerfect` and `WarningAmber`.** `BadgeBitPerfect` keeps `0xFFFFA000`, the amber listeners know as the bit-perfect badge. `WarningAmber` is `0xFFFF6D00`. The bit-perfect badge and a warning no longer share a color, and `HeaderAccent.Fidelity` and `HeaderAccent.Warning` paint distinct hexes (`registry.H6`).
+- **`BadgeLosslessProcessing` and `WarmWhiteAccent`.** `BadgeLosslessProcessing` is `0xFFE8D8C0`, adjacent to `WarmWhiteAccent` (`0xFFF2E8D8`) but distinct, so the text accent can be tuned without moving the Lossless Processing badge.
+- A fidelity-state token is used only on fidelity-context surfaces. A non-fidelity use is recolored at the call site, per the `registry.C4` posture.
 
 ### registry.C3 — Token fold: MetallicSilver → DimWhite (MIGRATING)
 `MetallicSilver` and `DimWhite` are the same hex `0xFFC0C0C0`. The two tokens are folded to one — `DimWhite` survives (legibility-tuning comment trail makes it the more accurate semantic name for the actual usage). All `MetallicSilver` references migrate to `DimWhite`.
@@ -570,7 +560,7 @@ Different row zones have different right-answer fallback strategies. The canon n
 **Amendment — Pipeline/metadata intra-cell marquee sub-case (CANON, 2026-06-28, blessed per `registry.L4`).** The *Pipeline / metadata rows* zone above originally named per-bucket layout switch as its sole strategy, on the rationale that such rows hold ≥4 similar-weight siblings with **no primary**. That rationale does not hold for rows shaped as `label + weight(1f) value + auxiliary tag/affordance` — there the value cell **is** the primary. The canonical instance is the penitent `SignalPathVerdict` claim rows in `RenderPipelineCard.HereticalPipelineCard` (Sharing / Transport / Mixer): each is `[fixed-width label] · [weight(1f) claim value] · [confidence tag] · [18dp ⓘ]`. These use intra-cell marquee on the value — `Modifier.weight(1f).then(if (reduceMotion) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE))`, `maxLines = 1`, `overflow = TextOverflow.Ellipsis` — with the mandatory `registry.L3` yield (reduce-motion drops the marquee and the static ellipsis governs; the gate reads the OS signal via `rememberReduceMotion()` directly — the `registry.H4-rm` three-key pattern, as `VoxScreenHeader` does — rather than relying on `basicMarquee` self-yielding or on the `LocalReduceMotion` composition local, which is not provided above this subtree). Marquee is **not** extended to the measured `PipelineRow` rows (Device/Rate/Dither/Burst), which wrap rather than clip. Per-bucket layout switch remains the strategy for ≥4-peer no-primary rows.
 
 ### registry.L3 — Reduce-motion fallback (CANON)
-Every zone whose primary fallback is **auto-motion** (Title row Tier 2, Catalog list row marquee) must yield to a static treatment when `LocalAccessibilityManager.current` reports reduce-motion enabled. The static yield is documented per zone (Tier 1 + ellipsis for screen titles per `registry.H4-rm`; `TextOverflow.Ellipsis` for catalog rows per `registry.T2b`). Reduce-motion yields are surfaced at audit per case for surface review.
+Every zone whose primary fallback is **auto-motion** (Title row Tier 2, Catalog list row marquee) must yield to a static treatment when reduce-motion is on (the three-key signal of `registry.H4-rm`). The static yield is documented per zone (Tier 1 + ellipsis for screen titles per `registry.H4-rm`; `TextOverflow.Ellipsis` for catalog rows per `registry.T2b`). Reduce-motion yields are surfaced at audit per case for surface review.
 
 **User-initiated motion is exempt.** Drag-to-scroll fallbacks (e.g., NowPlaying hero track title per `registry.L2`) do not require a reduce-motion yield because the motion is gesture-driven, not animated. Where fling-decay is part of the gesture-response chain, the change must demonstrate that the decay either does not reach the user (e.g., the `ScrollableTitleText` NestedScroll absorber consumes residual fling for pager-protection reasons, which simultaneously eliminates the decay-motion pathway) or that the decay is bounded by viewport and short enough to be doctrinally lawful. Auditor cite this exemption explicitly in any new `registry.L2` row whose strategy includes gesture-driven motion.
 
@@ -593,16 +583,6 @@ Every `Row(...)` in `ui/screens/` + `ui/components/` against `registry.L1` and p
 | **TM-009** | `LibraryScreen.kt` track count + transport (`3623 tracks`, play, shuffle) | Verify bucket compliance | Action row | Confirm per audit |
 
 Additional sites surfaced by audit are appended to this inventory.
-
-### registry.L7 — Vertical-list cardinality overflow (CANON, 2026-09-13)
-
-Where `registry.L1` governs a **row's** horizontal overflow, this entry governs a **column's** vertical overflow — the axis `registry.L1`–`L6` do not name. Every vertical container whose child count is **unbounded in practice** — its cardinality grows with user data, enrolled resources, or discovered peers rather than being a fixed small constant — MUST be a scrolling container (`LazyColumn`, or `Column(Modifier.verticalScroll(...))` for a small-but-unbounded list), never a bare non-scrolling `Column { items.forEach { ... } }`. A non-scrolling column of unbounded-in-practice cardinality is drift: its tail rows clip off-screen below the fold, unreachable by gesture, on the smallest bucket × largest realistic content.
-
-**"Unbounded in practice" test.** A container is in-scope when a realistic maximum content set on Compact-Short (≈320×600) plus insets exceeds the viewport — even if the *typical* set fits. The canonical failure: the streaming/server list (`StreamingLibraryContent.kt`), whose KDoc calibrated "a handful of rows" for SSDP-only, then had Native Tongues unify SSDP DLNA rows with enrolled Subsonic/Jellyfin/Plex rows into the same list — moving the migration trigger materially closer and producing a constructible truncation (4 DLNA + 3 enrolled lanes ≈ 564dp+ before insets). Cured to `LazyColumn(weight(1f))` keyed by `serverId`.
-
-**Fixed-small exemption.** A vertical container whose child count is a fixed small constant known at authorship (a three-item settings group, a two-button dialog footer) is exempt — it is not unbounded-in-practice. The test is whether the count can grow with data / enrollment / discovery; if yes, it is in-scope regardless of the typical case.
-
-Audit checks this by walking each vertical container in the diff whose child source is a collection (`forEach` / `map` over a data list) and confirming a scrolling strategy, or an explicit fixed-small justification.
 
 ### registry.L8 — fontScale carve-out (CANON, 2026-05-03)
 
@@ -649,6 +629,23 @@ tablet-landscape goldens added by that amendment render at the TRUE 137/161dp
 depths instead of the OS-only 72dp figure.
 
 **Vox does not accommodate user-set OS fontScale variation.** The bucket-table aesthetic is calibrated at fontScale 1.0; the layout budget arithmetic assumes Material3 Typography defaults at fontScale 1.0. Users requiring larger UI elements use the system magnifier / display zoom, not text-size-driven layout breakage. Vox's aesthetic arrangement scales per `voxDims` buckets (Compact / Regular / Large) while preserving fidelity to the visual canon — fontScale variation is outside this calibration. Inset-honest layout budgeting (`resolveNowPlayingBudget(...)`) is fontScale-blind by construction — a claim found FALSE in code at the Raised Throne reopen (2026-09-28: the budget consumes measured text heights) and made TRUE by `registry.L8`'s 2026-09-29 pin, under which every measured height is the 1.0 height.
+
+### registry.L11 — Vertical-list cardinality overflow (CANON, 2026-09-13)
+
+Where `registry.L1` governs a **row's** horizontal overflow, this entry governs a **column's** vertical overflow — the axis `registry.L1`–`L6` do not name. Every vertical container whose child count is **unbounded in practice** — its cardinality grows with user data, enrolled resources, or discovered peers rather than being a fixed small constant — MUST be a scrolling container (`LazyColumn`, or `Column(Modifier.verticalScroll(...))` for a small-but-unbounded list), never a bare non-scrolling `Column { items.forEach { ... } }`. A non-scrolling column of unbounded-in-practice cardinality is drift: its tail rows clip off-screen below the fold, unreachable by gesture, on the smallest bucket × largest realistic content.
+
+**"Unbounded in practice" test.** A container is in-scope when a realistic maximum content set on Compact-Short (≈320×600) plus insets exceeds the viewport — even if the *typical* set fits. The canonical failure: the streaming/server list (`StreamingLibraryContent.kt`), whose KDoc calibrated "a handful of rows" for SSDP-only, then had Native Tongues unify SSDP DLNA rows with enrolled Subsonic/Jellyfin/Plex rows into the same list — moving the migration trigger materially closer and producing a constructible truncation (4 DLNA + 3 enrolled lanes ≈ 564dp+ before insets). Cured to `LazyColumn(weight(1f))` keyed by `serverId`.
+
+**Fixed-small exemption.** A vertical container whose child count is a fixed small constant known at authorship (a three-item settings group, a two-button dialog footer) is exempt — it is not unbounded-in-practice. The test is whether the count can grow with data / enrollment / discovery; if yes, it is in-scope regardless of the typical case.
+
+Audit checks this by walking each vertical container in the diff whose child source is a collection (`forEach` / `map` over a data list) and confirming a scrolling strategy, or an explicit fixed-small justification.
+
+### registry.L12 — One lock base (CANON)
+A policy change takes effect at the next track. The policy a control is locked against is the policy the playing session was built under, as `sessionPolicyOf` derives it (architecture, "The witness of the playing session"); it is null when no session renders.
+- **The Settings lock base** is that policy while the USB pipeline is active. Otherwise (no render, or a Heretical session) the live selection stands in, so a selection there greys at once, which touches no audio. The Digital Volume switch's lockout and the Settings Playback transition heading ("Crossfade", or "Seamless" with the skip clause) both read this base, and the heading never reads a scan-stamped policy.
+- **The processor lockouts** (`deriveSessionConditions`) read `sessionPolicyOf` directly, with no USB-pipeline gate: the chain is locked while that policy refuses the processor chain (Bit Perfect or the Modulated DSD creed), and it is never locked when no session renders.
+- **The crossfade sliders and the Wide pickers** are shown or absent by the selected policy, never greyed.
+- **BassPrint's gate** is not a fidelity-policy lockout and is not on this base. It is keyed on the normalisation source in force and on Penitent, it greys at once, and its change reaches the audio at once through the stage's Apply Now route (arch.DSP.1(d)(i), (iii)). Under Bit Perfect the policy lockout governs the BassPrint surface and the gate's line is not shown.
 
 ---
 

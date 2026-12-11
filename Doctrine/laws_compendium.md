@@ -292,7 +292,7 @@ Home: `queue_charter.md`. Each row names the law and its home file; the home fil
 |---|---|---|
 | `queue.TP1` | TransitionPolicy values | `queue_charter.md` |
 | `queue.TP2` | PREWARMED_HARD_CUT is the honest name | `queue_charter.md` |
-| `queue.TP4` | Transport cycles every transition (superseded by TR4 Case 2) | `queue_charter.md` |
+| `queue.TP4` | Transport cycles every transition (superseded for same-regime transitions by the §TR6 drain-swap and the §T14 cut) | `queue_charter.md` |
 
 ### Transition Regime (R1–R3)
 
@@ -482,7 +482,7 @@ These ids are defined in their home files and are not mirrored here; each home f
 ### "Mere instantiation = DSP is active"
 - **Canonical home:** `diag.F2`. Master-enable state projected into `dspChain` membership at hot-swap commit time. Stage-in-chain ⟺ stage-active. The classifier never reads the dynamic sub-tier.
 
-### Six fidelity tiers
+### Seven fidelity tiers
 - **Defined at:** `diag.SR4`. DIGITALLY_ATTENUATED is structurally unreachable but remains a defined slot.
 
 ### "Contained heresy" (DVC under BP)
@@ -519,7 +519,6 @@ These ids are defined in their home files and are not mirrored here; each home f
 3. **`queue.P3`** — not enumerated.
 4. **`queue.S1`/`queue.S2`** — grouped as a single statement.
 5. **`queue.C1`/`queue.C2`/`queue.C3`** (Crossfade Foundation) — grouped as a single statement.
-6. **`queue.TR4`** — referenced in `queue.TP4` ("superseded by TR4 Case 2") but not formally defined in the file.
 
 ### Naming oddities
 

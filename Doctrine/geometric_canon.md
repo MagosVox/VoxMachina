@@ -46,17 +46,17 @@ type: project
 - **Interaction floor (II.5 extension into deficit canvases):** on landscape-shaped
   canvases the resolved artwork never falls below a **48dp square** (`TOUCH_FLOOR_DP`,
   = the II.5 tap-target floor) — deficit-class canvases (chrome exceeds canvas even
-  at control scale floor) pin to 48dp with `deficitWarning = true`, accepting bounded
-  overflow to preserve the artwork-anchored interaction surfaces (Cantor/Charta/
-  Pipeline-Peek). Cohort: OS-forced squat windows (phone split-screen — Android does
+  at control scale floor) pin to 48dp with `deficitWarning = true`, to preserve the
+  artwork-anchored interaction surfaces (Cantor/Charta/Pipeline-Peek). Any overflow that
+  results is a cut-off under `registry.L9`, never accepted. Cohort: OS-forced squat windows (phone split-screen — Android does
   not honor the portrait request in multi-window). Phones in normal (non-multi-window)
   operation are unaffected; II.1's phone portrait-lock stands unmodified.
 - **Envelope note:** portrait-classified panes WIDER than the F4 envelope
   (>720dp) retain the pre-amendment width-anchored floor and its overflow potential
   on squat heights **when standalone** (aspect band ~1.0–1.3, witnessed counterexample
   850×680 ≈ 126dp overflow; an EMBEDDED pane of that width derives to fit at Tier 3
-  since Amendment VI — the two notes overlap there and VI governs) — pre-existing behavior, **out of this amendment's scope by the F4
-  envelope's own terms** ("a pane beyond ~720dp is NOT covered and needs re-tuning"). Any change that widens pane envelopes past 720dp must disposition
+  since Amendment VI — the two notes overlap there and VI governs) — that overflow is a cut-off under `registry.L9`, never accepted. These widths lie
+  **outside this amendment's F4 envelope** by that envelope's own terms ("a pane beyond ~720dp is NOT covered and needs re-tuning"). Any change that widens pane envelopes past 720dp must disposition
   this corridor at that time.
 - **Narrowed by Amendment VI (2026-09-29):** the portrait-shaped
   "unamended" pin above carries ONE structural exception — the embedded Library pane
@@ -289,7 +289,7 @@ the OS "Font size" setting; its text keeps its designed size.
   whatever context is passed. On API 29, the one supported level below, a toast inflates
   in-process from the context passed — and every site passes a pinned one: the Activity's at 43
   sites, and at the three sites that must outlive the Activity (`PlaybackViewModel`'s
-  regrant-denied toast; the share craft's toast, `ShareWitnessCraft.toast`, process-lived since its Amendment B;
+  regrant-denied toast; the share craft's toast, `ShareWitnessCraft.toast`, process-lived;
   `CodexScreen`'s frontispiece summons) the application context re-based
   by `FontScalePin.pinned`. That the re-based context reports 1.0 is witnessed on-device
   (`EngineFontScalePinComposeTest`); that an API 29 toast inflates its text from the context
@@ -303,13 +303,13 @@ the OS "Font size" setting; its text keeps its designed size.
   `LocalDensity` (`CARD_DENSITY` / `CARD_FONT_SCALE`, a render parameter that overrides the
   inherited 1.0 by design). The Shared Witness card (`ShareWitnessRenderer.kt`) composes through the same `composeOffscreen` on its own `ComposeView`
   with its own fixed `LocalDensity` (`SHARE_CARD_DENSITY` 2 / `SHARE_CARD_FONT_SCALE` 1.15, screen
-  class Regular; the 1.15 is the image's own typographic scale, ruled in Amendment A, not an OS lever): a fixed-canvas render parameter, so the image is layout-stable whatever the
+  class Regular; the 1.15 is the image's own typographic scale, a ruled value, not an OS lever): a fixed-canvas render parameter, so the image is layout-stable whatever the
   device's font setting. Its backdrop (G2, the Great Wheel as a still) is painted after the capture, off the main thread, and
   laid under the card; every exported pixel is opaque.
   The Sanctum card is restyled in the Shared Witness card's look: a transparent card
   root, its lifted tokens and translucent panels (panel scale k = 2.981; the section headers on their own k), and a
-  per-page frame (hairline, filigree marks, footer numeral) drawn by the renderer, not the card. Amendment B lays the
-  Great Wheel behind it as a gear train down the card (below). Every page is opaque; its fixed-canvas parameters are
+  per-page frame (hairline, filigree marks, footer numeral) drawn by the renderer, not the card. The
+  Great Wheel lies behind it as a gear train down the card (below). Every page is opaque; its fixed-canvas parameters are
   render parameters, not an OS lever, on the same footing as the Shared Witness card's.
   The home-screen widget (`LesserWitnessRemoteViewsBuilder.kt`) inflates as
   `RemoteViews` in the LAUNCHER's process, beyond any composition local — so its three
@@ -883,7 +883,7 @@ and what lies below the seekbar is unchanged.
   (`WidgetBlurHelper.prepare(..., maskCorners = false)`), stretched over the card as the stage stretches its lit cover, and
   veiled by the card's ground at 0.45, since without the thread the whole cover would be lit
   brighter than the stage ever shows it. No thread (F2), no sparks, no randomness.
-  **A second consumer, the Sanctum card (Amendment B):** the
+  **A second consumer, the Sanctum card:** the
   same unchanged painter and the same never-ticked stock light, the default palette, no cover, no veil, no cover blur. Not
   `render(max(w, h))`: the metal is rendered once off the main thread at a fixed 1,620 px, and `SanctumGearTrain` lays
   page-width gears (frames 3,240 px) down the pages' stacked coordinates, centres at y = 1,620 + k × 2,603.6, x alternating

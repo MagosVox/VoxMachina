@@ -15,7 +15,8 @@ These conventions bind every ambient that renders via AGSL `RuntimeShader` — a
 five `AmbientCategory.MATERIAL` AGSL entries: `AURAMITE_SHIMMER`, `LANTERN_OBSIDIAN`,
 `ETCHED_COGITATOR`, `STAINED_GLASS`, and `TARNISHED_BRONZE`. Non-AGSL ambients (Blur,
 Procedural, Singularity video-bake) are exempt from #1–#11 by construction; Convention #12
-binds only API-gated entries without a legacy fallback path.
+binds every AGSL-rendered `AmbientCategory.MATERIAL` entry (each is API-gated, none has a legacy
+fallback); the CINEMATIC entries are outside it.
 
 ---
 

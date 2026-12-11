@@ -55,7 +55,7 @@ Vox Machina carries exactly six application-layer egress paths. All are listener
 
 ### Path IV — The Offered Signature (opt-in, consent-gated, public contribution) (Foundational)
 
-*The path is complete but DORMANT behind un-lifted egress and default-DENY contribution consent; no contribution has been transmitted from any shipped build.*
+*The path is shipped and consent-gated: contribution consent defaults to DENY, and nothing is transmitted without it.*
 
 **What it transmits:** To AcoustID's `/v2/submit` endpoint, for each fingerprint the listener explicitly elects to contribute: (1) the Chromaprint acoustic fingerprint of the track's AUDIO and its duration — the same hash computed for the Path III lookup, not the audio itself; (2) the track's title, artist, and album, when present in its tags; (3) the listener's OWN AcoustID API key (the `user` parameter), which attributes the contribution to the listener's own AcoustID account; (4) the application's registered client key (the `client` parameter), which AcoustID's two-key protocol requires to identify the submitting application — and the application version string (`clientversion`), an OPTIONAL field AcoustID does not require, sent as a good-citizen courtesy for their contributor statistics. To AcoustID's `/v2/submission_status` endpoint: the submission identifiers `/v2/submit` returns, polled to resolve each contribution's status (`pending` → `imported`).
 
@@ -76,7 +76,7 @@ Vox Machina carries exactly six application-layer egress paths. All are listener
 
 ### Path V — The Concordant Ledger (opt-in, consent-gated) (Foundational)
 
-*This path is ratified AHEAD of implementation; it is DORMANT and UNBUILT as of ratification.*
+*The default mode (application key and secret) is shipped. The listener OAuth mode is unbuilt.*
 
 **What it transmits:** (1) The track's EXISTING text tags — artist, album, and where useful track title and year — to Discogs' search endpoint, to match the recording against a Discogs release. (2) Resource queries (release / master / artist) to Discogs, keyed by the identifiers search returns. (3) Album-art for EMBED/WRITE is NOT a new surface — cover art continues to flow through **Path III's** Cover Art Archive / Internet Archive leg, and Discogs' own images are NEVER embedded into a file or persisted to the art cache (quality: Discogs art is capped at 600×600; license: Discogs images are Restricted Data, non-transferable). **Amended 2026-08-08 (R-ART-PREVIEW):** a Discogs release **thumbnail** MAY be fetched as a **transient, display-only, NON-CACHED review preview** — solely to let the listener visually distinguish candidate releases while picking an edition. The thumbnail URL is the `thumb`/`cover_image` already returned by the existing `/database/search` response (no extra API call); the image bytes are fetched on demand through a governed, host-allowlisted OkHttp leg (mirroring the Cover Art Archive client's discipline), held only for the current view, **never written to `EnrichmentArtCache`, never embedded, never persisted to disk.** (4) Authentication material: in the DEFAULT mode, the application's Discogs Consumer Key and Secret sent directly via an `Authorization` header — **no request signing** (APPLICATION identity, no listener identity); in the OPT-IN OAuth mode, additionally the listener's own Discogs OAuth access token, plus a **PLAINTEXT** `oauth_signature` (`consumer_secret&[token_secret]` — the secret material itself, carried over HTTPS, NOT a cryptographic hash; Discogs' own recommended method), so queries act as the listener's own Discogs account.
 
@@ -98,7 +98,7 @@ Vox Machina carries exactly six application-layer egress paths. All are listener
 
 **Rate-limiting discipline:** Every Discogs request funnels through the same process-wide per-host serialization primitive (`EnrichmentHostRateLimiter`, a new `Host.DISCOGS`), honoring Discogs' `429`/`X-Discogs-Ratelimit-Remaining` signals; a suspended host is not attempted (the row is deferred to the next pass), and a rejected request is never retried in-loop (empirically, Discogs counts rejected requests against the budget). Discogs' 60/min is a moving-average window (reset after any 60s idle gap); the primitive models it conservatively as a strict ~1010ms min-interval — a conservative, empirically-safe subset of the bucket (the exact 60/61-request boundary behavior is unconfirmed, so the margin, not a proof, is what protects).
 
-**Implementation (to be built, DORMANT until then):** `DiscogsApiClient` (host-surface client) + `DiscogsAuthHelper` (OAuth handshake, reusing the Last.fm deep-link flow skeleton; PLAINTEXT `oauth_signature` is inline string concatenation — no signer component) + `DiscogsKeystore` (listener OAuth session at rest) → a Discogs enrichment worker, gated by the Discogs egress-consent choke-point, bounded by the shared backoff, sharing `EnrichmentHostRateLimiter` (`Host.DISCOGS`), and subordinate to `ScanGovernor` identically to every other scan work-class.
+**Implementation (the default mode is shipped; the OAuth parts, `DiscogsAuthHelper` and `DiscogsKeystore`, are unbuilt):** `DiscogsApiClient` (host-surface client) + `DiscogsAuthHelper` (OAuth handshake, reusing the Last.fm deep-link flow skeleton; PLAINTEXT `oauth_signature` is inline string concatenation — no signer component) + `DiscogsKeystore` (listener OAuth session at rest) → a Discogs enrichment worker, gated by the Discogs egress-consent choke-point, bounded by the shared backoff, sharing `EnrichmentHostRateLimiter` (`Host.DISCOGS`), and subordinate to `ScanGovernor` identically to every other scan work-class.
 
 ---
 
@@ -141,7 +141,7 @@ diagnostic, or error surface (charter §XI discipline).
   phrase): **SSDP multicast** (DLNA, shipped); **the Jellyfin broadcast
   probe** — a UDP broadcast to port 7359 carrying the literal discovery
   phrase, whose unicast replies serve as prefill hints for the enrollment
-  dialog ONLY; **the Plex GDM multicast probe** (unbuilt). Probe replies are never trusted as identity, never enter the
+  dialog ONLY; **the Plex GDM multicast probe** (shipped). Probe replies are never trusted as identity, never enter the
   server list as reachable entries, and never authorize egress: a native
   server is admitted ONLY after the listener-confirmed enrollment
   round-trip (Jellyfin: `/System/Info/Public` verification), keyed on the

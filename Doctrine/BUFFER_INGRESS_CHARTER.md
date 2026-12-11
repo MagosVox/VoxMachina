@@ -37,7 +37,7 @@ Without -18, Android aggressively deprioritizes producers when backgrounded, cau
 
 Files shorter than the ready threshold unblock via EOS.
 
-## B4 — EOS Latch (Law H4)
+## B4 — EOS Latch
 
 `frames == 0 && upstream.isExhausted` is the ONLY end-of-stream signal.
 
@@ -53,13 +53,13 @@ CountDownLatch counts down on failure to unblock any ViewModel await.
 
 Zero-allocation offset retry on `PcmIngressResult.BufferFull`. The `offsetSamples` parameter avoids `copyOfRange` on partial-write retry. 1ms sleep between retries.
 
-## B7 — Starvation Timeout (Law T13)
+## B7 — Starvation Timeout
 
 5 seconds of wall-clock time with zero frames produced = terminal failure. Throws `IllegalStateException`. Catches genuinely broken decoders without false-positives on scheduling delays.
 
 Unbounded silence from a stalled decoder is undiagnosed failure.
 
-## B8 — Seek Contract (Law F11)
+## B8 — Seek Contract
 
 The pacing loop must NOT call `upstream.seekTo()` directly — that races with the producer thread. Instead:
 
@@ -69,7 +69,7 @@ The pacing loop must NOT call `upstream.seekTo()` directly — that races with t
 
 For DSD assembler-based sessions (DoP/DSD Native), seek routes through the assembler directly (block-aligned).
 
-## B9 — Pipeline Depth & Position Truth (§TC5)
+## B9 — Pipeline Depth & Position Truth
 
 ```
 correctedFrames = (framesEmitted - pipelineDepthFrames).coerceAtLeast(0)
@@ -113,8 +113,22 @@ DSD sources maintain per-channel byte queues:
 
 Queues auto-expand (2x) on overflow. Remaining DSD payload tracked to avoid reading trailing metadata.
 
-## B12 — Silence Doctrine (Law T13)
+## B12 — Silence Doctrine (`queue.T13`)
 
 Silence is data. During pause, formatted silence is written to maintain DAC clock lock. Pre-roll writes silence only — `framesEmitted` stays at 0 until first real audio frame.
 
-DSD silence uses idle byte pattern (0x69 or bit-reversed per §TC4), not PCM zeros (which represent max negative DC in DSD).
+DSD silence uses idle byte pattern (0x69, or bit-reversed), not PCM zeros (which represent max negative DC in DSD).
+
+---
+
+## ID index
+
+Labels this charter once carried, and the clause that now holds each. They are this charter's own former labels; `charter.H4` and `registry.H4` are other laws.
+
+| Former label | Clause |
+|---|---|
+| Law H4 | B4 |
+| Law T13, in B7's heading | B7 (elsewhere, "Law T13" is `queue.T13`, which B12 cites) |
+| Law F11 | B8 |
+| §TC5 | B9 |
+| §TC4, in B12's body | B12 |

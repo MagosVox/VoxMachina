@@ -750,6 +750,9 @@ survive session rate changes.
 | NativePayload | DSD Native | DsdByteSource, DsdStreamInfo, DsdRate |
 | ModulatedPayload | DSD Modulated (the creed) | ModulatingDsdByteReader, ModulatedStreamSpec (a sibling of `StreamPayload`; no `DsdStreamInfo`) |
 | DsdPcmFloatPayload | DSD→PCM | BufferedDsdPcmPipeline.Pipeline |
+| DsdJoinPayload | DSD→PCM (gapless join) | DsdByteReader, DsdJoinKey, the decimated PCM SourceFormat; staged as a continuation of the live pipeline, else as a DsdPcmFloatPayload over the same reader |
+
+The table lists payload shapes, not signal domains: seven shapes carry the five domains.
 
 ## Fidelity System (Foundational)
 
@@ -997,7 +1000,7 @@ and the Queue Charter's §TR6, and its three guards are detailed under the Queue
 - **Arm.** `PrewarmController` arms when the remaining time on the current track falls below a
   threshold: `PREWARM_THRESHOLD_MS = 2000` for a local or SAF next track,
   `PREWARM_THRESHOLD_NETWORK_MS = 8000` for an HTTP(S) one (`PrewarmController`: `PREWARM_THRESHOLD_MS`, `PREWARM_THRESHOLD_NETWORK_MS`, `prewarmThresholdMsFor`).
-  All six domains prewarm; the payload is one of the six `SessionPayload` shapes listed under
+  All five domains prewarm; the payload is one of the seven `SessionPayload` shapes listed under
   Prewarm Payloads.
 - **Stage.** The prewarmed payload is staged in `QueueEventBridge.activePrewarmedPayload`, an
   atomic reference with one owner: queue writers swap it, and the dispatcher's only access is

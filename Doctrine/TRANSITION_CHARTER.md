@@ -12,9 +12,11 @@ Every track transition resolves to exactly one of:
 
 | Path               | Trigger                          | Mechanism                                           |
 |--------------------|----------------------------------|-----------------------------------------------------|
-| **SOURCE_SWAP**    | SAME_RENDER_REGIME prewarm ready | Deferred drain-swap (§TR6). No transport cycle.     |
+| **SOURCE_SWAP**    | SAME_RENDER_REGIME prewarm ready, or a §T14 immediate cut | Deferred drain-swap (§TR6), or the queue charter's §T14 cut. No transport cycle. |
 | **TRANSPORT_CYCLE**| REGIME_BREAK prewarm ready       | Full session teardown + rebuild. Audible gap.        |
-| **COLD_START**     | Skip, loop, or no prewarm        | Direct StartTrack with null payload.                 |
+| **COLD_START**     | Loop, no prewarm, no live session, or a transition the queue charter's §T14 refuses or falls through | Direct StartTrack with null payload. |
+
+Under WIDE, SOURCE_MATCHING and BIT_PERFECT, a user skip, previous or jump with a live session takes the §T14 cut; under WIDE, so do a queue start and the removal of the current track. Under MODULATED_DSD a skip, previous or jump takes the cold-start door instead (the queue charter's §T14 STOPGAP). The wayward pair (HERETICAL, PENITENT) never reaches the coordinator: its skip stops and restarts its own session.
 
 ## T2 — Prewarm Lifecycle
 
@@ -103,7 +105,7 @@ The cog's rotation speed and glow are driven by this state. No mount/unmount —
 
 The coordinator decides **which** session. PlaybackEngine decides **how**.
 
-The one lawful exception is the Passage's pointer return (Wide only): section 6(a) advances the queue pointer to B at a Passage's commit, while A's tail sounds until the audible boundary, so for a transition a Passage committed (the commit-time `passage` flag, recorded under `queueLock` and cleared with the pending transition) the resolver `audibleTrack()` names its `fromTrack`; the bridge's `cancelSpeculation` returns the pointer there with one backward `advanceTo` under `queueLock` and republishes the queue snapshot, and the four recovery bookmark readers take their queue index from `audibleTrack()`; every other transition is untouched.
+The one lawful exception is the return of the queue pointer to the outgoing track (`fromTrack`) at a drain-swap commit, under every fidelity policy and on every payload. The queue charter's L1 holds its full text; this clause does not restate it.
 
 The coordinator owns:
 - Generation
