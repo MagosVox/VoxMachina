@@ -1556,7 +1556,7 @@ private fun wholePaneFractionFor(
 }
 
 /**
- * INV-WP-1 (the cure), INV-WP-2 (the mirror pin) and INV-E1a-verbatim off `embedded`.
+ * Geometric Canon Amendment VI, "The rule" (the cure), INV-WP-2 (the mirror pin) and INV-E1a-verbatim off `embedded`.
  *
  * The two witnessed cells are the VoxTablet Library pane at `wm size 1024x600` and
  * `1024x640` under gesture chrome (137dp): the budget's own Tier 3 log read
@@ -1616,7 +1616,7 @@ class NowPlayingBudgetWholePaneTest {
         assertTrue("$label: live still reports the deficit", live.deficitWarning)
         assertEquals("$label: the oracle pinned the overflowing 0.55 floor", ARTWORK_FLOOR, oracle.artworkFraction, 0f)
 
-        // INV-WP-1: the art now FITS — art + chrome + safety ≤ canvas — and is exactly the
+        // Amendment VI, "The rule": the art now FITS — art + chrome + safety ≤ canvas — and is exactly the
         // hand-recomputed Whole Pane figure, strictly under the old pin and above 48dp.
         val expected = wholePaneFractionFor(canvasHeightDp, contentWidthDp, oracle)
         assertEquals("$label: Whole Pane artworkFraction", expected, live.artworkFraction, 0.0001f)

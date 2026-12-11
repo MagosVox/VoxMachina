@@ -23,8 +23,9 @@ package com.voxmachinaaudio.player.engine.queue
  */
 enum class TransitionPolicy {
     /** Pre-warmed buffer eliminates decoder latency. For SAME_RENDER_REGIME,
-     *  source swap without transport cycle (Law TR4 Case 2). For REGIME_BREAK,
-     *  residual gap is hardware transport cycle only (Law TR4 Case 4). */
+     *  source swap without transport cycle (`Doctrine/TRANSITION_CHARTER.md` T1,
+     *  SOURCE_SWAP; queue.TP4). For REGIME_BREAK, residual gap is hardware
+     *  transport cycle only (T1, TRANSPORT_CYCLE; queue.TP4). */
     PREWARMED_HARD_CUT,
 
     /** The outgoing track's last frames are mixed with the incoming track's first

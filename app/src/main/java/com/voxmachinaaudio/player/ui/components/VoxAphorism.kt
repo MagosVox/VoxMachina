@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 
 /**
- * Canonical aphorism component for Vox Machina — `registry.A1`–`registry.A5`.
+ * Canonical aphorism component for Vox Machina — `registry.A1`–`registry.A4`.
  *
  * Renders ambient flavor text in a populated UI moment: the low-key mechanical
  * prose that signals the Engine is ready but quiescent (e.g., `the Engine awaits

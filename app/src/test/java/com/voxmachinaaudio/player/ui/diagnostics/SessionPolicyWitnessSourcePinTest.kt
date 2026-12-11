@@ -62,7 +62,7 @@ class SessionPolicyWitnessSourcePinTest {
      * TA2 (user-observable): the lockout hosts (EQ, Convolver, Crossfeed, Resampler, Tuning Studio) and the creed's words cannot
      *   drift apart or silently return to the probe's published stamp (which names WIDE under a Bit Perfect first build).
      * TA3 (semantics): Concordant Postures C1 ("`sessionPolicyOf(diag)` replaces the six inline lock-base copies ... not a
-     *   seventh beside them"); the session lock base (`architecture.md` ~:801); the G2 named seam.
+     *   seventh beside them"); the session lock base (`registry.L12`); the G2 named seam.
      */
     @Test
     fun `the six inline lock-base copies are gone and only sessionPolicyOf remains`() {

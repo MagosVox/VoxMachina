@@ -274,7 +274,7 @@ fun ScrobblingSectionSettings(
  * Authenticated service row: `[Scrobbling as <username> pill]` `[Sign Out pill]` `[Switch]`.
  *
  * The username pill uses `weight(1f)` and `basicMarquee` for long usernames —
- * matches `registry.T6` track-row idiom and `registry.H4 Tier 2` long-title fallback.
+ * matches `registry.T2b` track-title idiom and `registry.H4 Tier 2` long-title fallback.
  * Spacers use `voxDims.spacerSm` — no hardcoded dp.
  *
  * Shared between Last.fm and ListenBrainz authenticated-state rows — the deduplication

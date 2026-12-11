@@ -71,8 +71,8 @@ import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
  *   overflow strategy applying Geometric Canon registry.L1's discipline to
  *   VERTICAL list cardinality (registry.L1 itself scopes to HORIZONTAL
  *   sibling-width overflow — `Row`/`LazyRow`/`FlowRow` —
- *   `Doctrine/ui_canonical_registry.md` `:558`; the vertical entry is
- *   registry.L7 (`ui_canonical_registry.md:611`).
+ *   `Doctrine/ui_canonical_registry.md`; the vertical entry is
+ *   registry.L11).
  *   Cardinality is not discovery-bounded, see below. Enrolled native-tongue servers
  *   render alongside SSDP-discovered DLNA servers in this SAME list — friendlyName +
  *   a minimal lane [MarkerPill] tag ONLY when [NetworkServerRow.dualMouthAmbiguous]
@@ -254,8 +254,8 @@ internal fun StreamingLibraryContent(
             // LazyColumn with weight(1f) in the host Column — a declared overflow
             // strategy applying Geometric Canon registry.L1's discipline to VERTICAL
             // list cardinality. registry.L1 itself scopes to HORIZONTAL sibling-width
-            // overflow only (Row/LazyRow/FlowRow, ui_canonical_registry.md:558) —
-            // registry.L7 (ui_canonical_registry.md:611) names vertical cardinality. SSDP-discovered DLNA
+            // overflow only (Row/LazyRow/FlowRow) —
+            // registry.L11 names vertical cardinality. SSDP-discovered DLNA
             // rows AND enrolled Subsonic/Jellyfin/Plex
             // rows share this ONE list — cardinality is not bounded by LAN
             // discovery alone, so the list must scroll rather than assume it fits.

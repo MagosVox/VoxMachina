@@ -4217,8 +4217,8 @@ internal fun ChartaTagColumn(
     // Long-value affordance: each value can run long (full composer
     // name, remaster-edition string, catalogue number), so the row scrolls via an always-on intra-cell
     // `basicMarquee` that only animates when the content actually exceeds the row width; under reduce-motion it
-    // yields to the static `Ellipsis` fallback. This is registry.L2's **sibling-less catalog-row sub-case** —
-    // `fillMaxWidth` (NOT `weight(1f)`), because each row is a lone Column child with no sibling to share space
+    // yields to the static `Ellipsis` fallback. This is the same explicit-gate marquee as registry.L2's
+    // Pipeline / metadata intra-cell marquee sub-case, here on a lone row — `fillMaxWidth` (NOT `weight(1f)`), because each row is a lone Column child with no sibling to share space
     // with; reduce-motion yield = registry.L3. Not gated by the LazyList marquee debounce (registry.T2b) — these
     // rows are in a plain verticalScroll Column and are non-interactive.
     //
@@ -4394,8 +4394,8 @@ private fun MeasuredSourceProvenanceRow(
         color = DimWhite,
     )
     // The two disclosure lines below run past a narrow Charta tile, so they take the same
-    // always-on intra-cell marquee as ChartaTagColumn's provenance rows (registry.L2 sibling-less
-    // sub-case, fillMaxWidth; static Ellipsis under reduce-motion per registry.L3).
+    // always-on intra-cell marquee as ChartaTagColumn's provenance rows (the explicit-gate marquee of registry.L2's
+    // Pipeline / metadata intra-cell marquee sub-case, here on a lone row, fillMaxWidth; static Ellipsis under reduce-motion per registry.L3).
     val marquee = Modifier
         .fillMaxWidth()
         .then(if (reduceMotion) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE))

@@ -265,7 +265,7 @@ class PlaybackQueueCoordinatorTest {
         assertEquals(genAfterPlay + 5, coordinator.currentGeneration.get())
     }
 
-    // ---- Pre-warm Ready + SAME_RENDER_REGIME → immediate SwapSource (TR4 Case 1) ----
+    // ---- Pre-warm Ready + SAME_RENDER_REGIME → immediate SwapSource (TRANSITION_CHARTER T1, SOURCE_SWAP) ----
 
     @Test
     fun `prewarm ready SAME_RENDER_REGIME -- SwapSource emitted, no transition event`() {
@@ -335,7 +335,7 @@ class PlaybackQueueCoordinatorTest {
         assertEquals("b", coordinator.snapshot().currentTrack?.displayName)
     }
 
-    // ---- Pre-warm Ready + REGIME_BREAK → deferred to session termination (TR4 Case 4) ----
+    // ---- Pre-warm Ready + REGIME_BREAK → deferred to session termination (TRANSITION_CHARTER T1, TRANSPORT_CYCLE; queue.TP4) ----
 
     @Test
     fun `prewarm ready REGIME_BREAK -- no immediate swap, waits for session termination`() {

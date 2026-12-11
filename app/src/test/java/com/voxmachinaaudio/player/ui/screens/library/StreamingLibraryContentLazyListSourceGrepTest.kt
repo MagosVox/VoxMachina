@@ -25,8 +25,8 @@ import java.io.File
 /**
  * Source-structural pin — P1-GEO-2 cure (a declared overflow strategy applying
  * Geometric Canon registry.L1's discipline to VERTICAL list cardinality;
- * registry.L1 itself is horizontal-scoped, `ui_canonical_registry.md:558`,
- * with the vertical entry at registry.L7, `ui_canonical_registry.md:611`). No JVM/Robolectric
+ * registry.L1 itself is horizontal-scoped, `Doctrine/ui_canonical_registry.md`,
+ * with the vertical entry at registry.L11). No JVM/Robolectric
  * Compose interaction harness exists
  * (project doctrine, `memory/reference_compose_ui_test_true_state.md`), so the
  * populated server-list branch of `StreamingLibraryContent.kt` cannot be driven
@@ -58,7 +58,7 @@ class StreamingLibraryContentLazyListSourceGrepTest {
      *   recomposition.
      * TA3 (semantics): Preserves the P1-GEO-2 cure's overflow-strategy
      *   contract (registry.L1's discipline applied to VERTICAL list
-     *   cardinality; L1 itself is horizontal-scoped, vertical entry is registry.L7 (:611),
+     *   cardinality; L1 itself is horizontal-scoped, vertical entry is registry.L11,
      *   per the registry) — a future edit that reverted
      *   `LazyColumn`/`items(networkSources` back to a static
      *   `networkSources.forEach { ... }` inside the plain `Column` would
@@ -73,8 +73,8 @@ class StreamingLibraryContentLazyListSourceGrepTest {
                 "StreamingLibraryContent.kt -- if this fails, the populated server-list branch no " +
                 "longer renders in a weighted LazyColumn (a declared overflow strategy applying " +
                 "Geometric Canon registry.L1's discipline to VERTICAL list cardinality; registry.L1 " +
-                "itself is horizontal-scoped, ui_canonical_registry.md:502-503, no vertical entry yet " +
-                "named, canon amendment docketed)",
+                "itself is horizontal-scoped, Doctrine/ui_canonical_registry.md registry.L1; the " +
+                "vertical entry is registry.L11)",
             Regex("LazyColumn\\(\\s*modifier\\s*=\\s*Modifier\\.weight\\(1f\\)\\s*\\)").containsMatchIn(src),
         )
         assertTrue(

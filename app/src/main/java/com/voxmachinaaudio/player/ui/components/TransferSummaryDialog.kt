@@ -64,7 +64,7 @@ fun TransferSummaryDialog(
         modifier = Modifier.auramiteBorder(),
         title = { VoxDialogTitle(text.title) },
         text = {
-            // registry.L7: the rows grow with the playlists or files of the run — unbounded in
+            // registry.L11: the rows grow with the playlists or files of the run — unbounded in
             // practice — so the body scrolls inside a bounded height, as CleanupDuplicatesDialog.kt:62.
             Column(
                 modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),

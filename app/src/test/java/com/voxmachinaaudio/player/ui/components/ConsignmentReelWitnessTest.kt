@@ -100,7 +100,7 @@ class ConsignmentReelWitnessTest {
      *   track keeps its Bypass reel (bits pass as witnessed) and a Transform track keeps its transform line until the next
      *   track is built; and a first-track-after-attach Bit Perfect build is not drawn as the probe's Wide.
      * TA3 (semantics): Concordant Postures I4 (the reel's kind is decided by the playing session's policy, `render != null` lock
-     *   base, never the configured selection); the G2 named seam; session lock base (`architecture.md` ~:801); P-4 (C1 keys the
+     *   base, never the configured selection); the G2 named seam; session lock base (`registry.L12`); P-4 (C1 keys the
      *   reel on the playing session's policy, not `pipelineDomain`).
      */
     @Test

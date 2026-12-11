@@ -26,7 +26,8 @@ import com.voxmachinaaudio.player.data.LibrarySyncManager
  * After a successful crash-atomic swap ([SafDocumentWritePort.SwapOutcome.Promoted]),
  * the written file must be re-read into Vox's own library index so main can
  * hold the OBSERVED new `songId` directly — never a fingerprint-match guess,
- * never a prediction (`Doctrine/architecture.md:1239-1245` — a title/artist write
+ * never a prediction (`Doctrine/architecture.md`, "Sanctum Identity Persistence — Stable-Anchor
+ * Recovery" — a title/artist write
  * defeats the fingerprint-match cascade
  * [com.voxmachinaaudio.player.data.loudness.LoudnessAnchor] otherwise
  * relies on).

@@ -38,11 +38,12 @@ import java.util.concurrent.atomic.AtomicLong
  * Incremented unconditionally on every skip, stop, and loop intent.
  * Sub-charter Laws G2, G3, S2.
  *
- * Transition commit paths (Law TR4, TR9, TR10, §TR6):
+ * Transition commit paths (§TR6; `Doctrine/TRANSITION_CHARTER.md` T1; queue.TP4):
  * - SAME_RENDER_REGIME prewarm: deferred drain-swap via [QueueCommand.SwapSource] (§TR6).
  *   Current source drains to exhaustion; pending source auto-commits. No transport cycle.
- * - REGIME_BREAK prewarm: deferred to session termination, full transport cycle (TR4 Case 4).
- * - Skip / cold start: [QueueCommand.StartTrack] with null pipeline (no prewarm).
+ * - REGIME_BREAK prewarm: deferred to session termination, full transport cycle (queue.TP4).
+ * - Skip with a live session: the queue.T14 immediate cut, unless T14 refuses or falls through.
+ * - Cold start: [QueueCommand.StartTrack] with null pipeline (no prewarm).
  *
  * Law R3 note: "Mode change increments generation" applies to render mode
  * changes (Stable / Source Matching / 32-bit).

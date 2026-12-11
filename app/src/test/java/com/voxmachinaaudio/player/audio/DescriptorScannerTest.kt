@@ -297,7 +297,7 @@ class DescriptorScannerTest {
      *   terminal type is null (no Output Terminal can be reached) and Pitch Control is false.
      * TA2: when a DAC's descriptors do not say what its output is, the exported report shows the
      *   field as absent rather than inventing a kind of output; nothing about playback changes.
-     * TA3: `diag.X1` (`Doctrine/diagnostic_surface_charter.md:158`, absence is named, not elided)
+     * TA3: `diag.X1` (`Doctrine/diagnostic_surface_charter.md`, absence is named, not elided)
      *   and INV-RR-2.1 (`memory/completed/campaign_rite_of_the_reported_rate.md:148`).
      */
     @Test
@@ -347,7 +347,7 @@ class DescriptorScannerTest {
      * TA2: when a DAC's stream feeds two different outputs, the report shows no single output type
      *   for it rather than naming one of them as though it were the only one.
      * TA3: INV-RR-2.1 (`memory/completed/campaign_rite_of_the_reported_rate.md:148`) and `diag.X1`
-     *   (`Doctrine/diagnostic_surface_charter.md:158`).
+     *   (`Doctrine/diagnostic_surface_charter.md`).
      */
     @Test
     fun `output terminals of two different types downstream of one alt yield null, of one type yield that type`() {

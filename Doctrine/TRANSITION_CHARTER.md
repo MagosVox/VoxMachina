@@ -16,7 +16,7 @@ Every track transition resolves to exactly one of:
 | **TRANSPORT_CYCLE**| REGIME_BREAK prewarm ready       | Full session teardown + rebuild. Audible gap.        |
 | **COLD_START**     | Loop, no prewarm, no live session, or a transition the queue charter's §T14 refuses or falls through | Direct StartTrack with null payload. |
 
-Under WIDE, SOURCE_MATCHING and BIT_PERFECT, a user skip, previous or jump with a live session takes the §T14 cut; under WIDE, so do a queue start and the removal of the current track. Under MODULATED_DSD a skip, previous or jump takes the cold-start door instead (the queue charter's §T14 STOPGAP). The wayward pair (HERETICAL, PENITENT) never reaches the coordinator: its skip stops and restarts its own session.
+Under WIDE, SOURCE_MATCHING and BIT_PERFECT, a user skip, previous or jump with a live session takes the §T14 cut; under WIDE, so do a queue start and the removal of the current track. In a DSD Modulated session (PCM modulated to DSD), a skip, previous or jump takes the cold-start door instead (the queue charter's §T14 STOPGAP); a DSD file under MODULATED_DSD plays in a native session and takes the §T14 cut. The wayward pair (HERETICAL, PENITENT) never reaches the coordinator: its skip stops and restarts its own session.
 
 ## T2 — Prewarm Lifecycle
 
@@ -25,7 +25,7 @@ Idle → Building → Ready → Consumed (by engine) → Idle
                        → Failed → Idle
 ```
 
-**Trigger threshold (Law P4):** 2 seconds of remaining playback. Calculated from worst-case pipeline construction (~861ms) plus 1-second margin. Expressed as time, converted to frames at session's actual output rate.
+**Trigger threshold (Law P4):** 2 seconds of remaining playback for a local or SAF next track, 8 seconds for an HTTP(S) one. The local figure is worst-case pipeline construction (~861ms) plus a 1-second margin. Expressed as time, converted to frames at session's actual output rate.
 
 **Guards before trigger:**
 - `_prewarmTriggered` must be false (no concurrent prewarm)

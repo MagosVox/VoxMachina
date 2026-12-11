@@ -108,7 +108,7 @@ class PlaybackViewModelStructuralWiringTest {
      *   re-locks a session it does not belong to.
      * TA3 (semantics): Concordant Postures C1 and the G2 named seam (Logis P0-1, Scrutator P1-1; "Witness-only in G2"): the
      *   collector must combine the structural flow into `StaticDiagnostics`; `StructuralTruth.fidelityPolicy` is the
-     *   build-truthful base (`SessionFactory`, from `assemblyPolicy`); session lock base (`architecture.md` ~:801).
+     *   build-truthful base (`SessionFactory`, from `assemblyPolicy`); session lock base (`registry.L12`).
      */
     @Test
     fun `the collector carries the snapshot into StaticDiagnostics and the build policy beats the probe stamp`() =

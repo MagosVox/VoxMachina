@@ -24,26 +24,30 @@ package com.voxmachinaaudio.player.engine.queue
  * with the concrete execution strategy — complementing [TransitionFeasibility] (what was possible)
  * with what actually happened.
  *
- * Law TR10 — diagnostic surface carries commit path for every transition.
+ * The diagnostic surface carries the commit path for every transition.
  */
 enum class TransitionCommitPath {
     /**
-     * SAME_RENDER_REGIME + pre-warmed pipeline. Source swapped atomically
-     * within the running session. No transport cycle. Law TR4 Case 2.
+     * SAME_RENDER_REGIME + pre-warmed pipeline, or a queue.T14 immediate cut.
+     * Source swapped within the running session. No transport cycle.
+     * `Doctrine/TRANSITION_CHARTER.md` T1; queue.TP4.
      */
     SOURCE_SWAP,
 
     /**
      * REGIME_BREAK. Full transport teardown and rebuild required.
      * Session terminates naturally, new session starts with new regime.
-     * Law TR4 Case 4.
+     * `Doctrine/TRANSITION_CHARTER.md` T1; queue.TP4.
      */
     TRANSPORT_CYCLE,
 
     /**
      * No pre-warm available. Cold start — pipeline built from scratch.
-     * Covers: skip (user-initiated), failed pre-warm fallback, no pre-warm
-     * at session completion, RepeatMode.ONE restart.
+     * Covers: a skip with no live session or one queue.T14 refuses or lets
+     * fall through, failed pre-warm fallback, no pre-warm at session
+     * completion, RepeatMode.ONE restart. Any other skip with a live session
+     * takes the queue.T14 cut ([SOURCE_SWAP]).
+     * `Doctrine/TRANSITION_CHARTER.md` T1.
      */
     COLD_START,
 }

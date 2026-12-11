@@ -40,7 +40,7 @@ import com.voxmachinaaudio.player.ui.util.VoxDimensions
 /**
  * Screenshot-test previews for [VoxAphorism].
  *
- * Covers the required boundary matrix per `registry.A1`–`registry.A5`:
+ * Covers the required boundary matrix per `registry.A1`–`registry.A4`:
  *  - Short text: verifies glyph form `+ +  $text  + +` with double-+ flanking
  *    and two-space inner gap on each side.
  *  - Long text: verifies single-line fit via auto-shrink — no wrap; clips only

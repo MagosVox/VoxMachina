@@ -2363,7 +2363,7 @@ class DiagnosticsTextExporterTest {
      *   output kind each declares (the digital S/PDIF output named, any other kind as a bare code),
      *   and exactly which stream the Engine selected (and, once a track has started, opened); none
      *   of this changes playback.
-     * TA3: `diag.X1` (`Doctrine/diagnostic_surface_charter.md:158`, absence is named, never
+     * TA3: `diag.X1` (`Doctrine/diagnostic_surface_charter.md`, absence is named, never
      *   elided) and INV-RR-2.1 (`memory/completed/campaign_rite_of_the_reported_rate.md:148`, dossier
      *   only); the terminal type names are Terminal Types 1.0 Table 2-6
      *   (`memory/reference_uac1_spec_termt10_extracted.txt:370`, 0x0605 S/PDIF interface).
@@ -2404,7 +2404,7 @@ class DiagnosticsTextExporterTest {
      *   (none) rather than leaving the line out, so the absence of a clash is a stated fact; and a
      *   report whose stream rows hold no value (the state with no DAC attached) shows them as absent
      *   instead of omitting them.
-     * TA3: `diag.X1` (`Doctrine/diagnostic_surface_charter.md:158`) and INV-RR-2.1
+     * TA3: `diag.X1` (`Doctrine/diagnostic_surface_charter.md`) and INV-RR-2.1
      *   (`memory/completed/campaign_rite_of_the_reported_rate.md:148`); 0x0602 is Terminal Types 1.0
      *   Table 2-6 (`memory/reference_uac1_spec_termt10_extracted.txt:360`).
      */
@@ -2436,7 +2436,7 @@ class DiagnosticsTextExporterTest {
      * TA2: a report taken with no DAC attached still lists the rows, as absent, so the reader can
      *   tell "no DAC" from "the report predates the rows"; and the rows sit in the device section
      *   a reader looks in, not among the volume-control features.
-     * TA3: `diag.X1` (`Doctrine/diagnostic_surface_charter.md:158`, the null branch has parity with
+     * TA3: `diag.X1` (`Doctrine/diagnostic_surface_charter.md`, the null branch has parity with
      *   the populated one) and the placement ruling in
      *   `memory/completed/campaign_rite_of_the_reported_rate.md` section 5, row G2 (identity rows in
      *   the device section, not in the features section whose text mirrors the screen).

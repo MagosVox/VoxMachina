@@ -28,10 +28,12 @@ package com.voxmachinaaudio.player.engine.queue
  */
 enum class TransitionFeasibility {
     /** Current and next tracks share render regime.
-     *  Continuous transition path lawful. Law TR4 Case 2. */
+     *  Continuous transition path lawful. `Doctrine/TRANSITION_CHARTER.md` T1
+     *  (SOURCE_SWAP); queue.TP4. */
     SAME_RENDER_REGIME,
     /** Render regime differs. Full transport cycle required.
-     *  Law TR4 Case 4. Sub-charter Law R1. */
+     *  `Doctrine/TRANSITION_CHARTER.md` T1 (TRANSPORT_CYCLE); queue.TP4.
+     *  Sub-charter Law R1. */
     REGIME_BREAK,
     /** Feasibility was not computed. Transition was user-initiated (skip)
      *  or fell back to cold start without a pre-warmed comparison.

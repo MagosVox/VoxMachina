@@ -685,7 +685,7 @@ object DiscogsReviewCopy {
      *  song has no Discogs release to match against (artist+album keying,
      *  never a hidden failure). Reuses the canon-governed
      *  `registry.B2` default-48dp `IconButton(Icons.Outlined.Info)` +
-     *  `AlertDialog` idiom (`Doctrine/ui_canonical_registry.md:251`),
+     *  `AlertDialog` idiom (`Doctrine/ui_canonical_registry.md`, `registry.D1`),
      *  mirroring `EqControlHeader.kt`'s own shipped AutoEQ-profile info
      *  button/dialog instance of the SAME idiom. `AssayReveal.kt` and
      *  `RenderPipelineCard.kt` are NOT peer instances of it:

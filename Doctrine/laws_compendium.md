@@ -1,17 +1,17 @@
 ---
 name: Laws Compendium — Compiled Charter & Sub-Charter Index (Codified as Amended)
-description: Index of every named law across charter.md, diagnostic_surface_charter.md, queue_charter.md and the sub-charters, with the sole-home laws carried in full. Authoritative source for law citations in citing documents.
+description: Index of every named law across the charter and its sub-charters, a namespace map of every public law file of Doctrine/, and the sole-home laws carried in full. Authoritative source for law citations in citing documents.
 type: project
 ---
 # Laws Compendium — Vox Machina Secundus
 
 **Law tier:** Open to amendment, except clauses marked Foundational
 
-### Codified as Amended — 2026-11-01
+### Codified as Amended — 2026-12-11
 
-> **Purpose:** Compiled index of every named law across the three governing documents: each law is named with its home file, and the sole-home laws are carried in full below. Documents citing laws reference this compendium and verify against the source file. Source files remain authoritative on conflict.
+> **Purpose:** Compiled index of every named law across the charter and its sub-charters, with a namespace map of every public law file of `Doctrine/`: each law is named with its home file, and the sole-home laws are carried in full below. Documents citing laws reference this compendium and verify against the source file. Source files remain authoritative on conflict.
 >
-> **Citation convention:** Namespace collisions exist across files (`D`, `E`, `F`, `G`, `C`, `P`). Always prefix: `charter.D1`, `diag.D1`, `queue.D1`. Within a single unambiguous document, the prefix may be dropped.
+> **Citation convention:** Namespace collisions exist across files (`B`, `C`, `D`, `E`, `F`, `G`, `L`, `P`, `T`, `U`; see §8). Always prefix: `charter.D1`, `diag.D1`, `queue.D1`. Within a single unambiguous document, the prefix may be dropped. A file whose laws carry no dotted prefix is cited by file and label: `TRANSITION_CHARTER` T1, `bounded_egress_paths` Path III.
 
 ---
 
@@ -19,19 +19,21 @@ type: project
 
 Rows are sorted case-insensitively by prefix. Where the same prefix is reused across files, the primary owner appears first and reused rows follow.
 
-**Section-numbering convention:** Sections inserted between existing whole-number sections use suffix letters (`§5a`, `§5b`, etc.) to preserve cross-references; future insertions continue the alphabet. (Current instances: `§5a` Engine Thread Contract, `§5b` JNI FD Ownership.)
+**Section-numbering convention:** Sections inserted between existing whole-number sections use suffix letters (`§5a`, `§5b`, etc.) to preserve cross-references; future insertions continue the alphabet. (Current instances: `§5a` Engine Thread Contract, `§5b` JNI FD Ownership, `§5c` ids defined in the other public law files.)
 
 | Prefix | Used in | Domain |
 |---|---|---|
-| `A` | charter | Source Ingress (A1–A4; A1.3 sub-clause of A1) |
+| `A` | charter | Source Ingress (A1–A4; A1.3 sub-clause of A1; A1.1 and A1.2 reserved) |
 | `arch.DM` (external) | architecture | Authored Downmix stage (`arch.DM1`–`arch.DM5`); defined in `architecture.md`; not compendium-mirrored |
 | `arch.DSP` (external) | architecture | DSP Chain Configuration Contract (`arch.DSP.1`–`arch.DSP.6`); defined in `architecture.md` §DSP chain; not compendium-mirrored |
 | `arch.PC` (external) | architecture | Phone-call pause (`arch.PC.1`); defined in `architecture.md`; not compendium-mirrored |
 | `arch.SCH` (external) | architecture | Schema versions (`arch.SCH.1`); defined in `architecture.md`; not compendium-mirrored |
 | `B` | charter | Policy (B1–B3, B6–B8 — B4/B5 reserved) |
+| `B` (reused) | BUFFER_INGRESS_CHARTER | Buffer & Ingress (B1–B12), defined in `BUFFER_INGRESS_CHARTER.md`; its former labels are listed in its ID index |
 | `C` | charter | Transformation (C1–C5) |
 | `C` (reused) | diag | Consumer Contract (C1–C3) |
 | `C` (reused) | queue | Crossfade Foundation (C1–C3, grouped) |
+| `Convention #` | now_playing_conventions | Now Playing AGSL conventions (#1–#12; #5, #6 and #10 reserved, #7 retired) |
 | `CP` | queue | Cut-request laws (CP1–CP4) |
 | `D` | charter | Session (D1–D5) |
 | `D` (reused) | diag | Data Model Doctrine (D1–D6) |
@@ -43,30 +45,38 @@ Rows are sorted case-insensitively by prefix. Where the same prefix is reused ac
 | `F` (reused) | diag | Fidelity Classification (F1–F5) |
 | `G` | charter | Workflow (G1–G3) |
 | `G` (reused) | queue | Generation (G1–G3) |
-| `geometric` (external) | geometric_canon | Geometric canon clauses (`geometric.VI.1`, `geometric.VIII.1`); defined in `geometric_canon.md`; not compendium-mirrored |
+| `geometric` (external) | geometric_canon | Geometric canon clauses: constraints II.1–II.6 and Amendments I–VIII (`geometric.II.1`, `geometric.VI.1`, `geometric.VIII.1`); legacy and retired labels in its ID index; defined in `geometric_canon.md`; not compendium-mirrored |
 | `H` | charter | Conditions of the Heretical Path's Admission (H0–H4) |
 | `jni` | jni_fd_ownership | FD Ownership Contract (`jni.fd1`–`jni.fd5`; fd5 = cross-process Binder PFD + synchronous-transport corollary) |
 | `L` | queue | Queue Architectural (L1–L3) |
 | `library` | library | Library Layer Sub-Charter (`library.L1`–`library.L3`) |
 | `P` | diag | Purpose (P1–P4) |
 | `P` (reused) | queue | Prewarm (P1, P2, P4, P5) |
+| `Path` | bounded_egress_paths | Permitted application-layer network egress paths (Path I–VI) and the Bounding Contract (§II), cited as `bounded_egress_paths` Path <n> |
 | `PE` | charter | Platform Edge (PE1–PE5) |
 | `PS` | queue | Pending Slot and Position Duality (PS1–PS7), defined in `queue_charter.md` |
 | `Q` | queue | Queue Data Model (Q1–Q9, grouped) |
 | `R` | queue | Transition Regime (R1–R3) |
-| `registry` (external) | ui_canonical_registry | Registry clauses (`registry.L9`, `registry.L10`, `registry.V6`); defined in `ui_canonical_registry.md`; not compendium-mirrored |
+| `registry` (external) | ui_canonical_registry | Registry clauses by section letter (H, A, E, V, B, N, T, C, D, P, S, M, O, L, K), e.g. `registry.L9`, `registry.L10`, `registry.L11`, `registry.V6`; retired IDs in its ID index; defined in `ui_canonical_registry.md`; not compendium-mirrored |
 | `S` | queue | Skip (S1–S3) |
+| `sanctum` | laws_compendium | Sanctum / Codex reveal-gate carriage (`sanctum.SF1`–`SF3`) |
 | `SR` | diag | Source / Render Metadata (SR1–SR7) |
 | `T` | diag | Snapshot Taxonomy / Tiers (T1–T5) |
 | `T` (reused) | queue | Named Transitions — "Transition" not "Tier" (T11–T15) |
-| `tc` | threading | Engine Thread Contract (tc.Th1, Th2, Th4, Th5) |
+| `T` (reused) | TRANSITION_CHARTER | Transitions, prewarm and drain-swap (T1–T11), cited as `TRANSITION_CHARTER` T<n> |
+| `attestation` | test_attestation_charter | The three attestations (`attestation.TA1`–`TA3`) |
+| `tc` | threading | Engine Thread Contract (tc.Th1, Th2, Th4, Th5; Th3 a reserved gap) |
 | `Th` | diag | Threading Contract (Th1–Th5) |
 | `TP` | queue | Transition Policy (TP1, TP2, TP4) |
-| `TR` | queue | Drain-Swap / Fifth Amendment (TR6, TR6(a)–TR6(d)); T14 Generation Trackers (TR7–TR9) |
+| `TR` | queue | Drain-Swap / Fifth Amendment (TR6, TR6(a)–TR6(e)); T14 Generation Trackers (TR7–TR9) |
+| `TR` (reused) | TRANSITION_CHARTER | Law TR1 and Law TR3, the heading labels of its T4 and T3 |
 | `Tr` | diag | Transport Diagnostics (Tr1–Tr4) |
 | `U` | diag | Unified Playback Diagnostics (U1–U3) |
-| `ui` | ui canon | UI Render Pipeline — Compose Canvas + graphicsLayer / RenderEffect (U1–U2) |
-| `sanctum` | laws_compendium | Sanctum / Codex reveal-gate carriage (`sanctum.SF1`–`SF3`) |
+| `ui` | laws_compendium (§ui) | UI Render Pipeline — Compose Canvas + graphicsLayer / RenderEffect (U1–U2) |
+| `WL` | laws_compendium | Named invariants (`WL-SB1`; `WL-FC1`, with `WL-FC1b` and `WL-FC1b-FIX1`; `WL-FC2`; `WL-HVC-P1`, `WL-HVC-P2`; `WL-SL-1`–`WL-SL-3`) |
+| `X` | diag | Export Surface Doctrine (X1) |
+
+Two public law files carry no clause IDs: `audioflinger_surface_allowlist.md` (cited by section: Verified Allowlist, Growth Prohibition, Daemon Confinement, Heretical Pipeline — Sanctioned Sinks) and `heretical_mirror_register.md` (its divergent-pairs rows are keyed by the heretical file).
 
 ### Foundational Philosophy (charter §I)
 
@@ -452,8 +462,11 @@ These ids are defined in their home files and are not mirrored here; each home f
 | `arch.DM3` | Authored downmix: naming | `architecture.md` |
 | `arch.DM4` | Authored downmix: witness floor | `architecture.md` |
 | `arch.DM5` | Authored downmix: confession | `architecture.md` |
+| `registry.L7` | Inset-honest calibration | `ui_canonical_registry.md` |
 | `registry.L9` | No content is cut off | `ui_canonical_registry.md` |
 | `registry.L10` | Gated controls stay in place | `ui_canonical_registry.md` |
+| `registry.L11` | Vertical-list cardinality overflow | `ui_canonical_registry.md` |
+| `registry.L12` | One lock base | `ui_canonical_registry.md` |
 | `registry.V6` | The Codex is whole, in the orthodox creed's voice | `ui_canonical_registry.md` |
 | `geometric.VI.1` | The fidelity readout is never cut | `geometric_canon.md` |
 | `geometric.VIII.1` | The Luminous visuals are a visualizer, not an instrument | `geometric_canon.md` |
@@ -522,8 +535,17 @@ These ids are defined in their home files and are not mirrored here; each home f
 
 ### Naming oddities
 
-7. **T-prefix collision:** `diag.T*` means "Tier". `queue.T*` means "Transition". Always cite with file prefix.
-8. **`diag.Th3` "Closes F2"** — likely a wound/defect tracker label, not `charter.F2` or `diag.F2`. Doctrinal cleanup recommended.
+7. **T-prefix collision:** `diag.T*` means "Tier". `queue.T*` means "Transition", and so do `TRANSITION_CHARTER` T1–T11. T11 names a law in both `queue_charter.md` (`queue.T11`, Hard cut commit point) and `TRANSITION_CHARTER.md` (T11, Policy Deferral), and `TRANSITION_CHARTER` T1–T5 share their numerals with `diag.T1`–`T5`. Always cite with file prefix.
+8. **`diag.Th3` "Closes F2"** — names the finding closed in diag §XV ("F2 closed — coordinator threading declared and enforced"), not `charter.F2` or `diag.F2`.
+9. **Bare "Law T4":** the label at `TRANSITION_CHARTER` T11's heading (Policy Deferral). The same bare label is cited by `queue.PS5` ("consistent with Law T4") and by `architecture.md` at `TransportConfig` ("static config settled at session assembly"). `diag.T4` (Tiers do not collapse) is a different law. The citing texts do not say which law each bare cite names.
+10. **Bare TR labels:** `TRANSITION_CHARTER` names Law TR1 and Law TR3 as the heading labels of its T4 and T3. The queue charter's TR laws are §TR6–§TR9; no TR1–TR5 law stands in `queue_charter.md`.
+11. **B-prefix collision:** `charter.B*` (Policy) and `BUFFER_INGRESS_CHARTER` B1–B12 are distinct laws. The buffer charter's former labels (see its ID index) are its own.
+12. **L- and U-prefix collisions:** `queue.L1`–`L3`, `library.L1`–`L3` and `registry.L*` are distinct laws; so are `diag.U1`–`U3` and `ui.U1`–`U2`.
+13. **WL-10:** cited by `charter.md` §XI and `bounded_egress_paths.md` Path VI as the LAN-only wall; it is defined in no public law file.
+
+### Retired and reserved IDs
+
+Each law file's own text or ID index lists its retired and reserved IDs. `charter` B4 and B5 are recorded as reserved only in this compendium's namespace map. This compendium retired `I-PERSIST-AFTER-SUCCESS`, superseded by `WL-HVC-P1`.
 
 ---
 
@@ -548,7 +570,7 @@ all three categories is host-invented content forbidden on the Bit-Perfect
 path.
 
 The enumerated source-transform list is closed. Additions require explicit
-Codex Entry XXI amendment + a new Decisions Register row.
+Codex Entry XXI amendment.
 
 **Scope:** the doctrine applies to audio-bearing bytes. Silence emitted
 during pauses, drain-swap gaps, or pre-roll lock-acquisition is non-audio
@@ -586,7 +608,7 @@ AND the DAC alt satisfies at least one of the following cases (disjunctive admis
     - Seam 2 (construction-site, after ranking): `TransportRegime.bitResolution` and
       `StreamSpec.bitResolution` overridden to `24` (source-driven effective depth).
       `TransportRegime.descriptorBitDepth` is PRESERVED at `32` (descriptor truth) for
-      `diag.Dev1` compliance. This is the first case where the `descriptorBitDepth` field
+      `diag.Dev1` compliance. Here the `descriptorBitDepth` field
       diverges from `bitResolution`.
 
 **Policy scope of the override (WL-FC1b-FIX1) (Foundational):** the disjunctive admission predicate AND the
@@ -615,7 +637,7 @@ Anchored at:
   `isContainerExpansionPermissiveCaseB`); candidate-level Seam 1 override; construction-site
   Seam 2 override with KDoc (`isCaseB` / `effectiveBitResolution`)
 - `FidelityPolicy.kt` — BIT_PERFECT KDoc (three transport classes declared, Case A + Case B)
-- `RegimeRanker.kt` — class KDoc + `rankBitPerfect` KDoc (Case B precondition amendment)
+- `RegimeRanker.kt` — class KDoc + `rankBitPerfect` KDoc (Case B precondition)
 - `TransportRegime.kt:descriptorBitDepth` — field KDoc (WL-FC1b divergence declared)
 
 ---
@@ -627,7 +649,7 @@ advertise only 24-bit or 32-bit alternate settings (e.g. Red Book CD FLAC on a 2
 Applies under `FidelityPolicy.BIT_PERFECT` only. The two-seam override structure is identical
 to WL-FC1b. All non-BP paths (WIDE, SOURCE_MATCHING) are unaffected.
 
-**Two new admission cases added to the disjunctive predicate:**
+**Two admission cases in the disjunctive predicate:**
 
 - **Case C** (`sourceBitDepth==16 ∧ bitResolution==24 ∧ subslotSize==3`): 16-bit source packed
   MSB-justified in a 3-byte (24-bit) container per UAC2 §2.3.1.7.1. Wire bytes: `[0x00, lo, hi]`.
@@ -641,20 +663,20 @@ to WL-FC1b. All non-BP paths (WIDE, SOURCE_MATCHING) are unaffected.
   preserves the descriptor's declared value (24 or 32) for `diag.Dev1` compliance.
   `gainShiftBits()=16` (lower 16 bits zeroed after DVC gain multiply).
 
-**New types:**
+**Types:**
 - `AdmissionCase` enum: `TIGHT_PACK`, `CASE_A`, `CASE_B`, `CASE_C`, `CASE_D`, `NATIVE`.
   Non-null on every `TransportRegime`; `NATIVE` is the explicit sentinel for all non-Faithful-Container
   admission paths (WIDE/SOURCE_MATCHING native, DSD-RAW, DoP, tight-pack outside the family).
 - `TransportRegime.realizedCase: AdmissionCase` — populated by `RegimeClassifier` at all three
   construction sites; propagated through `RegimeSelectionSnapshot.realizedCase: AdmissionCase?`
   (null when Rejected) to the `DiagAltManifest` composable in `AdvancedDiagnosticsScreen.kt`.
-- Two new `PayloadFormat` values: `S16_IN_S24_3LE` (Case C), `S16_IN_4BYTE_SUBSLOT` (Case D).
+- Two `PayloadFormat` values: `S16_IN_S24_3LE` (Case C), `S16_IN_4BYTE_SUBSLOT` (Case D).
 
 Anchored at:
 - `RegimeClassifier.kt` — Cases C and D predicates; Seam 1 rewrites; Seam 2 `isCaseC`/`isCaseD`
   predicates; `realizedCase` derivation and population at all three `TransportRegime(...)` sites
 - `PayloadFormat.kt` — `S16_IN_S24_3LE`, `S16_IN_4BYTE_SUBSLOT` KDocs
-- `AdmissionCase.kt` — new enum (created by WL-FC2)
+- `AdmissionCase.kt` — the enum
 - `TransportRegime.kt` — `realizedCase: AdmissionCase` field KDoc
 - `RegimeSelectionSnapshot.kt` — `realizedCase: AdmissionCase?` field; population in `from()`
 - `BytePassthroughFormatter.kt` — exhaustive `formatWithPadding` (no `else`); Cases C and D arms
@@ -667,19 +689,17 @@ Anchored at:
 
 ### arch.DSP.1(c) — The room's decay is played out
 
-Home: `architecture.md`, §DSP Chain Configuration Contract (`arch.DSP.1(c)`). The home file carries the operative text and governs on any difference.
+Home: `architecture.md`, §DSP Chain Configuration Contract, `arch.DSP.1(c)(v)` ("The room's decay is played out at the end of a stream"). The home file carries the operative text and governs on any difference.
 
 ---
 
 ## §ui — UI canon
 
-These laws govern Compose UI surfaces that interact with the Skia/HWUI/Vulkan render pipeline. Two field tombstones (Samsung S928 / Android 16, Adreno Vulkan `vkBeginCommandBuffer` SIGSEGV at natural track transition) traced the provocation classes that the Adreno driver mishandles. The driver bug is vendor-side; these laws govern the provocations Vox is permitted to hand it.
+These laws govern Compose UI surfaces that interact with the Skia/HWUI/Vulkan render pipeline. The Adreno Vulkan driver mishandles certain provocations; the driver bug is vendor-side, and these laws govern the provocations Vox is permitted to hand it.
 
 ### §ui.U1 — Compose Canvas zero-size resilience
 
 Any `Canvas` draw operation that consumes a runtime canvas dimension (`size.width`, `size.height`, `DrawScope.size.*`) as a divisor MUST guard against zero, OR algebraically eliminate the divide-by-canvas-size pattern at the call site.
-
-**Rationale:** Compose does not guarantee `DrawScope.size.width > 0` when a Canvas lambda executes. Real paths to `Size.Zero`: device rotation, split-screen entry/exit, foldable display switch, ON_RESUME mid-window-resize. Division by zero produces NaN coordinates which propagate through trig functions into `Path` operations, corrupt Skia's vertex buffer, and surface frames later as `SIGSEGV SEGV_MAPERR` inside the Adreno Vulkan driver.
 
 **Canonical fix patterns:**
 1. Algebraic simplification: `(w * p / points) / w * Nf * PI` ⇒ `(p / points) * Nf * PI`. Removes the hazard class entirely.
@@ -697,7 +717,7 @@ Two specific prohibitions follow:
 
 **(b)** `Modifier.blur(radius)` MUST NOT be stacked with a separate `.graphicsLayer { alpha = ... }`. The naive chain `.blur(r).graphicsLayer { alpha = a }` produces two nested RenderNodes; under track-boundary crossfade with multiple AsyncImage layers live, this is sufficient to provoke Adreno Vulkan SIGSEGV. Collapse into a single `graphicsLayer { renderEffect = BlurEffect(r, r, TileMode.Clamp); alpha = a; clip = true; shape = RectangleShape }` block — all four properties co-located. (`clip = true` and `shape = RectangleShape` mirror `Modifier.blur`'s internal `BlurredEdgeTreatment.Rectangle` default; omitting them produces a behavioral delta.)
 
-**Anchored at:** `AmbientStyleProcedural.kt::TopographicAmbient` (V2 — clip=false removed; its geometry stays inside the box, and while the controls are collapsed it continues below the box only through `ambientTopFence`'s plain draw clip, with no `graphicsLayer`); `AmbientStyleBlur.kt::blurredAlphaLayer` extension (V3 — four-property collapse across all `.blur + .graphicsLayer { alpha }` sites in BlurAmbient, DualParallaxAmbient, PrismaticAmbient).
+**Anchored at:** `AmbientStyleProcedural.kt::TopographicAmbient` (no `clip = false`; its geometry stays inside the box, and while the controls are collapsed it continues below the box only through `ambientTopFence`'s plain draw clip, with no `graphicsLayer`); `AmbientStyleBlur.kt::blurredAlphaLayer` extension (V3 — four-property collapse at its call sites: `CantorDissolution`, the Now Playing `ChartaReveal` and rack-focus art, and `AlbumDetailScreen`; the Blur, Dual Parallax and Prismatic ambients pre-blur at decode instead).
 
 ---
 
@@ -710,8 +730,6 @@ These laws govern how the Codex and Sanctum surfaces derive their **earned-progr
 A codex or Sanctum **reveal/unlock gate** MUST derive its earned-progress state from a fact the Sanctum manual archive (`.vox-annal`) carries — a row in one of the three archived tables (`sanctum_events`, `sanctum_relic_art`, `sanctum_song_witness`) — **or** from presence-structural state (§sanctum.SF2). It MUST NOT derive an earned-progress reveal from an **device-local DataStore preference**: the archive carries zero DataStore keys, so such a gate silently re-locks on cross-device restore even when the listener's progress is intact in the carried record.
 
 Reactive derivation follows the established EXISTS→`Flow<Boolean>` precedent (`SanctumEventDao.codexXxviiReadFlow`; `auguryUnlockedFlow`). Where an earned event is currently recorded only as a DataStore latch, the change that surfaces it MUST mint a carried one-shot row (sibling to `codex_xxvii_read`) and derive the gate from that row.
-
-**Rationale:** the archive *is* the truth carried across the seam of devices. A gate that reads anything else reads a surrogate, and a surrogate that does not travel breaks the engine's promise that earned progress is kept. Descends from Charter §I ("witness over surrogate") and the derive-don't-latch discipline.
 
 ### §sanctum.SF2 — Compliance classes and the presence-structural tripwire
 
@@ -730,7 +748,7 @@ Anchors the standing decision:
 
 - Device-local **SENTINELS** — `sanctum_unlocked.preferences_pb` and any sibling discovery-state DataStore (e.g. `reliquarium_state`) — are excluded from Android Auto Backup by decree (`backup_rules.xml`, `data_extraction_rules.xml`). *The Sanctum waits for the new hand.*
 - The carried **RECORD** is the `sanctum_events` event-log spine plus the `sanctum_relic_art` / `sanctum_song_witness` witness tables.
-- The record-survival mechanism is **manual SAF Export/Import** (`.vox-annal`), NOT Auto Backup — which produced last-writer-wins multi-device drift and silent data loss in a record-keeping surface.
+- The record-survival mechanism is **manual SAF Export/Import** (`.vox-annal`), NOT Auto Backup.
 
 Every future codex/heretika reveal gate records its source and class.
 
@@ -752,8 +770,8 @@ Named invariants governing the HVC hardware-volume-control persistence gate in
 
 The persisted HVC setpoint reflects the user's last **intended** value — the surviving
 (non-coalesced) gesture — independent of whether any individual USB SET_CUR transfer
-reached the DAC. Wire-coalescing still applies to the SET_CUR dispatch (at most one
-transfer per gesture burst); it no longer gates persistence.
+reached the DAC. Wire-coalescing applies to the SET_CUR dispatch (at most one
+transfer per gesture burst); it does not gate persistence.
 
 Concretely: `persistHvcVolume` is invoked when `HvcGestureOutcome.survived == true`
 (the gesture was not coalesced), regardless of `HvcGestureOutcome.dispatched` (which
@@ -762,12 +780,6 @@ blocked by a latched STALL-suppressor or a null guard still carries `survived = 
 and the persist fires. The engine re-pushes the persisted value on next attach
 (`dispatchHvcFirstAttach`), so the eventual wire value converges without any additional
 machinery.
-
-*Supersedes `I-PERSIST-AFTER-SUCCESS`. That invariant tied persistence to wire-transfer success, which was
-correct for the single-failure case (a STALL that has not latched the suppressor still
-returned `dispatched = true`) but silently stopped persisting once the suppressor
-latched — causing the user's setpoint to be lost on every subsequent gesture until
-reboot reset the in-process state. The present invariant closes that durability gap.*
 
 **Anchored at:**
 - `PlaybackService.kt` — `HvcGestureOutcome.survived` field; both persist gates in
@@ -785,13 +797,9 @@ reboot reset the in-process state. The present invariant closes that durability 
 A coalesced gesture — one superseded by a newer gesture while its SET_CUR was in flight —
 does **not** update the persisted setpoint. Signalled by `HvcGestureOutcome.survived == false`
 (set by the coalesced-bail branch of `dispatchHvcGestureCoalesced`). The survivor of the
-gesture burst will persist its own intent under WL-HVC-P1.
-
-*This invariant predates WL-HVC-P1 and is unchanged by it. The
-mechanism changed (formerly: coalesced bail returned `dispatched = false`; now it returns
-`survived = false`) but the behavioral rule is identical: one persist per burst, at the
+gesture burst will persist its own intent under WL-HVC-P1: one persist per burst, at the
 survivor. Both invariants operate on `HvcGestureOutcome` fields; they are disjoint by
-construction (`survived = false` implies `dispatched = false` in the coalesced branch).*
+construction (`survived = false` implies `dispatched = false` in the coalesced branch).
 
 **Anchored at:**
 - `PlaybackService.kt` — coalesced-bail branch of `dispatchHvcGestureCoalesced`;
@@ -823,7 +831,7 @@ installer's three-arm section 5 are the only launch-ending publishers besides th
 
 `SessionCreated` is accepted by the coordinator only in STARTING (A6). A second session
 is never built beside a running one; gapless is the drain-swap inside one session
-(queue_charter T14). Ratified as a decision, not an emergent property: a future change
+(queue_charter TR6). Ratified as a decision, not an emergent property: a future change
 that wants a second concurrent session amends this law first.
 
 **WL-SL-3 — I-OWNERSHIP-IS-A-CLAIM**
@@ -842,14 +850,6 @@ cleans its own adoption under that claim and emits its own ERROR completion even
 claim is never released to a state nobody owns. The installer's section 5 reads the
 claim once under `installLock` and decides its disposition from the owner, never from
 the guard alone.
-
-*Rationale (field-evidenced): the sealed shape inferred "no trial owns the session"
-from `trialJob` + `cleanupOwnerClaimed` and was false both ways — a stop inside the
-start window cleaned concurrently with the start, a stop before the start cleaned
-nothing, a guard-keyed drop stranded the FSM in STOPPING, and the invalidate
-sibling kept the same proxy after the first fold. Every
-one was found by audit, none by a listener; the claim closes the class rather than the
-instance.*
 
 **Anchored at:**
 - `Doctrine/architecture.md` §SessionCreationDispatcher — the three canon consequences.

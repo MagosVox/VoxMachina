@@ -32,7 +32,7 @@ namespace {
 namespace plans = dsd_decimator_plans;
 
 // 0x55 (01010101) is the FIR warm-start seed: its energy sits at DSD-Nyquist, where stage 1 (cutoff far below it) rejects it; the steady output of a
-// 0x55 stream is the stage-1 gain at Nyquist, |H1(Nyquist)| < 5e-11 (not exactly 0), on every construction, reset and flush. 0x69 is the canonical DSD *transport* silence byte (architecture.md section 74, Buffer Ingress Charter B12):
+// 0x55 stream is the stage-1 gain at Nyquist, |H1(Nyquist)| < 5e-11 (not exactly 0), on every construction, reset and flush. 0x69 is the canonical DSD *transport* silence byte (architecture.md "DSD Native (TYPE_I_RAW_DATA)", Buffer Ingress Charter B12):
 // correct for USB isochronous idle, wrong here (sub-Nyquist energy this filter passes). Do NOT change the USB-transport byte in usb_iso_transport.cpp.
 constexpr uint8_t kSeedByte = 0x55;
 constexpr int kMaxChannels = 1024;

@@ -128,7 +128,7 @@ Labels this charter once carried, and the clause that now holds each. They are t
 | Former label | Clause |
 |---|---|
 | Law H4 | B4 |
-| Law T13, in B7's heading | B7 (elsewhere, "Law T13" is `queue.T13`, which B12 cites) |
+| Law T13, in B7's heading | B7 where the cite is the stall timeout; where it is silence frames, "Law T13" is `queue.T13`, which B12 cites |
 | Law F11 | B8 |
 | §TC5 | B9 |
 | §TC4, in B12's body | B12 |

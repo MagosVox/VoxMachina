@@ -314,7 +314,7 @@ internal fun VoxNumpad(
     }
     val isOutOfRange = parsedValue != null && (parsedValue < fieldMin || parsedValue > fieldMax)
 
-    // The numpad does not scale with the OS fontScale (registry.L7): the app-wide pin at
+    // The numpad does not scale with the OS fontScale (registry.L8): the app-wide pin at
     // `MainActivity.attachBaseContext` makes the Activity's own
     // `Configuration.fontScale` 1.0, and this Dialog's window — its own
     // `AndroidComposeView`, beyond any theme-root composition local — inherits that

@@ -73,7 +73,7 @@ class SlowStaleReactiveGuardTest {
      * When no skip occurs between preventive check and commitCallback execution,
      * currentGeneration remains equal to capturedGen. The step-1 guard does NOT fire.
      * commitDrainSwap returns the success path: [EmitTransitionEvent, PublishSnapshot].
-     * commitCallback runs all 8 §TR6(a) steps.
+     * commitCallback runs all 7 §TR6(a) steps.
      */
     @Test
     fun `reactive guard does not fire when gen stable - fresh commit path runs`() {

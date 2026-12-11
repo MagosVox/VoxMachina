@@ -213,7 +213,7 @@ class VoxDimensionsTest {
      *   slightly larger than the pre-amend fixed 14sp, improving readability on narrow
      *   screens without forcing overflow.
      *
-     * TA3 (semantics): Preserves `geometric_canon.md §IV` value-table row —
+     * TA3 (semantics): Preserves the `registry.H3` Tier 0 fontSize range —
      *   `headerFontSizeCeilingSp` Compact=16. The floor (14) is the constant declared in
      *   `VoxDimensions.headerFontSizeFloorSp` default. The `init` require() guard ensures
      *   ceiling >= floor; bucket misconfiguration crashes at composition.
@@ -235,7 +235,7 @@ class VoxDimensionsTest {
      *   390dp baseline phones (Pixel 7, S24-class) — proportionally heavier without
      *   becoming oversized.
      *
-     * TA3 (semantics): Preserves `geometric_canon.md §IV` value-table row —
+     * TA3 (semantics): Preserves the `registry.H3` Tier 0 fontSize range —
      *   `headerFontSizeCeilingSp` Regular=20. Same floor invariant as Compact.
      */
     @Test
@@ -255,7 +255,7 @@ class VoxDimensionsTest {
      *   a noticeably larger, more proportional header — closing the "headers feel undersized
      *   on Large" observation that motivated this amendment.
      *
-     * TA3 (semantics): Preserves `geometric_canon.md §IV` value-table row —
+     * TA3 (semantics): Preserves the `registry.H3` Tier 0 fontSize range —
      *   `headerFontSizeCeilingSp` Large=22. The XLarge/XXLarge values are Greater Frame
      *   Gate 1 deliverables and are not declared in this bucket.
      */

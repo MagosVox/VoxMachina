@@ -493,7 +493,7 @@ internal fun SanctumShareCard(
             // be inserted somewhere before the Play QR, or the paginator's
             // hard-cut fallback governs the whole card.
             BetweenSections(breakIndex = 5, reporter = breakPointReporter)
-            // Rite of the Kindred Seal Amendment A: the Shared Witness card's gold Play QR and
+            // The share-witness card's gold Play QR and
             // its caption at the same share of the card's width (120 dp of 540 dp there; 240 dp
             // of 1080 dp here, so the 720 px asset draws 1:1 at density 3). No frame, no plate:
             // the asset carries its own black field.

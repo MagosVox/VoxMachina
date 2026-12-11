@@ -834,7 +834,7 @@ The Settings DVC switch greys on the Settings lock base of `registry.L12` (the s
 
 **One policy base per session build.** A session build reads ONE policy, the assembly policy. It is captured once at assembly start: the policy the spec was classified under, or, for a scan-probe spec that carries none, the live policy at that instant. It is carried non-null on the build context and passed to every helper as a required parameter. Every build-arm read resolves to it. The live reads that remain form a closed exempt set, each commented in place and counted by a source scan: the capture, the BASELINE_LOCKED re-classify, the latch compare against live, and the configured-policy publication. The latch clear takes the assembly policy as its classified-under input, so a flip between assembly start and the clear leaves the latch set; this is H7 part 1 as amended. The nullable classified-under policy is kept for the Passage alone, so a scan-probe session stays Passage-ineligible (the scan-probe ineligibility stands unamended).
 
-**The witness of the playing session.** Every UI reader of the policy the playing session was built under asks ONE function, `sessionPolicyOf`, derived on every read and never latched (the Quenched Cog rule). With no render it is null. For a PCM render it is the policy of the session's classification snapshot when that snapshot belongs to the render (domain, rate, depth, channels, payload format), else the published stamp. For a DSD or modulated render it is the published stamp, which is the build's own policy there. The configured policy is read only as the intent (the Whetstone offer, the Wide controls, the mismatch banner).
+**The witness of the playing session.** Every UI reader of the policy the playing session was built under asks ONE function, `sessionPolicyOf`, derived on every read and never latched (the Quenched Cog rule). With no render it is null. For a PCM render it is the policy of the session's classification snapshot when that snapshot belongs to the render (domain, rate, depth, channels, payload format), else the published stamp. For a DSD or modulated render it is the published stamp, which is the build's own policy there. The configured policy is read only as the intent (the Whetstone offer, the Wide controls, the mismatch banner) and, while the USB pipeline is not active, as the lock base the DVC switch and the transition heading read (`registry.L12`).
 
 **The Whetstone offer.** The Whetstone is offered iff the next build would pack PCM below 32 bits, and hidden where DSD reaches the DAC as DSD (`annexActive`).
 - Under Wide the Wide target's depth decides, and the render is never read.
@@ -1517,12 +1517,12 @@ Law lives in `Doctrine/` unless a path says otherwise.
 - `diagnostic_surface_charter.md` — Observability doctrine: engine state observability, snapshot tiers, truth surfaces
 - `queue_charter.md` — Queue layer (Fifth Amendment: §TR6 Drain-Swap)
 - `threading_charter.md` — Engine thread contract: main-thread and off-main duties, named-thread binding (tc.Th*)
-- `library_charter.md` — Library layer: playlist persistence, Library view dedup, resolver fallthrough (L1)
+- `library_charter.md` — Library layer: playlist persistence, Library view dedup, resolver fallthrough (L1–L3)
 - `jni_fd_ownership_charter.md` — file-descriptor ownership across the JNI bridge (jni.fd*)
 - `geometric_canon.md` — portrait-invariant adaptive sizing across all screens (`VoxDimensions`; geometric.*)
 - `ui_canonical_registry.md` — component canon for the visible surface (registry.*)
 - `test_attestation_charter.md` — TA1-TA3 attestation on every test authored on or after 2026-04-29
-- `audioflinger_surface_allowlist.md` — grandfathered AudioFlinger-adjacent imports under `charter.PE1`
+- `audioflinger_surface_allowlist.md` — enumerated AudioFlinger-adjacent imports under `charter.PE1`
 - `bounded_egress_paths.md` — the ratified application-layer network egress paths; a new path needs an amendment
 - `BUFFER_INGRESS_CHARTER.md` — Ring buffers, producers, starvation, seek, ownership (B1-B12)
 - `TRANSITION_CHARTER.md` — Track transitions, prewarm lifecycle, drain-swap (T1-T11)

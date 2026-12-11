@@ -40,9 +40,10 @@ import org.jetbrains.uast.UTypeReferenceExpression
  * instantiated inside the two permitted packages enumerated in [PERMITTED_PACKAGES]:
  *
  * 1. `service/scheduler/` — the Bound Malediction Daemon (engine-side AudioFlinger output).
- * 2. `heretical/session/` — the sanctioned heretical-pipeline sinks ([HereticalAudioTrackSink]
- *    for Resigned/HERETICAL path; [HereticalAAudioSink] for Penitent/PENITENT path).
- *    Admitted by explicit enumeration under a Charter PE1 amendment.
+ * 2. `heretical/session/` — the three sanctioned heretical-pipeline sinks
+ *    ([HereticalAudioTrackSink] and [HereticalDsdAudioTrackSink] for the Resigned/HERETICAL
+ *    path; [HereticalAAudioSink] for the Penitent/PENITENT path), each enumerated by
+ *    `charter.PE1` and `Doctrine/audioflinger_surface_allowlist.md`.
  *
  * All other source files in the `:app` module are forbidden from referencing `AudioTrack`.
  * The narrowing-by-enumeration discipline holds: any future package addition requires an
@@ -78,8 +79,9 @@ class AudioFlingerOutputConfinementDetector : Detector(), SourceCodeScanner {
          * amendment + update to `Doctrine/audioflinger_surface_allowlist.md`.
          *
          * - `service/scheduler/` — Bound Malediction Daemon (engine-side).
-         * - `heretical/session/` — sanctioned heretical-pipeline sinks ([HereticalAudioTrackSink],
-         *   [HereticalAAudioSink]); admitted by PE1 amendment.
+         * - `heretical/session/` — the three sanctioned heretical-pipeline sinks
+         *   ([HereticalAudioTrackSink], [HereticalDsdAudioTrackSink], [HereticalAAudioSink]),
+         *   enumerated by `charter.PE1`.
          */
         private val PERMITTED_PACKAGES: Set<String> = setOf(
             "com.voxmachinaaudio.player.service.scheduler",
@@ -95,7 +97,8 @@ class AudioFlingerOutputConfinementDetector : Detector(), SourceCodeScanner {
                 the engine, render pipeline, queue layer, DSP layer, or session layer from
                 importing or instantiating `android.media.AudioTrack` outside the two permitted
                 packages: `service/scheduler/` (Bound Malediction Daemon) and `heretical/session/`
-                (sanctioned heretical-pipeline sinks — HereticalAudioTrackSink + HereticalAAudioSink).
+                (sanctioned heretical-pipeline sinks — HereticalAudioTrackSink, HereticalDsdAudioTrackSink
+                and HereticalAAudioSink).
                 All other source files are forbidden.
 
                 Forbidden patterns: `import android.media.AudioTrack`, FQN instantiation,

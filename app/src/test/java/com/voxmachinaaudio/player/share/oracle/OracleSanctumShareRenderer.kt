@@ -154,9 +154,9 @@ object OracleSanctumShareRenderer {
         // keyed by break-index is sufficient.
         val breakMap = HashMap<Int, Int>()
         val reporter: BreakPointReporter = { idx, y -> breakMap[idx] = y }
-        // Rite of the Kindred Seal Amendment B: the cog metal rendered ONCE off the main thread at a fixed size
-        // (SanctumGearTrain.METAL_LONG_PX = 1,620 px), before the capture; a gear train drawn down the stacked
-        // pages from it, canvas draws only. Recycled in the finally that opens before the render. G2.3: if the
+        // The cog metal is rendered ONCE off the main thread at a fixed size
+        // (SanctumGearTrain.METAL_LONG_PX = 1,620 px), before the capture; a gear train is drawn down the stacked
+        // pages from it, canvas draws only. Recycled in the finally that opens before the render. If the
         // metal cannot be rendered every page is struck plain on matte black.
         var metal: CogMetal? = null
         try {
@@ -486,7 +486,7 @@ object OracleSanctumShareRenderer {
 
     // CARD_WIDTH_PX + CARD_DENSITY are imported from SanctumShareCard (file-level
     // const) so the card composition + renderer see one source of truth.
-    // The page-height ceiling: no page is taller (Amendment B: the train is laid over the stacked pages, so it no longer depends on this).
+    // The page-height ceiling: no page is taller (the gear train is laid over the stacked pages, so it does not depend on this).
     // Sized at 1920dp x CARD_DENSITY to match the original 9:16 phone-portrait card concept.
     private const val PAGE_HEIGHT_PX = 1920 * 3 // 5760
 

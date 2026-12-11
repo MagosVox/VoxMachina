@@ -682,7 +682,7 @@ class MainActivity : ComponentActivity() {
                 playbackViewModel = playbackVm
                 // The share card is rendered HERE, never by the player screen (which may
                 // have left composition), whenever this Activity is resumed (the capture needs a live, drawing window).
-                // The craft owner's single pending slot (process-lived since Amendment B, reached through the view
+                // The craft owner's single pending slot (process-lived, reached through the view
                 // model's forwards), taken with one compare-and-set, keeps a render to one at a time.
                 LaunchedEffect(playbackVm) {
                     this@MainActivity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -2226,7 +2226,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The capture half of the share craft. The craft's process-lived owner
-     * (`ShareWitnessCraft`, Amendment B; reached through the view model's forwards) posts a pending render when the
+     * (`ShareWitnessCraft`, reached through the view model's forwards) posts a pending render when the
      * snapshot, the Assay and the prerendered bitmaps are in hand; this takes it with one compare-and-set (a take
      * already made yields nothing), captures the card with this Activity's window, and hands the captured card bitmap
      * and the snapshot's cover, or the throwable that stopped the capture, back in one non-suspending call: the owner

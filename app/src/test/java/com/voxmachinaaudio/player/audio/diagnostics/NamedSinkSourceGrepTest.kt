@@ -75,7 +75,7 @@ class NamedSinkSourceGrepTest {
      *   clear pitch bit for every DAC, whatever the DAC declares.
      * TA3: INV-RR-2.1 (`memory/completed/campaign_rite_of_the_reported_rate.md:148`, diagnostic-only,
      *   zero consumers in admission, ranking, policy or copy), INV-RR-2.2 (`:147`, the HVC path
-     *   untouched) and `diag.X1` (`Doctrine/diagnostic_surface_charter.md:158`, the dossier names the
+     *   untouched) and `diag.X1` (`Doctrine/diagnostic_surface_charter.md`, the dossier names the
      *   rows).
      */
     @Test

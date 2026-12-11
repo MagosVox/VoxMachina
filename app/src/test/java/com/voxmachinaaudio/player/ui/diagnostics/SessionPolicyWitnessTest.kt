@@ -94,7 +94,7 @@ class SessionPolicyWitnessTest {
      *   WIDE; a stale BP/SM/MOD left by a previous session), with and without a snapshot held beside it.
      * TA2 (user-observable): with nothing sounding, the Annex's reel and the lockout hosts name no session; a probe's stamp or
      *   a leftover from the last track never speaks as a playing session's posture.
-     * TA3 (semantics): Concordant Postures I4 and C1 ("null with no render"); the session lock base (`architecture.md` ~:801,
+     * TA3 (semantics): Concordant Postures I4 and C1 ("null with no render"); the session lock base (`registry.L12`,
      *   `render != null` guard); Iron Seal Test B (stale-BP must not gate controls).
      */
     @Test
@@ -172,7 +172,7 @@ class SessionPolicyWitnessTest {
      *   the earlier one.
      * TA3 (semantics): Concordant Postures G2 "a DSD or modulated render never reads the snapshot"; DSD is classified per track
      *   (never a probe) so the stamp is the build's own policy there; `belongsTo` format key; session lock base
-     *   (`architecture.md` ~:801).
+     *   (`registry.L12`).
      */
     @Test
     fun `a stale snapshot never names a later DSD or modulated session`() {
@@ -239,7 +239,7 @@ class SessionPolicyWitnessTest {
      * TA2 (user-observable): a snapshot left by an earlier track is rejected if ANY single facet of the output differs from the
      *   sounding render, so the Annex and lockouts do not name the previous session's posture across, say, a rate-only change.
      * TA3 (semantics): Concordant Postures G2 (the snapshot is read only when it BELONGS to this render; a stale one names
-     *   nothing); session lock base (`architecture.md` ~:801). Single-field fixtures kill any mutant that drops one field from the key.
+     *   nothing); session lock base (`registry.L12`). Single-field fixtures kill any mutant that drops one field from the key.
      */
     @Test
     fun `a snapshot that differs from the render in any single field is rejected`() {

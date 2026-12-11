@@ -85,7 +85,7 @@ class UsbConnectionManagerBoundIdentityTest {
      *   selected (and, once a track has started, opened), so a reader can tell that stream from
      *   its same-numbered twin.
      * TA3: INV-RR-2.1 (`memory/completed/campaign_rite_of_the_reported_rate.md:148`, dossier only)
-     *   and the static tier of `diag.T1` (`Doctrine/diagnostic_surface_charter.md:29`): the
+     *   and the static tier of `diag.T1` (`Doctrine/diagnostic_surface_charter.md`): the
      *   identity rows are built from the profile handed to the builder at adoption.
      */
     @Test
@@ -111,7 +111,7 @@ class UsbConnectionManagerBoundIdentityTest {
      * TA2: a DAC whose streams are all distinctly numbered is reported as having no clash, and a
      *   stream with no declared output kind is reported as such, not given a guessed one.
      * TA3: INV-RR-2.1 (`memory/completed/campaign_rite_of_the_reported_rate.md:148`) and `diag.X1`
-     *   (`Doctrine/diagnostic_surface_charter.md:158`, absence is carried, not invented).
+     *   (`Doctrine/diagnostic_surface_charter.md`, absence is carried, not invented).
      */
     @Test
     fun `unique alt numbers give an empty census and an absent terminal type stays null`() {

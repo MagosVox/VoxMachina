@@ -84,7 +84,7 @@ class StageCrossfadeTest {
      *   CONTENT FLOOR: with a delay step of D = max tail across the ramp the lowest total content weight is 1 - D / L >= 0.75 whenever 4D lies inside the clamp range (no V-notch at the window's edges). The
      *   Architect's P1-A case is pinned by name: with L = |dD| (the old rule) the edge frames reach weight 0; the Scrutator's P0 case: a 582-frame room switched off at 44.1 kHz gets 2,328 frames, not 441.
      * TA2 (user-observable): switching the room correction or the EQ never swallows the last milliseconds of the music a stage was holding and never dips the level at the edge of the fade.
-     * TA3 (semantics): campaign 13.39 P1-A (L = clamp(4 * max(outgoing, incoming)), the lowest content weight 0.75; still lawful under "window >= |delta D|"), 13.37 P0, arch.DSP.1(v).
+     * TA3 (semantics): campaign 13.39 P1-A (L = clamp(4 * max(outgoing, incoming)), the lowest content weight 0.75; still lawful under "window >= |delta D|"), 13.37 P0, arch.DSP.1(c)(ii).
      */
     @Test
     fun `the window is four times the larger tail clamped and keeps the content floor`() {

@@ -207,7 +207,7 @@ private const val STUDIO_PARAMETRIC_BAND_CEILING = 31
  *
  *    Apply Now is gated on [isBitPerfect], via the SAME "Alteration
  *    Forbidden" dialog pattern [EqScreen]'s own master-toggle lockout uses
- *    (`laws_compendium.md:490`). Curve/band EDITING stays free and ungated
+ *    (`laws_compendium.md`, "Contained heresy", under `charter.B7`). Curve/band EDITING stays free and ungated
  *    under BP by design (painting and the mode/band controls are
  *    session-scoped editing, not a DSP-audible mutation until Apply commits
  *    it) — only the terminal "make it audible" action is BP-gated. Under BP

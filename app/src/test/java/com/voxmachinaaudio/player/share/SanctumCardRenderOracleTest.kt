@@ -47,7 +47,7 @@ import kotlin.concurrent.thread
  * one star import of the production `share` package and the renderer object's name are the only differences; the oracle's own
  * declarations shadow the production ones of the same name). The oracle freezes the card and the paginator (the page loop, the
  * frame and the footer). It does NOT freeze the gear train: `SanctumGearTrain` and the cog metal reach the oracle live, through the
- * star import, so a change to the train changes both renders alike and this test does not see it (the Amendment B tests in
+ * star import, so a change to the train changes both renders alike and this test does not see it (the gear-train tests in
  * `SanctumShareKindredG2Test` do). The oracle is re-frozen only at a seal, on the Regent's word, and never edited to follow
  * production between seals: after G2 it is the yardstick the next change to the card is measured against.
  *

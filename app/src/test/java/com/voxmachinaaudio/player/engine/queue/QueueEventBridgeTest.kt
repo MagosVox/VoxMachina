@@ -2502,7 +2502,9 @@ class QueueEventBridgeTest {
     }
 
     // ─── Section 10: Rite of the Rebound Stream — queue.T14(c) / T14(d) ──────────
-    // (historical label: queue.T14(c) here means the bit-order truth rebinding, Drain-Wait Crossing Gate 1.3; that law ID now names the skip fade)
+    // (historical labels: queue.T14(c) here means the bit-order truth rebinding, Drain-Wait Crossing Gate 1.3; that law ID now names the skip fade.
+    // queue.T14(d) here means the native bit-order gate (RS-8, RS-9); no law ID names it now: its null return is an eligibility
+    // failure that falls through to cold start under queue.T14's implementation scope)
     //
     // All tests are source-structural (FR-1 constraint: PacedStreamingSession and
     // QueueEventBridge require Android Context / UsbDevice — no Mockito in project).

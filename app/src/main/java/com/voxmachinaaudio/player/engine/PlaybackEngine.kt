@@ -1130,7 +1130,7 @@ class PlaybackEngine(
 
     // @Volatile — written via the `setSessionDescription` lambda
     // from QEB's `executeQueueStartTrack` (IO / coordinator dispatch) and from
-    // `commitCallback` on the pacing thread (§TR6(a) step 8, drain-swap path).
+    // `commitCallback` on the pacing thread (§TR6(a) step 7, drain-swap path).
     // Read from Main (executeStartSession passes to SLM).
     @Volatile var sessionDescription: String? = null
     /** BroadcastReceiver for USB permission grant/deny. Lifecycle managed by the service. */
