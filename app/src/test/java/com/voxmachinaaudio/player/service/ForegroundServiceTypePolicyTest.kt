@@ -42,7 +42,7 @@ import org.junit.Test
  *  - browse session live     → mediaPlayback|dataSync
  *  - transfer work active    → mediaPlayback|dataSync
  *  - any combination         → mediaPlayback|dataSync
- * plus the widening-only re-promotion decision.
+ * plus the plain-inequality type-difference decision and the dataSync fallback.
  *
  * **Rite of the First Tongue Gate A note.** These `transferWorkActive` cases
  * pin [ForegroundServiceTypePolicy.computeTypes]'s pure boolean logic only —
@@ -184,39 +184,107 @@ class ForegroundServiceTypePolicyTest {
         }
     }
 
-    // ---- requiresRepromotion (widening-only) ----
+    // ---- typesDiffer (plain inequality) ----
 
     @Test
-    fun `narrow current with wide desired requires re-promotion`() {
-        assertTrue(
-            "network/download/browse/transfer work beginning after a local-only promotion must widen",
-            ForegroundServiceTypePolicy.requiresRepromotion(current = media, desired = mediaAndSync),
-        )
+    fun `narrow current with wide desired differs`() {
+        assertTrue(ForegroundServiceTypePolicy.typesDiffer(current = media, desired = mediaAndSync))
     }
 
     @Test
-    fun `equal current and desired requires no re-promotion`() {
-        assertFalse(ForegroundServiceTypePolicy.requiresRepromotion(current = media, desired = media))
-        assertFalse(
-            ForegroundServiceTypePolicy.requiresRepromotion(
-                current = mediaAndSync,
-                desired = mediaAndSync,
-            ),
-        )
+    fun `equal current and desired do not differ`() {
+        assertFalse(ForegroundServiceTypePolicy.typesDiffer(current = media, desired = media))
+        assertFalse(ForegroundServiceTypePolicy.typesDiffer(current = mediaAndSync, desired = mediaAndSync))
     }
 
     @Test
-    fun `narrowing does not re-promote mid-span`() {
-        // Falling edge: stale wider bit is deferred to the next natural promotion.
-        assertFalse(
-            ForegroundServiceTypePolicy.requiresRepromotion(current = mediaAndSync, desired = media),
-        )
+    fun `narrowing now differs mid-span`() {
+        // Reverses the pre-settler pin: a falling edge is a difference the settler acts on.
+        assertTrue(ForegroundServiceTypePolicy.typesDiffer(current = mediaAndSync, desired = media))
     }
 
     @Test
-    fun `unpromoted current 0 with any desired requires re-promotion decision true`() {
-        // lastForegroundTypes starts at 0; the service gates on isForegrounded
-        // before consulting this, but the pure decision must still be sound.
-        assertTrue(ForegroundServiceTypePolicy.requiresRepromotion(current = 0, desired = media))
+    fun `unpromoted current 0 with any desired differs`() {
+        assertTrue(ForegroundServiceTypePolicy.typesDiffer(current = 0, desired = media))
+    }
+
+    // ---- withoutDataSync ----
+
+    @Test
+    fun `withoutDataSync strips only the dataSync bit`() {
+        assertEquals(media, ForegroundServiceTypePolicy.withoutDataSync(mediaAndSync))
+        assertEquals(media, ForegroundServiceTypePolicy.withoutDataSync(media))
+        assertEquals(0, ForegroundServiceTypePolicy.withoutDataSync(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+        assertEquals(0, ForegroundServiceTypePolicy.withoutDataSync(0))
+    }
+
+    // ---- promoteWithDataSyncFallback ----
+
+    @Test
+    fun `fallback returns the mask when promote succeeds`() {
+        val calls = mutableListOf<Int>()
+        val result = ForegroundServiceTypePolicy.promoteWithDataSyncFallback(mediaAndSync) { calls += it }
+        assertEquals(mediaAndSync, result)
+        assertEquals(listOf(mediaAndSync), calls)
+    }
+
+    @Test
+    fun `fallback retries without dataSync when the first promote throws and mask has dataSync`() {
+        val calls = mutableListOf<Int>()
+        val result = ForegroundServiceTypePolicy.promoteWithDataSyncFallback(mediaAndSync) {
+            calls += it
+            if (calls.size == 1) throw IllegalStateException("dataSync refused")
+        }
+        assertEquals("returns the mask actually promoted", media, result)
+        assertEquals("full mask first, then narrowed", listOf(mediaAndSync, media), calls)
+    }
+
+    @Test
+    fun `fallback propagates a throw when the mask has no dataSync`() {
+        val calls = mutableListOf<Int>()
+        try {
+            ForegroundServiceTypePolicy.promoteWithDataSyncFallback(media) {
+                calls += it
+                throw IllegalStateException("refused")
+            }
+            org.junit.Assert.fail("expected propagation")
+        } catch (e: IllegalStateException) {
+            assertEquals("refused", e.message)
+        }
+        assertEquals("no retry without a dataSync bit", listOf(media), calls)
+    }
+
+    @Test
+    fun `onFallback is called once with the first exception on fallback`() {
+        val seen = mutableListOf<Exception>()
+        val first = IllegalStateException("dataSync refused")
+        var n = 0
+        ForegroundServiceTypePolicy.promoteWithDataSyncFallback(mediaAndSync, { seen += it }) {
+            if (++n == 1) throw first
+        }
+        assertEquals(1, seen.size)
+        assertTrue("the first exception is passed through", seen[0] === first)
+    }
+
+    @Test
+    fun `onFallback is never called when promote succeeds`() {
+        var called = 0
+        ForegroundServiceTypePolicy.promoteWithDataSyncFallback(mediaAndSync, { called++ }) { }
+        assertEquals(0, called)
+    }
+
+    @Test
+    fun `fallback propagates the second throw`() {
+        val calls = mutableListOf<Int>()
+        try {
+            ForegroundServiceTypePolicy.promoteWithDataSyncFallback(mediaAndSync) {
+                calls += it
+                throw IllegalStateException("throw #${calls.size}")
+            }
+            org.junit.Assert.fail("expected propagation")
+        } catch (e: IllegalStateException) {
+            assertEquals("throw #2", e.message)
+        }
+        assertEquals(listOf(mediaAndSync, media), calls)
     }
 }

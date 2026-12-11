@@ -415,7 +415,7 @@ class PlaybackService : Service() {
      * predicate ([NetworkPlaybackSessionGuard.isNetworkPlaybackActive]) already
      * collected for the browse-session hold — written by that same collector,
      * never re-derived here. When it rises after a local-only promotion,
-     * [maybeWidenForegroundTypes] re-promotes with the widened type.
+     * [repromoteForegroundTypes] re-promotes at once with the widened type.
      */
     @Volatile private var networkPlaybackActiveForFgs: Boolean = false
 
@@ -447,8 +447,8 @@ class PlaybackService : Service() {
     /**
      * Bitmask passed to the most recent successful `startForeground()` call.
      * 0 until first promotion. Read/written on the promotion paths and by
-     * [maybeWidenForegroundTypes] (serviceScope collectors + main thread);
-     * @Volatile suffices — a stale read can only cause a redundant widening
+     * [repromoteForegroundTypes] and [onTimeout] (serviceScope collectors + main
+     * thread); @Volatile suffices — a stale read can only cause a redundant
      * re-promotion, which is idempotent.
      */
     @Volatile private var lastForegroundTypes: Int = 0
@@ -457,7 +457,9 @@ class PlaybackService : Service() {
      * True after the first successful `startForeground()`. This service never
      * calls `stopForeground()` — it stays promoted from onCreate to death — so
      * the flag latches true unless the onCreate promotion itself was denied
-     * (which stops the service).
+     * (which stops the service). Other stops: the denial arm of each promotion
+     * site, and [onTimeout]'s `stopSelf()` when the platform refuses the
+     * narrowed re-promotion.
      */
     @Volatile private var isForegrounded: Boolean = false
 
@@ -467,13 +469,14 @@ class PlaybackService : Service() {
      * promotion precedes it): an uninitialized coordinator means no download
      * work is in play.
      */
-    private fun currentForegroundServiceTypes(): Int =
-        ForegroundServiceTypePolicy.computeTypes(
+    private fun currentForegroundServiceTypes(): Int {
+        return ForegroundServiceTypePolicy.computeTypes(
             networkPlaybackActive = networkPlaybackActiveForFgs,
             downloadWorkActive = isDownloadWorkActive(),
             browseSessionActive = browseSessionActiveForFgs,
             transferWorkActive = transferWorkActiveForFgs,
         )
+    }
 
     /** Download work in flight or pending — the dataSync download predicate. */
     private fun isDownloadWorkActive(): Boolean {
@@ -482,8 +485,14 @@ class PlaybackService : Service() {
         return state.activeDownload is DownloadStatus.Active || state.queueDepth > 0
     }
 
+    /** Logs the refusal that made a promotion retry without `dataSync`. */
+    private val logDataSyncFallback: (Exception) -> Unit = {
+        Log.w(TAG, "dataSync refused — promoting without it", it)
+    }
+
     /**
-     * Widening re-promotion.
+     * Re-promotion to the desired types, applied at once on every edge of the four
+     * work tiers (rising and falling) when they differ from [lastForegroundTypes].
      *
      * Lawful and idiomatic on API 29+ (minSdk 29): `startForeground(id,
      * notification, foregroundServiceType)` may be called again while the
@@ -491,40 +500,59 @@ class PlaybackService : Service() {
      * running one (`ActivityManagerService` writes
      * `ServiceRecord.foregroundServiceType` on every call; the official FGS
      * types guide documents calling `startForeground()` again with the
-     * combined mask as the mechanism for adding a type after promotion). The
-     * repeat call cannot hit background-start restrictions — the service IS
-     * the foreground service.
+     * combined mask as the mechanism for changing types after promotion).
+     * Android re-checks every startForeground call; a running foreground
+     * service lets the app pass, and on Android 15+ a spent dataSync budget is
+     * refused, which [ForegroundServiceTypePolicy.promoteWithDataSyncFallback]
+     * absorbs. The notification is rebuilt to match current session state so
+     * the re-promotion is display-neutral.
      *
-     * Only WIDENING re-promotes (see
-     * [ForegroundServiceTypePolicy.requiresRepromotion]): a narrowing is
-     * deferred to the next natural promotion, but a network session or
-     * download beginning after a local-only promotion must not run dataSync
-     * work under a declaration that omits it. The notification is rebuilt to
-     * match current session state so the re-promotion is display-neutral.
-     *
-     * Android 15 note: the `dataSync` type carries a runtime timeout on API
-      * 35+. Narrowing is the mitigation, not a new exposure: declaring `dataSync` only when
-      * needed covers strictly shorter spans than declaring it unconditionally.
+     * A network session or download beginning after a local-only promotion must
+     * not run dataSync work under a declaration that omits it, and `dataSync` is
+     * dropped when its work ends because Android 15+ bounds the time a service
+     * may hold it. A refused `dataSync` mask is retried without it; any further
+     * failure keeps the current types and never kills playback.
      */
-    private fun maybeWidenForegroundTypes() {
+    private fun repromoteForegroundTypes() {
         if (!isForegrounded) return
         val desired = currentForegroundServiceTypes()
-        if (!ForegroundServiceTypePolicy.requiresRepromotion(lastForegroundTypes, desired)) return
+        if (!ForegroundServiceTypePolicy.typesDiffer(lastForegroundTypes, desired)) return
         try {
-            startForeground(NOTIFICATION_ID, buildRepromotionNotification(), desired)
-            lastForegroundTypes = desired
-            Log.i(TAG, "Foreground types widened to 0x${Integer.toHexString(desired)} (network/download work began)")
+            val applied = ForegroundServiceTypePolicy.promoteWithDataSyncFallback(desired, logDataSyncFallback) {
+                startForeground(NOTIFICATION_ID, buildRepromotionNotification(), it)
+            }
+            lastForegroundTypes = applied
+            Log.i(TAG, "Foreground types set to 0x${Integer.toHexString(applied)}")
         } catch (e: Exception) {
-            // Already foregrounded — a widening failure must not kill playback.
-            Log.w(TAG, "Foreground type widening failed — keeping current types", e)
+            // Already foregrounded — a type change failure must not kill playback.
+            Log.w(TAG, "Foreground type change failed — keeping current types", e)
         }
     }
 
     /**
-     * Rebuilds the notification for a [maybeWidenForegroundTypes] re-promotion
+     * API 35 callback: the platform's time budget for a foreground type is spent.
+     * Re-promotes at once without the timed-out type (the service keeps running
+     * as `mediaPlayback`). Only if the platform refuses that re-promotion does
+     * the service stop.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        try {
+            val narrowed = lastForegroundTypes and fgsType.inv()
+            startForeground(NOTIFICATION_ID, buildRepromotionNotification(), narrowed)
+            lastForegroundTypes = narrowed
+            Log.w(TAG, "Foreground type 0x${Integer.toHexString(fgsType)} timed out — now 0x${Integer.toHexString(narrowed)}")
+        } catch (e: Exception) {
+            Log.w(TAG, "Foreground type timed out and the narrowed re-promotion failed — stopping self", e)
+            stopSelf()
+        }
+    }
+
+    /**
+     * Rebuilds the notification for a [repromoteForegroundTypes] or [onTimeout] re-promotion
      * so the visible surface is unchanged: media notification when either
-     * pipeline arm has an active session (same title/playing derivations as
-     * the two session-active promotion sites), idle notification otherwise.
+     * pipeline arm has an active session (title and artist from the last synced
+     * state, as the live notification, so a re-promotion never flips the visible
+     * title), idle notification otherwise.
      */
     private fun buildRepromotionNotification(): Notification {
         if (outputOwner == OutputOwner.Heretical && ::hereticalPipeline.isInitialized) {
@@ -532,14 +560,18 @@ class PlaybackService : Service() {
             if (state == HereticalControllerState.Playing || state == HereticalControllerState.Paused) {
                 return buildMediaNotification(
                     playing = state == HereticalControllerState.Playing,
-                    title = hereticalPipeline.mediaSyncState.value.title ?: "Vox Machina",
+                    title = latestSyncedState?.title ?: hereticalPipeline.mediaSyncState.value.title ?: "Vox Machina",
+                    artist = latestSyncedState?.artist,
+                    albumArt = lastPublishedArt,
                 )
             }
         }
         if (::engine.isInitialized && engine.sessionActive.value) {
             return buildMediaNotification(
                 playing = !engine.sessionPaused.value,
-                title = engine.sessionDescription ?: "Vox Machina",
+                title = latestSyncedState?.title ?: engine.sessionDescription ?: "Vox Machina",
+                artist = latestSyncedState?.artist,
+                albumArt = lastPublishedArt,
             )
         }
         return buildIdleNotification()
@@ -1614,14 +1646,13 @@ class PlaybackService : Service() {
         // Type computed per promotion: at onCreate no
         // network session or download can be in play yet, so this is always
         // mediaPlayback alone (the narrow idle declaration).
-        val idlePromotionTypes = currentForegroundServiceTypes()
+        var idlePromotionTypes = currentForegroundServiceTypes()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
-                startForeground(
-                    NOTIFICATION_ID,
-                    buildIdleNotification(),
-                    idlePromotionTypes,
-                )
+                val notification = buildIdleNotification()
+                idlePromotionTypes = ForegroundServiceTypePolicy.promoteWithDataSyncFallback(
+                    idlePromotionTypes, logDataSyncFallback,
+                ) { startForeground(NOTIFICATION_ID, notification, it) }
             } catch (e: android.app.ForegroundServiceStartNotAllowedException) {
                 Log.w(TAG, "startForeground denied — stopping self", e)
                 stopSelf()
@@ -1855,15 +1886,14 @@ class PlaybackService : Service() {
 
         // Download activity is the second dataSync
         // predicate. isDownloadWorkActive() reads coordinator state directly at
-        // each promotion; this collector exists only to catch the RISING edge —
-        // a download beginning after a local-only promotion widens the running
-        // foreground type via re-promotion. Falling edges deliberately do not
-        // narrow mid-span (next promotion recomputes).
+        // each promotion; this collector re-promotes on BOTH edges — a
+        // download beginning after a local-only promotion widens the running
+        // foreground type at once, and its end narrows it at once.
         serviceScope.launch {
             downloadCoordinator.state
                 .map { it.activeDownload is DownloadStatus.Active || it.queueDepth > 0 }
                 .distinctUntilChanged()
-                .collect { active -> if (active) maybeWidenForegroundTypes() }
+                .collect { repromoteForegroundTypes() }
         }
 
         // Bridge fidelity-unverifiable download
@@ -1967,16 +1997,15 @@ class PlaybackService : Service() {
                 // for local playback; |dataSync only when network work is in
                 // play at this instant. If the network predicate rises AFTER
                 // this promotion (the combine collector sees session-active and
-                // network-source truth slightly apart), maybeWidenForegroundTypes()
+                // network-source truth slightly apart), the collector
                 // re-promotes with the widened mask.
-                val sessionPromotionTypes = currentForegroundServiceTypes()
+                var sessionPromotionTypes = currentForegroundServiceTypes()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     try {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            buildMediaNotification(playing = isPlaying, title = title),
-                            sessionPromotionTypes,
-                        )
+                        val notification = buildMediaNotification(playing = isPlaying, title = title)
+                        sessionPromotionTypes = ForegroundServiceTypePolicy.promoteWithDataSyncFallback(
+                            sessionPromotionTypes, logDataSyncFallback,
+                        ) { startForeground(NOTIFICATION_ID, notification, it) }
                     } catch (e: android.app.ForegroundServiceStartNotAllowedException) {
                         Log.w(TAG, "startForeground denied on session-active promotion — stopping self", e)
                         stopSelf()
@@ -2538,14 +2567,13 @@ class PlaybackService : Service() {
                     val isPlaying = state == HereticalControllerState.Playing
                     // Per-promotion type (see the USB
                     // session-active site for the rising-edge widening note).
-                    val hereticalPromotionTypes = currentForegroundServiceTypes()
+                    var hereticalPromotionTypes = currentForegroundServiceTypes()
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         try {
-                            startForeground(
-                                NOTIFICATION_ID,
-                                buildMediaNotification(playing = isPlaying, title = title),
-                                hereticalPromotionTypes,
-                            )
+                            val notification = buildMediaNotification(playing = isPlaying, title = title)
+                            hereticalPromotionTypes = ForegroundServiceTypePolicy.promoteWithDataSyncFallback(
+                                hereticalPromotionTypes, logDataSyncFallback,
+                            ) { startForeground(NOTIFICATION_ID, notification, it) }
                         } catch (e: android.app.ForegroundServiceStartNotAllowedException) {
                             Log.w(TAG, "FIX D-1: startForeground denied (heretical) — stopping self", e)
                             stopSelf()
@@ -3316,17 +3344,16 @@ class PlaybackService : Service() {
             ).collect { (active, needsDiscovery) ->
                 networkPlaybackActiveForFgs = active
                 guard?.onNetworkPlaybackActiveChanged(active, needsDiscovery)
-                // Rising edge after a local-only promotion: re-promote
-                // with the widened type (no-op when already widened or
-                // not yet foregrounded).
-                if (active) maybeWidenForegroundTypes()
+                // Both edges re-promote at once (no-op when the types already
+                // agree or the service is not yet foregrounded).
+                repromoteForegroundTypes()
             }
         }
         // Discovery-tier mirror: the browse
         // session's own network work (SSDP discovery loop, ContentDirectory
         // browse) is dataSync-shaped and independent of playback — mirror its
-        // live truth for the promotion sites and widen on the rising edge,
-        // same shape as the playback collector above. discoveryActive (not
+        // live truth for the promotion sites and re-promote on both
+        // edges, same shape as the playback collector above. discoveryActive (not
         // sessionActive) is the correct signal here: session liveness alone
         // does not imply SSDP/HTTP transfer traffic is in flight (the
         // live native-lane consumer above — the networkPlaybackGuard
@@ -3339,7 +3366,7 @@ class PlaybackService : Service() {
                 // StateFlow already conflates equal values — no distinctUntilChanged.
                 session.discoveryActive.collect { active ->
                     browseSessionActiveForFgs = active
-                    if (active) maybeWidenForegroundTypes()
+                    repromoteForegroundTypes()
                 }
             }
         }
@@ -3353,7 +3380,7 @@ class PlaybackService : Service() {
             serviceScope.launch {
                 session.transferActive.collect { active ->
                     transferWorkActiveForFgs = active
-                    if (active) maybeWidenForegroundTypes()
+                    repromoteForegroundTypes()
                 }
             }
         }
@@ -5562,6 +5589,9 @@ class PlaybackService : Service() {
     private var artFetchUriInFlight: String? = null
     private var latestSyncedState: MediaSyncState? = null
 
+    /** The art bitmap the last [publishMetadataAndNotification] shipped; a re-promotion reuses it. */
+    private var lastPublishedArt: Bitmap? = null
+
     /**
      * The in-flight OkHttp [okhttp3.Call] behind [artFetchJob]'s
      * [fetchArtBytesOverHttp], retained so the supersede path can cancel the
@@ -5706,6 +5736,7 @@ class PlaybackService : Service() {
      * here — see [syncMediaSessionAndNotification]'s KDoc.
      */
     private fun publishMetadataAndNotification(state: MediaSyncState, artBitmap: Bitmap?) {
+        lastPublishedArt = artBitmap
         // Update MediaSession metadata (title, artist, art, duration)
         mediaSessionManager.updateMetadata(
             title = state.title,

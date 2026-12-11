@@ -362,13 +362,14 @@ fun LibraryScreen(
 
         // Streaming sub-tab — always rendered when selected (I38: no hidden-on-empty).
         if (subTab == LibrarySubTab.Streaming) {
-            // Hold a discovery session for exactly the span
-            // the Streaming sub-tab is selected. DisposableEffect (not
-            // repeatOnLifecycle) is deliberate: process
-            // BACKGROUNDING must not release the session (the sub-tab is still
-            // selected; the user may foreground again); only leaving the sub-tab
-            // or this screen leaving composition releases. Keyed on browseSession
-            // so a (theoretical) module swap re-pairs acquire/release correctly.
+            // Hold a discovery session for the span the Streaming sub-tab is
+            // selected AND the app is started. A UI lease must not outlive the
+            // app being visible: a held discovery lease keeps the service
+            // declaring `dataSync`, which the platform bounds. So the lease is
+            // acquired at each start and released at each stop and on leaving
+            // composition (leaving the sub-tab or this screen).
+            // Keyed on browseSession (a theoretical module swap re-pairs
+            // acquire/release).
             // The Streaming sub-tab is itself the
             // DLNA DISCOVERY SURFACE — SSDP is how DLNA rows come to exist here,
             // and the Scan button (onRescan) routes to browseSession.wake() when the
@@ -385,9 +386,9 @@ fun LibraryScreen(
             // guard, where the lane is actually known; the multi-lane discovery
             // list stays discovery=true. Explicit `true` (not the bare default)
             // documents that this is a deliberate always-discover surface.
-            androidx.compose.runtime.DisposableEffect(browseSession) {
+            androidx.lifecycle.compose.LifecycleStartEffect(browseSession) {
                 browseSession?.acquire(needsDiscovery = true)
-                onDispose { browseSession?.release(needsDiscovery = true) }
+                onStopOrDispose { browseSession?.release(needsDiscovery = true) }
             }
             StreamingLibraryContent(
                 networkSources = networkSources,

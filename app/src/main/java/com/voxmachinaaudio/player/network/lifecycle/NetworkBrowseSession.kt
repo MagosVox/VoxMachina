@@ -109,9 +109,11 @@ import java.util.concurrent.atomic.AtomicReference
  * it, so DLNA stays byte-identical.
  *
  * **Consumers.** The canonical acquirers are the Library Streaming sub-tab
- * (acquires while the sub-tab is selected, via `DisposableEffect` in
- * `LibraryScreen`), the ContentDirectoryBrowse route (acquires while
- * composed, in `MainActivity`), and `PlaybackService` via
+ * (acquires while the sub-tab is selected and the screen is started, via a
+ * `LifecycleStartEffect` in `LibraryScreen`), the
+ * ContentDirectoryBrowse route (acquires while composed and the screen is
+ * started, in `MainActivity`; both release in `onStopOrDispose`, when the app
+ * stops or the screen leaves), and `PlaybackService` via
  * [NetworkPlaybackSessionGuard] (acquires for the span of any network-sourced
  * engine session, so server-departure detection stays live during playback)
  * The manual rescan button lives inside the Streaming

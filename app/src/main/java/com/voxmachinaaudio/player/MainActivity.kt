@@ -6465,10 +6465,14 @@ private fun LibraryNarrowNav(
             val context = androidx.compose.ui.platform.LocalContext.current
             // The browse route is a
             // discovery-session consumer — hold a NetworkBrowseSession for the
-            // span this route is composed, so byebye/expiry/re-announce tracking
-            // stays live while the user browses a server. Refcounted with the
-            // Streaming sub-tab's own acquisition (LibraryScreen): the handoff
-            // between the two consumers never tears the shared receive loop down.
+            // span this route is composed AND the app is started (a UI lease must
+            // not outlive the app being visible: it would keep the service
+            // declaring the time-bounded `dataSync` type), so byebye/expiry/
+            // re-announce tracking stays live while the user browses a server.
+            // Acquired at each start, released at each stop and on dispose.
+            // Refcounted with the Streaming sub-tab's own acquisition
+            // (LibraryScreen): the handoff between the two consumers never tears
+            // the shared receive loop down.
             val browseSessionModule = androidx.compose.runtime.remember(context) {
                 (context.applicationContext as? VoxMachinaApplication)?.networkModule
             }
@@ -6481,16 +6485,16 @@ private fun LibraryNarrowNav(
             // (null) — never under-hold discovery for an as-yet-unresolved DLNA
             // server; at worst a native server briefly over-holds discovery for
             // one route visit, which is byte-identical to today. needsDiscovery
-            // is captured ONCE and the SAME value releases in onDispose;
-            // the DisposableEffect is keyed on the module, not networkSources,
-            // so a later row-set change never desynchronises acquire/release.
-            androidx.compose.runtime.DisposableEffect(browseSessionModule) {
+            // is captured once per start and the SAME value releases at its stop;
+            // the effect is keyed on the module, not networkSources, so a later
+            // row-set change never desynchronises acquire/release.
+            androidx.lifecycle.compose.LifecycleStartEffect(browseSessionModule) {
                 val session = browseSessionModule?.browseSession
                 val resolvedSource = networkSources.firstOrNull { it.serverId == serverId }
                 // Fail-safe: null (unresolved) ⇒ true; DLNA ⇒ true; native ⇒ false.
                 val needsDiscovery = needsDiscoveryForBrowseSource(resolvedSource)
                 session?.acquire(needsDiscovery = needsDiscovery)
-                onDispose { session?.release(needsDiscovery = needsDiscovery) }
+                onStopOrDispose { session?.release(needsDiscovery = needsDiscovery) }
             }
             ContentDirectoryBrowseRoute(
                 networkSources = networkSources,

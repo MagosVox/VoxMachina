@@ -48,14 +48,15 @@ import android.content.pm.ServiceInfo
  *  - Pure local playback with no browse session live and no transfer work in
  *    flight promotes with `mediaPlayback` alone.
  *
- * When network work BEGINS after a local-only promotion, [PlaybackService]
- * re-promotes with the widened bitmask (see
- * `PlaybackService.maybeWidenForegroundTypes` for the API-legality note:
- * on API 29+ a repeat `startForeground(id, notification, types)` call on an
- * already-foregrounded service REPLACES the running type set — the documented
- * mechanism for changing types after promotion).
+ * When the network tiers change, [PlaybackService] re-promotes with the
+ * recomputed bitmask at once on every edge: a widening (work began) and a
+ * narrowing (work ended) both re-promote, so `dataSync` is held only while its
+ * work is live (Android 15+ bounds `dataSync` to six hours per day and stops a
+ * service that holds it past the bound). On API 29+ a repeat `startForeground(id, notification, types)`
+ * call on an already-foregrounded service REPLACES the running type set — the
+ * documented mechanism for changing types after promotion.
  *
- * Pure function of three booleans — bitmask pinned in
+ * Pure function of four booleans — bitmask pinned in
  * `ForegroundServiceTypePolicyTest`. [ServiceInfo] type constants are
  * compile-time `static final int`s, so this object carries no runtime Android
  * dependency.
@@ -96,15 +97,40 @@ internal object ForegroundServiceTypePolicy {
         }
 
     /**
-     * True iff [desired] carries at least one type bit absent from [current] —
-     * i.e. a WIDENING re-promotion is required. Narrowing (bits present in
-     * [current] but not [desired]) deliberately does NOT re-promote mid-span:
-     * the stale wider bit is harmless for the remainder of the current
-     * promotion, and every subsequent promotion recomputes from the live
-     * predicates. Widening MUST re-promote — network/download work beginning
-     * after a local-only promotion would otherwise run under a declaration
-     * that omits `dataSync`.
+     * True iff the declared bitmask differs from the desired one in either
+     * direction. A widening (work began) and a narrowing (work ended) both
+     * re-promote at once: `dataSync` is declared only while its work is live,
+     * because the platform bounds the time a service may hold it.
      */
-    fun requiresRepromotion(current: Int, desired: Int): Boolean =
-        desired and current.inv() != 0
+    fun typesDiffer(current: Int, desired: Int): Boolean = current != desired
+
+    /** [mask] without the `dataSync` type bit. */
+    fun withoutDataSync(mask: Int): Int =
+        mask and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC.inv()
+
+    /**
+     * Promotes with [mask] through [promote] and returns the mask that was
+     * accepted. When the platform refuses a mask that carries `dataSync` (its
+     * time budget is spent), retries once with [withoutDataSync] and returns
+     * that mask; a second refusal propagates. A mask without `dataSync` that is
+     * refused propagates at once. The caller compares the returned mask with
+     * [mask] to learn that `dataSync` was dropped; [onFallback] receives the
+     * first refusal.
+     */
+    fun promoteWithDataSyncFallback(
+        mask: Int,
+        onFallback: (Exception) -> Unit = {},
+        promote: (Int) -> Unit,
+    ): Int {
+        try {
+            promote(mask)
+            return mask
+        } catch (e: Exception) {
+            if (mask and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC == 0) throw e
+            onFallback(e)
+        }
+        val narrowed = withoutDataSync(mask)
+        promote(narrowed)
+        return narrowed
+    }
 }

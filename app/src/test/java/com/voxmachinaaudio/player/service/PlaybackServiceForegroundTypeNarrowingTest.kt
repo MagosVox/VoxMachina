@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.service
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,9 +39,8 @@ import java.io.File
  *  2. Every `startForeground(` call site passes a per-promotion computed
  *     bitmask (`currentForegroundServiceTypes()` result, or the widening
  *     helper's `desired`).
- *  3. The widening re-promotion helper exists and is invoked from BOTH rising
- *     edges: the network-playback-active collector and the download-state
- *     collector.
+ *  3. The four network-tier collectors call the re-promotion on both edges, with
+ *     no timer and no refusal latch between the edge and the platform call.
  *
  * The bitmask VALUES are behaviorally pinned in [ForegroundServiceTypePolicyTest];
  * this file proves the service actually consumes that policy at every seam.
@@ -80,6 +80,8 @@ class PlaybackServiceForegroundTypeNarrowingTest {
             "sessionPromotionTypes",
             "hereticalPromotionTypes",
             "desired",
+            "it",
+            "narrowed",
         )
         for (arg in callSites) {
             assertTrue(
@@ -95,43 +97,103 @@ class PlaybackServiceForegroundTypeNarrowingTest {
         for (local in listOf("idlePromotionTypes", "sessionPromotionTypes", "hereticalPromotionTypes")) {
             assertTrue(
                 "`$local` must be computed from currentForegroundServiceTypes() at its promotion site",
-                source.contains("val $local = currentForegroundServiceTypes()"),
+                source.contains("val $local = currentForegroundServiceTypes()") ||
+                    source.contains("var $local = currentForegroundServiceTypes()"),
             )
         }
     }
 
     @Test
-    fun `widening re-promotion is wired from the network-playback rising edge`() {
-        // The unconditional combine collector must both mirror the predicate for
-        // the FGS computation and trigger widening on the rising edge.
+    fun `network-playback collector mirrors the predicate and repromotes on both edges`() {
         assertTrue(
             "network collector must record the predicate into networkPlaybackActiveForFgs",
             source.contains("networkPlaybackActiveForFgs = active"),
         )
-        assertTrue(
-            "network collector must trigger widening re-promotion on the rising edge",
-            source.contains("if (active) maybeWidenForegroundTypes()"),
-        )
     }
 
     @Test
-    fun `widening re-promotion is wired from the download-state rising edge`() {
-        assertTrue(
-            "download-state collector must exist and trigger widening on its rising edge",
-            source.contains("downloadCoordinator.state") &&
-                source.contains(".collect { active -> if (active) maybeWidenForegroundTypes() }"),
+    fun `four network-tier collectors call repromoteForegroundTypes unfiltered`() {
+        assertFalse(
+            "falling edges must reach the re-promotion: no `if (active)` filter before it",
+            Regex("""if\s*\(\s*active\s*\)\s*repromoteForegroundTypes""").containsMatchIn(source),
         )
+        val calls = Regex("""(?<!fun )repromoteForegroundTypes\(\)""").findAll(source).count()
+        assertTrue("expected one repromoteForegroundTypes() call per collector (4), found $calls", calls >= 4)
     }
 
     @Test
-    fun `widening helper re-promotes only on widening and records the new mask`() {
+    fun `repealed machinery is absent`() {
+        for (gone in listOf(
+            "ForegroundTypeSettler",
+            "dataSyncRefused",
+            "processStartObserver",
+            "promoteWithFallback(",
+            "maybeWidenForegroundTypes",
+            "requiresRepromotion",
+        )) {
+            assertFalse("`$gone` must not appear in PlaybackService", source.contains(gone))
+        }
+    }
+
+    @Test
+    fun `repromote and the three promotion sites call promoteWithDataSyncFallback directly`() {
+        val uses = Regex("""ForegroundServiceTypePolicy\.promoteWithDataSyncFallback\(""").findAll(source).count()
+        assertTrue("three promotion sites plus repromoteForegroundTypes, found $uses", uses >= 4)
+        val repromote = Regex("""private fun repromoteForegroundTypes\(""").find(source)
+        assertTrue("repromoteForegroundTypes exists", repromote != null)
+        val body = source.substring(repromote!!.range.first, minOf(source.length, repromote.range.first + 1200))
+        assertTrue("repromote uses the fallback", body.contains("promoteWithDataSyncFallback("))
+        assertTrue("repromote compares typesDiffer", body.contains("typesDiffer("))
+    }
+
+    @Test
+    fun `each promotion site falls back before it can stopSelf`() {
+        val sites = Regex("""ForegroundServiceTypePolicy\.promoteWithDataSyncFallback\(""").findAll(source).map { it.range.first }.toList()
+        for (at in sites) {
+            val window = source.substring(at, minOf(source.length, at + 800))
+            val stop = window.indexOf("stopSelf(")
+            val catchAt = window.indexOf("catch")
+            assertTrue("site at $at: stopSelf only inside a catch following the fallback call", stop == -1 || (catchAt in 0 until stop))
+        }
+    }
+
+    @Test
+    fun `onTimeout exists and re-promotes before any stopSelf`() {
+        val m = Regex("""override fun onTimeout\(startId: Int, fgsType: Int\)""").find(source)
+        assertTrue("onTimeout(startId, fgsType) override must exist", m != null)
+        val body = source.substring(m!!.range.first, minOf(source.length, m.range.first + 3000))
+        val promote = body.indexOf("promoteWithDataSyncFallback")
+        val direct = body.indexOf("startForeground(")
+        val repromote = listOf(promote, direct).filter { it >= 0 }.minOrNull() ?: -1
+        assertTrue("onTimeout must re-promote", repromote >= 0)
+        assertTrue("re-promotion strips the timed-out type", body.contains("lastForegroundTypes and fgsType.inv()"))
+        val stop = body.indexOf("stopSelf(")
+        assertTrue("stopSelf must exist as the failure path", stop >= 0)
+        assertTrue("re-promotion precedes stopSelf", repromote < stop)
+        assertTrue("stopSelf is under a catch", body.substring(repromote, stop).contains("catch"))
+    }
+
+    @Test
+    fun `re-promotion notification passes the live notification fields`() {
+        val start = source.indexOf("private fun buildRepromotionNotification(")
+        assertTrue("buildRepromotionNotification must exist", start >= 0)
+        val end = source.indexOf("return buildIdleNotification()", start)
+        assertTrue("buildRepromotionNotification must end in the idle fallback", end > start)
+        val body = source.substring(start, end)
+        val calls = Regex("""buildMediaNotification\(""").findAll(body).map { it.range.first }.toList()
+        assertEquals("heretical and engine branches each build a media notification", 2, calls.size)
+        for (at in calls) {
+            val args = body.substring(at, body.indexOf("\n                )", at).let { if (it < 0) body.length else it })
+            assertTrue("call must pass latestSyncedState?.title: $args", args.contains("latestSyncedState?.title"))
+            assertTrue("call must pass latestSyncedState?.artist: $args", args.contains("latestSyncedState?.artist"))
+            assertTrue("call must pass lastPublishedArt: $args", args.contains("lastPublishedArt"))
+        }
+        val publish = source.indexOf("private fun publishMetadataAndNotification(")
+        assertTrue("publishMetadataAndNotification must exist", publish >= 0)
+        val publishHead = source.substring(publish, minOf(source.length, publish + 400))
         assertTrue(
-            "maybeWidenForegroundTypes must consult the widening-only decision",
-            source.contains("ForegroundServiceTypePolicy.requiresRepromotion(lastForegroundTypes, desired)"),
-        )
-        assertTrue(
-            "successful widening must record lastForegroundTypes = desired",
-            source.contains("lastForegroundTypes = desired"),
+            "publishMetadataAndNotification must assign lastPublishedArt",
+            publishHead.contains("lastPublishedArt = "),
         )
     }
 
