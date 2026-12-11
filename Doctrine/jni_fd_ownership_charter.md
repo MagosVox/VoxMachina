@@ -40,13 +40,8 @@ overreaching.
 
 - **Carve FD-ownership doctrine from the broader JNI bridge surface.** The
   FD contract is small, exact, and reusable; conflating it with threading
-  or exception-propagation doctrine would obscure the law and invite the
-  same kind of scope drift the library / queue / diagnostic carves were
-  promulgated to forestall.
-- **Codify the ownership-transfer rule** as enforceable doctrine. The
-  rule is already canon in the headers of every FD-receiving JNI bridge
-  in the engine; this sub-charter is the first canonical-doctrine
-  declaration of what those headers describe.
+  or exception-propagation doctrine would obscure the law.
+- **Codify the ownership-transfer rule** as enforceable doctrine.
 - **House FD-ownership laws** under the `jni.fd` namespace prefix to
   disambiguate from any future broader `jni` laws (which would receive
   a different sub-prefix when their changes are made).
@@ -133,55 +128,63 @@ The contract forecloses two regression classes:
   hazards by construction.
 
 - **`jni.fd5` — Cross-Process Transfer Via Binder (Pre-Entry Register,
-  Process Hop).** When a `ParcelFileDescriptor`
-  crosses not only the JNI boundary but a PROCESS boundary — dup'd over
-  Binder from a coordinating process to a worker process (e.g. main →
-  `:tagworker`) — the coordinating (main) side MUST close its own local copy
-  immediately upon confirmed successful dispatch of the dup'd copy, and
-  BEFORE the receiving process may begin any native use of its copy. A
-  Binder-transferred `ParcelFileDescriptor` shares the underlying
-  open-file-description (and its file offset) with the sender's copy;
-  retaining a live copy on both sides past dispatch is a cross-process race
-  on that shared offset and is FORBIDDEN. Once the coordinating side has
-  closed its copy, `jni.fd1`–`jni.fd4` govern UNCHANGED within the receiving
-  process, treating that process's own Kotlin-side PFD wrapper as the "Kotlin
-  caller" for its own local JNI entry into native code. Each
-  independently-dispatched round-trip (e.g. a CAPTURE round-trip against the
-  ORIGINAL document, a separate WRITE round-trip against a TEMP document)
-  carries its OWN `ParcelFileDescriptor`, opened against its OWN document, by
-  the coordinating side. There is no shared offset across round-trips — only
-  within one round-trip's single fd, for its duration. A worker-side HANG is
-  recovered via the coordinator's own bounded IPC timeout (governed by the
-  coordinator's own doctrine, not this charter); because the coordinator
-  already closed its copy at dispatch per this law, killing the worker
-  process reclaims the worker's copy at the kernel level with no
-  coordinator-side leak.
+  Process Hop).**
+  - **Sender closes at dispatch.** When a `ParcelFileDescriptor`
+    crosses not only the JNI boundary but a PROCESS boundary — dup'd over
+    Binder from a coordinating process to a worker process (e.g. main →
+    `:tagworker`) — the coordinating (main) side MUST close its own local copy
+    immediately upon confirmed successful dispatch of the dup'd copy, and
+    BEFORE the receiving process may begin any native use of its copy.
+  - **Shared offset.** A Binder-transferred `ParcelFileDescriptor` shares the
+    underlying open-file-description (and its file offset) with the sender's
+    copy; retaining a live copy on both sides past dispatch is a cross-process
+    race on that shared offset and is FORBIDDEN.
+  - **Receiving process.** Once the coordinating side has
+    closed its copy, `jni.fd1`–`jni.fd4` govern UNCHANGED within the receiving
+    process, treating that process's own Kotlin-side PFD wrapper as the "Kotlin
+    caller" for its own local JNI entry into native code.
+  - **One fd per round-trip.** Each
+    independently-dispatched round-trip (e.g. a CAPTURE round-trip against the
+    ORIGINAL document, a separate WRITE round-trip against a TEMP document)
+    carries its OWN `ParcelFileDescriptor`, opened against its OWN document, by
+    the coordinating side. There is no shared offset across round-trips — only
+    within one round-trip's single fd, for its duration.
+  - **Worker hang.** A worker-side HANG is
+    recovered via the coordinator's own bounded IPC timeout (governed by the
+    coordinator's own doctrine, not this charter); because the coordinator
+    already closed its copy at dispatch per this law, killing the worker
+    process reclaims the worker's copy at the kernel level with no
+    coordinator-side leak.
 
   - **Synchronous-transport corollary.**
-    The "close BEFORE the receiver's native use" ordering above presumes an
-    ASYNCHRONOUS dispatch (dispatch → sender closes → receiver begins). A
-    **SYNCHRONOUS (blocking, two-way) Binder call** satisfies this law's INTENT
-    by a different mechanism and is doctrinally sufficient: the coordinating
-    thread is parked inside the transaction for its ENTIRE duration and
-    provably performs NO operation on the shared fd while the worker uses it —
-    so the forbidden cross-process race on the shared open-file-description
-    offset cannot occur (no concurrent *access*, only concurrent *openness*,
-    which is not itself a race). In this mode the coordinating side MUST close
-    its local copy in a `finally` on EVERY return path (success, failure,
-    remote death via `DeadObjectException`/`RemoteException`, watchdog timeout)
-    — discharging ownership the instant the call returns — and MUST NOT touch
-    the fd (read / seek / write) at any point after dispatch (the `jni.fd4`
-    no-touch-after-detach discipline, extended to this cross-process seam). The
-    literal close-strictly-before-native-use ordering is NOT required for a
-    blocking transport: a blocked caller cannot execute a close ahead of the
-    callee it awaits, and no concurrency exists for that ordering to protect
-    against. A two-phase "take-ownership + ack" handshake to obtain literal
-    happens-before ordering is PERMITTED but NOT REQUIRED; the
-    simpler synchronous form (fewer round-trips, no added state machine) is the
-    cleaner and correct choice. A worker HANG is still bounded by
-    the coordinator's own IPC watchdog; on timeout the coordinator kills the
-    worker (reclaiming the worker's copy at kernel level) AND closes its own
-    copy in the same `finally` — no leak on either side.
+    - **Why a blocking call suffices.** The "close BEFORE the receiver's native
+      use" ordering above presumes an
+      ASYNCHRONOUS dispatch (dispatch → sender closes → receiver begins). A
+      **SYNCHRONOUS (blocking, two-way) Binder call** satisfies this law's INTENT
+      by a different mechanism and is doctrinally sufficient: the coordinating
+      thread is parked inside the transaction for its ENTIRE duration and
+      provably performs NO operation on the shared fd while the worker uses it —
+      so the forbidden cross-process race on the shared open-file-description
+      offset cannot occur (no concurrent *access*, only concurrent *openness*,
+      which is not itself a race).
+    - **Close in a `finally`; no touch.** In this mode the coordinating side MUST
+      close its local copy in a `finally` on EVERY return path (success, failure,
+      remote death via `DeadObjectException`/`RemoteException`, watchdog timeout)
+      — discharging ownership the instant the call returns — and MUST NOT touch
+      the fd (read / seek / write) at any point after dispatch (the `jni.fd4`
+      no-touch-after-detach discipline, extended to this cross-process seam).
+    - **Ordering not required.** The
+      literal close-strictly-before-native-use ordering is NOT required for a
+      blocking transport: a blocked caller cannot execute a close ahead of the
+      callee it awaits, and no concurrency exists for that ordering to protect
+      against. A two-phase "take-ownership + ack" handshake to obtain literal
+      happens-before ordering is PERMITTED but NOT REQUIRED; the
+      simpler synchronous form (fewer round-trips, no added state machine) is the
+      cleaner and correct choice.
+    - **Worker hang.** A worker HANG is still bounded by
+      the coordinator's own IPC watchdog; on timeout the coordinator kills the
+      worker (reclaiming the worker's copy at kernel level) AND closes its own
+      copy in the same `finally` — no leak on either side.
 
 ### IV. ACCEPTANCE CRITERIA
 
@@ -190,10 +193,8 @@ A change is JNI-FD-ownership-compliant when:
 1. **Every FD-receiving JNI function declares the contract.** Every
    native function that accepts a file descriptor from Kotlin and takes
    ownership per `jni.fd1` carries a KDoc-equivalent header stating the
-   ownership contract in terms of the four laws, anchored to this
-   sub-charter. Current covered bridges: `ffmpeg_decoder_jni.cpp`,
-   `flac_decoder_jni.cpp`, `dst_native_bridge.cpp`,
-   `wvdsd_native_bridge.cpp`. Future FD-receiving JNI bridges MUST add
+   ownership contract in terms of `jni.fd1`–`jni.fd4`, anchored to this
+   sub-charter. Future FD-receiving JNI bridges MUST add
    the anchor at introduction.
 2. **Every return path closes.** Every named and unnamed return path of
    an FD-receiving JNI function either closes the FD or transfers it to

@@ -1,6 +1,6 @@
 ---
 name: Library Layer Sub-Charter
-description: Governing doctrine for Library-layer concerns — playlist persistence, Library view dedup, and the resolver fallthrough register. Carves Library concerns from engine concerns. Houses law L1 (Playlist Entries Are User-Authored Facts).
+description: Governing doctrine for Library-layer concerns — playlist persistence, Library view dedup, and the resolver fallthrough register. Carves Library concerns from engine concerns. Houses laws L1 (Playlist Entries Are User-Authored Facts), L2 (Identity-Key Composite Delimiters) and L3 (Albums group by what the tags witness).
 type: project
 ---
 
@@ -41,8 +41,7 @@ engine never owns the Listener's playlists. The Listener owns those.
   into engine charter amendments.
 - **Codify the three-register design.** View dedup, resolver fallthrough,
   and playlist persistence are independent doctrines with independent
-  invariants. Conflating them was the v1 design defect; this
-  sub-charter prevents recurrence.
+  invariants, and this sub-charter keeps them from being conflated.
 - **House Library-layer laws** with their own namespace prefix `library`
   to avoid namespace collision with `queue.L1`–`queue.L3` in the queue
   charter.
@@ -97,7 +96,9 @@ Listener has reordered it, the order, held as path keys. The rule is the
 Listener's playlist data in this register, and the Engine never silently
 removes or rewrites it. Its tracks are a derived physical view, read from
 the physical library and never persisted as membership, as the folder
-browser shows physical files. `library.L1`
+browser shows physical files.
+
+`library.L1`
 does not reach the rule by its letter, since neither the rule nor its order
 is a `Playlist.entries` entry; a rename, the subfolder toggle and a delete
 are direct Listener actions on the rule and need no preview. The Engine
@@ -145,9 +146,9 @@ of the Engine's own accord.
   whose surface presented either (a) a preview-then-Apply flow or (b) a
   direct remove/reorder gesture. A grep pattern enforces no future code
   path bypasses the gated entry points (`addSongsToPlaylistWithDedupePrompt`
-  and `importPlaylist` are the only authorized writers; M3U import is
+  and `importPlaylist` are the only authorized writers of additions; M3U import is
   out-of-scope of the dedupe prompt by declared exception, with imported duplicates surfaced only via per-playlist
-  Clean Up Duplicates). This clause binds `PlaylistRepository.addSongs` / `removeSong` / `reorderEntries` / `moveResolvedAtomic` / `renamePlaylist` / equivalent: every direct caller outside `addSongsToPlaylistWithDedupePrompt` and `importPlaylist` is a forbidden silent rewrite.
+  Clean Up Duplicates). This clause binds `PlaylistRepository.addSongs` / equivalent: every direct caller outside `addSongsToPlaylistWithDedupePrompt` and `importPlaylist` is a forbidden silent rewrite. The direct remove and reorder gestures of (b), and a rename, are lawful direct calls of `removeSong` / `reorderEntries` / `moveResolvedAtomic` / `renamePlaylist` / equivalent.
 
 - **`library.L2` — Identity-Key Composite Delimiters.** Composite identity
   keys (e.g. album/artist pairs; analogous composites as future changes
@@ -156,7 +157,7 @@ of the Engine's own accord.
   embedded; printable-space delimiters are boundary-ambiguous and MUST
   NOT be used for identity keys.
 
-- **`library.L3` — Albums group by what the tags witness.** A blank tag is the absence of a witness, and the Engine does not invent one. An album's discriminator is the track's own first non-blank of album MusicBrainz id, media, version and catalog number, otherwise empty; there is no blank-fill and no cohort-wide fold, and a fully untagged album still groups whole because every track is equally empty. If inconsistent tagging fractures a listener's album, that is a tag problem and not the Engine's. Grouping by title alone and falling back to the parent folder when the album artist is blank are both refused, as inference on identity.
+- **`library.L3` — Albums group by what the tags witness.** A blank tag is the absence of a witness, and the Engine does not invent one. An album's discriminator is the track's own first non-blank of album MusicBrainz id, barcode, media, version and catalog number, otherwise empty; there is no blank-fill and no cohort-wide fold, and a fully untagged album still groups whole because every track is equally empty. If inconsistent tagging fractures a listener's album, that is a tag problem and not the Engine's. Grouping by title alone and falling back to the parent folder when the album artist is blank are both refused, as inference on identity.
 
 ### IV. ACCEPTANCE CRITERIA
 
@@ -182,7 +183,7 @@ A change is library-layer-compliant when:
 
 ### V. EVOLUTION
 
-Future Library-layer laws may join `library.L1` and `library.L2` here.
+Future Library-layer laws may join `library.L1`, `library.L2` and `library.L3` here.
 Numerals are assigned at the time a law is codified, not reserved by
 speculation. Examples currently under no active change:
 

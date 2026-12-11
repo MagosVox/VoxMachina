@@ -1,6 +1,6 @@
 ---
 name: Engine Thread Contract Sub-Charter
-description: Governing doctrine for engine-side thread binding — main-thread duties, off-main-thread duties, named-thread binding, and synchronization at multi-thread entry points. Laws tc.Th1, tc.Th2, tc.Th3 (reserved gap), tc.Th4, tc.Th5.
+description: Governing doctrine for engine-side thread binding — main-thread duties, off-main-thread duties, named-thread binding, and synchronization at multi-thread entry points. Laws tc.Th1, tc.Th2, tc.Th4, tc.Th5 (for tc.Th3 see §III).
 type: project
 ---
 
@@ -50,8 +50,7 @@ sub-charters; readers researching snapshot publication should consult
 
 - **Carve engine-thread binding from snapshot-publication threading.** The
   diagnostic surface charter's `diag.Th[N]` namespace concerns publication;
-  this sub-charter concerns admission. Conflating them was the namespace
-  ambiguity that motivated the `tc` prefix.
+  this sub-charter concerns admission.
 - **Codify the engine's main-thread / off-main-thread discipline** as
   enforceable doctrine. The contract is the law; the runtime assertion
   primitive that implements it is engine code, governed by but not
@@ -89,7 +88,9 @@ Multi-thread admission is permitted at coordinator-class surfaces under
 ### III. LAWS
 
 - **`tc.Th1` — Main-Thread Admission.** Coordinator methods shall only be
-  called from the main thread. A call site that invokes a `tc.Th1`-bound
+  called from the main thread, except multi-thread coordinator-style
+  surfaces bound under `tc.Th5` (for example, `PlaybackCoordinator`'s
+  `@Synchronized` methods). A call site that invokes a `tc.Th1`-bound
   method off the main thread is in violation; the engine MUST surface the
   violation as a contract breach when contract checks are enabled.
   Coordinator methods are bound here because their downstream effects
@@ -105,14 +106,11 @@ Multi-thread admission is permitted at coordinator-class surfaces under
   looper and produces ANR-class symptoms.
 
 - **`tc.Th3` — Historical Gap.** No engine-threading law occupies the
-  `Th3` numeral. The gap is a historical artifact of the code-side
-  drift in `ThreadContract.kt`; it is preserved rather than renumbered
-  so existing references to `tc.Th1`, `tc.Th2`, `tc.Th4`, and `tc.Th5`
-  in code remain stable. The gap carries no doctrinal weight of its
-  own — future engine-threading laws are appended at the next-free
-  numeral (Th6+) per the same protocol that governs `library.L[N]`
-  numbering. The Th3 slot is currently undefined; no operative law
-  lives there.
+  `Th3` numeral, and the numeral is neither reused nor repurposed. The
+  gap carries no doctrinal weight of its own. It is not closed by
+  renumbering, so references to `tc.Th1`, `tc.Th2`, `tc.Th4`, and
+  `tc.Th5` in code remain stable. New engine-threading laws take the
+  next-free numeral (§V).
 
 - **`tc.Th4` — Named-Thread Admission.** Engine methods whose correctness
   depends on execution by a specific purpose-built thread (identified by
@@ -122,9 +120,8 @@ Multi-thread admission is permitted at coordinator-class surfaces under
   violation as a contract breach when contract checks are enabled. This
   law extends the binary main/off-main discipline of `tc.Th1` and
   `tc.Th2` to engine-internal threads where neither generic register is
-  precise enough. The runtime assertion primitive for `tc.Th4`
-  (`assertThread(expectedName, ...)`) exists in code; this sub-charter
-  is the first canonical-doctrine declaration of the binding it serves.
+  precise enough. The runtime assertion primitive for `tc.Th4` is
+  `assertThread(expectedName, ...)`.
 
 - **`tc.Th5` — Multi-Thread Entry with Synchronization.** Engine surfaces
   that admit calls from more than one thread class (typically a
@@ -134,9 +131,8 @@ Multi-thread admission is permitted at coordinator-class surfaces under
   concurrent entry. Where the engine relies on JVM monitor reentrancy or
   an equivalent serialization mechanism, the choice is part of the
   binding; downstream callbacks invoked from within a synchronized
-  region MUST be safe to re-enter the surface. **Codification note:**
-  `tc.Th5` is declared here for the first time as canonical doctrine.
-  No dedicated runtime assertion primitive exists yet; compliance is
+  region MUST be safe to re-enter the surface. No dedicated runtime
+  assertion primitive exists for `tc.Th5`; compliance is
   enforced by the surface's own synchronization mechanism (typically
   `@Synchronized` or equivalent). A future assertion primitive for
   multi-thread-entry surfaces may be added without re-numbering this
@@ -164,8 +160,8 @@ A change is engine-thread-contract-compliant when:
 
 Future engine-threading laws may join `tc.Th1`, `tc.Th2`, `tc.Th4`, and
 `tc.Th5` here. Numerals are assigned at the time a law is codified, not
-reserved by speculation. The next-free numeral is `tc.Th6`; the `tc.Th3`
-slot remains a historical gap per §III and is not reused or repurposed.
+reserved by speculation. The next-free numeral is `tc.Th6`; for `tc.Th3`,
+see §III.
 
 Charter amendments to this sub-charter follow the same protocol as
 `library_charter.md` and `diagnostic_surface_charter.md`: scope-justified,

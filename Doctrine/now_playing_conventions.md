@@ -4,9 +4,9 @@
 
 > Living catalogue of conventions binding ambient render code in `ui/components/AmbientStyle*.kt`
 > and `app/src/main/assets/shaders/*.agsl`. Conventions are numbered non-consecutively;
-> gaps (#5, #6, #10) are intentional reservations, not omissions.
+> gaps (#5, #6, #10) are intentional reservations and #7 is retired, not omissions.
 >
-> Per-site `// Convention #N` comments remain as canonical
+> Per-site `// Convention #N` comments are canonical
 > pointers; the catalogue lives here.
 
 ## Scope
@@ -28,12 +28,7 @@ by the ambient code. Multi-shader entries (Stained Glass: `stained_glass_cell.ag
 `stained_glass_lead.agsl`) are exempt from the *count* but each shader remains single-pass
 in isolation.
 
-*Rationale:* RenderEffect-style offscreen passes are the precise pattern Convention #11
-forbids — Adreno drivers race on the offscreen target lifecycle. Holding the work to a
-single Paint-bound `drawRect`/`drawPath` keeps every frame on the foreground render queue
-where lifecycle is deterministic.
-
-*Reference:* `AmbientStyleAuramiteShimmer.kt:403`.
+*Reference:* `AmbientStyleAuramiteShimmer.kt` (`AuramiteShimmerAgsl`, its draw block).
 
 ---
 
@@ -44,11 +39,7 @@ AGSL/SKSL source lives in `app/src/main/assets/shaders/<shader>.agsl` (or
 once via `android.graphics.RuntimeShader(source)` inside a `remember { ... }` block at
 composable entry. Source is **not** embedded as a Kotlin string literal.
 
-*Rationale:* Keeps shaders diffable, syntax-highlightable in IDE shader plugins, and
-inspectable by Skia tooling. Compile-cost is paid once per composable lifecycle, not per
-recomposition.
-
-*Reference:* `app/src/main/assets/shaders/auramite_shimmer.agsl` (the originating asset);
+*Reference:* `app/src/main/assets/shaders/auramite_shimmer.agsl`;
 `AmbientStyleAuramiteShimmer.kt` shader-load `remember` block.
 
 ---
@@ -61,13 +52,8 @@ radiusPx`). A flat `float[4*N]` declaration is forbidden even when the channel c
 happens to fit, because it silently masks under-init bugs (see Convention #9) and breaks
 the per-vector alignment that `setFloatUniform("name", floatArray)` upload assumes.
 
-*Rationale:* AGSL's `setFloatUniform` for array uniforms uploads contiguously assuming the
-declared per-element stride. Mismatch between the shader-side `float4` count and the
-Kotlin-side `FloatArray` length is the canonical SG-5 crash class.
-
 *Reference:* `etched_cogitator.agsl` `uniform float4 lights[4];` paired with
-`AmbientStyleEtchedCogitator.kt:242` `FloatArray(16)`. Established in Beheld Auramite;
-reaffirmed in every downstream entry.
+`AmbientStyleEtchedCogitator.kt` `FloatArray(16)` (`lightArray` in `EtchedCogitatorAgsl`).
 
 ---
 
@@ -77,10 +63,6 @@ AGSL does not reliably accept const array literal initializers across all driver
 in scope (API 33+). Where a fixed sample-tap pattern is needed (e.g. Poisson-disk offsets
 for a blur), unroll the taps manually as named locals or repeated expressions; do not
 declare `const float2 taps[K] = float2[](...)`.
-
-*Rationale:* Driver compile failures with const array literals are silent in some Adreno
-revisions (fall back to zero-fill) and hard-fail in others. Manual unrolling is
-deterministic across the vendor matrix.
 
 ---
 
@@ -98,43 +80,26 @@ The catalogue intentionally skips #6. See #5.
 
 ---
 
-## Convention #7 — `@VisibleForTesting forceAgsl: Boolean? = null` dispatch seam
+## Convention #7 — *Retired — no assignment*
 
-Every AGSL ambient's top-level composable exposes a `@VisibleForTesting` `forceAgsl:
-Boolean? = null` parameter. Default null delegates to the live SDK check
-(`Build.VERSION.SDK_INT >= TIRAMISU`). Tests override with `true` or `false` to exercise
-both branches on a single emulator.
-
-Semantics adapt to the entry shape:
-- **Dual-path entries** (e.g. legacy Canvas-5 fallback alongside AGSL): the alternative
-  branch is the legacy renderer.
-- **Single-path entries** (all current MATERIAL AGSL entries, gated-visual): the
-  alternative branch is the entry's `*StaticSubstrate` composable — a BitmapShader-only
-  draw of the substrate with no `RuntimeShader`. If even the substrate bitmap is null,
-  falls through to a solid dim-color fill. **No animated Canvas fallback may live in any
-  AGSL MATERIAL entry** (gated-visual doctrine, 2026-05-19).
-
-*Rationale:* Sub-Tiramisu emulators are common in CI; without the seam the AGSL path is
-untestable from JVM/instrumented harnesses. Single-path semantics formalised with the
-gated-visual doctrine to discharge Canvas-5 fallback deprecation.
-
-*Reference:* `AmbientStyleEtchedCogitator.kt` (`EtchedCogitatorStaticSubstrate`
-composable as the `forceAgsl=false` landing).
+The catalogue retires #7. Future authors must not back-fill this slot. See #5.
 
 ---
 
-## Convention #8 — `TileMode.CLAMP` explicit on every `BitmapShader`
+## Convention #8 — Tile mode explicit on every `BitmapShader`
 
-Both axes of every `BitmapShader` constructed by an AGSL ambient must declare
-`TileMode.CLAMP` explicitly. Reliance on Kotlin parameter defaults is forbidden because
+Both axes of every `BitmapShader` constructed by an AGSL ambient must declare their
+`TileMode` explicitly. Reliance on Kotlin parameter defaults is forbidden because
 the default has shifted across `androidx.compose` / `android.graphics` minor versions and
 out-of-bounds Poisson-disk taps at substrate edges produce wrap artifacts if a non-CLAMP
-mode is silently inherited.
+mode is silently inherited. An explicit `TileMode.REPEAT` on a tiling texture is lawful.
 
 *Rationale:* Defensive against future default-value drift; also documents reader-intent
 at the call site.
 
-*Reference:* SG-4 safety gate uniform across all entries.
+*Reference:* SG-4 safety gate (`TileMode.CLAMP`) in Auramite Shimmer, Lantern Obsidian,
+Etched Cogitator and Tarnished Bronze; Stained Glass declares `TileMode.REPEAT` on its
+`cellNormal` and `cellRoughness` textures and `TileMode.CLAMP` on `leadNormal`.
 
 ---
 
@@ -146,15 +111,9 @@ remaining `N - K` slots are zero-filled (`float4(0,0,0,0)`); for lights this giv
 zero-intensity = zero-contribution by construction. The shader iterates the full `N`
 unconditionally.
 
-*Rationale:* Per-frame uniform upload is a single `setFloatUniform("name", floatArray)`
-JNI call — under-sized arrays trigger SG-5 (undefined behaviour reads beyond the upload
-buffer). Zero-padding is cheap (one `setFloatUniform`, no per-light loop) and removes
-the entire class of "I added a fourth light and forgot to grow the array" regression.
-
 *Reference:* Etched Cogitator declares `uniform float4 lights[4]` with three orbits used
 + one pad slot, paired with `FloatArray(16)`
-(`AmbientStyleEtchedCogitator.kt:153, :240, :269`). Established in Beheld Auramite
-(five-light pad pattern).
+(`AmbientStyleEtchedCogitator.kt`, `EtchedCogitatorAgsl`).
 
 ---
 
@@ -178,29 +137,19 @@ is always `Paint.shader`.
 RenderEffect.createRuntimeShaderEffect(...).asComposeRenderEffect() }`. Any outer
 `graphicsLayer` invoked on an AGSL ambient must carry `renderEffect = null` (plain
 transforms — `scaleX/Y`, `translationY`, `transformOrigin` — are doctrinally fine; the
-prohibition is specifically against attaching a `renderEffect`).
-
-*Rationale:* `RenderEffect`-style binding routes the shader through an offscreen render
-target whose lifecycle the Adreno driver races on. Field-witnessed hard crashes
-(`vulkan.adreno.so` SIGSEGV;
-a residual one-off remains that the Convention does *not* protect against). `Paint.shader`
-binding keeps work on the foreground render queue. The Auramite Shimmer outer
+prohibition is specifically against attaching a `renderEffect`). The Auramite Shimmer outer
 `graphicsLayer` at scale 1.10× / 1.1× (`renderEffect = null`) is the canonical exemplar
 for the permitted transform-only case.
 
+Hard crashes (`vulkan.adreno.so` SIGSEGV) have been field-witnessed under `RenderEffect`-style
+binding; a residual one-off remains that this Convention does *not* protect against.
+
 **Comment-site discipline:** every site that takes the permitted pattern carries a
 `// Convention #11: Paint.shader + nativeCanvas.drawRect. NO graphicsLayer{renderEffect}.`
-inline comment. Multi-shader entries enumerate all sites in their composable KDoc
-(Stained Glass: 5 sites — 2 AGSL header blocks + composable KDoc + 2 inline draw site
-comments).
+inline comment. Multi-shader entries enumerate all sites in their composable KDoc.
 
-*Enforcing guard:* `EtchedCogitatorAmbientTest` G3 test #4 asserts the static substrate
-branch contains no `graphicsLayer { renderEffect = ... }` invocation; pre-existing guard
-pattern across all AGSL siblings.
-
-*Per-site comments:* `AmbientStyleAuramiteShimmer.kt:400`,
-`AmbientStyleLanternObsidian.kt:286`, `AmbientStyleEtchedCogitator.kt:327`,
-`AmbientStyleStainedGlass.kt:882, :974`, `AmbientStyleTarnishedBronze.kt:358`.
+*Enforcing guard:* `EtchedCogitatorAmbientTest` (`etchedCogitator_shaderCompilesSuccessfully`)
+asserts that `etched_cogitator.agsl` contains no `renderEffect` token.
 
 ---
 
@@ -208,23 +157,24 @@ pattern across all AGSL siblings.
 
 AGSL ambients that require API 33+ (Tiramisu) and ship no legacy/animated fallback path
 declare `minSdk: Int = 33` on their `AmbientStyle` enum entry. The picker
-(`NowPlayingScreen.kt` `AmbientStyleMenuItem`, around line 7285) reads
+(`NowPlayingScreen.kt` `AmbientStyleMenuItem`) reads
 `style.minSdk > Build.VERSION.SDK_INT` to render sub-tier devices with
 disabled-content alpha (M3 0.38f). The disabled entry remains tap-detectable (≥48dp
 touch target — Canon II.5) and displays an in-line hint on tap that the entry requires Android 13 or later
 (working default wording; editable).
 
-**Gated-visual expansion (2026-05-19):** the no-animated-fallback rule binds *all*
+The no-animated-fallback rule binds *all*
 `AmbientCategory.MATERIAL` AGSL entries — present and future. Sub-Tiramisu devices see
-only the greyed picker entry; if dispatch is ever reached on such a device
-(SG-1 / SG-3 runtime failure on API 33+ permitted), the rendered output is a static
-dim-color empty-state rect, never an animated Kotlin DrawScope fallback. This binds
+only the greyed picker entry; if dispatch is ever reached on such a device, it is a no-op
+and the gradient scrim and the screen behind show until the write-through sets BLUR. On
+API 33+, an SG-1 / SG-3 runtime failure draws a static dim-color empty-state rect. Neither
+case is ever an animated Kotlin DrawScope fallback. This binds
 `AURAMITE_SHIMMER`, `LANTERN_OBSIDIAN`, `ETCHED_COGITATOR`, `STAINED_GLASS`, and
 `TARNISHED_BRONZE`; all carry `minSdk = 33`. A defensive dispatch-site SDK guard in
 `AmbientBackground` and a write-through `LaunchedEffect` in `NowPlayingScreen` (BLUR
 reconciler keeps picker + render in sync) close the gap.
 
-**Scope clarification (2026-05-19; reinforced 2026-05-20):** the no-animated-fallback / `minSdk=33` / gated-visual grey rules apply
+**Scope clarification:** the no-animated-fallback / `minSdk=33` / gated-visual grey rules apply
 to **AGSL-rendered** MATERIAL entries specifically. The **CINEMATIC** entries
 (`SINGULARITY`, `GLASS_VIGIL`, `VESPER_SMOKE`, `NOOSPHERICA`, `AETHERIC_MOTES`, `LIGHTFALL` — pre-rendered HEVC via MediaPlayer + TextureView) do not
 synthesise 3D at runtime, have no AGSL path to fall back from, and run on the project
@@ -232,19 +182,6 @@ synthesise 3D at runtime, have no AGSL path to fall back from, and run on the pr
 the gated-visual grey-out. Future CINEMATIC entries follow the same pattern; future AGSL-rendered
 MATERIAL entries inherit the gated-visual doctrine in full.
 
-*Rationale:* Capability-gated entries that simply disappear from the picker on sub-tier
-devices leave users unable to discover why an advertised feature is absent. Visible-but-
-disabled with an explanatory tooltip is the discoverable form. The no-fallback
-expansion discharges a long-running maintenance burden: animated Canvas-5 surrogates
-for 3D ambients never reach the visual fidelity that justifies the MATERIAL
-categorisation, and the cross-render-path test surface is disproportionate.
-
 *Inline KDoc:*
-`NowPlayingScreen.kt:7290-7316` (the `AmbientStyleMenuItem` Convention #12 KDoc, the
-canonical living statement) and `categoryOf` MATERIAL branch comment.
-
-*Per-site comments:* `AmbientBackground.kt:90, :396`,
-`NowPlayingScreen.kt:598, :7165, :7290, :7374`,
-`AmbientStyleAuramiteShimmer.kt:57`, `AmbientStyleLanternObsidian.kt:55`,
-`AmbientStyleEtchedCogitator.kt:56`, `AmbientStyleStainedGlass.kt:84, :98`,
-`AmbientStyleTarnishedBronze.kt:57`.
+`NowPlayingScreen.kt` `AmbientStyleMenuItem` (its Convention #12 KDoc, the
+canonical living statement) and the `categoryOf` MATERIAL branch comment.
