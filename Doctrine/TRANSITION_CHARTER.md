@@ -42,7 +42,7 @@ Generation is the coordinator's monotonic counter. Incremented unconditionally o
 
 **NOT incremented on:** RepeatMode/ShuffleMode changes (do not alter render regime).
 
-All async prewarm steps check generation at every commit boundary. Six separate checks in `beginPrewarm()`. If stale, work self-cancels and resources release cleanly.
+All async prewarm steps check generation at every commit boundary. If stale, work self-cancels and resources release cleanly.
 
 ## T4 — Regime Feasibility (Law TR1)
 
@@ -125,3 +125,7 @@ The engine owns:
 Fidelity policy changes are deferred intent. Mid-stream changes do NOT trigger re-scan or session restart. The change takes effect on the next track's session assembly.
 
 During prewarm (isPrewarmActive == true), policy changes are blocked entirely to prevent invalidating mid-build regime assumptions.
+
+---
+
+The bare labels G1–G3, P4, L1, §TR6, §PS1–PS7 and §T14 that this charter cites belong to the queue charter (`Doctrine/queue_charter.md`).
