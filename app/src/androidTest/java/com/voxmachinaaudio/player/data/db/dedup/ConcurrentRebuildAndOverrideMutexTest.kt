@@ -27,6 +27,7 @@ import com.voxmachinaaudio.player.data.preferences.LibraryUpgradeStateStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
@@ -60,6 +61,13 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class ConcurrentRebuildAndOverrideMutexTest {
+
+    private fun logicalSongIds(): List<Long> =
+        db.openHelper.readableDatabase.query("SELECT id FROM logical_song ORDER BY id").use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+
+    private fun allMemberships() = runBlocking { db.logicalSongDao().allMembershipsFlow().first() }
 
     private lateinit var db: AppDatabase
     private lateinit var repo: MusicRepository
@@ -107,7 +115,7 @@ class ConcurrentRebuildAndOverrideMutexTest {
         jobs.awaitAll()
 
         // Final state: memberships rebuilt with both songs in one group; override row present.
-        val memberships = db.logicalSongDao().allMemberships()
+        val memberships = allMemberships()
         assertEquals("Both songs grouped after concurrent ops", 2, memberships.size)
         assertEquals(
             "Both members share one logical group",

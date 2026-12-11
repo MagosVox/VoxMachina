@@ -22,6 +22,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.voxmachinaaudio.player.data.db.AppDatabase
 import com.voxmachinaaudio.player.data.dedup.GroupingPass
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,6 +50,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class OrphanLogicalSongCleanupTest {
 
+    private fun logicalSongIds(): List<Long> =
+        db.openHelper.readableDatabase.query("SELECT id FROM logical_song ORDER BY id").use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+
+    private fun allMemberships() = runBlocking { db.logicalSongDao().allMembershipsFlow().first() }
+
     private lateinit var db: AppDatabase
 
     @Before
@@ -74,17 +82,17 @@ class OrphanLogicalSongCleanupTest {
             makeSong(id = 2L, title = "Track"),
         ))
         pass.run()
-        assertEquals(1, db.logicalSongDao().allLogicalSongs().size)
-        assertEquals(2, db.logicalSongDao().allMemberships().size)
+        assertEquals(1, logicalSongIds().size)
+        assertEquals(2, allMemberships().size)
 
         // Scan-delete song 1; CASCADE drops its membership row.
         db.songDao().deleteMediaStoreSongsByIds(listOf(1L))
-        assertEquals(1, db.logicalSongDao().allMemberships().size)
+        assertEquals(1, allMemberships().size)
         // logical_song row still exists (CASCADE did not zero membership count).
         // Re-run the pass: the surviving member regroups; no orphan remains.
         pass.run()
-        val groups = db.logicalSongDao().allLogicalSongs()
-        val ms = db.logicalSongDao().allMemberships()
+        val groups = logicalSongIds()
+        val ms = allMemberships()
         assertEquals("Single surviving member -> one group", 1, groups.size)
         assertEquals(1, ms.size)
         assertEquals(2L, ms.single().songId)
@@ -94,7 +102,7 @@ class OrphanLogicalSongCleanupTest {
         // the next pass sees an empty songs table and produces zero rows.
         db.songDao().deleteMediaStoreSongsByIds(listOf(2L))
         pass.run()
-        assertEquals(0, db.logicalSongDao().allLogicalSongs().size)
-        assertEquals(0, db.logicalSongDao().allMemberships().size)
+        assertEquals(0, logicalSongIds().size)
+        assertEquals(0, allMemberships().size)
     }
 }

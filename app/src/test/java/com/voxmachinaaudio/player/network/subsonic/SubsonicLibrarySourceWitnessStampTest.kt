@@ -247,9 +247,6 @@ private class ThrowingNetworkTrackWitnessDao : com.voxmachinaaudio.player.data.d
         durationSec: Int?,
     ) = throw RuntimeException("W-B3 injected failure")
 
-    override suspend fun candidatesByLocatorBasename(serverId: String, basename: String) =
-        throw RuntimeException("W-B3 injected failure")
-
     override suspend fun byServerAndNativeId(serverId: String, nativeId: String) =
         throw RuntimeException("W-B3 injected failure")
 
@@ -258,6 +255,7 @@ private class ThrowingNetworkTrackWitnessDao : com.voxmachinaaudio.player.data.d
     override suspend fun byRowId(rowId: Long) = throw RuntimeException("W-B3 injected failure")
 
     override suspend fun allForServer(serverId: String) = throw RuntimeException("W-B3 injected failure")
+    override suspend fun allForServerPage(serverId: String, afterId: Long, limit: Int) = throw RuntimeException("W-B3 injected failure")
 
     override suspend fun setOrphanedSinceIfUnset(rowId: Long, atMs: Long) = throw RuntimeException("W-B3 injected failure")
 

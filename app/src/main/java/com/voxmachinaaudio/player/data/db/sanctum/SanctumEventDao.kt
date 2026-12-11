@@ -23,6 +23,11 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import com.voxmachinaaudio.player.data.db.NARROW_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.SANCTUM_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.TEXT_KEYSET_START
+import com.voxmachinaaudio.player.data.db.drainKeyset
+import com.voxmachinaaudio.player.data.db.drainKeysetBy
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -81,12 +86,23 @@ interface SanctumEventDao {
     suspend fun maxIntValueForAxis(axis: String): Long?
 
 
+    /**
+     * Every whole-track session row, `startTs` ascending (the streak reducers walk it in time order).
+     * Read as [selectSessionsPage] pages in `id` order ([drainKeyset]), then sorted by `startTs`
+     * (stable, so equal `startTs` keep `id` order, as the former `ORDER BY startTs ASC` scan did).
+     */
+    suspend fun selectAllSessions(): List<SessionRow> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.id }, ::selectSessionsPage)
+            .map { it.row }
+            .sortedBy { it.startTs }
+
+    /** One bounded page of [selectAllSessions]: the rows after [afterId] in `id` order. */
     @Query(
-        "SELECT startTs, endTs, intValue FROM sanctum_events " +
-            "WHERE axis = 'session' AND value = 'whole_track' " +
-            "ORDER BY startTs ASC"
+        "SELECT id, startTs, endTs, intValue FROM sanctum_events " +
+            "WHERE axis = 'session' AND value = 'whole_track' AND id > :afterId " +
+            "ORDER BY id LIMIT :limit"
     )
-    suspend fun selectAllSessions(): List<SessionRow>
+    suspend fun selectSessionsPage(afterId: Long, limit: Int): List<SessionPageRow>
 
     @Query(
         "SELECT startTs, endTs, intValue FROM sanctum_events " +
@@ -96,11 +112,22 @@ interface SanctumEventDao {
     suspend fun selectRecentSessions(limit: Int): List<SessionRow>
 
 
+    /**
+     * Every fidelity row, `startTs` ascending (the vigil reducer walks it in time order). Read as
+     * [selectFidelityPage] pages in `id` order ([drainKeyset]), then sorted by `startTs` (stable, so
+     * equal `startTs` keep `id` order).
+     */
+    suspend fun selectAllFidelityRows(): List<FidelityRow> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.id }, ::selectFidelityPage)
+            .map { it.row }
+            .sortedBy { it.startTs }
+
+    /** One bounded page of [selectAllFidelityRows]: the rows after [afterId] in `id` order. */
     @Query(
-        "SELECT startTs, endTs, value FROM sanctum_events " +
-            "WHERE axis = 'fidelity' ORDER BY startTs ASC"
+        "SELECT id, startTs, endTs, value FROM sanctum_events " +
+            "WHERE axis = 'fidelity' AND id > :afterId ORDER BY id LIMIT :limit"
     )
-    suspend fun selectAllFidelityRows(): List<FidelityRow>
+    suspend fun selectFidelityPage(afterId: Long, limit: Int): List<FidelityPageRow>
 
 
     /** bp_path — sum of audible time while rendered at BIT_PERFECT fidelity. */
@@ -360,19 +387,23 @@ interface SanctumEventDao {
      * merged plays, and takes top-N — all in Kotlin. That merge MUST see the full group
      * set, so this query does not limit.
      *
-     * Bounded by the DISTINCT album count (hundreds), NOT play count — cardinality is one
-     * row per distinct frozen `albumId`, so the un-limited result stays small even for a
-     * heavy listener. Same projection + constant-within-group `MAX` contract as
-     * [topAlbums]; see its KDoc for the coherence guarantee.
+     * Cardinality is one row per distinct frozen `albumId`, NOT per play, and the result is read
+     * as [albumGroupsPage] pages of [SANCTUM_PAGE_SIZE] groups, so no statement's cursor refills
+     * however many albums were played. Same projection + constant-within-group `MAX` contract as
+     * [topAlbums]; see its KDoc for the coherence guarantee. Each page re-scans the qualifying rows after its cursor to group them, so a drain costs pages times that scan.
      */
     @Query(
         "SELECT albumId AS id, COUNT(*) AS plays, " +
             "MAX(albumDisplayName) AS displayName, MAX(albumDisplayArtist) AS displayArtist " +
             "FROM sanctum_events " +
-            "WHERE axis = 'session' AND value = 'whole_track' AND albumId IS NOT NULL " +
-            "GROUP BY albumId"
+            "WHERE axis = 'session' AND value = 'whole_track' AND albumId IS NOT NULL AND albumId > :afterId " +
+            "GROUP BY albumId ORDER BY albumId LIMIT :limit"
     )
-    suspend fun allAlbumGroups(): List<AlbumRefrainRow>
+    suspend fun albumGroupsPage(afterId: Long, limit: Int): List<AlbumRefrainRow>
+
+    /** Every album group, read as [albumGroupsPage] pages in `albumId` order ([drainKeyset]). */
+    suspend fun allAlbumGroups(): List<AlbumRefrainRow> =
+        drainKeyset(SANCTUM_PAGE_SIZE, { it.id }, ::albumGroupsPage)
 
     /**
      * ALL whole-track song-fingerprint groups, UN-LIMITED — the merge-before-limit
@@ -391,7 +422,8 @@ interface SanctumEventDao {
      *
      * **Un-limited (same rationale as [allAlbumGroups]):** the ambiguity/recency
      * resolution in Kotlin needs the full group set before any floor/sort/take-N cut.
-     * Bounded by the DISTINCT fingerprint count, not play count.
+     * One row per DISTINCT fingerprint, not per play, read in bounded pages ([songFingerprintGroupsPage],
+     * [NARROW_PAGE_SIZE] groups). Each page re-scans the qualifying rows after its cursor to group them, so a drain costs pages times that scan.
      *
      * Rows with a null `songFingerprint` (history written before the fingerprint stamp) are excluded — they
      * carry no stable anchor to resolve against and are accepted loss (forward-only).
@@ -400,9 +432,18 @@ interface SanctumEventDao {
         "SELECT songFingerprint AS fingerprint, COUNT(*) AS plays " +
             "FROM sanctum_events " +
             "WHERE axis = 'session' AND value = 'whole_track' AND songFingerprint IS NOT NULL " +
-            "GROUP BY songFingerprint"
+            "AND songFingerprint > :afterFingerprint " +
+            "GROUP BY songFingerprint ORDER BY songFingerprint LIMIT :limit"
     )
-    suspend fun allSongFingerprintGroups(): List<SongFingerprintCountRow>
+    suspend fun songFingerprintGroupsPage(afterFingerprint: String, limit: Int): List<SongFingerprintCountRow>
+
+    /**
+     * Every song fingerprint group, read as [songFingerprintGroupsPage] pages in fingerprint order
+     * ([drainKeysetBy]). A stamped fingerprint is `title|artist|duration bucket`, never empty, so the
+     * empty-string seed sorts below every one.
+     */
+    suspend fun allSongFingerprintGroups(): List<SongFingerprintCountRow> =
+        drainKeysetBy(NARROW_PAGE_SIZE, TEXT_KEYSET_START, { it.fingerprint }, ::songFingerprintGroupsPage)
 
     /**
      * Batched (songFingerprint, songId, matchCount, recencyTs) candidate rows for the
@@ -427,11 +468,10 @@ interface SanctumEventDao {
      * membership row with no matching event (recencyTs 0 sorts last, never crashes the
      * Kotlin-side `maxByOrNull`).
      *
-     * Bounded by (distinct fingerprints × their `logical_song` matches × current
-     * members) — small relative to total Sanctum row count even for a heavy listener
-     * with thousands of distinct whole-tracked songs, because it is scoped to
-     * `logical_song`/`song_logical_membership` cardinality (one row per physical song),
-     * not `sanctum_events` cardinality (one row per play).
+     * One row per (distinct fingerprint × its `logical_song` matches × current member),
+     * scoped to `logical_song`/`song_logical_membership` cardinality (one row per physical
+     * song), not `sanctum_events` cardinality (one row per play); read in bounded pages
+     * ([songFingerprintRecencyCandidatesPage]).
      */
     @Query(
         "SELECT ls.fingerprint AS fingerprint, slm.songId AS songId, " +
@@ -444,11 +484,32 @@ interface SanctumEventDao {
             "FROM logical_song ls " +
             "JOIN song_logical_membership slm ON slm.logicalSongId = ls.id " +
             "WHERE ls.fingerprint IN (" +
-            "  SELECT DISTINCT songFingerprint FROM sanctum_events " +
-            "  WHERE axis = 'session' AND value = 'whole_track' AND songFingerprint IS NOT NULL" +
-            ")"
+            "  SELECT DISTINCT ls3.fingerprint FROM logical_song ls3 " +
+            "  JOIN song_logical_membership slm3 ON slm3.logicalSongId = ls3.id " +
+            "  WHERE ls3.fingerprint > :afterFingerprint " +
+            "  AND ls3.fingerprint IN (" +
+            "    SELECT songFingerprint FROM sanctum_events " +
+            "    WHERE axis = 'session' AND value = 'whole_track' AND songFingerprint IS NOT NULL" +
+            "  ) " +
+            "  ORDER BY ls3.fingerprint LIMIT :limit" +
+            ") " +
+            "ORDER BY ls.fingerprint, slm.songId"
     )
-    suspend fun songFingerprintRecencyCandidates(): List<SongFingerprintCandidateRow>
+    suspend fun songFingerprintRecencyCandidatesPage(afterFingerprint: String, limit: Int): List<SongFingerprintCandidateRow>
+
+    /**
+     * Every candidate row, read as [songFingerprintRecencyCandidatesPage] pages in fingerprint order
+     * ([drainKeysetBy]). A page is every candidate row of the next [SANCTUM_PAGE_SIZE] fingerprints
+     * that have a member and a whole-track play, so a fingerprint's rows are never split across pages
+     * and every fingerprint a page names has at least one row. A page is N fingerprints, not N rows:
+     * the schema does not bound the rows per fingerprint, the bound is the fingerprint's member count
+     * (the logical song's members), so a page holds [SANCTUM_PAGE_SIZE] x that count rows, about 0.15 KB
+     * each (four columns and one fingerprint), and stays under half a window while a fingerprint
+     * averages fewer than about six members. A page of fewer than [SANCTUM_PAGE_SIZE] fingerprints is the
+     * last, which is how the drain ends.
+     */
+    suspend fun songFingerprintRecencyCandidates(): List<SongFingerprintCandidateRow> =
+        drainKeysetBy(SANCTUM_PAGE_SIZE, TEXT_KEYSET_START, { it.fingerprint }, ::songFingerprintRecencyCandidatesPage)
 
 
     /**
@@ -484,11 +545,6 @@ interface SanctumEventDao {
     )
     suspend fun durationHistogramByAxis(axis: String): List<BucketDurationRow>
 
-    @Query(
-        "SELECT DISTINCT dayKey FROM sanctum_events " +
-            "WHERE axis = 'fidelity' ORDER BY dayKey DESC"
-    )
-    suspend fun distinctAudibleDayKeysDesc(): List<String>
 
     /** session_start count — denominator on "X of Y tracks heard whole". */
     @Query(
@@ -504,12 +560,6 @@ interface SanctumEventDao {
     )
     suspend fun mostRecentDeviceNameFor(deviceKey: String): String?
 
-    /** All library_scan_total stamps, ordered ascending — feeds one-shot first-cross stamping. */
-    @Query(
-        "SELECT startTs, value, intValue FROM sanctum_events " +
-            "WHERE axis = :axis ORDER BY startTs ASC"
-    )
-    suspend fun selectAxisRowsAscending(axis: String): List<AxisRow>
 
 
     /** Total audible-ms across every fidelity row. Drives `LaurelInputSnapshot.totalAudibleMs` + the empty-gate. */
@@ -707,36 +757,14 @@ interface SanctumEventDao {
     // inviolate — no columns added, no tables dropped. These queries consume
     // the existing spine to populate the daily precompute rollups.
 
-    /**
-     * All-time whole-track count per song — drives the WholeTrackCountAllTime rollup.
-     *
-     * Result: [com.voxmachinaaudio.player.data.rediscovery.rollups.SongCountPair] list.
-     */
-    @Query(
-        "SELECT songId, COUNT(*) as cnt FROM sanctum_events " +
-            "WHERE axis = 'session' AND value = 'whole_track' AND songId IS NOT NULL " +
-            "GROUP BY songId"
-    )
-    suspend fun wholeTrackCountsAllTime(): List<SongCountPair>
 
-    /**
-     * Whole-track count per song since [sinceTs] — drives TopGenres30d, RisingFavorites,
-     * LapseAnchorThreshold, and AnchorAlbumDensity rollups.
-     */
-    @Query(
-        "SELECT songId, COUNT(*) as cnt FROM sanctum_events " +
-            "WHERE axis = 'session' AND value = 'whole_track' AND songId IS NOT NULL " +
-            "AND startTs >= :sinceTs " +
-            "GROUP BY songId"
-    )
-    suspend fun wholeTrackCountsSince(sinceTs: Long): List<SongCountPair>
 
     /**
      * All-time whole-track count per song, unioning covenant (`axis='session' value='whole_track'`),
      * heretical (`axis='heretical_completion' value='whole_track'`), and Penitent
      * (`axis='penitent_completion'`) completion rows.
      *
-     * Extends [wholeTrackCountsAllTime] to include heretical and Penitent completions. Auguries are taste-prediction, fidelity-orthogonal — heretical and Penitent
+     * Counts heretical and Penitent completions as well as covenant ones. Auguries are taste-prediction, fidelity-orthogonal — heretical and Penitent
      * listening predict taste the same way covenant listening does. Songs played across all pipelines
      * accumulate plays in the same GROUP BY songId bucket.
      *
@@ -753,10 +781,14 @@ interface SanctumEventDao {
             "WHERE (axis = 'session' AND value = 'whole_track' " +
             "    OR axis = 'heretical_completion' AND value = 'whole_track' " +
             "    OR axis = 'penitent_completion') " +
-            "AND songId IS NOT NULL " +
-            "GROUP BY songId"
+            "AND songId IS NOT NULL AND songId > :afterId " +
+            "GROUP BY songId ORDER BY songId LIMIT :limit"
     )
-    suspend fun wholeTrackCountsAllTimeUnion(): List<SongCountPair>
+    suspend fun wholeTrackCountsAllTimeUnionPage(afterId: Long, limit: Int): List<SongCountPair>
+
+    /** Every per-song count, read as [wholeTrackCountsAllTimeUnionPage] pages in `songId` order ([drainKeyset]). Each page re-scans the qualifying rows after its cursor to group them, so a drain costs pages times that scan. */
+    suspend fun wholeTrackCountsAllTimeUnion(): List<SongCountPair> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.songId }, ::wholeTrackCountsAllTimeUnionPage)
 
     /**
      * Count of wayward whole-track completions across BOTH wayward roads —
@@ -780,7 +812,7 @@ interface SanctumEventDao {
      * Whole-track count per song since [sinceTs], unioning covenant, heretical, and Penitent
      * completion rows.
      *
-     * Extends [wholeTrackCountsSince] to include heretical and Penitent completions. Same rationale
+     * Counts heretical and Penitent completions as well as covenant ones. Same rationale
      * as [wholeTrackCountsAllTimeUnion] — auguries are taste-prediction and take no stance on
      * fidelity. Penitent arm carries NO `value='whole_track'` predicate
      * — see [wholeTrackCountsAllTimeUnion] KDoc for the structural reason.
@@ -794,22 +826,16 @@ interface SanctumEventDao {
             "WHERE (axis = 'session' AND value = 'whole_track' " +
             "    OR axis = 'heretical_completion' AND value = 'whole_track' " +
             "    OR axis = 'penitent_completion') " +
-            "AND songId IS NOT NULL " +
+            "AND songId IS NOT NULL AND songId > :afterId " +
             "AND startTs >= :sinceTs " +
-            "GROUP BY songId"
+            "GROUP BY songId ORDER BY songId LIMIT :limit"
     )
-    suspend fun wholeTrackCountsSinceUnion(sinceTs: Long): List<SongCountPair>
+    suspend fun wholeTrackCountsSinceUnionPage(sinceTs: Long, afterId: Long, limit: Int): List<SongCountPair>
 
-    /**
-     * Whole-track count per album since [sinceTs] — drives AnchorAlbumDensity rollup.
-     */
-    @Query(
-        "SELECT albumId, COUNT(*) as cnt FROM sanctum_events " +
-            "WHERE axis = 'session' AND value = 'whole_track' AND albumId IS NOT NULL " +
-            "AND startTs >= :sinceTs " +
-            "GROUP BY albumId"
-    )
-    suspend fun albumWholeTrackCountsSince(sinceTs: Long): List<AlbumCountPair>
+    /** Every per-song count since [sinceTs], read as [wholeTrackCountsSinceUnionPage] pages in `songId` order ([drainKeyset]). Each page re-scans the qualifying rows after its cursor to group them, so a drain costs pages times that scan. */
+    suspend fun wholeTrackCountsSinceUnion(sinceTs: Long): List<SongCountPair> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.songId }) { afterId, limit -> wholeTrackCountsSinceUnionPage(sinceTs, afterId, limit) }
+
 
     /**
      * Last whole_track timestamp for a specific song — drives DaysSinceLastWholeTrack rollup.
@@ -827,12 +853,22 @@ interface SanctumEventDao {
      * efficient per-song grouping.
      */
     @Query(
-        "SELECT songId, startTs FROM sanctum_events " +
+        "SELECT id, songId, startTs FROM sanctum_events " +
             "WHERE axis = 'session' AND value = 'whole_track' AND songId IS NOT NULL " +
-            "AND startTs >= :sinceTs " +
-            "ORDER BY songId, startTs"
+            "AND startTs >= :sinceTs AND id > :afterId " +
+            "ORDER BY id LIMIT :limit"
     )
-    suspend fun wholeTrackTimestampsSince(sinceTs: Long): List<SongTimestampPair>
+    suspend fun wholeTrackTimestampsPage(sinceTs: Long, afterId: Long, limit: Int): List<SongTimestampPageRow>
+
+    /**
+     * Every whole-track `(songId, startTs)` since [sinceTs], ordered by `songId` then `startTs`.
+     * Read as [wholeTrackTimestampsPage] pages in `id` order ([drainKeyset]), then sorted (the former
+     * `ORDER BY songId, startTs`).
+     */
+    suspend fun wholeTrackTimestampsSince(sinceTs: Long): List<SongTimestampPair> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.id }) { afterId, limit -> wholeTrackTimestampsPage(sinceTs, afterId, limit) }
+            .map { it.row }
+            .sortedWith(compareBy({ it.songId }, { it.startTs }))
 
     /**
      * All session events for FateRollup computation.
@@ -846,12 +882,22 @@ interface SanctumEventDao {
      * (e.g. the last 180 days). Fate events outside the window are not counted.
      */
     @Query(
-        "SELECT axis, value, songId, startTs, localHour FROM sanctum_events " +
+        "SELECT id, axis, value, songId, startTs, localHour FROM sanctum_events " +
             "WHERE axis = 'session' AND songId IS NOT NULL " +
-            "AND startTs >= :sinceTs " +
-            "ORDER BY startTs"
+            "AND startTs >= :sinceTs AND id > :afterId " +
+            "ORDER BY id LIMIT :limit"
     )
-    suspend fun sessionEventsForFateScan(sinceTs: Long): List<FateScanRow>
+    suspend fun sessionEventsForFateScanPage(sinceTs: Long, afterId: Long, limit: Int): List<FateScanPageRow>
+
+    /**
+     * Every session row since [sinceTs] for the fate scan, ordered by `startTs`. Read as
+     * [sessionEventsForFateScanPage] pages in `id` order ([drainKeyset]), then sorted (stable, so equal
+     * `startTs` keep `id` order; the former `ORDER BY startTs`).
+     */
+    suspend fun sessionEventsForFateScan(sinceTs: Long): List<FateScanRow> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.id }) { afterId, limit -> sessionEventsForFateScanPage(sinceTs, afterId, limit) }
+            .map { it.row }
+            .sortedBy { it.startTs }
 
     /**
      * (songId, localHour) pairs for whole_track events since [sinceTs] — drives
@@ -859,11 +905,17 @@ interface SanctumEventDao {
      * determined from localHour per the chunk boundaries.
      */
     @Query(
-        "SELECT songId, localHour FROM sanctum_events " +
+        "SELECT id, songId, localHour FROM sanctum_events " +
             "WHERE axis = 'session' AND value = 'whole_track' AND songId IS NOT NULL " +
-            "AND startTs >= :sinceTs"
+            "AND startTs >= :sinceTs AND id > :afterId " +
+            "ORDER BY id LIMIT :limit"
     )
-    suspend fun chunkSignatureSourceSince(sinceTs: Long): List<SongHourPair>
+    suspend fun chunkSignatureSourcePage(sinceTs: Long, afterId: Long, limit: Int): List<SongHourPageRow>
+
+    /** Every whole-track `(songId, localHour)` since [sinceTs], read as [chunkSignatureSourcePage] pages in `id` order ([drainKeyset]). */
+    suspend fun chunkSignatureSourceSince(sinceTs: Long): List<SongHourPair> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.id }) { afterId, limit -> chunkSignatureSourcePage(sinceTs, afterId, limit) }
+            .map { it.row }
 
 
     /**
@@ -990,7 +1042,7 @@ interface SanctumEventDao {
      * (`axis='heretical_listening'`), and Penitent (`axis='penitent_listening'`)
      * interval rows, ordered descending.
      *
-     * Extends [distinctAudibleDayKeysDesc] to include heretical and Penitent listening days
+     * Counts heretical and Penitent listening days as well as covenant fidelity days
      * in the day-streak computation. A listener whose only listening was on a wayward road
      * should still earn streak credit — the road walked is the truth regardless of which
      * pipeline carried it.
@@ -1423,11 +1475,20 @@ interface SanctumEventDao {
      * needed for Constant Grant.
      */
     @Query(
-        "SELECT value, startTs FROM sanctum_events " +
+        "SELECT id, value, startTs FROM sanctum_events " +
             "WHERE axis = 'penitent_listening' AND deviceKey = :deviceKey " +
-            "AND deviceKey IS NOT NULL ORDER BY startTs ASC"
+            "AND id > :afterId ORDER BY id LIMIT :limit"
     )
-    suspend fun penitentSessionsForDeviceKey(deviceKey: String): List<ValueTimestampRow>
+    suspend fun penitentSessionsPage(deviceKey: String, afterId: Long, limit: Int): List<ValueTimestampPageRow>
+
+    /**
+     * Every `penitent_listening` row of [deviceKey], `startTs` ascending. Read as [penitentSessionsPage]
+     * pages in `id` order ([drainKeyset]), then sorted (stable; the former `ORDER BY startTs ASC`).
+     */
+    suspend fun penitentSessionsForDeviceKey(deviceKey: String): List<ValueTimestampRow> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.id }) { afterId, limit -> penitentSessionsPage(deviceKey, afterId, limit) }
+            .map { it.row }
+            .sortedBy { it.startTs }
 
 
     /**
@@ -1640,14 +1701,6 @@ data class SongCountPair(
 )
 
 /**
- * (albumId, whole-track count) projection for AnchorAlbumDensity rollup.
- */
-data class AlbumCountPair(
-    val albumId: Long,
-    val cnt: Int,
-)
-
-/**
  * (songId, startTs) projection for RecencyReplayIndex construction.
  */
 data class SongTimestampPair(
@@ -1686,6 +1739,42 @@ data class FidelityRow(
     val startTs: Long,
     val endTs: Long,
     val value: String,
+)
+
+/** [SessionRow] with its `sanctum_events.id`, the keyset of [SanctumEventDao.selectSessionsPage]. */
+data class SessionPageRow(
+    val id: Long,
+    @androidx.room.Embedded val row: SessionRow,
+)
+
+/** [SongTimestampPair] with its `sanctum_events.id`, the keyset of [SanctumEventDao.wholeTrackTimestampsPage]. */
+data class SongTimestampPageRow(
+    val id: Long,
+    @androidx.room.Embedded val row: SongTimestampPair,
+)
+
+/** [FateScanRow] with its `sanctum_events.id`, the keyset of [SanctumEventDao.sessionEventsForFateScanPage]. */
+data class FateScanPageRow(
+    val id: Long,
+    @androidx.room.Embedded val row: FateScanRow,
+)
+
+/** [SongHourPair] with its `sanctum_events.id`, the keyset of [SanctumEventDao.chunkSignatureSourcePage]. */
+data class SongHourPageRow(
+    val id: Long,
+    @androidx.room.Embedded val row: SongHourPair,
+)
+
+/** [ValueTimestampRow] with its `sanctum_events.id`, the keyset of [SanctumEventDao.penitentSessionsPage]. */
+data class ValueTimestampPageRow(
+    val id: Long,
+    @androidx.room.Embedded val row: ValueTimestampRow,
+)
+
+/** [FidelityRow] with its `sanctum_events.id`, the keyset of [SanctumEventDao.selectFidelityPage]. */
+data class FidelityPageRow(
+    val id: Long,
+    @androidx.room.Embedded val row: FidelityRow,
 )
 
 /** Projection for top-N refrain queries keyed by Long id. */
@@ -1753,13 +1842,6 @@ data class StringCountRow(
 data class BucketDurationRow(
     val bucket: String,
     val totalMs: Long,
-)
-
-/** Projection for ordered axis scans (library scan stamping, fault timeline). */
-data class AxisRow(
-    val startTs: Long,
-    val value: String,
-    val intValue: Long?,
 )
 
 /**

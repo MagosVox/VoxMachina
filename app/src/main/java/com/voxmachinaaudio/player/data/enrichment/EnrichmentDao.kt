@@ -22,7 +22,9 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import com.voxmachinaaudio.player.data.FilesystemScanPolicy
+import com.voxmachinaaudio.player.data.db.ENRICHMENT_RECORD_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.drainKeyset
+import com.voxmachinaaudio.player.data.db.tickerDrain
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -168,8 +170,15 @@ interface EnrichmentDao {
          * needs to enumerate a scope's target rows before reverting each via the
          * single-row path.
          */
-    @Query("SELECT * FROM enrichment_records WHERE batchId = :batchId")
-    suspend fun findByBatchId(batchId: String): List<EnrichmentEntity>
+    suspend fun findByBatchId(batchId: String): List<EnrichmentEntity> =
+        drainKeyset(ENRICHMENT_RECORD_PAGE_SIZE, { it.songId }) { afterId, limit ->
+            findByBatchIdPage(batchId, afterId, limit)
+        }
+
+    /** One bounded page of [findByBatchId]: [ENRICHMENT_RECORD_PAGE_SIZE] row (it carries the unbounded
+     *  tag-backup blob) of the batch after [afterId], in `songId` order. */
+    @Query("SELECT * FROM enrichment_records WHERE batchId = :batchId AND songId > :afterId ORDER BY songId LIMIT :limit")
+    suspend fun findByBatchIdPage(batchId: String, afterId: Long, limit: Int): List<EnrichmentEntity>
 
     /**
          * Batched point lookup by `songId` — the primitive
@@ -177,23 +186,12 @@ interface EnrichmentDao {
          * uses after resolving an album's member `songId`s via
          * [com.voxmachinaaudio.player.data.db.SongDao.songIdsByAlbum] (no new
          * album-key derivation here; see that DAO method's
-         * own precedent). Chunked internally to at most
-         * [FilesystemScanPolicy.SQLITE_MAX_BIND_PARAMS] `IN (...)` bind parameters
-         * per statement — same bounded-`IN`-list discipline as
-         * [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.deleteByIds],
-         * never a raw unbounded bind list.
+         * own precedent). One [findBySongId] point lookup per id, in `songId` order: a row carries the
+         * unbounded tag-backup blob, so a statement returns at most one row, and there is no
+         * `IN (...)` bind list to bound.
          */
-    suspend fun findBySongIds(songIds: List<Long>): List<EnrichmentEntity> {
-        if (songIds.isEmpty()) return emptyList()
-        return songIds.chunked(FilesystemScanPolicy.SQLITE_MAX_BIND_PARAMS)
-            .flatMap { chunk -> findBySongIdsChunk(chunk) }
-    }
-
-    /** Raw `IN (:songIds)` lookup for one bounded chunk — never call directly
-     *  with an unbounded list; see [findBySongIds] for the mandatory chunking
-     *  this bypasses. */
-    @Query("SELECT * FROM enrichment_records WHERE songId IN (:songIds)")
-    suspend fun findBySongIdsChunk(songIds: List<Long>): List<EnrichmentEntity>
+    suspend fun findBySongIds(songIds: List<Long>): List<EnrichmentEntity> =
+        songIds.distinct().sorted().mapNotNull { findBySongId(it) }
 
     /**
          * Applied-history stream — every row with a non-null [EnrichmentEntity.appliedFieldsJson]
@@ -217,17 +215,41 @@ interface EnrichmentDao {
          * given for "revert," never "re-apply"). Every site that tests this
          * predicate uses [appliedFieldsJson].
          */
-    @Query("SELECT * FROM enrichment_records WHERE appliedFieldsJson IS NOT NULL ORDER BY appliedAtMs DESC")
-    fun appliedHistory(): Flow<List<EnrichmentEntity>>
+    fun appliedHistory(): Flow<List<EnrichmentEntity>> =
+        tickerDrain(enrichmentChangeTicker()) {
+            drainKeyset(ENRICHMENT_RECORD_PAGE_SIZE, { it.songId }, ::appliedPage)
+                .sortedWith(compareByDescending<EnrichmentEntity> { it.appliedAtMs })
+        }
+
+    /**
+     * One bounded page of [appliedHistory]: the currently-applied rows after [afterId] in `songId`
+     * order, [ENRICHMENT_RECORD_PAGE_SIZE] row (the row carries the unbounded tag-backup blob).
+     * [appliedHistory] sorts the assembled list `appliedAtMs` newest-first, a null last, as the
+     * former `ORDER BY appliedAtMs DESC` did.
+     */
+    @Query(
+        "SELECT * FROM enrichment_records WHERE appliedFieldsJson IS NOT NULL AND songId > :afterId " +
+            "ORDER BY songId LIMIT :limit"
+    )
+    suspend fun appliedPage(afterId: Long, limit: Int): List<EnrichmentEntity>
+
+    /**
+     * Change ticker for [appliedHistory]: one emission per committed change to `enrichment_records`
+     * (Room's invalidation tracker, no equality dedupe, UPDATE-only writes included), a cue to
+     * re-read, not a value. Never add `distinctUntilChanged`.
+     */
+    @Query("SELECT COUNT(*) FROM enrichment_records")
+    fun enrichmentChangeTicker(): Flow<Long>
 
     /** Suspend one-shot sibling of [appliedHistory] — every currently-applied
          *  row (see [appliedHistory] KDoc for why [EnrichmentEntity.appliedFieldsJson],
-         *  not [EnrichmentEntity.appliedAtMs], is the discriminator), unordered.
+         *  not [EnrichmentEntity.appliedAtMs], is the discriminator), in `songId` order,
+         *  read as [appliedPage] pages ([drainKeyset]).
          *  [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator.revertAll]'s
          *  target-enumeration query; a `Flow` collect for a single-shot batch
          *  action would be the wrong shape (no live-recompute needed mid-batch). */
-    @Query("SELECT * FROM enrichment_records WHERE appliedFieldsJson IS NOT NULL")
-    suspend fun allApplied(): List<EnrichmentEntity>
+    suspend fun allApplied(): List<EnrichmentEntity> =
+        drainKeyset(ENRICHMENT_RECORD_PAGE_SIZE, { it.songId }, ::appliedPage)
 
     /**
          * Revert-marking stamp — sets ONLY [EnrichmentEntity.lastRevertedAtMs];
@@ -276,11 +298,16 @@ interface EnrichmentDao {
     // [EnrichmentAnchorReconciler]'s own primitives. Mirror [reanchorGuarded]'s
     // existing reuse posture; the reconciler is the sole production caller.
 
-    /** Whole-store read for the reconciler's orphan sweep — bounded by the
-     *  number of enriched rows (small). Mirrors
+    /** Whole-store read for the reconciler's orphan sweep — one row per enriched song, each
+     *  carrying the unbounded tag-backup blob, read as [allRowsPage] pages in `songId` order
+     *  ([drainKeyset]). Mirrors
      *  [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.allRowsForExport]. */
-    @Query("SELECT * FROM enrichment_records")
-    suspend fun allRows(): List<EnrichmentEntity>
+    suspend fun allRows(): List<EnrichmentEntity> =
+        drainKeyset(ENRICHMENT_RECORD_PAGE_SIZE, { it.songId }, ::allRowsPage)
+
+    /** One bounded page of [allRows]: [ENRICHMENT_RECORD_PAGE_SIZE] row (it carries the unbounded tag-backup blob) after [afterId]. */
+    @Query("SELECT * FROM enrichment_records WHERE songId > :afterId ORDER BY songId LIMIT :limit")
+    suspend fun allRowsPage(afterId: Long, limit: Int): List<EnrichmentEntity>
 
     /** Stamp the orphan-onset clock — ONLY if not already set (preserve the
          *  original onset across passes, never restart the 5-day window on a

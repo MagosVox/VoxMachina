@@ -95,15 +95,14 @@ class EnrichmentReviewRepository(
      * ([ReviewProjectionDao.songsPendingEnrichmentReview],
      * [ReviewProjectionDao.enrichmentCandidatesPendingReview]) rather than
      * [SongDao.allSongsForRediscovery] (the WHOLE songs table, up to a
-     * 50k-row library) and `EnrichmentCandidateDao.observeAll` (the WHOLE
-     * candidate table), which would re-materialize in full on EVERY
+     * 50k-row library) and a read of the WHOLE candidate table, which would re-materialize in full on EVERY
      * recombination even though only the songs/candidates this table's own
      * pending rows name are ever consulted below. The database does the
      * scoping, so a large library with a much smaller pending cohort never
      * pays for the songs/candidates that aren't in this table at all.
      *
      * **What this does NOT bound.** The `pending_enrichment` table's OWN row
-     * set is still read via [PendingEnrichmentDao.observeAll] (unbounded) —
+     * set is still read whole via [PendingEnrichmentDao.observeAll] (in bounded pages, but every row) —
      * a reviewed row DOES eventually drop out here (`reviewedAtMs` guard
      * below), but an unreviewed backlog can still grow to library scale. The
      * ViewModel's own `queueRows`/`sortedQueueRows`, the tier-chip counts,

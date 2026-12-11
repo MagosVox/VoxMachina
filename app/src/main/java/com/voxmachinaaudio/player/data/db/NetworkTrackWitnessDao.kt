@@ -259,11 +259,6 @@ interface NetworkTrackWitnessDao {
         durationSec: Int?,
     ): List<NetworkTrackWitnessEntity>
 
-    /** Cascade tier-3 candidate lookup — every row for this server sharing
-     *  [basename]. */
-    @Query("SELECT * FROM network_track_witness WHERE serverId = :serverId AND locatorBasename = :basename")
-    suspend fun candidatesByLocatorBasename(serverId: String, basename: String): List<NetworkTrackWitnessEntity>
-
     /** Session-cache-key lookup — the ONLY query this DAO exposes that reads
      *  by [NetworkTrackWitnessEntity.nativeId] (never used as a
      *  cross-session identity claim by any caller, only as "what did THIS
@@ -291,11 +286,23 @@ interface NetworkTrackWitnessDao {
     @Query("SELECT * FROM network_track_witness WHERE rowId = :rowId")
     suspend fun byRowId(rowId: Long): NetworkTrackWitnessEntity?
 
-    /** Every witnessed row for one server — the sweep's own read source
-     *  No `ghost` filter — the sweep itself decides which
-     *  rows are eligible for grace-clock advancement. */
-    @Query("SELECT * FROM network_track_witness WHERE serverId = :serverId")
-    suspend fun allForServer(serverId: String): List<NetworkTrackWitnessEntity>
+    /** Every witnessed row for one server — the sweep's own read source, drained from
+     *  [allForServerPage] ([drainKeyset], [SONGS_PAGE_SIZE] rows a page; the drain contract in
+     *  `KeysetDrain.kt` applies: a `reKeyServer` from another coroutine mid-drain can make one pass
+     *  miss or repeat rows, which the sweep tolerates: a miss is repaired only at a later sweep). No `ghost` filter — the sweep itself decides
+     *  which rows are eligible for grace-clock advancement. */
+    suspend fun allForServer(serverId: String): List<NetworkTrackWitnessEntity> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.rowId }) { afterId, limit -> allForServerPage(serverId, afterId, limit) }
+
+    /**
+     * One bounded page of [allForServer]: the server's rows with `rowId` after [afterId], in `rowId` order.
+     *
+     * Figure: 16 columns (256 B of cell headers) plus about 0.5 KB of text at the stated average widths
+     * (identity texts, locator path and basename, mbid), about 0.8 KB a row, [SONGS_PAGE_SIZE] rows is
+     * about 0.16 MB. A server's row count scales with its library, so the read is paged.
+     */
+    @Query("SELECT * FROM network_track_witness WHERE serverId = :serverId AND rowId > :afterId ORDER BY rowId LIMIT :limit")
+    suspend fun allForServerPage(serverId: String, afterId: Long, limit: Int): List<NetworkTrackWitnessEntity>
 
     /**
      * Sweep grace clock — mirrors [EnrichmentDao.setOrphanedSince]'s own

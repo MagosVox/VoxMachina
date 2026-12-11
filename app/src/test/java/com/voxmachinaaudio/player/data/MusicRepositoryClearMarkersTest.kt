@@ -161,16 +161,15 @@ class MusicRepositoryClearMarkersTest {
         val callLog = mutableListOf<String>()
 
         // Rite of the Quiet Forge — Gate 3: new selectAllFingerprints surface.
+        override suspend fun fingerprintsPage(afterFingerprint: String, limit: Int): List<String> = emptyList()
+        override suspend fun membershipsPage(afterId: Long, limit: Int): List<SongLogicalMembershipEntity> = emptyList()
         override suspend fun selectAllFingerprints(): List<String> = emptyList()
-        override suspend fun allLogicalSongs(): List<LogicalSongEntity> = emptyList()
-        override suspend fun allMemberships(): List<SongLogicalMembershipEntity> = emptyList()
         override fun allMembershipsFlow(): Flow<List<SongLogicalMembershipEntity>> = emptyFlow()
         override fun membershipCountFlow(): Flow<Int> = flowOf(0)
         override fun allUserDedupOverridesFlow(): Flow<List<UserDedupOverrideEntity>> = emptyFlow()
         override fun allSplitOverridesFlow(): Flow<List<SongSplitOverrideEntity>> = emptyFlow()
         override fun pendingSplitsCountFlow(): Flow<Int> = flowOf(0)
         override suspend fun membershipForSong(songId: Long): SongLogicalMembershipEntity? = null
-        override suspend fun membersOfGroup(logicalSongId: Long): List<SongLogicalMembershipEntity> = emptyList()
         override suspend fun orphanLogicalSongs(): List<LogicalSongEntity> = emptyList()
         override suspend fun allSplitOverrides(): List<SongSplitOverrideEntity> = emptyList()
         override suspend fun allUserDedupOverrides(): List<UserDedupOverrideEntity> = emptyList()
@@ -208,7 +207,6 @@ class MusicRepositoryClearMarkersTest {
         override fun allSongsForRediscovery(): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun allIds(): List<Long> = emptyList()
         override suspend fun allMediaStoreIdsWithModified(): List<SongDao.IdModified> = emptyList()
-        override suspend fun allFilesystemIdsWithModified(): List<SongDao.IdModified> = emptyList()
         override suspend fun allMediaStoreCanonicalLocationAndFileNames(): List<SongDao.IdCanonicalLocationFileName> = emptyList()
         override suspend fun allFilesystemCanonicalLocationAndFileNames(): List<SongDao.IdCanonicalLocationFileName> = emptyList()
         override suspend fun allFilesystemCanonicalProjection(): List<SongDao.SafCanonicalProjection> = emptyList()
@@ -241,6 +239,10 @@ class MusicRepositoryClearMarkersTest {
         override suspend fun unresolvedArtPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.UnresolvedArtWithApic> = emptyList()
         override suspend fun unresolvedArtCount(): Int = 0
         override suspend fun allIdsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun identityRecomputeCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun scanDirCachePage(afterAuthority: String, afterDocId: String, limit: Int) = emptyList<Nothing>()
+        override suspend fun scanDirCacheKeysPage(afterAuthority: String, afterDocId: String, limit: Int) = emptyList<Nothing>()
+        override suspend fun albumArtUriToAlbumIdPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun fallbackCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun staleDsdDecimatorCandidatesPage(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>, afterId: Long, limit: Int) = emptyList<Nothing>()

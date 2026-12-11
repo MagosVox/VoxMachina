@@ -22,7 +22,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import kotlinx.coroutines.flow.Flow
 
 /**
  * DAO over `discogs_candidate`.
@@ -155,11 +154,4 @@ interface DiscogsCandidateDao {
         deleteBySongId(songId)
         insertAll(rows)
     }
-
-    /** Live query over every `discogs_candidate` row — a future review-UI
-     *  gate's own candidate-side Flow, mirrors
-     *  [com.voxmachinaaudio.player.data.enrichment.EnrichmentCandidateDao.observeAll].
-     *  No current caller. */
-    @Query("SELECT * FROM discogs_candidate")
-    fun observeAll(): Flow<List<DiscogsCandidateEntity>>
 }

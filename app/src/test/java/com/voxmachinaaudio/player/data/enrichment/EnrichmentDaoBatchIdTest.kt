@@ -118,13 +118,16 @@ class EnrichmentDaoBatchIdTest {
     }
 
     @Test
-    fun `findBySongIds is chunk-safe and returns exactly the requested rows`() = runBlocking {
+    fun `findBySongIds returns exactly the requested rows, deduplicated, in ascending id order`() = runBlocking {
         val dao = db.enrichmentDao()
         (1L..5L).forEach { dao.upsert(row(songId = it)) }
 
         assertTrue(dao.findBySongIds(emptyList()).isEmpty())
         val found = dao.findBySongIds(listOf(2L, 4L, 99L)).map { it.songId }.sorted()
         assertEquals(listOf(2L, 4L), found)
+
+        // Duplicate ids collapse, a missing id is skipped, and rows come back in ascending id order.
+        assertEquals(listOf(1L, 3L, 5L), dao.findBySongIds(listOf(5L, 3L, 99L, 1L, 3L, 5L, 5L)).map { it.songId })
     }
 
     @Test

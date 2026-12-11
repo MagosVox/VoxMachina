@@ -163,6 +163,7 @@ class PlaybackViewModelSourceTruePeakDbtpTest {
         override suspend fun deleteByIdsChunk(ids: List<Long>) {}
         override suspend fun count(): Int = 0
         override suspend fun countReverifyPending(): Int = 0
+        override suspend fun allRowsPage(afterId: Long, limit: Int): List<LoudnessMeasurementEntity> = emptyList()
         override suspend fun allRowsForExport(): List<LoudnessMeasurementEntity> = emptyList()
     }
 }

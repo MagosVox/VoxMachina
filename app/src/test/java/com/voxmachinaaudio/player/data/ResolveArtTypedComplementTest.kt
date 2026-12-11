@@ -103,6 +103,10 @@ class ResolveArtTypedComplementTest {
             (listOf(row)).filter { it.songId > afterId }.sortedBy { it.songId }.take(limit)
         override suspend fun unresolvedArtCount(): Int = (listOf(row)).size
         override suspend fun allIdsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun identityRecomputeCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun scanDirCachePage(afterAuthority: String, afterDocId: String, limit: Int) = emptyList<Nothing>()
+        override suspend fun scanDirCacheKeysPage(afterAuthority: String, afterDocId: String, limit: Int) = emptyList<Nothing>()
+        override suspend fun albumArtUriToAlbumIdPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun fallbackCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun staleDsdDecimatorCandidatesPage(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>, afterId: Long, limit: Int) = emptyList<Nothing>()

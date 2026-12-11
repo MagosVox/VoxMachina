@@ -109,6 +109,8 @@ class SanctumReconcilerTest {
         override suspend fun getByLastWitnessedSongId(songId: Long): SanctumSongWitnessEntity? =
             rows.values.filter { it.lastWitnessedSongId == songId }.maxByOrNull { it.lastWitnessTs }
 
+        override suspend fun fingerprintsPage(afterFingerprint: String, limit: Int): List<String> = emptyList()
+        override suspend fun rowsPage(afterFingerprint: String, limit: Int): List<SanctumSongWitnessEntity> = emptyList()
         override suspend fun selectAllFingerprints(): List<String> = rows.keys.toList()
 
         override suspend fun selectAll(): List<SanctumSongWitnessEntity> = rows.values.toList()
@@ -184,21 +186,20 @@ class SanctumReconcilerTest {
             currentFps = fps.toMutableSet()
         }
 
+        override suspend fun fingerprintsPage(afterFingerprint: String, limit: Int): List<String> = emptyList()
+        override suspend fun membershipsPage(afterId: Long, limit: Int): List<SongLogicalMembershipEntity> = emptyList()
         override suspend fun selectAllFingerprints(): List<String> = currentFps.toList()
 
         override suspend fun fingerprintForLogicalSongId(logicalSongId: Long): String? = null
 
         // ── Stubs for unused LogicalSongDao surface ──────────────────────────
 
-        override suspend fun allLogicalSongs(): List<LogicalSongEntity> = emptyList()
-        override suspend fun allMemberships(): List<SongLogicalMembershipEntity> = emptyList()
         override fun allMembershipsFlow() = flowOf(emptyList<SongLogicalMembershipEntity>())
         override fun membershipCountFlow() = flowOf(0)
         override fun allUserDedupOverridesFlow() = flowOf(emptyList<UserDedupOverrideEntity>())
         override fun allSplitOverridesFlow() = flowOf(emptyList<SongSplitOverrideEntity>())
         override fun pendingSplitsCountFlow() = flowOf(0)
         override suspend fun membershipForSong(songId: Long): SongLogicalMembershipEntity? = null
-        override suspend fun membersOfGroup(logicalSongId: Long): List<SongLogicalMembershipEntity> = emptyList()
         override suspend fun orphanLogicalSongs(): List<LogicalSongEntity> = emptyList()
         override suspend fun allSplitOverrides(): List<SongSplitOverrideEntity> = emptyList()
         override suspend fun allUserDedupOverrides(): List<UserDedupOverrideEntity> = emptyList()

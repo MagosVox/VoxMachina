@@ -37,9 +37,6 @@ import kotlinx.coroutines.flow.Flow
 interface LogicalSongDao {
 
 
-    @Query("SELECT * FROM logical_song")
-    suspend fun allLogicalSongs(): List<LogicalSongEntity>
-
     /**
      * Returns the fingerprint for a logical-song row by its primary key, or
      * null if no such row exists.
@@ -50,20 +47,32 @@ interface LogicalSongDao {
     @Query("SELECT fingerprint FROM logical_song WHERE id = :logicalSongId")
     suspend fun fingerprintForLogicalSongId(logicalSongId: Long): String?
 
-    @Query("SELECT * FROM song_logical_membership")
-    suspend fun allMemberships(): List<SongLogicalMembershipEntity>
+    /**
+     * One bounded page of [allMembershipsFlow]: the rows after [afterId] in `songId` order (2 columns,
+     * no text: 32 B a row, 5000 rows is 0.16 MB).
+     */
+    @Query("SELECT * FROM song_logical_membership WHERE songId > :afterId ORDER BY songId LIMIT :limit")
+    suspend fun membershipsPage(afterId: Long, limit: Int): List<SongLogicalMembershipEntity>
 
     /**
      * Reactive snapshot of all memberships. Used by the ViewModel-layer
      * resolver and by the logical-view feed to project canonical-copy policy
      * over [com.voxmachinaaudio.player.data.LibrarySyncManager.songs].
+     *
+     * One `List` per emission: [membershipsPage] pages drained in `songId` order, re-read on every
+     * committed change to the table ([membershipCountFlow] is the ticker; its value is never used).
+     * A drain that straddles [rebuildMemberships] can hold rows of both generations; the rebuild's
+     * commit is itself a change, so the next emission re-reads the whole new generation.
      */
-    @Query("SELECT * FROM song_logical_membership")
-    fun allMembershipsFlow(): Flow<List<SongLogicalMembershipEntity>>
+    fun allMembershipsFlow(): Flow<List<SongLogicalMembershipEntity>> =
+        tickerDrain(membershipCountFlow()) {
+            drainKeyset(NARROW_PAGE_SIZE, { it.songId }, ::membershipsPage)
+        }
 
     /**
      * Reactive count of memberships. Drives the Library overflow toggle's
-     * live-default predicate: ON iff any membership row exists.
+     * live-default predicate: ON iff any membership row exists. Also the change ticker of
+     * [allMembershipsFlow]: one emission per committed change to the table, whatever the count.
      */
     @Query("SELECT COUNT(*) FROM song_logical_membership")
     fun membershipCountFlow(): Flow<Int>
@@ -116,18 +125,29 @@ interface LogicalSongDao {
      * the set of fingerprints currently present in the library. Fingerprints with no
      * surviving membership row are excluded — the orphan-cleaned-up case is handled
      * correctly by the INNER JOIN semantics.
+     *
+     * Read as [fingerprintsPage] pages in fingerprint order ([drainKeysetBy]); a [rebuildMemberships]
+     * commit that falls between two pages can leave a list of both generations, which the
+     * reconciler tolerates (a fingerprint wrongly missing for one pass only advances a memo that
+     * needs several scans and 30 days to graduate, and the next pass reads the new generation whole).
+     */
+    suspend fun selectAllFingerprints(): List<String> =
+        drainKeysetBy(NARROW_PAGE_SIZE, TEXT_KEYSET_START, { it }, ::fingerprintsPage)
+
+    /**
+     * One bounded page of [selectAllFingerprints]: the distinct fingerprints after [afterFingerprint]
+     * in fingerprint order. A fingerprint is `title|artist|duration bucket`, never empty, so the
+     * empty-string seed ([TEXT_KEYSET_START]) sorts below every one.
      */
     @Query(
         "SELECT DISTINCT ls.fingerprint FROM logical_song ls " +
-            "INNER JOIN song_logical_membership slm ON slm.logicalSongId = ls.id"
+            "INNER JOIN song_logical_membership slm ON slm.logicalSongId = ls.id " +
+            "WHERE ls.fingerprint > :afterFingerprint ORDER BY ls.fingerprint LIMIT :limit"
     )
-    suspend fun selectAllFingerprints(): List<String>
+    suspend fun fingerprintsPage(afterFingerprint: String, limit: Int): List<String>
 
     @Query("SELECT * FROM song_logical_membership WHERE songId = :songId")
     suspend fun membershipForSong(songId: Long): SongLogicalMembershipEntity?
-
-    @Query("SELECT * FROM song_logical_membership WHERE logicalSongId = :logicalSongId")
-    suspend fun membersOfGroup(logicalSongId: Long): List<SongLogicalMembershipEntity>
 
     /**
      * Logical-song rows with no member. Used by tests; the rebuild transaction
@@ -177,6 +197,11 @@ interface LogicalSongDao {
     @Query("DELETE FROM song_split_override")
     suspend fun deleteAllSplitOverrides()
 
+    /**
+     * Every song's grouping projection. Read whole, on purpose: its only caller is [rebuildMemberships],
+     * whose first statements are DELETEs, so the read runs inside that transaction's write lock and no
+     * other writer can commit between the cursor's refills.
+     */
     @Query("SELECT id, title, artist, durationMs FROM songs")
     suspend fun allSongsForGrouping(): List<SongForGrouping>
 

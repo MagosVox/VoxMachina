@@ -69,8 +69,8 @@ class DiscogsReviewRepository(
          * queue until a re-fetch produces a match; the pending table can only
          * grow toward library scale. The song/candidate legs therefore do not
          * source from `SongDao.allSongsForRediscovery` (the WHOLE songs table, up
-         * to a 50k-row library) or `DiscogsCandidateDao.observeAll` (the WHOLE
-         * candidate table) -- both would be re-materialized in full on EVERY
+         * to a 50k-row library) or a read of the WHOLE candidate table -- both
+         * would be re-materialized in full on EVERY
          * recombination, even though only the songs/candidates this table's own
          * pending rows name are ever consulted below. Both read
          * [reviewProjectionDao]'s own INNER-JOIN-bounded queries
@@ -82,7 +82,7 @@ class DiscogsReviewRepository(
          *
          * **What this does NOT bound.** The
          * `pending_discogs_enrichment` table's OWN row set is still read via
-         * [PendingDiscogsEnrichmentDao.observeAll] (unbounded) -- that table
+         * [PendingDiscogsEnrichmentDao.observeAll] (in bounded pages, but every row) -- that table
          * itself can grow to library scale, and the ViewModel's own
          * `queueRows`/`sortedQueueRows`, the tier-chip counts, and the
          * FastScrollSidebar A-Z index in

@@ -21,6 +21,10 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.voxmachinaaudio.player.data.db.NARROW_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.SONGS_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.drainKeyset
+import com.voxmachinaaudio.player.data.db.tickerDrain
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -49,29 +53,39 @@ interface PendingEnrichmentDao {
      * Every row currently at [stage] — the fetch worker's own
      * work-list query.
      *
-     * **Fair-ordered.** `ORDER BY COALESCE(lastAttemptAtMs, createdAtMs)
-     * ASC` — deliberately NOT a bare `ORDER BY lastAttemptAtMs ASC` (which
-     * sorts `NULL` first, unconditionally, in SQLite): under a continuous
+     * **Fair-ordered.** Sorted by `COALESCE(lastAttemptAtMs, createdAtMs)`
+     * ascending — deliberately NOT a bare sort on `lastAttemptAtMs` (which
+     * would put `null` first, unconditionally): under a continuous
      * stream of fresh admissions every tick, a bare nulls-first ordering
      * would let never-attempted rows perpetually outrank a row whose
      * self-widening backoff has genuinely elapsed and is due for retry.
-     * `COALESCE` gives a never-attempted row its `createdAtMs` as
-     * its effective sort key instead of an eternal `NULL` — so it competes
+     * The `createdAtMs` fallback gives a never-attempted row its `createdAtMs` as
+     * its effective sort key instead of an eternal `null` — so it competes
      * on the SAME wait-time axis as a due retry, rather than always leading.
      * A row untouched since it was admitted (never attempted) and a row
      * whose last attempt was long ago (genuinely due) are both served by how
      * LONG they have waited, not by whether they have ever been tried.
      *
-     * **Unindexed by design — correctness-sufficient, not
-     * perf-final.** This `ORDER BY` sorts the `WHERE stage = :stage`
-     * subset, never the whole 50k-row table; the desired
-     * `(stage, lastAttemptAtMs)` composite index is KDoc-flagged here per
+     * **Read in bounded pages, ordered after the drain.** [findByStagePage] pages the
+     * `WHERE stage = :stage` subset by `songId` ([drainKeyset]), so no statement's cursor
+     * refills; the assembled list is then sorted (stable, so equal keys stay in `songId`
+     * order) by the fair key above. Same rows, same order as the former single
+     * `ORDER BY COALESCE(lastAttemptAtMs, createdAtMs) ASC` statement.
+     *
+     * **Unindexed sort by design — correctness-sufficient, not
+     * perf-final.** The sort covers the `stage = :stage` subset, never the whole 50k-row table; the
+     * desired `(stage, lastAttemptAtMs)` composite index is KDoc-flagged here per
      * the `SongDao.kt:2114-2132` expression-index tripwire and deferred to a
      * release-tag migration on on-device `EXPLAIN QUERY PLAN` evidence.
      * No intra-dev schema bump; no `AppDatabase.version` touch.
      */
-    @Query("SELECT * FROM pending_enrichment WHERE stage = :stage ORDER BY COALESCE(lastAttemptAtMs, createdAtMs) ASC")
-    suspend fun findByStage(stage: EnrichmentStage): List<PendingEnrichmentEntity>
+    suspend fun findByStage(stage: EnrichmentStage): List<PendingEnrichmentEntity> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }) { afterId, limit -> findByStagePage(stage, afterId, limit) }
+            .sortedBy { it.lastAttemptAtMs ?: it.createdAtMs }
+
+    /** One bounded page of [findByStage]: the rows at [stage] after [afterId], in `songId` order. */
+    @Query("SELECT * FROM pending_enrichment WHERE stage = :stage AND songId > :afterId ORDER BY songId LIMIT :limit")
+    suspend fun findByStagePage(stage: EnrichmentStage, afterId: Long, limit: Int): List<PendingEnrichmentEntity>
 
     /** Count of rows currently at [stage] — the lighter-weight sibling of
      *  [findByStage] for chip-count / progress surfaces (no need to
@@ -528,9 +542,31 @@ interface PendingEnrichmentDao {
      *
      * The review queue built on this Flow renders its honest empty state when
      * the table is empty, never a fabricated placeholder row.
+     *
+     * One `List` per emission: [pendingPage] pages drained in `songId` order ([drainKeyset]) and
+     * re-read on every committed change to the table ([pendingChangeTicker]), so no statement's
+     * cursor refills and a list assembled across a write converges on the next emission.
      */
-    @Query("SELECT * FROM pending_enrichment")
-    fun observeAll(): Flow<List<PendingEnrichmentEntity>>
+    fun observeAll(): Flow<List<PendingEnrichmentEntity>> =
+        tickerDrain(pendingChangeTicker()) {
+            drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::pendingPage)
+        }
+
+    /**
+     * One bounded page of [observeAll]: the rows after [afterId] in `songId` order. A row is 24
+     * columns (384 B) plus the fingerprint (the Chromaprint string of a decode capped at 120 s,
+     * about 2.7 KB) and about 0.4 KB of other text, about 3.5 KB; 200 rows is 0.7 MB.
+     */
+    @Query("SELECT * FROM pending_enrichment WHERE songId > :afterId ORDER BY songId LIMIT :limit")
+    suspend fun pendingPage(afterId: Long, limit: Int): List<PendingEnrichmentEntity>
+
+    /**
+     * Change ticker for [observeAll]: re-runs on every committed change to `pending_enrichment`
+     * (Room's invalidation tracker, no equality dedupe, UPDATE-only writes included), so each
+     * emission is a cue to re-read the list, not a value. Never add `distinctUntilChanged`.
+     */
+    @Query("SELECT COUNT(*) FROM pending_enrichment")
+    fun pendingChangeTicker(): Flow<Long>
 
     /**
      * **Submittable-candidate work-list.**
@@ -596,7 +632,8 @@ interface PendingEnrichmentDao {
      * 1. `AND pe.submittedAtMs IS NULL` — a row [PendingEnrichmentDao.recordSubmissionAck]
      *    has already durably committed no longer reappears here, so the list
      *    honestly drains as the worker sends.
-     * 2. **No `LIMIT`** — there is no read cap, so libraries with more than 500
+     * 2. **No read cap** — the list is read in bounded pages ([submittableFingerprintCandidatesPage]),
+     *    every page drained, so libraries with more than 500
      *    no-match tracks stay fully reachable.
      *    `CHUNK_SIZE`/`POLL_BATCH_SIZE` govern REQUEST shape,
      *    ([com.voxmachinaaudio.player.data.enrichment.submission.ContributionPass]),
@@ -628,33 +665,40 @@ interface PendingEnrichmentDao {
             "AND NOT EXISTS (" +
             "SELECT 1 FROM excluded_fingerprint_folders e WHERE " +
             "SUBSTR(songs.canonicalLocation || '/', 1, LENGTH(e.folderPath) + 1) = (e.folderPath || '/')" +
-            ")"
+            ") " +
+            "AND pe.songId > :afterId ORDER BY pe.songId LIMIT :limit"
     )
-    suspend fun submittableFingerprintCandidates(): List<SubmittableFingerprintCandidate>
+    suspend fun submittableFingerprintCandidatesPage(afterId: Long, limit: Int): List<SubmittableFingerprintCandidate>
+
+    /**
+     * Every submittable candidate, in `songId` order, read as [submittableFingerprintCandidatesPage]
+     * pages ([drainKeyset]). A row is the Chromaprint string (about 2.7 KB) plus about 0.5 KB of
+     * text, about 3.3 KB; 200 rows is 0.66 MB.
+     */
+    suspend fun submittableFingerprintCandidates(): List<SubmittableFingerprintCandidate> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::submittableFingerprintCandidatesPage)
 
     /** [Flow] mirror of [submittableFingerprintCandidates] — the "Unsubmitted"
      *  tab's own reactive read. SAME predicate as
      *  [submittableFingerprintCandidates] — one WHERE shape, two access forms,
      *  including the `attestedAtMs IS NULL` clause (see
-     *  that method's own KDoc point 3). */
+     *  that method's own KDoc point 3). One `List` per emission, re-read on every
+     *  committed change to any of the three tables the predicate reads
+     *  ([unsubmittedCandidatesTicker]). */
+    fun observeUnsubmittedCandidates(): Flow<List<SubmittableFingerprintCandidate>> =
+        tickerDrain(unsubmittedCandidatesTicker()) { submittableFingerprintCandidates() }
+
+    /**
+     * Change ticker for [observeUnsubmittedCandidates]: reads the same three tables as the
+     * candidate predicate (`pending_enrichment`, `songs`, `excluded_fingerprint_folders`), so it
+     * emits once per committed change to any of them, as the former single list query did. A cue
+     * to re-read, not a value. Never add `distinctUntilChanged`.
+     */
     @Query(
-        "SELECT pe.songId AS songId, pe.fingerprint AS fingerprint, " +
-            "MAX(CAST(songs.durationMs / 1000 AS INTEGER), 1) AS durationSeconds, " +
-            "songs.title AS title, songs.artist AS artist, songs.album AS album, " +
-            "songs.albumArtUri AS albumArtUri " +
-            "FROM pending_enrichment AS pe " +
-            "INNER JOIN songs ON songs.id = pe.songId " +
-            "WHERE pe.stage = 'FAILED' " +
-            "AND pe.failureReason = '${EnrichmentFetchPass.FAILURE_REASON_ACOUSTID_NO_MATCH}' " +
-            "AND pe.fingerprint IS NOT NULL " +
-            "AND pe.submittedAtMs IS NULL " +
-            "AND pe.attestedAtMs IS NULL " +
-            "AND NOT EXISTS (" +
-            "SELECT 1 FROM excluded_fingerprint_folders e WHERE " +
-            "SUBSTR(songs.canonicalLocation || '/', 1, LENGTH(e.folderPath) + 1) = (e.folderPath || '/')" +
-            ")"
+        "SELECT (SELECT COUNT(*) FROM excluded_fingerprint_folders) + COUNT(*) " +
+            "FROM pending_enrichment AS pe INNER JOIN songs ON songs.id = pe.songId"
     )
-    fun observeUnsubmittedCandidates(): Flow<List<SubmittableFingerprintCandidate>>
+    fun unsubmittedCandidatesTicker(): Flow<Long>
 
     /**
      * **Attestation write.**
@@ -769,9 +813,16 @@ interface PendingEnrichmentDao {
             "FROM pending_enrichment AS pe " +
             "INNER JOIN songs ON songs.id = pe.songId " +
             "WHERE pe.attestedAtMs IS NOT NULL AND pe.submittedAtMs IS NULL " +
-            "ORDER BY pe.songId"
+            "AND pe.songId > :afterId ORDER BY pe.songId LIMIT :limit"
     )
-    suspend fun attestedUnsentCandidates(): List<AttestedContributionCandidate>
+    suspend fun attestedUnsentCandidatesPage(afterId: Long, limit: Int): List<AttestedContributionCandidate>
+
+    /**
+     * Every attested-unsent candidate, in `songId` order, read as [attestedUnsentCandidatesPage]
+     * pages ([drainKeyset]); about 3.3 KB a row (the fingerprint), 200 rows is 0.66 MB.
+     */
+    suspend fun attestedUnsentCandidates(): List<AttestedContributionCandidate> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::attestedUnsentCandidatesPage)
 
     /**
      * **Phase B poll query.** `submissionId IS NOT NULL AND submissionStatus
@@ -789,9 +840,18 @@ interface PendingEnrichmentDao {
     @Query(
         "SELECT songId, submissionId, attemptCount, lastAttemptAtMs " +
             "FROM pending_enrichment " +
-            "WHERE submissionId IS NOT NULL AND submissionStatus = 'pending'"
+            "WHERE submissionId IS NOT NULL AND submissionStatus = 'pending' " +
+            "AND songId > :afterId ORDER BY songId LIMIT :limit"
     )
-    suspend fun pollableSubmissions(): List<PollableSubmission>
+    suspend fun pollableSubmissionsPage(afterId: Long, limit: Int): List<PollableSubmission>
+
+    /**
+     * Every pollable submission, in `songId` order, read as [pollableSubmissionsPage] pages
+     * ([drainKeyset]); 4 columns and one short text, about 0.1 KB a row, [NARROW_PAGE_SIZE] rows is
+     * 0.5 MB.
+     */
+    suspend fun pollableSubmissions(): List<PollableSubmission> =
+        drainKeyset(NARROW_PAGE_SIZE, { it.songId }, ::pollableSubmissionsPage)
 
     /**
      * **Submitted ledger — the reactive read.**
@@ -825,7 +885,19 @@ interface PendingEnrichmentDao {
      * (no send time yet) falls back to its attest time, so it still sorts
      * among its true chronological peers instead of collapsing to the head
      * or tail of the list.
+     *
+     * One `List` per emission: [submittedRowsPage] pages drained in `songId` order ([drainKeyset]),
+     * then sorted (stable) by that key, re-read on every committed change to either table
+     * ([submittedRowsTicker]).
      */
+    fun observeSubmittedRows(): Flow<List<SubmittedContributionRow>> =
+        tickerDrain(submittedRowsTicker()) {
+            drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::submittedRowsPage)
+                .sortedByDescending { it.submittedAtMs ?: it.attestedAtMs }
+        }
+
+    /** One bounded page of [observeSubmittedRows]: the attested rows after [afterId] in `songId`
+     *  order (7 columns and three short texts, about 0.3 KB a row, 200 rows is 0.06 MB). */
     @Query(
         "SELECT pe.songId AS songId, pe.submittedAtMs AS submittedAtMs, " +
             "pe.attestedAtMs AS attestedAtMs, " +
@@ -833,10 +905,15 @@ interface PendingEnrichmentDao {
             "songs.title AS title, songs.artist AS artist, songs.album AS album " +
             "FROM pending_enrichment AS pe " +
             "INNER JOIN songs ON songs.id = pe.songId " +
-            "WHERE pe.attestedAtMs IS NOT NULL " +
-            "ORDER BY COALESCE(pe.submittedAtMs, pe.attestedAtMs) DESC"
+            "WHERE pe.attestedAtMs IS NOT NULL AND pe.songId > :afterId " +
+            "ORDER BY pe.songId LIMIT :limit"
     )
-    fun observeSubmittedRows(): Flow<List<SubmittedContributionRow>>
+    suspend fun submittedRowsPage(afterId: Long, limit: Int): List<SubmittedContributionRow>
+
+    /** Change ticker for [observeSubmittedRows]: the same join, one emission per committed change to
+     *  either table. Never add `distinctUntilChanged`. */
+    @Query("SELECT COUNT(*) FROM pending_enrichment AS pe INNER JOIN songs ON songs.id = pe.songId")
+    fun submittedRowsTicker(): Flow<Long>
 }
 
 /**

@@ -21,6 +21,7 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.voxmachinaaudio.player.data.db.AppDatabase
 import com.voxmachinaaudio.player.data.dedup.GroupingPass
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,6 +52,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 @RunWith(AndroidJUnit4::class)
 class GroupingPassRebuildAtomicityTest {
 
+    private fun logicalSongIds(): List<Long> =
+        db.openHelper.readableDatabase.query("SELECT id FROM logical_song ORDER BY id").use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+
+    private fun allMemberships() = runBlocking { db.logicalSongDao().allMembershipsFlow().first() }
+
     private lateinit var db: AppDatabase
 
     @Before
@@ -77,8 +85,8 @@ class GroupingPassRebuildAtomicityTest {
         ))
         pass.run()
 
-        val firstGroups = db.logicalSongDao().allLogicalSongs()
-        val firstMemberships = db.logicalSongDao().allMemberships()
+        val firstGroups = logicalSongIds()
+        val firstMemberships = allMemberships()
         assertEquals(1, firstGroups.size)
         assertEquals(2, firstMemberships.size)
         assertEquals(setOf(1L, 2L), firstMemberships.map { it.songId }.toSet())
@@ -88,8 +96,8 @@ class GroupingPassRebuildAtomicityTest {
         db.songDao().upsert(listOf(makeSong(id = 2L, title = "Different Track")))
         pass.run()
 
-        val secondGroups = db.logicalSongDao().allLogicalSongs()
-        val secondMemberships = db.logicalSongDao().allMemberships()
+        val secondGroups = logicalSongIds()
+        val secondMemberships = allMemberships()
         // Now 2 distinct logical groups, each with 1 member.
         assertEquals(2, secondGroups.size)
         assertEquals(2, secondMemberships.size)
@@ -103,8 +111,8 @@ class GroupingPassRebuildAtomicityTest {
         // No memberships from the first pass survived (the songId set is
         // identical here, but the logicalSongId set must NOT overlap because
         // step 2 of rebuildMemberships truncated `logical_song`).
-        val firstGroupIds = firstGroups.map { it.id }.toSet()
-        val secondGroupIds = secondGroups.map { it.id }.toSet()
+        val firstGroupIds = firstGroups.toSet()
+        val secondGroupIds = secondGroups.toSet()
         // AUTOINCREMENT keeps allocating fresh ids, so first/second sets disjoint.
         assertEquals(emptySet<Long>(), firstGroupIds.intersect(secondGroupIds))
     }
@@ -129,7 +137,7 @@ class GroupingPassRebuildAtomicityTest {
     }
 
     private suspend fun membershipsByGroupSize(): List<Int> {
-        val ms = db.logicalSongDao().allMemberships()
+        val ms = allMemberships()
         return ms.groupBy { it.logicalSongId }.values.map { it.size }.sorted()
     }
 }

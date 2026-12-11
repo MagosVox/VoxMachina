@@ -24,6 +24,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.voxmachinaaudio.player.data.db.AppDatabase
 import com.voxmachinaaudio.player.data.db.LogicalSongEntity
 import com.voxmachinaaudio.player.data.db.SongLogicalMembershipEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,6 +50,13 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class OneSongOneGroupInvariantTest {
+
+    private fun logicalSongIds(): List<Long> =
+        db.openHelper.readableDatabase.query("SELECT id FROM logical_song ORDER BY id").use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+
+    private fun allMemberships() = runBlocking { db.logicalSongDao().allMembershipsFlow().first() }
 
     private lateinit var db: AppDatabase
 
@@ -82,7 +90,7 @@ class OneSongOneGroupInvariantTest {
             // Expected: PRIMARY KEY(songId) rejects the second row.
         }
 
-        val ms = dao.allMemberships()
+        val ms = allMemberships()
         assertEquals(1, ms.size)
         assertEquals(groupA, ms.single().logicalSongId)
         assertTrue("First insert preserved", ms.single().songId == 1L)

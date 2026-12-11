@@ -123,9 +123,14 @@ internal class NetworkTrackWitnessSweep(
      *
      * **Same per-row TOCTOU guard as [markObservedAbsent].** Each
      * row's own `it.orphanedSinceMs` (read by THIS pass's own [NetworkTrackWitnessDao.allForServer]
-     * snapshot) is threaded into [NetworkTrackWitnessDao.setGhost] as the
+     * read) is threaded into [NetworkTrackWitnessDao.setGhost] as the
      * expected value — a row a concurrent browse re-observes and clears
-     * between this snapshot and the per-row write is skipped, not ghosted.
+     * between this read and the per-row write is skipped, not ghosted.
+     * [NetworkTrackWitnessDao.allForServer] is a paged keyset read, not one snapshot: a row a concurrent
+     * `reKeyServer` moves into this server while the pass runs may be missed by this pass. The sweep
+     * the re-attachment signal triggers is dropped while this pass is in flight, so the row is next
+     * seen at the next reconnect-edge sweep or re-attachment for this server: a delayed ghosting,
+     * never a wrong one. The guard on `orphanedSinceMs` is unchanged.
      */
     suspend fun sweepAgedOrphans(serverId: String) {
         if (!inFlight.add(serverId)) return

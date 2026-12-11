@@ -175,7 +175,7 @@ object SyntheticRediscoveryCorpus {
     }
 
     /**
-     * Generate 30d per-song counts from a timestamp event list (simulates DAO wholeTrackCountsSince).
+     * Generate 30d per-song counts from a timestamp event list (simulates SanctumEventDao.wholeTrackCountsSinceUnion).
      */
     fun countsSince30d(events: List<SongTimestampPair>, nowMs: Long): List<SongCountPair> {
         val cutoff = nowMs - 30 * 86_400_000L

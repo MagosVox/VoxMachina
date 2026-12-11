@@ -21,6 +21,10 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.voxmachinaaudio.player.data.db.NARROW_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.SANCTUM_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.TEXT_KEYSET_START
+import com.voxmachinaaudio.player.data.db.drainKeysetBy
 
 /**
  * DAO over `sanctum_song_witness` — the per-fingerprint song-witness snapshot table.
@@ -80,10 +84,19 @@ interface SanctumSongWitnessDao {
          * Returns all fingerprints in the witness table.
          *
          * Consumed by `SanctumReconciler` to compute the full witnessed set
-         * for missing-fingerprint detection.
+         * for missing-fingerprint detection. Read as [fingerprintsPage] pages in fingerprint
+         * order ([drainKeysetBy]); a fingerprint is `title|artist|duration bucket`, never empty, so
+         * the empty-string seed sorts below every one.
          */
-    @Query("SELECT fingerprint FROM sanctum_song_witness")
-    suspend fun selectAllFingerprints(): List<String>
+    suspend fun selectAllFingerprints(): List<String> =
+        drainKeysetBy(NARROW_PAGE_SIZE, TEXT_KEYSET_START, { it }, ::fingerprintsPage)
+
+    /** One bounded page of [selectAllFingerprints]: the fingerprints after [afterFingerprint], in fingerprint order. */
+    @Query(
+        "SELECT fingerprint FROM sanctum_song_witness WHERE fingerprint > :afterFingerprint " +
+            "ORDER BY fingerprint LIMIT :limit"
+    )
+    suspend fun fingerprintsPage(afterFingerprint: String, limit: Int): List<String>
 
     /**
          * Deletes all rows from `sanctum_song_witness`.
@@ -104,8 +117,13 @@ interface SanctumSongWitnessDao {
          * Returns all rows from `sanctum_song_witness`.
          *
          * Called by `SanctumArchiveIo.collectAndSeal` to export the full
-         * table into the archive envelope.
+         * table into the archive envelope. Read as [rowsPage] pages in fingerprint order
+         * ([drainKeysetBy]).
          */
-    @Query("SELECT * FROM sanctum_song_witness")
-    suspend fun selectAll(): List<SanctumSongWitnessEntity>
+    suspend fun selectAll(): List<SanctumSongWitnessEntity> =
+        drainKeysetBy(SANCTUM_PAGE_SIZE, TEXT_KEYSET_START, { it.fingerprint }, ::rowsPage)
+
+    /** One bounded page of [selectAll]: the rows after [afterFingerprint], in fingerprint order (5 columns and two tag texts, about 0.3 KB a row). */
+    @Query("SELECT * FROM sanctum_song_witness WHERE fingerprint > :afterFingerprint ORDER BY fingerprint LIMIT :limit")
+    suspend fun rowsPage(afterFingerprint: String, limit: Int): List<SanctumSongWitnessEntity>
 }

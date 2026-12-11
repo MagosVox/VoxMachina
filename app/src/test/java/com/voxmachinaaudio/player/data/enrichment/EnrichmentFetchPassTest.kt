@@ -2243,6 +2243,15 @@ class EnrichmentFetchPassTest {
         // method's own KDoc, INV-5/INV-14), so a fake-backed test can
         // actually observe the fair-ordering/anti-starvation guarantee this
         // pass now depends on.
+        override suspend fun findByStagePage(stage: EnrichmentStage, afterId: Long, limit: Int): List<PendingEnrichmentEntity> = emptyList()
+        override suspend fun pendingPage(afterId: Long, limit: Int): List<PendingEnrichmentEntity> = emptyList()
+        override suspend fun submittableFingerprintCandidatesPage(afterId: Long, limit: Int): List<SubmittableFingerprintCandidate> = emptyList()
+        override fun unsubmittedCandidatesTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
+        override suspend fun attestedUnsentCandidatesPage(afterId: Long, limit: Int): List<AttestedContributionCandidate> = emptyList()
+        override suspend fun pollableSubmissionsPage(afterId: Long, limit: Int): List<PollableSubmission> = emptyList()
+        override suspend fun submittedRowsPage(afterId: Long, limit: Int): List<SubmittedContributionRow> = emptyList()
+        override fun submittedRowsTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
+        override fun pendingChangeTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
         override suspend fun findByStage(stage: EnrichmentStage): List<PendingEnrichmentEntity> =
             rows.values.filter { it.stage == stage }
                 .sortedBy { it.lastAttemptAtMs ?: it.createdAtMs }
@@ -2401,6 +2410,7 @@ class EnrichmentFetchPassTest {
 
         override suspend fun count(): Int = rows.size
 
+
         override fun observeAll(): kotlinx.coroutines.flow.Flow<List<PendingEnrichmentEntity>> =
             kotlinx.coroutines.flow.flowOf(rows.values.toList())
 
@@ -2462,11 +2472,11 @@ class EnrichmentFetchPassTest {
             rows.remove(songId)
         }
 
+        override suspend fun unreviewedArtLocatorsPage(afterId: Long, limit: Int): List<UnreviewedArtLocatorRow> = emptyList()
+
         override suspend fun deleteAll() {
             rows.clear()
         }
 
-        override fun observeAll(): kotlinx.coroutines.flow.Flow<List<EnrichmentCandidateEntity>> =
-            kotlinx.coroutines.flow.flowOf(rows.values.flatten())
     }
 }

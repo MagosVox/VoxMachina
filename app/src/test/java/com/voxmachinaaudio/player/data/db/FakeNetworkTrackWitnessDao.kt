@@ -112,9 +112,6 @@ class FakeNetworkTrackWitnessDao : NetworkTrackWitnessDao {
             it.title == title && it.trackNumber == trackNumber && it.durationSec == durationSec
     }
 
-    override suspend fun candidatesByLocatorBasename(serverId: String, basename: String): List<NetworkTrackWitnessEntity> =
-        rows.values.filter { it.serverId == serverId && it.locatorBasename == basename }
-
     override suspend fun byServerAndNativeId(serverId: String, nativeId: String): NetworkTrackWitnessEntity? =
         rows[serverId to nativeId]
 
@@ -127,6 +124,9 @@ class FakeNetworkTrackWitnessDao : NetworkTrackWitnessDao {
 
     override suspend fun allForServer(serverId: String): List<NetworkTrackWitnessEntity> =
         rows.values.filter { it.serverId == serverId }
+
+    override suspend fun allForServerPage(serverId: String, afterId: Long, limit: Int): List<NetworkTrackWitnessEntity> =
+        rows.values.filter { it.serverId == serverId && it.rowId > afterId }.sortedBy { it.rowId }.take(limit)
 
     override suspend fun setOrphanedSinceIfUnset(rowId: Long, atMs: Long) {
         val entry = rows.entries.firstOrNull { it.value.rowId == rowId } ?: return

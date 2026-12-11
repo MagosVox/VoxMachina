@@ -123,13 +123,19 @@ class DiscogsCandidateDaoTest {
 
         assertTrue(db.discogsCandidateDao().findBySongId(1L).isEmpty())
         assertTrue(db.discogsCandidateDao().findBySongId(2L).isEmpty())
-        assertTrue(db.discogsCandidateDao().observeAll().first().isEmpty())
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM discogs_candidate").use { c ->
+            c.moveToFirst()
+            assertEquals(0, c.getInt(0))
+        }
     }
 
     @Test
     fun `deleteAll on an already-empty table is a clean no-op`() = runBlocking {
         db.discogsCandidateDao().deleteAll()
 
-        assertEquals(0, db.discogsCandidateDao().observeAll().first().size)
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM discogs_candidate").use { c ->
+            c.moveToFirst()
+            assertEquals(0, c.getInt(0))
+        }
     }
 }

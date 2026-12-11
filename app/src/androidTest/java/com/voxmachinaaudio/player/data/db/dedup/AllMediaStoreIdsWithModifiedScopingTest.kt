@@ -49,8 +49,7 @@ import org.junit.runner.RunWith
  *      observer-driven and periodic syncs.
  * TA3: Source-isolation invariant on the upstream query. The DAO method that
  *      seeds the sweeper's diff MUST be source-scoped to match the downstream
- *      operations' semantics. Sibling [allFilesystemIdsWithModified] is
- *      symmetrically scoped (sourceType = 1).
+ *      operations' semantics.
  */
 @RunWith(AndroidJUnit4::class)
 class AllMediaStoreIdsWithModifiedScopingTest {

@@ -167,10 +167,39 @@ class PlaybackServiceForegroundTypeNarrowingTest {
         val repromote = listOf(promote, direct).filter { it >= 0 }.minOrNull() ?: -1
         assertTrue("onTimeout must re-promote", repromote >= 0)
         assertTrue("re-promotion strips the timed-out type", body.contains("lastForegroundTypes and fgsType.inv()"))
-        val stop = body.indexOf("stopSelf(")
+        val stop = statementIndex(body, "stopSelf()")
         assertTrue("stopSelf must exist as the failure path", stop >= 0)
         assertTrue("re-promotion precedes stopSelf", repromote < stop)
         assertTrue("stopSelf is under a catch", body.substring(repromote, stop).contains("catch"))
+    }
+
+    @Test
+    fun `onTimeout refused narrowing leaves the foreground before stopSelf`() {
+        val m = Regex("""override fun onTimeout\(startId: Int, fgsType: Int\)""").find(source)
+        assertTrue("onTimeout(startId, fgsType) override must exist", m != null)
+        val body = source.substring(m!!.range.first, minOf(source.length, m.range.first + 3000))
+        val catchAt = body.indexOf("catch")
+        assertTrue("onTimeout must have a catch arm", catchAt >= 0)
+        val arm = body.substring(catchAt)
+        val remove = statementIndex(arm, "stopForeground(STOP_FOREGROUND_REMOVE)")
+        val stop = statementIndex(arm, "stopSelf()")
+        assertTrue("catch arm must call stopForeground(STOP_FOREGROUND_REMOVE)", remove >= 0)
+        assertTrue("catch arm must call stopSelf()", stop >= 0)
+        assertTrue("stopForeground precedes stopSelf in the refused-narrowing arm", remove < stop)
+        val latch = statementIndex(arm, "isForegrounded = false")
+        assertTrue("catch arm must clear isForegrounded", latch >= 0)
+        assertTrue("isForegrounded = false precedes stopForeground in the refused-narrowing arm", latch < remove)
+    }
+
+    @Test
+    fun `repromoteForegroundTypes returns early when not foregrounded`() {
+        val m = Regex("""private fun repromoteForegroundTypes\(\)""").find(source)
+        assertTrue("repromoteForegroundTypes must exist", m != null)
+        val body = source.substring(m!!.range.first, minOf(source.length, m.range.first + 600))
+        val guard = statementIndex(body, "if (!isForegrounded) return")
+        val promote = body.indexOf("startForeground(")
+        assertTrue("repromote must guard on !isForegrounded", guard >= 0)
+        assertTrue("the guard precedes any startForeground", promote < 0 || guard < promote)
     }
 
     @Test
@@ -208,6 +237,10 @@ class PlaybackServiceForegroundTypeNarrowingTest {
     }
 
     // ---- helpers ----
+
+    /** Index of the first line whose code (not a `//` comment) starts with [call]; -1 if none. */
+    private fun statementIndex(text: String, call: String): Int =
+        Regex("(?m)^[ \\t]*" + Regex.escape(call)).find(text)?.range?.first ?: -1
 
     private fun readAppSource(relativePath: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile

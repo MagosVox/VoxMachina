@@ -123,6 +123,8 @@ class SanctumWriterSnapshotterTest {
         override suspend fun getByLastWitnessedSongId(songId: Long): SanctumSongWitnessEntity? =
             rows.values.filter { it.lastWitnessedSongId == songId }.maxByOrNull { it.lastWitnessTs }
 
+        override suspend fun fingerprintsPage(afterFingerprint: String, limit: Int): List<String> = emptyList()
+        override suspend fun rowsPage(afterFingerprint: String, limit: Int): List<SanctumSongWitnessEntity> = emptyList()
         override suspend fun selectAllFingerprints(): List<String> = rows.keys.toList()
 
         override suspend fun selectAll(): List<SanctumSongWitnessEntity> = rows.values.toList()
@@ -143,17 +145,15 @@ class SanctumWriterSnapshotterTest {
         private val logicalSongs: Map<Long, LogicalSongEntity> = emptyMap(),
     ) : LogicalSongDao {
 
-        override suspend fun allLogicalSongs(): List<LogicalSongEntity> =
-            logicalSongs.values.toList()
 
+        override suspend fun fingerprintsPage(afterFingerprint: String, limit: Int): List<String> = emptyList()
+        override suspend fun membershipsPage(afterId: Long, limit: Int): List<SongLogicalMembershipEntity> = emptyList()
         override suspend fun selectAllFingerprints(): List<String> =
             logicalSongs.values
                 .filter { ls -> memberships.values.any { it.logicalSongId == ls.id } }
                 .map { it.fingerprint }
                 .distinct()
 
-        override suspend fun allMemberships(): List<SongLogicalMembershipEntity> =
-            memberships.values.toList()
 
         override fun allMembershipsFlow(): Flow<List<SongLogicalMembershipEntity>> =
             flowOf(memberships.values.toList())
@@ -171,8 +171,6 @@ class SanctumWriterSnapshotterTest {
         override suspend fun membershipForSong(songId: Long): SongLogicalMembershipEntity? =
             memberships[songId]
 
-        override suspend fun membersOfGroup(logicalSongId: Long): List<SongLogicalMembershipEntity> =
-            memberships.values.filter { it.logicalSongId == logicalSongId }
 
         override suspend fun orphanLogicalSongs(): List<LogicalSongEntity> = emptyList()
 

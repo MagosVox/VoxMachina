@@ -778,7 +778,7 @@ class SanctumViewModel(application: Application) : AndroidViewModel(application)
      * **Split edge (documented, minority).** If a historical album split (one OS id →
      * several current synthetic ids), the osId map resolves to ONE edition; pre-split
      * history attributes there. A frozen row cannot disambiguate which edition; this is
-     * deterministic — `albumArtUriToAlbumId()` emits `ORDER BY albumId` so the highest
+     * deterministic — `albumArtUriToAlbumId()` returns its rows sorted by `albumId` so the highest
      * current albumId wins the `.toMap()` slot on every render — and accepted.
      *
      * **Display + never-misattribute.** For each merged group prefer any non-null
@@ -789,11 +789,12 @@ class SanctumViewModel(application: Application) : AndroidViewModel(application)
      */
     private suspend fun computeAlbumRefrain(): List<String> {
         // osId -> current (synthetic) albumId, deduped. Many songs map to one album; the
-        // last row seen wins the .toMap() slot. albumArtUriToAlbumId() now emits
-        // `ORDER BY albumId`, so on a split edge the HIGHEST
+        // last row seen wins the .toMap() slot. albumArtUriToAlbumId() returns
+        // its rows sorted by `albumId`, so on a split edge the HIGHEST
         // current albumId for an osId is last → wins deterministically, independent of
         // SQLite scan order. Which edition wins is not truth-bearing (see split-edge
-        // note below) — the ORDER BY only makes it STABLE across renders.
+        // note below) — the Kotlin sort by `albumId` inside albumArtUriToAlbumId() only makes it
+        // STABLE across renders.
         val osIdToCurrentAlbumId: Map<Long, Long> =
             songDao.albumArtUriToAlbumId()
                 .mapNotNull { row ->
@@ -2363,7 +2364,7 @@ internal data class ResolvedSongRefrainGroup(
  *    string/numeric tiebreak unrelated to observed truth (the Frankenstein-MAX
  *    misattribution class the album axis's group-constancy proof does not guard
  *    against here). Ties broken by ascending `songId` for determinism (stable,
- *    non-truth-bearing — mirrors the album axis's `ORDER BY albumId` tie policy).
+ *    non-truth-bearing — mirrors the album axis's `albumId` sort tie policy).
  *
  * **Merge across fingerprints (mirrors [mergeAlbumRefrainGroups]'s merge-before-limit
  * shape).** When the SAME stored fingerprint resolves to two distinct current [songId]s

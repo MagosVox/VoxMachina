@@ -22,7 +22,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import kotlinx.coroutines.flow.Flow
+import com.voxmachinaaudio.player.data.db.CANDIDATE_SONG_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.drainKeyset
 
 /**
  * DAO over `enrichment_candidate`.
@@ -78,13 +79,27 @@ interface EnrichmentCandidateDao {
      * The non-null [artLocator] of every candidate row whose `pending_enrichment`
      * row is still unreviewed (`reviewedAtMs IS NULL`): the local art files the
      * review queue can still show or accept from. The art cache sweep keeps
-     * exactly these and deletes the rest.
+     * exactly these and deletes the rest. Read as [unreviewedArtLocatorsPage] pages
+     * ([drainKeyset]); the sweep runs before the pass writes any candidate row.
+     */
+    suspend fun unreviewedArtLocators(): List<String> =
+        drainKeyset(CANDIDATE_SONG_PAGE_SIZE, { it.songId }, ::unreviewedArtLocatorsPage).map { it.artLocator }
+
+    /**
+     * One bounded page of [unreviewedArtLocators]: every art-bearing candidate row of the next [limit]
+     * unreviewed songs after [afterId], in `songId` order. A page ends on a song boundary, and every
+     * song the page names has at least one row, so a page of fewer than [limit] songs is the last.
+     * At most 6 rows a song, one short text each: 100 songs is well under 0.1 MB.
      */
     @Query(
-        "SELECT artLocator FROM enrichment_candidate WHERE artLocator IS NOT NULL " +
-            "AND songId IN (SELECT songId FROM pending_enrichment WHERE reviewedAtMs IS NULL)",
+        "SELECT songId, artLocator FROM enrichment_candidate WHERE artLocator IS NOT NULL " +
+            "AND songId IN (SELECT DISTINCT c.songId FROM enrichment_candidate AS c " +
+            "WHERE c.artLocator IS NOT NULL AND c.songId > :afterId " +
+            "AND c.songId IN (SELECT songId FROM pending_enrichment WHERE reviewedAtMs IS NULL) " +
+            "ORDER BY c.songId LIMIT :limit) " +
+            "ORDER BY songId",
     )
-    suspend fun unreviewedArtLocators(): List<String>
+    suspend fun unreviewedArtLocatorsPage(afterId: Long, limit: Int): List<UnreviewedArtLocatorRow>
 
     /** Delete every candidate row for [songId] — the explicit-call mirror of
      *  [EnrichmentCandidateEntity]'s own FK `onDelete = CASCADE` (that
@@ -146,15 +161,10 @@ interface EnrichmentCandidateDao {
         deleteBySongId(songId)
         insertAll(rows)
     }
-
-    /**
-     * Live query over every `enrichment_candidate` row — the candidate-side
-     * leg of [com.voxmachinaaudio.player.data.enrichment.review.EnrichmentReviewRepository.observeQueueRows]'s
-     * three-way [kotlinx.coroutines.flow.combine] (alongside
-     * [PendingEnrichmentDao.observeAll] and
-     * [com.voxmachinaaudio.player.data.db.SongDao.allSongsForRediscovery]),
-     * mirroring [PendingEnrichmentDao.observeAll].
-     */
-    @Query("SELECT * FROM enrichment_candidate")
-    fun observeAll(): Flow<List<EnrichmentCandidateEntity>>
 }
+
+/** [EnrichmentCandidateDao.unreviewedArtLocatorsPage] row: the art locator and the song whose page boundary is the keyset. */
+data class UnreviewedArtLocatorRow(
+    val songId: Long,
+    val artLocator: String,
+)

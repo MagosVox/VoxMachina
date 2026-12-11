@@ -58,6 +58,12 @@ data class AlbumArtUriAlbumIdRow(
     val albumId: Long,
 )
 
+/** [AlbumArtUriAlbumIdRow] with its `songs.id`, the keyset of [SongDao.albumArtUriToAlbumIdPage]. */
+data class AlbumArtUriAlbumIdPageRow(
+    val id: Long,
+    @androidx.room.Embedded val row: AlbumArtUriAlbumIdRow,
+)
+
 data class FallbackCandidateRow(
     val songId: Long,
     val fileName: String,
@@ -473,7 +479,7 @@ interface SongDao {
      * `deletedIds = cachedIds - mediaStoreIds` and propagates the set to
      * `deleteMediaStoreSongsByIds` AND `deleteArtFiles`. Mixing in
      * SOURCE_FILESYSTEM IDs would orphan their cached art files on every sync.
-     * The filesystem sibling [allFilesystemIdsWithModified] handles that source.
+     * Filesystem-sourced rows are not read here.
      *
      * Carries the stored [IdModified.codec] too:
      * the changed-row leg rebuilds a changed row from the MediaStore cursor, which knows no
@@ -487,10 +493,6 @@ interface SongDao {
     /** [allMediaStoreIdsWithModifiedPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
     suspend fun allMediaStoreIdsWithModified(): List<IdModified> =
         drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allMediaStoreIdsWithModifiedPage(afterId, limit) }
-
-    /** Filesystem-sourced entry IDs with dateModified for staleness detection. */
-    @Query("SELECT id, dateModified FROM songs WHERE sourceType = 1") // SOURCE_FILESYSTEM
-    suspend fun allFilesystemIdsWithModified(): List<IdModified>
 
     /**
      * (canonicalLocation, fileName) pairs for all MediaStore entries.
@@ -1316,14 +1318,47 @@ interface SongDao {
     suspend fun deletePendingEnrichment(songId: Long)
 
 
-    @Query("SELECT * FROM filesystem_dir_cache")
-    suspend fun allScanDirCache(): List<ScanDirCacheEntity>
+    /**
+     * Every scan directory cache row, read as [scanDirCachePage] pages in `(treeAuthority, parentDocId)`
+     * order ([drainKeysetBy]). The key is the table's own primary key; the empty-string seed sorts below
+     * every real key because a content tree URI always names its provider authority (the scan skips a
+     * root URI without one).
+     */
+    suspend fun allScanDirCache(): List<ScanDirCacheEntity> =
+        drainKeysetBy(
+            DIR_CACHE_PAGE_SIZE,
+            DirCacheKey(TEXT_KEYSET_START, TEXT_KEYSET_START),
+            { DirCacheKey(it.treeAuthority, it.parentDocId) },
+        ) { after, limit -> scanDirCachePage(after.treeAuthority, after.parentDocId, limit) }
+
+    /**
+     * One bounded page of [allScanDirCache]: the rows after the key `([afterAuthority], [afterDocId])`.
+     * The row-value comparison is spelled out, `a > :a OR (a = :a AND b > :b)`, so it does not depend on
+     * the platform SQLite's row-value support.
+     */
+    @Query(
+        "SELECT * FROM filesystem_dir_cache WHERE treeAuthority > :afterAuthority " +
+            "OR (treeAuthority = :afterAuthority AND parentDocId > :afterDocId) " +
+            "ORDER BY treeAuthority, parentDocId LIMIT :limit"
+    )
+    suspend fun scanDirCachePage(afterAuthority: String, afterDocId: String, limit: Int): List<ScanDirCacheEntity>
 
     /** Composite-key projection — the SAF-era (treeAuthority, parentDocId) shape. */
     data class DirCacheKey(val treeAuthority: String, val parentDocId: String)
 
-    @Query("SELECT treeAuthority, parentDocId FROM filesystem_dir_cache")
-    suspend fun allScanDirCacheKeys(): List<DirCacheKey>
+    /** Every scan directory cache key, read as [scanDirCacheKeysPage] pages in key order ([drainKeysetBy]); same seed as [allScanDirCache]. */
+    suspend fun allScanDirCacheKeys(): List<DirCacheKey> =
+        drainKeysetBy(DIR_CACHE_PAGE_SIZE, DirCacheKey(TEXT_KEYSET_START, TEXT_KEYSET_START), { it }) { after, limit ->
+            scanDirCacheKeysPage(after.treeAuthority, after.parentDocId, limit)
+        }
+
+    /** One bounded page of [allScanDirCacheKeys]; the same key order and comparison as [scanDirCachePage]. */
+    @Query(
+        "SELECT treeAuthority, parentDocId FROM filesystem_dir_cache WHERE treeAuthority > :afterAuthority " +
+            "OR (treeAuthority = :afterAuthority AND parentDocId > :afterDocId) " +
+            "ORDER BY treeAuthority, parentDocId LIMIT :limit"
+    )
+    suspend fun scanDirCacheKeysPage(afterAuthority: String, afterDocId: String, limit: Int): List<DirCacheKey>
 
     @Upsert
     suspend fun upsertDirCache(entries: List<ScanDirCacheEntity>)
@@ -1681,21 +1716,29 @@ interface SongDao {
      * remains the originally-accepted retagged-edition loss). Cardinality is the live
      * MS library size; callers dedupe to at most one entry per osId.
      *
-     * **Deterministic ORDER BY.** On a split edge
+     * **Deterministic order.** On a split edge
      * (one OS id now spanning several current synthetic `albumId`s — a retagged edition),
      * the caller's `.toMap()` last-wins collapse would otherwise depend on SQLite's scan
-     * order. `ORDER BY albumId` pins that: within an osId the HIGHEST `albumId` is the last
-     * row seen and wins the slot, so the same edition wins on every render regardless of
-     * physical row layout. (Which edition wins is not truth-bearing: pre-split frozen history
-     * cannot disambiguate editions, so it deterministically
+     * order. The drained list is sorted by `albumId` (stable): within an osId the HIGHEST
+     * `albumId` is the last row seen and wins the slot, so the same edition wins on every
+     * render regardless of physical row layout. (Which edition wins is not truth-bearing:
+     * pre-split frozen history cannot disambiguate editions, so it deterministically
      * attributes to one; this only makes the choice stable, not "correct".)
+     *
+     * Read as [albumArtUriToAlbumIdPage] pages in `id` order ([drainKeyset]), then sorted.
      */
+    suspend fun albumArtUriToAlbumId(): List<AlbumArtUriAlbumIdRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> albumArtUriToAlbumIdPage(afterId, limit) }
+            .map { it.row }
+            .sortedBy { it.albumId }
+
+    /** One bounded page of [albumArtUriToAlbumId]: the `albumart/%` rows after [afterId], in `id` order. */
     @Query(
-        "SELECT albumArtUri AS albumArtUri, albumId AS albumId FROM songs " +
+        "SELECT id, albumArtUri AS albumArtUri, albumId AS albumId FROM songs " +
             "WHERE albumArtUri LIKE 'content://media/external/audio/albumart/%' " +
-            "ORDER BY albumId"
+            "AND id > :afterId ORDER BY id LIMIT :limit"
     )
-    suspend fun albumArtUriToAlbumId(): List<AlbumArtUriAlbumIdRow>
+    suspend fun albumArtUriToAlbumIdPage(afterId: Long, limit: Int): List<AlbumArtUriAlbumIdPageRow>
 
 
     /**
@@ -2013,13 +2056,15 @@ interface SongDao {
      *
      * **`albumBarcode`:** feeds the cascade's rank-2
      * rung (`LibrarySyncManager.resolveTrackDiscriminator`). Adding a field to this data
-     * class WITHOUT also widening the [identityRecomputeCandidates] `@Query` SELECT column
+     * class WITHOUT also widening the [identityRecomputeCandidatesPage] `@Query` SELECT column
      * list is a Room projection-mismatch crash at runtime — both sides must change in the
      * same edit; see that query's KDoc.
      *
-     * Heap-bounded by the completed-cohort row count (only rows belonging to a
-     * 100%-enriched (album, identity-artist) cohort are returned — see
-     * [identityRecomputeCandidates]), not the full library.
+     * The result of [identityRecomputeCandidates] is bounded by the completed-cohort row count
+     * (only rows belonging to a 100%-enriched (album, identity-artist) cohort are returned), not
+     * the full library; the drain holds the rows of every cohort not yet seen unenriched, and only
+     * the key of a cohort that has (worst case, every cohort's early rows enriched: the rows of
+     * every completed cohort).
      */
     data class IdentityRecomputeCandidate(
         val id: Long,
@@ -2087,7 +2132,7 @@ interface SongDao {
      *     — self-healing via the same deterministic-revert path once the held-out
      *     sub-group enriches and the fold reunifies the cohort.
      * **What the SQL is:**
-     * this query is a COARSE, ASCII-only pre-filter over WHICH rows enter the sweep. The
+     * the SQL fold in [identityRecomputeCandidatesPage] is a COARSE, ASCII-only pre-filter over WHICH rows enter the sweep. The
      * Kotlin cohort key in
      * [com.voxmachinaaudio.player.data.LibrarySyncManager.recomputeAlbumIdentities]
      * folds with the full `trim().lowercase(Locale.ROOT)` and is AUTHORITATIVE for final
@@ -2096,8 +2141,8 @@ interface SongDao {
      * because the Kotlin regroup re-collapses them; there it can only ADMIT an extra cohort,
      * never mis-assign a hash.
      *
-     * That "additive-only" guarantee does NOT extend to the completeness GATE (the `HAVING
-     * COUNT(*) = SUM(... IS NOT NULL)` admission step) in one narrow shape: a NON-ASCII
+     * That "additive-only" guarantee does NOT extend to the completeness GATE (the
+     * "every row of the SQL group is enriched" admission step) in one narrow shape: a NON-ASCII
      * case-variant cohort mid-enrichment. Because SQLite `LOWER` folds ASCII only, `"Sigur
      * RÓS"` and `"Sigur Rós"` are SEPARATE SQL groups. If one sub-group is fully enriched
      * and the other is not, the completeness gate can admit the enriched sub-cohort ALONE
@@ -2113,62 +2158,80 @@ interface SongDao {
      * silently worsen; the ASCII case-variant (the field-evidenced shape) resolves to one
      * id end-to-end, also pinned there.
      *
-     * **Completeness-query shape:**
-     * ```sql
-     * SELECT TRIM(LOWER(album)) AS a,
-     *        TRIM(LOWER(COALESCE(NULLIF(TRIM(albumArtist), ''), artist))) AS identityArtist
-     * FROM songs
-     * GROUP BY a, identityArtist
-     * HAVING COUNT(*) = SUM(CASE WHEN lastEnrichedDateModified IS NOT NULL THEN 1 ELSE 0 END)
-     * ```
-     * **Row-value tuple comparison is NOT portable:**
-     * the natural `WHERE (album, identityArtist) IN (SELECT album,
-     * identityArtist FROM ...)` row-value syntax the shape above suggests throws a SQLite
-     * syntax error on the SQLite build this project's Robolectric/Android target ships
-     * (`near ",": syntax error` — row-value/tuple `IN` is a newer SQLite feature not present
-     * in all shipped builds). The actual `@Query` below instead concatenates
-     * `album || CHAR(31) || identityArtist` into a single composite-key string on both sides
-     * of the `IN` (each side `TRIM(LOWER(album)) || CHAR(31) ||
-     * TRIM(LOWER(identityArtist))` per the fold above) — `CHAR(31)` is U+001F (ASCII
-     * Unit Separator), the SAME delimiter
-     * `library.L2` mandates for composite identity keys elsewhere in this codebase (see
-     * [FilesystemScanPolicy.syntheticAlbumId]), so no printable-character collision is
-     * possible. Verified against a real in-memory Room database, not merely hand-reasoned —
-     * see `IdentityRecomputeCandidatesRobolectricTest`.
+     * **Completeness is derived in Kotlin, from the rows read.** The read is
+     * [identityRecomputeCandidatesPage] pages in `id` order, each row carrying the two folded key
+     * components below and whether its `lastEnrichedDateModified` is non-null. A cohort is admitted
+     * iff every one of its rows read is enriched — the same `COUNT(*) = SUM(enriched)` predicate the
+     * former single `GROUP BY ... HAVING` statement computed, now over the rows this one read saw,
+     * so the completeness verdict and the rows it admits both derive from the same drained list, which is
+     * subject to the drain contract in `KeysetDrain.kt` (a row written or re-keyed mid-drain can be missed or seen twice).
+     * A cohort whose first unenriched row is read is dropped to its key alone, so the heap holds
+     * the rows of only the cohorts not yet seen incomplete. That is a saving when incomplete cohorts
+     * are met early; in the worst case, where every cohort's early rows are enriched, the heap
+     * reaches the rows of every cohort that completes, up to the whole library's narrow rows, as
+     * the returned list does. The result is in `id` order.
+     *
+     * **The fold stays in SQL.** Each page computes the key components with the SQLite
+     * expressions above (`TRIM(LOWER(album))`, `TRIM(LOWER(COALESCE(NULLIF(TRIM(albumArtist), ''),
+     * artist)))`), so the ASCII-only residuals documented above are unchanged; Kotlin only compares
+     * the two strings for equality, as the former `GROUP BY` did (binary collation).
      *
      * A permanently-failing row (never gains a non-null `lastEnrichedDateModified`) holds
-     * its ENTIRE cohort out of this result set forever — the cohort degrades to the
+     * its ENTIRE cohort out of the result forever — the cohort degrades to the
      * collapsed pre-recompute identity (no-regression floor), never thrashes on
      * repeat syncs.
      *
-     * **No index added (perf tradeoff):** this aggregate has no `LIMIT` — it MUST
-     * visit every row to compute `COUNT(*)` / the conditional `SUM(...)` per group, so a
-     * `(album, albumArtist)` index could only let SQLite skip the temp B-tree sort step for
-     * `GROUP BY`, NOT the underlying full-table scan itself (unlike the `LIMIT`-bounded
-     * `probeUrisForHierarchicalRoot`/`probeUrisForOpaqueRoot` diversity queries above, whose
-     * KDoc documents genuine index-driven scan avoidance). This query runs once per
+     * **No index added (perf tradeoff):** the read visits every row once, in primary-key order
+     * (a keyset range per page, no sort and no temp B-tree); no `(album, albumArtist)` index could
+     * shorten that. This runs once per
      * [com.voxmachinaaudio.player.data.LibrarySyncManager.syncFilesystem] call (not
      * per-row, not on a UI-blocking path) and is the same order of magnitude as the
      * already-unindexed full-table [tagEnrichmentCandidates] scan this codebase already
-     * ships. At mobile-library scale (low thousands to tens of thousands of rows) a
-     * full-table scan + in-memory GROUP BY sort is single-digit milliseconds. If a future
-     * field report shows this query is measurably slow on an outsized library, add
-     * `Index(value = ["album", "albumArtist"])` to [SongEntity] paired with a schema-bump
-     * migration at that time — deferred, not assumed: the schema is not bumped speculatively.
+     * ships. The schema is not bumped speculatively.
+     */
+    suspend fun identityRecomputeCandidates(): List<IdentityRecomputeCandidate> {
+        // Cohort key -> its rows so far; null once a row of the cohort was read unenriched.
+        val cohorts = HashMap<Pair<String, String>, ArrayList<IdentityRecomputeCandidate>?>()
+        forEachKeysetPage(
+            SONGS_PAGE_SIZE,
+            { it.candidate.id },
+            { afterId, limit -> identityRecomputeCandidatesPage(afterId, limit) },
+        ) { page ->
+            for (row in page) {
+                val key = row.cohortAlbum to row.cohortArtist
+                if (!row.enriched) {
+                    cohorts[key] = null
+                } else if (key !in cohorts) {
+                    cohorts[key] = arrayListOf(row.candidate)
+                } else {
+                    cohorts[key]?.add(row.candidate)
+                }
+            }
+        }
+        return cohorts.values.filterNotNull().flatten().sortedBy { it.id }
+    }
+
+    /**
+     * One bounded page of [identityRecomputeCandidates]: every row after [afterId] in `id` order, with
+     * the cohort key components (the SQL fold documented there) and the enriched flag.
      */
     @Query(
         "SELECT id, sourceType, album, artist, albumArtist, albumId, " +
-            "albumMbid, albumBarcode, albumMedia, albumVersion, albumCatalogNumber FROM songs " +
-            "WHERE (TRIM(LOWER(album)) || CHAR(31) || " +
-            "TRIM(LOWER(COALESCE(NULLIF(TRIM(albumArtist), ''), artist)))) IN (" +
-            "SELECT TRIM(LOWER(album)) || CHAR(31) || " +
-            "TRIM(LOWER(COALESCE(NULLIF(TRIM(albumArtist), ''), artist))) FROM songs " +
-            "GROUP BY TRIM(LOWER(album)), " +
-            "TRIM(LOWER(COALESCE(NULLIF(TRIM(albumArtist), ''), artist))) " +
-            "HAVING COUNT(*) = SUM(CASE WHEN lastEnrichedDateModified IS NOT NULL THEN 1 ELSE 0 END)" +
-            ")"
+            "albumMbid, albumBarcode, albumMedia, albumVersion, albumCatalogNumber, " +
+            "TRIM(LOWER(album)) AS cohortAlbum, " +
+            "TRIM(LOWER(COALESCE(NULLIF(TRIM(albumArtist), ''), artist))) AS cohortArtist, " +
+            "(lastEnrichedDateModified IS NOT NULL) AS enriched " +
+            "FROM songs WHERE id > :afterId ORDER BY id LIMIT :limit"
     )
-    suspend fun identityRecomputeCandidates(): List<IdentityRecomputeCandidate>
+    suspend fun identityRecomputeCandidatesPage(afterId: Long, limit: Int): List<IdentityRecomputePageRow>
+
+    /** [IdentityRecomputeCandidate] with its folded cohort key components and enriched flag. */
+    data class IdentityRecomputePageRow(
+        @androidx.room.Embedded val candidate: IdentityRecomputeCandidate,
+        val cohortAlbum: String,
+        val cohortArtist: String,
+        val enriched: Boolean,
+    )
 
     // Non-suspend inner query used by batchUpdateAlbumIds @Transaction body. Room does
     // not permit calling suspend functions from a non-suspend @Transaction.

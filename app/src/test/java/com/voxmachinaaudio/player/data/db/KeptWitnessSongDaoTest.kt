@@ -244,8 +244,6 @@ class KeptWitnessSongDaoTest {
         )
         val ms = dao.allMediaStoreIdsWithModified()
         assertEquals(listOf(SongDao.IdModified(1L, 1_000L, "alac", fileName = "track1", mimeType = "audio/mp4")), ms)
-        val fs = dao.allFilesystemIdsWithModified()
-        assertEquals(listOf(2L), fs.map { it.id })
-        assertFalse("the filesystem sibling does not read the codec", fs.any { it.codec != null })
+        assertFalse("the MediaStore read does not list the filesystem row", ms.any { it.id == 2L })
     }
 }

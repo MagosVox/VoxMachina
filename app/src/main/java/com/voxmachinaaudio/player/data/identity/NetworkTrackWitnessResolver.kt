@@ -32,7 +32,7 @@ import com.voxmachinaaudio.player.data.db.WitnessTier
  * given server and receive a [MatchResult]; persistence and the DAO
  * candidate-fetch queries are the caller's responsibility
  * ([com.voxmachinaaudio.player.data.db.NetworkTrackWitnessDao.candidatesByMbid]/
- * `.candidatesByShadowTuple`/`.candidatesByLocatorBasename]`). [resolve]/[tierFor]/[healedTier] are pure/unit-level
+ * `.candidatesByShadowTuple`; the locator/basename tier has no DAO fetch). [resolve]/[tierFor]/[healedTier] are pure/unit-level
  * only; no resolver cascade or witness write executes on the prewarm/gapless
  * critical path (this object structurally cannot
  * violate that, since it touches no thread or I/O of any kind).

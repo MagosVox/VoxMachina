@@ -23,6 +23,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.voxmachinaaudio.player.data.FilesystemScanPolicy
+import com.voxmachinaaudio.player.data.db.SONGS_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.drainKeyset
 
 /**
  * DAO over `loudness_measurements`.
@@ -293,9 +295,19 @@ interface LoudnessMeasurementDao {
      * count, not raw file count, and both consumers above are whole-store
      * reads by definition (there is no narrower projection that would serve
      * either).
+     *
+     * Read as [allRowsPage] pages in `songId` order ([drainKeyset]); no consumer depends on a row
+     * order (the archive sorts, the CSV export keys by `songId`, the reconciler filters).
      */
-    @Query("SELECT * FROM loudness_measurements")
-    suspend fun allRowsForExport(): List<LoudnessMeasurementEntity>
+    suspend fun allRowsForExport(): List<LoudnessMeasurementEntity> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::allRowsPage)
+
+    /**
+     * One bounded page of [allRowsForExport]: the rows after [afterId] in `songId` order (38 columns,
+     * 608 B of cell headers plus about 0.1 KB of text, about 0.7 KB a row, 200 rows is 0.14 MB).
+     */
+    @Query("SELECT * FROM loudness_measurements WHERE songId > :afterId ORDER BY songId LIMIT :limit")
+    suspend fun allRowsPage(afterId: Long, limit: Int): List<LoudnessMeasurementEntity>
 }
 
 /**

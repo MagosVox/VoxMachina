@@ -22,6 +22,9 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.voxmachinaaudio.player.data.enrichment.WRITABLE_FORMAT_FENCE_SQL
+import com.voxmachinaaudio.player.data.db.SONGS_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.drainKeyset
+import com.voxmachinaaudio.player.data.db.tickerDrain
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -52,11 +55,23 @@ interface PendingDiscogsEnrichmentDao {
      * not a bare nulls-first `lastAttemptAtMs ASC`, so a continuous stream
      * of fresh admissions can never starve a genuinely retry-due row.
      *
+     * **Read in bounded pages, ordered after the drain.** [findByStagePage] pages the
+     * `WHERE stage = :stage` subset by `songId` ([drainKeyset]), so no statement's cursor
+     * refills; the assembled list is then sorted (stable, so equal keys stay in `songId`
+     * order) by the fair key above. Same rows, same order as the former single
+     * `ORDER BY COALESCE(lastAttemptAtMs, createdAtMs)` statement.
+     *
      * **Unindexed by design** — same tripwire-deferred posture
      * as the AcoustID sibling; no intra-dev schema bump.
      */
-    @Query("SELECT * FROM pending_discogs_enrichment WHERE stage = :stage ORDER BY COALESCE(lastAttemptAtMs, createdAtMs) ASC")
-    suspend fun findByStage(stage: DiscogsFetchStage): List<PendingDiscogsEnrichmentEntity>
+    suspend fun findByStage(stage: DiscogsFetchStage): List<PendingDiscogsEnrichmentEntity> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }) { afterId, limit -> findByStagePage(stage, afterId, limit) }
+            .sortedBy { it.lastAttemptAtMs ?: it.createdAtMs }
+
+    /** One bounded page of [findByStage]: the rows at [stage] after [afterId], in `songId` order
+     *  (9 columns, one short text: about 0.3 KB a row, 200 rows is 0.06 MB). */
+    @Query("SELECT * FROM pending_discogs_enrichment WHERE stage = :stage AND songId > :afterId ORDER BY songId LIMIT :limit")
+    suspend fun findByStagePage(stage: DiscogsFetchStage, afterId: Long, limit: Int): List<PendingDiscogsEnrichmentEntity>
 
     /** Count of rows currently at [stage] — a future chip-count/progress
      *  surface's lighter-weight query, mirrors
@@ -155,14 +170,22 @@ interface PendingDiscogsEnrichmentDao {
      * correctly absent, mirrors
      * [com.voxmachinaaudio.player.data.enrichment.PendingEnrichmentDao.submittableFingerprintCandidates]'s
      * own orphan-exclusion posture.
+     *
+     * Read as [findStaleTerminalRowsPage] pages in `songId` order ([drainKeyset]), drained before the
+     * caller's first re-admission write.
      */
+    suspend fun findStaleTerminalRows(): List<PendingDiscogsEnrichmentEntity> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::findStaleTerminalRowsPage)
+
+    /** One bounded page of [findStaleTerminalRows]: the stale terminal rows after [afterId], in `songId` order. */
     @Query(
         "SELECT pde.* FROM pending_discogs_enrichment AS pde " +
             "INNER JOIN songs ON songs.id = pde.songId " +
             "WHERE pde.stage IN ('DONE', 'FAILED') " +
-            "AND songs.enrichmentWriteBackGeneration != pde.admittedAtGeneration"
+            "AND songs.enrichmentWriteBackGeneration != pde.admittedAtGeneration " +
+            "AND pde.songId > :afterId ORDER BY pde.songId LIMIT :limit"
     )
-    suspend fun findStaleTerminalRows(): List<PendingDiscogsEnrichmentEntity>
+    suspend fun findStaleTerminalRowsPage(afterId: Long, limit: Int): List<PendingDiscogsEnrichmentEntity>
 
     /**
      * **The manual, whole-leg re-admit write.**
@@ -241,12 +264,25 @@ interface PendingDiscogsEnrichmentDao {
     @Query("SELECT COUNT(*) FROM pending_discogs_enrichment")
     suspend fun count(): Int
 
-    /** Live query over every `pending_discogs_enrichment` row — a future
-     *  review-UI gate's own candidate-source read primitive, mirrors
-     *  [com.voxmachinaaudio.player.data.enrichment.PendingEnrichmentDao.observeAll].
-     *  No current caller; the table is genuinely empty until the egress consent
+    /** Live query over every `pending_discogs_enrichment` row — the review queue's
+     *  candidate-source read ([com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsReviewRepository]),
+     *  mirrors [com.voxmachinaaudio.player.data.enrichment.PendingEnrichmentDao.observeAll].
+     *  The table is genuinely empty until the egress consent
      *  flag is flipped ON (this DAO's own dormant-until-consent
-     *  posture). */
-    @Query("SELECT * FROM pending_discogs_enrichment")
-    fun observeAll(): Flow<List<PendingDiscogsEnrichmentEntity>>
+     *  posture). One `List` per emission: [pendingPage] pages drained in `songId` order and
+     *  re-read on every committed change to the table ([pendingChangeTicker]). */
+    fun observeAll(): Flow<List<PendingDiscogsEnrichmentEntity>> =
+        tickerDrain(pendingChangeTicker()) {
+            drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::pendingPage)
+        }
+
+    /** One bounded page of [observeAll]: the rows after [afterId] in `songId` order (9 columns, one
+     *  short text: about 0.3 KB a row, 200 rows is 0.06 MB). */
+    @Query("SELECT * FROM pending_discogs_enrichment WHERE songId > :afterId ORDER BY songId LIMIT :limit")
+    suspend fun pendingPage(afterId: Long, limit: Int): List<PendingDiscogsEnrichmentEntity>
+
+    /** Change ticker for [observeAll]: one emission per committed change to the table, a cue to
+     *  re-read, not a value. Never add `distinctUntilChanged`. */
+    @Query("SELECT COUNT(*) FROM pending_discogs_enrichment")
+    fun pendingChangeTicker(): Flow<Long>
 }

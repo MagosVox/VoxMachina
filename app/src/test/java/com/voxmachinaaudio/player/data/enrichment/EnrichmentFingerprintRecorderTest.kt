@@ -44,6 +44,15 @@ class EnrichmentFingerprintRecorderTest {
             rows[row.songId] = row
         }
 
+        override suspend fun findByStagePage(stage: EnrichmentStage, afterId: Long, limit: Int): List<PendingEnrichmentEntity> = emptyList()
+        override suspend fun pendingPage(afterId: Long, limit: Int): List<PendingEnrichmentEntity> = emptyList()
+        override suspend fun submittableFingerprintCandidatesPage(afterId: Long, limit: Int): List<SubmittableFingerprintCandidate> = emptyList()
+        override fun unsubmittedCandidatesTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
+        override suspend fun attestedUnsentCandidatesPage(afterId: Long, limit: Int): List<AttestedContributionCandidate> = emptyList()
+        override suspend fun pollableSubmissionsPage(afterId: Long, limit: Int): List<PollableSubmission> = emptyList()
+        override suspend fun submittedRowsPage(afterId: Long, limit: Int): List<SubmittedContributionRow> = emptyList()
+        override fun submittedRowsTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
+        override fun pendingChangeTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
         override suspend fun findByStage(stage: EnrichmentStage): List<PendingEnrichmentEntity> =
             rows.values.filter { it.stage == stage }
 

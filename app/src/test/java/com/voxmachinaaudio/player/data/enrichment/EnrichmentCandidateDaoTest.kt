@@ -175,20 +175,6 @@ class EnrichmentCandidateDaoTest {
         assertTrue(db.enrichmentCandidateDao().findBySongId(1L).isEmpty())
     }
 
-    @Test
-    fun `observeAll emits every candidate row across every song, live`() = runBlocking {
-        db.pendingEnrichmentDao().upsert(pendingRow(1L))
-        db.pendingEnrichmentDao().upsert(pendingRow(2L))
-        db.enrichmentCandidateDao().insertAll(
-            listOf(candidateRow(1L, rank = 0, releaseMbid = "rel-a"), candidateRow(2L, rank = 0, releaseMbid = "rel-b")),
-        )
-
-        val all = db.enrichmentCandidateDao().observeAll().first()
-
-        assertEquals(2, all.size)
-        assertEquals(setOf("rel-a", "rel-b"), all.map { it.releaseMbid }.toSet())
-    }
-
     // -- Rite of the Ready Hand, Gate 2 ("Restart Identification") — deleteAll --
 
     @Test
@@ -207,6 +193,9 @@ class EnrichmentCandidateDaoTest {
 
         assertTrue(db.enrichmentCandidateDao().findBySongId(1L).isEmpty())
         assertTrue(db.enrichmentCandidateDao().findBySongId(2L).isEmpty())
-        assertTrue(db.enrichmentCandidateDao().observeAll().first().isEmpty())
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM enrichment_candidate").use { c ->
+            c.moveToFirst()
+            assertEquals(0, c.getInt(0))
+        }
     }
 }

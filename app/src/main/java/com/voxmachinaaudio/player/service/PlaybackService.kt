@@ -454,12 +454,10 @@ class PlaybackService : Service() {
     @Volatile private var lastForegroundTypes: Int = 0
 
     /**
-     * True after the first successful `startForeground()`. This service never
-     * calls `stopForeground()` — it stays promoted from onCreate to death — so
-     * the flag latches true unless the onCreate promotion itself was denied
-     * (which stops the service). Other stops: the denial arm of each promotion
-     * site, and [onTimeout]'s `stopSelf()` when the platform refuses the
-     * narrowed re-promotion.
+     * True after the first successful `startForeground()`. The service stays promoted from onCreate
+     * to death except in [onTimeout]'s refused-narrowing arm, which clears this flag, calls
+     * `stopForeground(STOP_FOREGROUND_REMOVE)` and then `stopSelf()`. Other stops: the onCreate
+     * denial and the denial arm of each promotion site.
      */
     @Volatile private var isForegrounded: Boolean = false
 
@@ -543,6 +541,11 @@ class PlaybackService : Service() {
             Log.w(TAG, "Foreground type 0x${Integer.toHexString(fgsType)} timed out — now 0x${Integer.toHexString(narrowed)}")
         } catch (e: Exception) {
             Log.w(TAG, "Foreground type timed out and the narrowed re-promotion failed — stopping self", e)
+            // stopSelf() alone does not end a bound service's foreground state, so the platform's
+            // timeout would still run; drop the foreground state (and the time-limited type) first.
+            // Audio continues until the service is destroyed, without foreground priority.
+            isForegrounded = false
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }

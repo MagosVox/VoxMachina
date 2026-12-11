@@ -5217,7 +5217,7 @@ open class LibrarySyncManager(
      *
      * **Deferred-until-cohort-complete:** only visits (album, identity-artist) cohorts
      * where every row carries a non-null [SongEntity.lastEnrichedDateModified] — see
-     * [SongDao.identityRecomputeCandidates] KDoc for the completeness-query shape. A
+     * [SongDao.identityRecomputeCandidates] KDoc for the completeness rule. A
      * permanently-failing row holds its whole cohort at the collapsed (non-discriminated) identity
      * forever; this sweep never thrashes a partial cohort.
      *

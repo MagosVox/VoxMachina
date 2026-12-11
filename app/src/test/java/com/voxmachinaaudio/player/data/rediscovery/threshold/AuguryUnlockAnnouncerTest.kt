@@ -18,8 +18,10 @@
 package com.voxmachinaaudio.player.data.rediscovery.threshold
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import com.voxmachinaaudio.player.data.db.sanctum.AlbumCountPair
-import com.voxmachinaaudio.player.data.db.sanctum.AxisRow
+import com.voxmachinaaudio.player.data.db.sanctum.FateScanPageRow
+import com.voxmachinaaudio.player.data.db.sanctum.SongHourPageRow
+import com.voxmachinaaudio.player.data.db.sanctum.SongTimestampPageRow
+import com.voxmachinaaudio.player.data.db.sanctum.ValueTimestampPageRow
 import com.voxmachinaaudio.player.data.db.sanctum.BucketDurationRow
 import com.voxmachinaaudio.player.data.db.sanctum.FateScanRow
 import com.voxmachinaaudio.player.data.db.sanctum.AlbumRefrainRow
@@ -140,6 +142,8 @@ class AuguryUnlockAnnouncerTest {
         override suspend fun insertAll(rows: List<SanctumEventEntity>) = error("not used")
         override fun observeChangeTicker(): Flow<Long> = error("not used")
         override suspend fun maxIntValueForAxis(axis: String): Long? = error("not used")
+        override suspend fun selectSessionsPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.sanctum.SessionPageRow> = error("not used")
+        override suspend fun selectFidelityPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.sanctum.FidelityPageRow> = error("not used")
         override suspend fun selectAllSessions(): List<SessionRow> = error("not used")
         override suspend fun selectRecentSessions(limit: Int): List<SessionRow> = error("not used")
         override suspend fun selectAllFidelityRows(): List<FidelityRow> = error("not used")
@@ -164,14 +168,21 @@ class AuguryUnlockAnnouncerTest {
         override suspend fun recentlyPlayedSongIds(limit: Int): List<Long> = error("not used")
         override suspend fun topAlbums(limit: Int): List<AlbumRefrainRow> = error("not used")
         override suspend fun allAlbumGroups(): List<AlbumRefrainRow> = error("not used")
+        override suspend fun albumGroupsPage(afterId: Long, limit: Int): List<AlbumRefrainRow> = error("not used")
+        override suspend fun songFingerprintGroupsPage(afterFingerprint: String, limit: Int): List<SongFingerprintCountRow> = error("not used")
+        override suspend fun songFingerprintRecencyCandidatesPage(afterFingerprint: String, limit: Int): List<SongFingerprintCandidateRow> = error("not used")
+        override suspend fun wholeTrackCountsAllTimeUnionPage(afterId: Long, limit: Int): List<SongCountPair> = error("not used")
+        override suspend fun wholeTrackCountsSinceUnionPage(sinceTs: Long, afterId: Long, limit: Int): List<SongCountPair> = error("not used")
+        override suspend fun wholeTrackTimestampsPage(sinceTs: Long, afterId: Long, limit: Int): List<SongTimestampPageRow> = error("not used")
+        override suspend fun sessionEventsForFateScanPage(sinceTs: Long, afterId: Long, limit: Int): List<FateScanPageRow> = error("not used")
+        override suspend fun chunkSignatureSourcePage(sinceTs: Long, afterId: Long, limit: Int): List<SongHourPageRow> = error("not used")
+        override suspend fun penitentSessionsPage(deviceKey: String, afterId: Long, limit: Int): List<ValueTimestampPageRow> = error("not used")
         override suspend fun allSongFingerprintGroups(): List<SongFingerprintCountRow> = error("not used")
         override suspend fun songFingerprintRecencyCandidates(): List<SongFingerprintCandidateRow> = error("not used")
         override suspend fun topArtists(limit: Int): List<StringCountRow> = error("not used")
         override suspend fun durationHistogramByAxis(axis: String): List<BucketDurationRow> = error("not used")
-        override suspend fun distinctAudibleDayKeysDesc(): List<String> = error("not used")
         override suspend fun countSessionStarts(): Int = error("not used")
         override suspend fun mostRecentDeviceNameFor(deviceKey: String): String? = error("not used")
-        override suspend fun selectAxisRowsAscending(axis: String): List<AxisRow> = error("not used")
         override suspend fun sumAllFidelityDurationMs(): Long = error("not used")
         override suspend fun countWholeTrackSessions(): Long = error("not used")
         override suspend fun latestLibraryScanIntValueForAxis(axis: String): Long? = error("not used")
@@ -193,9 +204,6 @@ class AuguryUnlockAnnouncerTest {
         override suspend fun peakSingleSongPlays(): Long = error("not used")
         override suspend fun selectAllConferralKeysForAxis(axis: String): List<String> = error("not used")
         override suspend fun selectAllConferralsForAxis(axis: String): List<KeyTimestampRow> = error("not used")
-        override suspend fun wholeTrackCountsAllTime(): List<SongCountPair> = error("not used")
-        override suspend fun wholeTrackCountsSince(sinceTs: Long): List<SongCountPair> = error("not used")
-        override suspend fun albumWholeTrackCountsSince(sinceTs: Long): List<AlbumCountPair> = error("not used")
         override suspend fun lastWholeTrackTsForSong(songId: Long): Long? = error("not used")
         override suspend fun wholeTrackTimestampsSince(sinceTs: Long): List<SongTimestampPair> = error("not used")
         override suspend fun sessionEventsForFateScan(sinceTs: Long): List<FateScanRow> = error("not used")

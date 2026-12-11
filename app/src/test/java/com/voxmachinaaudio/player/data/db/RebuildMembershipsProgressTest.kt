@@ -67,11 +67,11 @@ class RebuildMembershipsProgressTest {
         private var nextLogicalId = 1L
 
         // Rite of the Quiet Forge — Gate 3: new selectAllFingerprints surface.
+        override suspend fun fingerprintsPage(afterFingerprint: String, limit: Int): List<String> = emptyList()
+        override suspend fun membershipsPage(afterId: Long, limit: Int): List<SongLogicalMembershipEntity> = emptyList()
         override suspend fun selectAllFingerprints(): List<String> =
             logicalSongs.map { it.fingerprint }
 
-        override suspend fun allLogicalSongs(): List<LogicalSongEntity> = logicalSongs.toList()
-        override suspend fun allMemberships(): List<SongLogicalMembershipEntity> = memberships.toList()
         override fun allMembershipsFlow(): Flow<List<SongLogicalMembershipEntity>> = emptyFlow()
         override fun membershipCountFlow(): Flow<Int> = flowOf(memberships.size)
         override fun allUserDedupOverridesFlow(): Flow<List<UserDedupOverrideEntity>> = emptyFlow()
@@ -79,8 +79,6 @@ class RebuildMembershipsProgressTest {
         override fun pendingSplitsCountFlow(): Flow<Int> = flowOf(0)
         override suspend fun membershipForSong(songId: Long): SongLogicalMembershipEntity? =
             memberships.firstOrNull { it.songId == songId }
-        override suspend fun membersOfGroup(logicalSongId: Long): List<SongLogicalMembershipEntity> =
-            memberships.filter { it.logicalSongId == logicalSongId }
         override suspend fun orphanLogicalSongs(): List<LogicalSongEntity> =
             logicalSongs.filter { ls -> memberships.none { it.logicalSongId == ls.id } }
         override suspend fun allSplitOverrides(): List<SongSplitOverrideEntity> = splitOverrides.toList()

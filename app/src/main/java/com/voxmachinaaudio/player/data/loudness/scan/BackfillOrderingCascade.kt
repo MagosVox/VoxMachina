@@ -143,7 +143,7 @@ internal object BackfillOrderingCascade {
      * Tier-2 input: Sanctum-derived hot-set ordering, already computed and
      * sorted by the caller (e.g. from
      * [com.voxmachinaaudio.player.data.db.sanctum.SanctumEventDao.topSongs]
-     * and/or [com.voxmachinaaudio.player.data.db.sanctum.SanctumEventDao.wholeTrackCountsSince]).
+     * and/or [com.voxmachinaaudio.player.data.db.sanctum.SanctumEventDao.wholeTrackCountsSinceUnion]).
      * Empty for a fresh install
      * with no listening history — this cascade does not fabricate a
      * fallback order here; an empty input simply contributes nothing to

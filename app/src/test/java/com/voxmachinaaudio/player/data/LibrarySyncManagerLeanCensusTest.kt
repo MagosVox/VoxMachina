@@ -329,6 +329,10 @@ class LibrarySyncManagerLeanCensusTest {
     override suspend fun deletePendingEnrichment(songId: Long) {}
         override suspend fun unresolvedArtCount(): Int = rowCount
         override suspend fun allIdsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun identityRecomputeCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun scanDirCachePage(afterAuthority: String, afterDocId: String, limit: Int) = emptyList<Nothing>()
+        override suspend fun scanDirCacheKeysPage(afterAuthority: String, afterDocId: String, limit: Int) = emptyList<Nothing>()
+        override suspend fun albumArtUriToAlbumIdPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun fallbackCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun staleDsdDecimatorCandidatesPage(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>, afterId: Long, limit: Int) = emptyList<Nothing>()
@@ -373,7 +377,6 @@ class LibrarySyncManagerLeanCensusTest {
         override fun allSongsForRediscovery(): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun allIds(): List<Long> = emptyList()
         override suspend fun allMediaStoreIdsWithModified(): List<SongDao.IdModified> = emptyList()
-        override suspend fun allFilesystemIdsWithModified(): List<SongDao.IdModified> = emptyList()
         override suspend fun allMediaStoreCanonicalLocationAndFileNames(): List<SongDao.IdCanonicalLocationFileName> = emptyList()
         override suspend fun allFilesystemCanonicalLocationAndFileNames(): List<SongDao.IdCanonicalLocationFileName> = emptyList()
         override suspend fun allFilesystemCanonicalProjection(): List<SongDao.SafCanonicalProjection> = emptyList()

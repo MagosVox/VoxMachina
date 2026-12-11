@@ -506,8 +506,8 @@ class SanctumWriter private constructor(
      * `axis='library_scan_dsd_ratio'` (intValue = basis points).
      *
      * Stored as three separate rows (not a composite) so the lossless and
-     * DSD one-shot crossings can stamp first-cross timestamps cleanly via
-     * `selectAxisRowsAscending`. Acknowledged limitation: two back-to-back
+     * DSD one-shot crossings can stamp first-cross timestamps cleanly.
+     * Acknowledged limitation: two back-to-back
      * scans within the same millisecond may interleave their three rows
      * across the writer; threshold detection itself is unaffected.
      */

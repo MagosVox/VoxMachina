@@ -430,7 +430,6 @@ private object CombineTestSyncManagerStub {
         override fun allSongsForRediscovery(): kotlinx.coroutines.flow.Flow<List<com.voxmachinaaudio.player.data.db.SongEntity>> = kotlinx.coroutines.flow.emptyFlow()
         override suspend fun allIds(): List<Long> = emptyList()
         override suspend fun allMediaStoreIdsWithModified(): List<com.voxmachinaaudio.player.data.db.SongDao.IdModified> = emptyList()
-        override suspend fun allFilesystemIdsWithModified(): List<com.voxmachinaaudio.player.data.db.SongDao.IdModified> = emptyList()
         override suspend fun allMediaStoreCanonicalLocationAndFileNames(): List<com.voxmachinaaudio.player.data.db.SongDao.IdCanonicalLocationFileName> = emptyList()
         override suspend fun allFilesystemCanonicalLocationAndFileNames(): List<com.voxmachinaaudio.player.data.db.SongDao.IdCanonicalLocationFileName> = emptyList()
         override suspend fun allFilesystemCanonicalProjection(): List<com.voxmachinaaudio.player.data.db.SongDao.SafCanonicalProjection> = emptyList()
@@ -463,6 +462,10 @@ private object CombineTestSyncManagerStub {
         override suspend fun unresolvedArtPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.UnresolvedArtWithApic> = emptyList()
         override suspend fun unresolvedArtCount(): Int = 0
         override suspend fun allIdsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun identityRecomputeCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun scanDirCachePage(afterAuthority: String, afterDocId: String, limit: Int) = emptyList<Nothing>()
+        override suspend fun scanDirCacheKeysPage(afterAuthority: String, afterDocId: String, limit: Int) = emptyList<Nothing>()
+        override suspend fun albumArtUriToAlbumIdPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun fallbackCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun staleDsdDecimatorCandidatesPage(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>, afterId: Long, limit: Int) = emptyList<Nothing>()

@@ -22,6 +22,10 @@ import androidx.room.Query
 import com.voxmachinaaudio.player.data.db.SongEntity
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentCandidateEntity
 import com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsCandidateEntity
+import com.voxmachinaaudio.player.data.db.CANDIDATE_SONG_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.SONGS_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.drainKeyset
+import com.voxmachinaaudio.player.data.db.tickerDrain
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -32,7 +36,7 @@ import kotlinx.coroutines.flow.Flow
  * song/candidate legs here rather than from
  * [com.voxmachinaaudio.player.data.db.SongDao.allSongsForRediscovery]
  * (the WHOLE `songs` table — up to a 50k-row library's full 36-column
- * projection) and their own DAO's whole-table `observeAll()`, which would be
+ * projection) and a read of their candidate table's every row, which would be
  * re-materialized on EVERY three-way `combine()` recombination even though
  * only the songs/candidates the relevant `pending_*` table's OWN row set
  * currently names are ever consulted (`songsById[pending.songId]`). That
@@ -74,7 +78,7 @@ import kotlinx.coroutines.flow.Flow
  * tracked at all).
  *
  * **What this does NOT bound.** The owning `pending_*` table's OWN row set
- * is still read via that table's own `observeAll()` (unbounded), and both
+ * is still read whole via that table's own `observeAll()` (in bounded pages, but every row), and both
  * ViewModels' `queueRows`/`sortedQueueRows`, their tier-chip counts, and the
  * FastScrollSidebar A-Z index in both review Screens treat that emitted list
  * as the complete, authoritative queue. A UI-viewport page/offset window on
@@ -93,11 +97,27 @@ interface ReviewProjectionDao {
      * consumed by
      * [com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsReviewRepository.observeQueueRows].
      */
+    fun songsPendingDiscogsReview(): Flow<List<SongEntity>> =
+        tickerDrain(songsPendingDiscogsReviewTicker()) {
+            drainKeyset(SONGS_PAGE_SIZE, { it.id }, ::songsPendingDiscogsReviewPage)
+        }
+
+    /** One bounded page of [songsPendingDiscogsReview]: the joined songs after [afterId] in `id` order
+     *  (36 columns, about 3.8 KB a row at the stated average widths, 200 rows is 0.76 MB). */
     @Query(
         "SELECT songs.* FROM songs " +
+            "INNER JOIN pending_discogs_enrichment AS pde ON pde.songId = songs.id " +
+            "WHERE songs.id > :afterId ORDER BY songs.id LIMIT :limit"
+    )
+    suspend fun songsPendingDiscogsReviewPage(afterId: Long, limit: Int): List<SongEntity>
+
+    /** Change ticker for [songsPendingDiscogsReview]: the same join, so a committed change to either
+     *  table is one emission, a cue to re-read, not a value. Never add `distinctUntilChanged`. */
+    @Query(
+        "SELECT COUNT(*) FROM songs " +
             "INNER JOIN pending_discogs_enrichment AS pde ON pde.songId = songs.id"
     )
-    fun songsPendingDiscogsReview(): Flow<List<SongEntity>>
+    fun songsPendingDiscogsReviewTicker(): Flow<Long>
 
     /**
      * Songs currently tracked by the AcoustID/MusicBrainz enrichment
@@ -105,16 +125,32 @@ interface ReviewProjectionDao {
      * [com.voxmachinaaudio.player.data.db.SongDao.allSongsForRediscovery]
      * consumed by [EnrichmentReviewRepository.observeQueueRows].
      */
+    fun songsPendingEnrichmentReview(): Flow<List<SongEntity>> =
+        tickerDrain(songsPendingEnrichmentReviewTicker()) {
+            drainKeyset(SONGS_PAGE_SIZE, { it.id }, ::songsPendingEnrichmentReviewPage)
+        }
+
+    /** One bounded page of [songsPendingEnrichmentReview]: the joined songs after [afterId] in `id` order
+     *  (about 3.8 KB a row, 200 rows is 0.76 MB). */
     @Query(
         "SELECT songs.* FROM songs " +
+            "INNER JOIN pending_enrichment AS pe ON pe.songId = songs.id " +
+            "WHERE songs.id > :afterId ORDER BY songs.id LIMIT :limit"
+    )
+    suspend fun songsPendingEnrichmentReviewPage(afterId: Long, limit: Int): List<SongEntity>
+
+    /** Change ticker for [songsPendingEnrichmentReview]: the same join, one emission per committed
+     *  change to either table. Never add `distinctUntilChanged`. */
+    @Query(
+        "SELECT COUNT(*) FROM songs " +
             "INNER JOIN pending_enrichment AS pe ON pe.songId = songs.id"
     )
-    fun songsPendingEnrichmentReview(): Flow<List<SongEntity>>
+    fun songsPendingEnrichmentReviewTicker(): Flow<Long>
 
     /**
      * Discogs candidate rows for songs currently tracked by the Discogs
-     * review pipeline — the bounded sibling of
-     * [com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsCandidateDao.observeAll]
+     * review pipeline — bounded to the candidate rows of the songs the pending table names,
+     * not the whole candidate table,
      * consumed by
      * [com.voxmachinaaudio.player.data.enrichment.discogs.DiscogsReviewRepository.observeQueueRows].
      * A candidate row surviving for a song whose `pending_discogs_enrichment`
@@ -122,22 +158,66 @@ interface ReviewProjectionDao {
      * correctly excluded, same as the OLD `candidatesBySong[pending.songId]`
      * lookup already ignored anything outside the pending set's own keys.
      */
+    fun discogsCandidatesPendingReview(): Flow<List<DiscogsCandidateEntity>> =
+        tickerDrain(discogsCandidatesPendingReviewTicker()) {
+            drainKeyset(CANDIDATE_SONG_PAGE_SIZE, { it.songId }, ::discogsCandidatesPendingReviewPage)
+        }
+
+    /**
+     * One bounded page of [discogsCandidatesPendingReview]: every candidate row of the next [limit]
+     * pending songs that have candidates, after [afterId], in `(songId, rank)` order. The composite
+     * key `(songId, rank)` is never split across pages: a page ends on a song boundary, so the keyset
+     * is `songId`. A page has at least one row per song, so a page shorter than [limit] rows is the
+     * last ([drainKeyset]'s stop rule); at most 5 rows a song, 100 songs about 0.55 MB
+     * ([CANDIDATE_SONG_PAGE_SIZE]).
+     */
     @Query(
         "SELECT discogs_candidate.* FROM discogs_candidate " +
+            "WHERE discogs_candidate.songId IN (" +
+            "SELECT DISTINCT c.songId FROM discogs_candidate AS c " +
+            "INNER JOIN pending_discogs_enrichment AS pde ON pde.songId = c.songId " +
+            "WHERE c.songId > :afterId ORDER BY c.songId LIMIT :limit) " +
+            "ORDER BY discogs_candidate.songId, discogs_candidate.rank"
+    )
+    suspend fun discogsCandidatesPendingReviewPage(afterId: Long, limit: Int): List<DiscogsCandidateEntity>
+
+    /** Change ticker for [discogsCandidatesPendingReview]: the same join, one emission per committed
+     *  change to either table. Never add `distinctUntilChanged`. */
+    @Query(
+        "SELECT COUNT(*) FROM discogs_candidate " +
             "INNER JOIN pending_discogs_enrichment AS pde ON pde.songId = discogs_candidate.songId"
     )
-    fun discogsCandidatesPendingReview(): Flow<List<DiscogsCandidateEntity>>
+    fun discogsCandidatesPendingReviewTicker(): Flow<Long>
 
     /**
      * Enrichment candidate rows for songs currently tracked by the
-     * AcoustID/MusicBrainz enrichment pipeline — the bounded sibling of
-     * [com.voxmachinaaudio.player.data.enrichment.EnrichmentCandidateDao.observeAll]
+     * AcoustID/MusicBrainz enrichment pipeline — bounded to the candidate rows of the songs the
+     * pending table names, not the whole candidate table,
      * consumed by [EnrichmentReviewRepository.observeQueueRows]. Same
      * stale-candidate exclusion posture as [discogsCandidatesPendingReview].
      */
+    fun enrichmentCandidatesPendingReview(): Flow<List<EnrichmentCandidateEntity>> =
+        tickerDrain(enrichmentCandidatesPendingReviewTicker()) {
+            drainKeyset(CANDIDATE_SONG_PAGE_SIZE, { it.songId }, ::enrichmentCandidatesPendingReviewPage)
+        }
+
+    /** One bounded page of [enrichmentCandidatesPendingReview], the same song-boundary shape as
+     *  [discogsCandidatesPendingReviewPage]; at most 6 rows a song, 100 songs about 0.36 MB. */
     @Query(
         "SELECT enrichment_candidate.* FROM enrichment_candidate " +
+            "WHERE enrichment_candidate.songId IN (" +
+            "SELECT DISTINCT c.songId FROM enrichment_candidate AS c " +
+            "INNER JOIN pending_enrichment AS pe ON pe.songId = c.songId " +
+            "WHERE c.songId > :afterId ORDER BY c.songId LIMIT :limit) " +
+            "ORDER BY enrichment_candidate.songId, enrichment_candidate.rank"
+    )
+    suspend fun enrichmentCandidatesPendingReviewPage(afterId: Long, limit: Int): List<EnrichmentCandidateEntity>
+
+    /** Change ticker for [enrichmentCandidatesPendingReview]: the same join, one emission per committed
+     *  change to either table. Never add `distinctUntilChanged`. */
+    @Query(
+        "SELECT COUNT(*) FROM enrichment_candidate " +
             "INNER JOIN pending_enrichment AS pe ON pe.songId = enrichment_candidate.songId"
     )
-    fun enrichmentCandidatesPendingReview(): Flow<List<EnrichmentCandidateEntity>>
+    fun enrichmentCandidatesPendingReviewTicker(): Flow<Long>
 }

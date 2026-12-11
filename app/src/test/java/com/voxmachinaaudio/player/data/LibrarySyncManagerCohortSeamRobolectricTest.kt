@@ -268,7 +268,7 @@ class LibrarySyncManagerCohortSeamRobolectricTest {
      *
      * SQLite `LOWER` folds ASCII only, so `"Sigur RÓS"` and `"Sigur Rós"` are SEPARATE SQL
      * groups. With ONE sub-group enriched and the other NOT, the completeness gate
-     * (`HAVING COUNT(*) = SUM(... IS NOT NULL)`) admits the enriched sub-cohort ALONE — it
+     * (a cohort is admitted iff every one of its rows read is enriched) admits the enriched sub-cohort ALONE — it
      * re-keys early while the lagging (un-enriched) row is deferred and holds its stale id.
      * Result: a TEMPORARY split. This is the ACCEPTED, documented residual — this test pins
      * the CURRENT behavior so it cannot silently worsen, and the follow-up test proves it

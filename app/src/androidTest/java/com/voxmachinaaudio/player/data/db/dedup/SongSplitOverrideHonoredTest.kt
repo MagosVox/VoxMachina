@@ -23,6 +23,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.voxmachinaaudio.player.data.db.AppDatabase
 import com.voxmachinaaudio.player.data.db.SongSplitOverrideEntity
 import com.voxmachinaaudio.player.data.dedup.GroupingPass
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,6 +50,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SongSplitOverrideHonoredTest {
 
+    private fun logicalSongIds(): List<Long> =
+        db.openHelper.readableDatabase.query("SELECT id FROM logical_song ORDER BY id").use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+
+    private fun allMemberships() = runBlocking { db.logicalSongDao().allMembershipsFlow().first() }
+
     private lateinit var db: AppDatabase
 
     @Before
@@ -72,7 +80,7 @@ class SongSplitOverrideHonoredTest {
             makeSong(id = 2L, title = "Track"),
         ))
         pass.run()
-        val before = db.logicalSongDao().allMemberships()
+        val before = allMemberships()
         assertEquals(2, before.size)
         assertEquals(1, before.map { it.logicalSongId }.toSet().size)
 
@@ -80,8 +88,8 @@ class SongSplitOverrideHonoredTest {
         db.logicalSongDao().insertSplitOverride(SongSplitOverrideEntity(songId = 2L))
         pass.run()
 
-        val groups = db.logicalSongDao().allLogicalSongs()
-        val ms = db.logicalSongDao().allMemberships()
+        val groups = logicalSongIds()
+        val ms = allMemberships()
         assertEquals("Two distinct logical groups after split", 2, groups.size)
         assertEquals(2, ms.size)
         // Each member in its own singleton.
