@@ -2009,7 +2009,7 @@ class PlaybackViewModel : ViewModel() {
 
     /**
      * The ids of the physical library rows the unreachable-root hide filter hides from the browse feed
-     * ([allSongsUnfiltered] keeps them). Written by [startLibraryCollector] from the one cursor's two lists,
+     * ([allSongsUnfiltered] keeps them). Written by [startLibraryCollector] from the one assembled list's two mappings,
      * after [_filteredSongs]; empty on the fast path (no unreachable root). Private: its one reader is the
      * [rootedScrolls] transform, which folds it into each view (`RootedScrollView.unavailable`, the per-member
      * marker a folder playlist's card roll-up and detail list read), so the marker travels with the views it
@@ -2194,15 +2194,15 @@ class PlaybackViewModel : ViewModel() {
     }
 
     /**
-     * Internal available-songs feed, derived from [SongDao.availableSongs] (the root-keyed
+     * Internal available-songs feed, derived from [SongDao.availableSongsPage] (the root-keyed
      * projection) with the unreachable-root hide filter applied in the ViewModel. Feeds
      * [libraryFeed] instead of [_allSongs].
      *
      * **Altitude choice:**
      * [_allSongs] and [allSongsUnfiltered] remain immune to the hide filter (it is NEVER
-     * applied to them) and are sourced from the same single cursor: both feeds are driven from ONE
-     * [SongDao.availableSongs] cursor (two parallel full-table cursors would double CursorWindow
-     * pressure on the hot path): one `combine`
+     * applied to them) and are sourced from the same single read: both feeds are driven from ONE
+     * assembled [SongDao.availableSongsPage] list (two parallel full-table reads would double
+     * the read cost on the hot path): one `combine`
      * (availableSongs × [unreachableRoots]) sets [_allSongs] from the UNFILTERED row mapping
      * and [_filteredSongs] from the hide-filtered mapping, atomically, per emission. This is
      * sound because [SongDao.RootKeyedRow.toSong] is field-for-field identical to
@@ -3981,7 +3981,7 @@ class PlaybackViewModel : ViewModel() {
      * eligibility properties, not on logical groupings).
      */
     // libraryFeed uses _filteredSongs (the unreachable-root-filtered feed) instead of _allSongs.
-    // Both _filteredSongs and _allSongs are driven from ONE availableSongs() cursor;
+    // Both _filteredSongs and _allSongs are driven from ONE assembled list (the paged availableSongs() read);
     // _allSongs receives the UNFILTERED mapping (immune to the hide filter), _filteredSongs the filtered one.
     // _filteredSongs is populated in bindService() from songDao.availableSongs() with VM-layer
     // filtering against mountWitnessCoordinator.unreachableRoots.
@@ -5886,9 +5886,10 @@ class PlaybackViewModel : ViewModel() {
     }
 
     private fun bindLibraryFeed(db: com.voxmachinaaudio.player.data.db.AppDatabase, coordinator: com.voxmachinaaudio.player.data.saf.MountWitnessCoordinator, syncMgr: com.voxmachinaaudio.player.data.LibrarySyncManager) {
-        // Single-cursor library collapse.
+        // Single-read library collapse.
         //
-        // ONE availableSongs() cursor drives BOTH _allSongs and _filteredSongs.
+        // ONE assembled list (availableSongs(): bounded pages, re-read on a songs change) drives
+        // BOTH _allSongs and _filteredSongs.
         // ToSongParityTest proves RootKeyedRow.toSong() == SongListRow.toSong() for every
         // field on Song; the separate repo.allSongs() cursor (SongListRow, 25-col) is
         // therefore redundant and is removed here.
@@ -9647,7 +9648,7 @@ internal fun isRowAvailable(
 /**
  * The ids in [all] that are absent from [filtered]: the rows the unreachable-root hide filter removed from
  * the browse feed (LR6). Empty, with no set built, when nothing was hidden. Written by
- * [PlaybackViewModel.startLibraryCollector] from the one cursor's two lists, beside the other library
+ * [PlaybackViewModel.startLibraryCollector] from the one assembled list's two mappings, beside the other library
  * helpers ([isRowAvailable] is the filter itself); read, per scroll, by [RootedScrollViews.derive].
  */
 internal fun unreachableIdsOf(all: List<Song>, filtered: List<Song>): Set<Long> {

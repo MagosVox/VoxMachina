@@ -2570,7 +2570,7 @@ abstract class AppDatabase : RoomDatabase() {
          * front-preference and typed-back-slot capture existed) are retroactively
          * trued through the typed path. Without this reset, `resolveArt`'s own
          * `WHERE artResolved = 0` filter
-         * ([com.voxmachinaaudio.player.data.db.SongDao.unresolvedArtWithApicLocator])
+         * ([com.voxmachinaaudio.player.data.db.SongDao.unresolvedArtPage])
          * never re-admits an already-resolved row — the dominant fielded cohort (every
          * row resolved before this migration ran) would receive NEITHER cure until some
          * unrelated re-arm event (re-tag, migration, liveness sweep) happened to fire.

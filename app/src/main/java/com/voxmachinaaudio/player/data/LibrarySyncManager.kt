@@ -49,12 +49,14 @@ import com.voxmachinaaudio.player.data.lyrics.SidecarLrcReader
 import com.voxmachinaaudio.player.data.lyrics.SidecarLrcResult
 import com.voxmachinaaudio.player.data.lyrics.toCandidate
 import com.voxmachinaaudio.player.data.db.ArtLivenessCandidate
+import com.voxmachinaaudio.player.data.db.ART_PAGE_SIZE
 import com.voxmachinaaudio.player.data.db.ArtUpdate
 import com.voxmachinaaudio.player.data.db.ScanDirCacheEntity
 import com.voxmachinaaudio.player.data.db.SongDao
 import com.voxmachinaaudio.player.data.db.SongEntity
 import com.voxmachinaaudio.player.data.db.TagEnrichmentUpdate
 import com.voxmachinaaudio.player.data.db.UnresolvedArtWithApic
+import com.voxmachinaaudio.player.data.db.forEachKeysetPage
 import com.voxmachinaaudio.player.data.db.toSong
 import java.util.Locale
 import java.util.UUID
@@ -3607,8 +3609,8 @@ open class LibrarySyncManager(
      * emissions may arrive out of order — the UI layer should apply monotonic coercion if needed.
      */
     suspend fun resolveArt() = withContext(Dispatchers.IO) {
-        val unresolved = songDao.unresolvedArtWithApicLocator()
-        if (unresolved.isEmpty()) return@withContext
+        val total = songDao.unresolvedArtCount()
+        if (total == 0) return@withContext
 
         val artDir = File(context!!.cacheDir, "art")
         if (!artDir.exists()) artDir.mkdirs()
@@ -3618,59 +3620,62 @@ open class LibrarySyncManager(
         // construction happens-before slot body execution, and MutableStateFlow.value= carries
         // release semantics (AtomicRef.compareAndSet-backed). A future refactor that hoists slot
         // construction above this seed write would break the happens-before invariant.
-        emitArtScanProgress(ArtScanProgress(0, unresolved.size))
+        emitArtScanProgress(ArtScanProgress(0, total))
 
         val completedCount = AtomicInteger(0)
 
-        for (chunk in unresolved.chunked(ART_BATCH_SIZE)) {
-            // Shared [ingestSemaphore].
-            val batch: List<ArtUpdate> = supervisorScope {
-                chunk.map { row ->
-                    async {
-                        // Try-catch result captured to a local val so the post-block progress
-                        // update fires for every non-cancellation completion (success path AND
-                        // all named-exception catches). The previous `.also` form bound only to
-                        // the last catch's expression under Kotlin's parser, leaving success and
-                        // named-exception completions silently un-counted.
-                        val artUpdate = try {
-                            ingestSemaphore.withPermit {
-                                resolveArtForRow(row, artDir)
+        // The work list is read in bounded pages (one statement, one window each), each page resolved
+        // in its ART_BATCH_SIZE chunks and committed before the next page is read after its last id.
+        forEachKeysetPage(ART_PAGE_SIZE, { it.songId }, songDao::unresolvedArtPage) { page ->
+            for (chunk in page.chunked(ART_BATCH_SIZE)) {
+                // Shared [ingestSemaphore].
+                val batch: List<ArtUpdate> = supervisorScope {
+                    chunk.map { row ->
+                        async {
+                            // Try-catch result captured to a local val so the post-block progress
+                            // update fires for every non-cancellation completion (success path AND
+                            // all named-exception catches). The previous `.also` form bound only to
+                            // the last catch's expression under Kotlin's parser, leaving success and
+                            // named-exception completions silently un-counted.
+                            val artUpdate = try {
+                                ingestSemaphore.withPermit {
+                                    resolveArtForRow(row, artDir)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: IOException) {
+                                Log.w(TAG, "resolve-art-failed (io): ${row.songId}", e)
+                                ArtUpdate(songId = row.songId, artPath = null, nullifyAlbumArt = false)
+                            } catch (e: IllegalStateException) {
+                                Log.w(TAG, "resolve-art-failed (state): ${row.songId}", e)
+                                ArtUpdate(songId = row.songId, artPath = null, nullifyAlbumArt = false)
+                            } catch (e: IllegalArgumentException) {
+                                Log.w(TAG, "resolve-art-failed (arg): ${row.songId}", e)
+                                ArtUpdate(songId = row.songId, artPath = null, nullifyAlbumArt = false)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "resolve-art-failed (other): ${row.songId}", e)
+                                ArtUpdate(songId = row.songId, artPath = null, nullifyAlbumArt = false)
                             }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: IOException) {
-                            Log.w(TAG, "resolve-art-failed (io): ${row.songId}", e)
-                            ArtUpdate(songId = row.songId, artPath = null, nullifyAlbumArt = false)
-                        } catch (e: IllegalStateException) {
-                            Log.w(TAG, "resolve-art-failed (state): ${row.songId}", e)
-                            ArtUpdate(songId = row.songId, artPath = null, nullifyAlbumArt = false)
-                        } catch (e: IllegalArgumentException) {
-                            Log.w(TAG, "resolve-art-failed (arg): ${row.songId}", e)
-                            ArtUpdate(songId = row.songId, artPath = null, nullifyAlbumArt = false)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "resolve-art-failed (other): ${row.songId}", e)
-                            ArtUpdate(songId = row.songId, artPath = null, nullifyAlbumArt = false)
+                            // Progress update: atomic increment so parallel slots don't race.
+                            // Stride-gated
+                            // (PROGRESS_EMIT_STRIDE = 25); up to 24 consecutive completions may not
+                            // emit. Emissions may also arrive out-of-order due to parallelism. The
+                            // terminal null reset is always emitted unconditionally. UI layer applies
+                            // coercion if needed.
+                            val done = completedCount.incrementAndGet()
+                            if (done % PROGRESS_EMIT_STRIDE == 0 || done == total) {
+                                emitArtScanProgress(ArtScanProgress(done.coerceAtMost(total), total))
+                            }
+                            artUpdate
                         }
-                        // Progress update: atomic increment so parallel slots don't race.
-                        // Stride-gated
-                        // (PROGRESS_EMIT_STRIDE = 25); up to 24 consecutive completions may not
-                        // emit. Emissions may also arrive out-of-order due to parallelism. The
-                        // terminal null reset is always emitted unconditionally. UI layer applies
-                        // coercion if needed.
-                        val done = completedCount.incrementAndGet()
-                        val total = unresolved.size
-                        if (done % PROGRESS_EMIT_STRIDE == 0 || done == total) {
-                            emitArtScanProgress(ArtScanProgress(done, total))
-                        }
-                        artUpdate
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                }
+                songDao.batchUpdateArt(batch)
             }
-            songDao.batchUpdateArt(batch)
         }
 
         emitArtScanProgress(null)
-        Log.i(TAG, "Art resolution complete: ${unresolved.size} tracks scanned")
+        Log.i(TAG, "Art resolution complete: ${completedCount.get()} tracks scanned")
     }
 
     /**
@@ -6153,7 +6158,7 @@ open class LibrarySyncManager(
      *  cacheDir/art/{songId}.jpg AFTER the reaper snapshots knownIds. Without this
      *  guard, the reaper would delete art for a row inserted between snapshot and
      *  delete; recovery is NOT automatic because the row has artResolved=1 and
-     *  unresolvedArt() filters on artResolved=0 (SongDao.kt:686). The guard is
+     *  unresolvedArtPage() filters on artResolved=0 (SongDao.kt). The guard is
      *  conservative: any JPG written during the reaper's run is skipped this cycle
      *  and re-evaluated on the next sync. PlaybackViewModel launches sync() with no
      *  external mutex (PlaybackViewModel's `bindLibrarySync`); concurrent reaper-vs-extract

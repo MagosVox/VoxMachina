@@ -279,7 +279,7 @@ class LibrarySyncManagerGateBSameSessionRecomputeTest {
         uri = file.toURI().toString(),
         albumArtUri = null,
         embeddedArtPath = null,
-        // Skips resolveArt() entirely (unresolvedArtWithApicLocator filters on
+        // Skips resolveArt() entirely (unresolvedArtPage filters on
         // artResolved = 0) — irrelevant to the recompute seam under test.
         artResolved = true,
         canonicalLocation = "/music",

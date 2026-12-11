@@ -99,7 +99,27 @@ class ResolveArtTypedComplementTest {
     /** Tracking [NoopSongDao] subclass — records [batchUpdateArt] writes for assertion. */
     private class TrackingDao(private val row: UnresolvedArtWithApic) : NoopSongDao() {
         val artUpdates = mutableListOf<ArtUpdate>()
-        override suspend fun unresolvedArtWithApicLocator(): List<UnresolvedArtWithApic> = listOf(row)
+        override suspend fun unresolvedArtPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.UnresolvedArtWithApic> =
+            (listOf(row)).filter { it.songId > afterId }.sortedBy { it.songId }.take(limit)
+        override suspend fun unresolvedArtCount(): Int = (listOf(row)).size
+        override suspend fun allIdsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun fallbackCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun staleDsdDecimatorCandidatesPage(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>, afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allMediaStoreIdsWithModifiedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allMediaStoreCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemCanonicalProjectionPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemDirKeysPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun resolvedArtForLivenessSweepPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun getSourceFilesystemRowsWithZeroAlbumIdPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun tagEnrichmentCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun backfillCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun staleTruePeakCandidatesPage(cutoffMs: Long, afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun lowBandUnmeasuredCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun loudnessAnchorScanRowsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allSongsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allSongsForRediscoveryPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override fun batchUpdateArt(updates: List<ArtUpdate>) {
             artUpdates += updates
         }

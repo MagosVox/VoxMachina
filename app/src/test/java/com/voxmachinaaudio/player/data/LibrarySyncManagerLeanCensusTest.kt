@@ -314,7 +314,7 @@ class LibrarySyncManagerLeanCensusTest {
 
     /**
      * Minimal DAO stub that vends [rowCount] synthetic SOURCE_MEDIASTORE rows from
-     * [unresolvedArtWithApicLocator]. All rows carry null albumArtUri and null
+     * [unresolvedArtPage]. All rows carry null albumArtUri and null
      * treeAuthority so [resolveArtForRow] exits cleanly (MMR stub returns null,
      * no albumArtUri branch, findSidecarForRow returns null on null treeAuthority).
      *
@@ -327,8 +327,28 @@ class LibrarySyncManagerLeanCensusTest {
     override suspend fun copyPendingEnrichment(oldId: Long, newId: Long) {}
     override suspend fun moveEnrichmentCandidates(oldId: Long, newId: Long) {}
     override suspend fun deletePendingEnrichment(songId: Long) {}
-        override suspend fun unresolvedArtWithApicLocator(): List<UnresolvedArtWithApic> =
-            (1..rowCount).map { i ->
+        override suspend fun unresolvedArtCount(): Int = rowCount
+        override suspend fun allIdsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun fallbackCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun staleDsdDecimatorCandidatesPage(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>, afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allMediaStoreIdsWithModifiedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allMediaStoreCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemCanonicalProjectionPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemDirKeysPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun resolvedArtForLivenessSweepPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun getSourceFilesystemRowsWithZeroAlbumIdPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun tagEnrichmentCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun backfillCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun staleTruePeakCandidatesPage(cutoffMs: Long, afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun lowBandUnmeasuredCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun loudnessAnchorScanRowsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allSongsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allSongsForRediscoveryPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+
+        override suspend fun unresolvedArtPage(afterId: Long, limit: Int): List<UnresolvedArtWithApic> =
+            (1..rowCount).filter { it > afterId }.take(limit).map { i ->
                 UnresolvedArtWithApic(
                     songId = i.toLong(),
                     uri = "content://media/$i",
@@ -348,7 +368,8 @@ class LibrarySyncManagerLeanCensusTest {
         override suspend fun rearmArtForLivenessSweep(ids: List<Long>) {}
 
         override fun allSongs(): Flow<List<SongListRow>> = emptyFlow()
-        override fun availableSongs(): Flow<List<SongDao.RootKeyedRow>> = emptyFlow()
+        override suspend fun availableSongsPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.SongDao.RootKeyedRow> = emptyList()
+        override fun songsChangeTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
         override fun allSongsForRediscovery(): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun allIds(): List<Long> = emptyList()
         override suspend fun allMediaStoreIdsWithModified(): List<SongDao.IdModified> = emptyList()
@@ -369,7 +390,6 @@ class LibrarySyncManagerLeanCensusTest {
         override fun updateArtWithApicBackSync(id: Long, path: String?, apicOffsetBack: Long?, apicSizeBack: Int?) {}
         override suspend fun versoCarrier(id: Long): com.voxmachinaaudio.player.data.db.VersoCarrier? = null
         override fun nullifyAlbumArtSync(id: Long) = Unit
-        override suspend fun unresolvedArt(): List<SongEntity> = emptyList()
         override suspend fun allFilesystemDirKeys(): List<SongDao.IdDirKey> = emptyList()
     override suspend fun probeUrisForHierarchicalRoot(treeAuthority: String, rootDocId: String, rootDocIdPrefix: String, limit: Int): List<String> = emptyList()
     override suspend fun probeUrisForOpaqueRoot(treeAuthority: String, limit: Int): List<String> = emptyList()

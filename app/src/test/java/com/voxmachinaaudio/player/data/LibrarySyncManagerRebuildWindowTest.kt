@@ -192,7 +192,7 @@ class LibrarySyncManagerRebuildWindowTest {
         // Every DAO call from deleteAll up to the seam, and every call made by sync() itself, is inside the window;
         // the first call of resolveArt() (after sync() returned) is outside it.
         val names = daoTrace.map { it.first }
-        val artPassStart = names.indexOfFirst { it == "unresolvedArtWithApicLocator" || it == "unresolvedArt" }
+        val artPassStart = names.indexOfFirst { it == "unresolvedArtCount" }
         assertTrue("the art pass issued a DAO read (trace=$names)", artPassStart >= 0)
         assertFalse("the flag is down at the first DAO call of the art pass", daoTrace[artPassStart].second)
         val wipeAt = names.indexOf("deleteAll")

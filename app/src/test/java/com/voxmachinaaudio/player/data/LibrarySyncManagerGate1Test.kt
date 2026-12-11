@@ -133,7 +133,8 @@ class LibrarySyncManagerGate1Test {
         // ---- SongDao contract ----
 
         override fun allSongs(): Flow<List<SongListRow>> = emptyFlow()
-        override fun availableSongs(): Flow<List<SongDao.RootKeyedRow>> = emptyFlow()
+        override suspend fun availableSongsPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.SongDao.RootKeyedRow> = emptyList()
+        override fun songsChangeTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
         override fun allSongsForRediscovery(): Flow<List<SongEntity>> = emptyFlow()
 
         override suspend fun allIds(): List<Long> = knownIds
@@ -170,7 +171,6 @@ class LibrarySyncManagerGate1Test {
         override suspend fun versoCarrier(id: Long): com.voxmachinaaudio.player.data.db.VersoCarrier? = null
         override fun nullifyAlbumArtSync(id: Long) {}
         override fun batchUpdateArt(updates: List<ArtUpdate>) {}
-        override suspend fun unresolvedArt(): List<SongEntity> = emptyList()
 
         override suspend fun deleteAll() {
             deleteAllCalled = true
@@ -205,7 +205,26 @@ class LibrarySyncManagerGate1Test {
         override suspend fun apicLocatorsByIds(ids: List<Long>): List<ApicLocator> = emptyList()
         override suspend fun fallbackCandidates(): List<FallbackCandidateRow> = emptyList()
         override suspend fun zeroDateModifiedByIds(ids: List<Long>) = Unit
-        override suspend fun unresolvedArtWithApicLocator(): List<UnresolvedArtWithApic> = emptyList()
+        override suspend fun unresolvedArtPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.UnresolvedArtWithApic> = emptyList()
+        override suspend fun unresolvedArtCount(): Int = 0
+        override suspend fun allIdsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun fallbackCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun staleDsdDecimatorCandidatesPage(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>, afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allMediaStoreIdsWithModifiedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allMediaStoreCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemCanonicalProjectionPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemDirKeysPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun resolvedArtForLivenessSweepPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun getSourceFilesystemRowsWithZeroAlbumIdPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun tagEnrichmentCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun backfillCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun staleTruePeakCandidatesPage(cutoffMs: Long, afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun lowBandUnmeasuredCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun loudnessAnchorScanRowsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allSongsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allSongsForRediscoveryPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun resolvedArtForLivenessSweep(): List<com.voxmachinaaudio.player.data.db.ArtLivenessCandidate> = emptyList()
         override suspend fun rearmArtForLivenessSweep(ids: List<Long>) {}
         override suspend fun canonicalLocationById(id: Long): String? = null
@@ -685,7 +704,8 @@ class LibrarySyncManagerGate1Test {
         val migrateCalls = mutableListOf<Pair<Long, SongEntity>>() // fsRowId → msEntity
 
         override fun allSongs(): Flow<List<SongListRow>> = emptyFlow()
-        override fun availableSongs(): Flow<List<SongDao.RootKeyedRow>> = emptyFlow()
+        override suspend fun availableSongsPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.SongDao.RootKeyedRow> = emptyList()
+        override fun songsChangeTicker(): kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow()
         override fun allSongsForRediscovery(): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun allIds(): List<Long> = emptyList()
         override suspend fun allMediaStoreIdsWithModified(): List<SongDao.IdModified> = emptyList()
@@ -707,7 +727,6 @@ class LibrarySyncManagerGate1Test {
         override suspend fun versoCarrier(id: Long): com.voxmachinaaudio.player.data.db.VersoCarrier? = null
         override fun nullifyAlbumArtSync(id: Long) {}
         override fun batchUpdateArt(updates: List<ArtUpdate>) {}
-        override suspend fun unresolvedArt(): List<SongEntity> = emptyList()
         override suspend fun deleteAll() {}
         override suspend fun allScanDirCache(): List<ScanDirCacheEntity> = emptyList()
         override suspend fun allScanDirCacheKeys(): List<SongDao.DirCacheKey> = emptyList()
@@ -727,7 +746,26 @@ class LibrarySyncManagerGate1Test {
         override suspend fun apicLocatorsByIds(ids: List<Long>): List<ApicLocator> = emptyList()
         override suspend fun fallbackCandidates(): List<FallbackCandidateRow> = emptyList()
         override suspend fun zeroDateModifiedByIds(ids: List<Long>) {}
-        override suspend fun unresolvedArtWithApicLocator(): List<UnresolvedArtWithApic> = emptyList()
+        override suspend fun unresolvedArtPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.UnresolvedArtWithApic> = emptyList()
+        override suspend fun unresolvedArtCount(): Int = 0
+        override suspend fun allIdsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun fallbackCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun staleDsdDecimatorCandidatesPage(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>, afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allMediaStoreIdsWithModifiedPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allMediaStoreCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemCanonicalProjectionPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allFilesystemDirKeysPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun resolvedArtForLivenessSweepPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun getSourceFilesystemRowsWithZeroAlbumIdPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun tagEnrichmentCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun backfillCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun staleTruePeakCandidatesPage(cutoffMs: Long, afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun lowBandUnmeasuredCandidatesPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun loudnessAnchorScanRowsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allSongsPage(afterId: Long, limit: Int) = emptyList<Nothing>()
+        override suspend fun allSongsForRediscoveryPage(afterId: Long, limit: Int) = emptyList<Nothing>()
         override suspend fun resolvedArtForLivenessSweep(): List<com.voxmachinaaudio.player.data.db.ArtLivenessCandidate> = emptyList()
         override suspend fun rearmArtForLivenessSweep(ids: List<Long>) {}
         override suspend fun canonicalLocationById(id: Long): String? = null

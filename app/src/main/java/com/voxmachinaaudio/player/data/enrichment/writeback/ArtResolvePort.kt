@@ -54,10 +54,14 @@ import com.voxmachinaaudio.player.data.LibrarySyncManager
  * per-factory, not process-global** — `MainActivity` constructs one
  * `librarySyncManagerForReRead` per ViewModel factory (AcoustID's own and Discogs'
  * own are two separate Kotlin instances), each single-instance-shared across ITS
- * OWN `reReadPort`/`artResolvePort`/`parentDocumentUriFor` legs; both instances
- * still coordinate against the same on-disk `cacheDir/art/` directory, so this
- * remains safe, but "the SAME instance" below means within one factory's own
- * construction, never a process-wide singleton.
+ * OWN `reReadPort`/`artResolvePort`/`parentDocumentUriFor` legs. "The SAME instance"
+ * below means within one factory's own construction, never a process-wide singleton.
+ * Concurrent `resolveArt` passes on separate instances can run at once (no lock
+ * orders them). Each pass reads its work list in bounded pages, so a concurrent pass
+ * cannot break another's read; two passes may resolve the same row twice (same cache
+ * file, same `artResolved` flip). A tag write that re-arms a row and moves its APIC
+ * locator between a page read and that page's commit can still let a stale locator be
+ * written; no lock orders the passes, so that window is now one page, not eliminated.
  *
  * [resolveArtAfterWrite] takes no parameter — [LibrarySyncManager.resolveArt] itself
  * scans EVERY `artResolved=0` row (not a single targeted `songId`), which post-write is

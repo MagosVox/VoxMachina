@@ -422,8 +422,20 @@ interface SongDao {
                lastEnrichedDateModified, mbid, fileName, fileSize, releaseYear,
                compressionType, containerFormat, codec
         FROM songs
+        WHERE id > :afterId
+        ORDER BY id
+        LIMIT :limit
     """)
-    fun allSongs(): Flow<List<SongListRow>>
+    suspend fun allSongsPage(afterId: Long, limit: Int): List<SongListRow>
+
+    /**
+     * [allSongsPage] assembled: re-read, in bounded pages, on every committed `songs` change
+     * ([songsChangeTicker]).
+     */
+    fun allSongs(): Flow<List<SongListRow>> =
+        tickerDrain(songsChangeTicker()) {
+            drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allSongsPage(afterId, limit) }
+        }
 
     /**
      * Rediscovery-only full-entity reactive flow.
@@ -437,12 +449,22 @@ interface SongDao {
      * paths go through [allSongs] → [SongEntity.toSong] → [Song] and are
      * structurally walled off from Wider-Witness fields.
      */
-    @Query("SELECT * FROM songs")
-    fun allSongsForRediscovery(): Flow<List<SongEntity>>
+    @Query("SELECT * FROM songs WHERE id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun allSongsForRediscoveryPage(afterId: Long, limit: Int): List<SongEntity>
+
+    /** [allSongsForRediscoveryPage] assembled: bounded pages, re-read on every committed `songs` change. */
+    fun allSongsForRediscovery(): Flow<List<SongEntity>> =
+        tickerDrain(songsChangeTicker()) {
+            drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allSongsForRediscoveryPage(afterId, limit) }
+        }
 
     /** All cached IDs for diff computation. */
-    @Query("SELECT id FROM songs")
-    suspend fun allIds(): List<Long>
+    @Query("SELECT id FROM songs WHERE id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun allIdsPage(afterId: Long, limit: Int): List<Long>
+
+    /** [allIdsPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun allIds(): List<Long> =
+        drainKeyset(SONGS_PAGE_SIZE, { it }) { afterId, limit -> allIdsPage(afterId, limit) }
 
     /**
      * MediaStore-sourced cached IDs with dateModified for staleness detection.
@@ -459,8 +481,12 @@ interface SongDao {
      * [IdModified.mimeType] ride along so that leg carries the codec only when the rebuilt
      * row still names the same file (MediaStore can reuse an _ID for another file).
      */
-    @Query("SELECT id, dateModified, codec, fileName, mimeType FROM songs WHERE sourceType = 0") // SOURCE_MEDIASTORE
-    suspend fun allMediaStoreIdsWithModified(): List<IdModified>
+    @Query("SELECT id, dateModified, codec, fileName, mimeType FROM songs WHERE sourceType = 0 AND id > :afterId ORDER BY id LIMIT :limit") // SOURCE_MEDIASTORE
+    suspend fun allMediaStoreIdsWithModifiedPage(afterId: Long, limit: Int): List<IdModified>
+
+    /** [allMediaStoreIdsWithModifiedPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun allMediaStoreIdsWithModified(): List<IdModified> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allMediaStoreIdsWithModifiedPage(afterId, limit) }
 
     /** Filesystem-sourced entry IDs with dateModified for staleness detection. */
     @Query("SELECT id, dateModified FROM songs WHERE sourceType = 1") // SOURCE_FILESYSTEM
@@ -471,8 +497,12 @@ interface SongDao {
      * Consumed by [LibrarySyncManager.syncFilesystem] to prevent duplicate indexing when
      * an OEM's MediaStore happens to index a niche file that the filesystem scan also finds.
      */
-    @Query("SELECT id, canonicalLocation, fileName FROM songs WHERE sourceType = 0") // SOURCE_MEDIASTORE
-    suspend fun allMediaStoreCanonicalLocationAndFileNames(): List<IdCanonicalLocationFileName>
+    @Query("SELECT id, canonicalLocation, fileName FROM songs WHERE sourceType = 0 AND id > :afterId ORDER BY id LIMIT :limit") // SOURCE_MEDIASTORE
+    suspend fun allMediaStoreCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int): List<IdCanonicalLocationFileName>
+
+    /** [allMediaStoreCanonicalLocationAndFileNamesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun allMediaStoreCanonicalLocationAndFileNames(): List<IdCanonicalLocationFileName> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allMediaStoreCanonicalLocationAndFileNamesPage(afterId, limit) }
 
     /**
      * (id, canonicalLocation, fileName) for all SOURCE_FILESYSTEM rows.
@@ -484,8 +514,12 @@ interface SongDao {
      * to a different PK and would otherwise hit the `(canonicalLocation, fileName)`
      * unique constraint on upsert.
      */
-    @Query("SELECT id, canonicalLocation, fileName FROM songs WHERE sourceType = 1") // SOURCE_FILESYSTEM
-    suspend fun allFilesystemCanonicalLocationAndFileNames(): List<IdCanonicalLocationFileName>
+    @Query("SELECT id, canonicalLocation, fileName FROM songs WHERE sourceType = 1 AND id > :afterId ORDER BY id LIMIT :limit") // SOURCE_FILESYSTEM
+    suspend fun allFilesystemCanonicalLocationAndFileNamesPage(afterId: Long, limit: Int): List<IdCanonicalLocationFileName>
+
+    /** [allFilesystemCanonicalLocationAndFileNamesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun allFilesystemCanonicalLocationAndFileNames(): List<IdCanonicalLocationFileName> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allFilesystemCanonicalLocationAndFileNamesPage(afterId, limit) }
 
     /**
      * (id, dateAdded) projection for all SOURCE_FILESYSTEM rows.
@@ -495,8 +529,12 @@ interface SongDao {
      * original dateAdded for same-PK rescans, "sort by recently added" becomes
      * "sort by last sync time." Consumer overlays this map onto the upsert batch.
      */
-    @Query("SELECT id, dateAdded FROM songs WHERE sourceType = 1") // SOURCE_FILESYSTEM
-    suspend fun allFilesystemIdsAndDateAdded(): List<IdDateAdded>
+    @Query("SELECT id, dateAdded FROM songs WHERE sourceType = 1 AND id > :afterId ORDER BY id LIMIT :limit") // SOURCE_FILESYSTEM
+    suspend fun allFilesystemIdsAndDateAddedPage(afterId: Long, limit: Int): List<IdDateAdded>
+
+    /** [allFilesystemIdsAndDateAddedPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun allFilesystemIdsAndDateAdded(): List<IdDateAdded> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allFilesystemIdsAndDateAddedPage(afterId, limit) }
 
     /** (id, dateAdded) projection. */
     data class IdDateAdded(val id: Long, val dateAdded: Long)
@@ -525,8 +563,12 @@ interface SongDao {
      * predicate before the `buildEntity` fan-out — avoiding redundant
      * `MediaAnnalist.buildEntity` invocations on unchanged files.
      */
-    @Query("SELECT id, canonicalLocation, fileName, dateModified, uri FROM songs WHERE sourceType = ${SongEntity.SOURCE_FILESYSTEM}")
-    suspend fun allFilesystemCanonicalProjection(): List<SafCanonicalProjection>
+    @Query("SELECT id, canonicalLocation, fileName, dateModified, uri FROM songs WHERE sourceType = ${SongEntity.SOURCE_FILESYSTEM} AND id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun allFilesystemCanonicalProjectionPage(afterId: Long, limit: Int): List<SafCanonicalProjection>
+
+    /** [allFilesystemCanonicalProjectionPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun allFilesystemCanonicalProjection(): List<SafCanonicalProjection> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allFilesystemCanonicalProjectionPage(afterId, limit) }
 
     /**
      * Lightweight projection for staleness diff. [codec], [fileName] and [mimeType] are read by
@@ -682,10 +724,6 @@ interface SongDao {
         }
     }
 
-    /** All tracks that haven't been scanned for embedded art yet. */
-    @Query("SELECT * FROM songs WHERE artResolved = 0")
-    suspend fun unresolvedArt(): List<SongEntity>
-
     /**
      * (id, treeAuthority, parentDocId) projection for all SOURCE_FILESYSTEM rows.
      *
@@ -704,9 +742,13 @@ interface SongDao {
 
     @Query(
         "SELECT id, treeAuthority, parentDocId, uri FROM songs " +
-            "WHERE sourceType = 1 AND treeAuthority IS NOT NULL AND parentDocId IS NOT NULL"
+            "WHERE sourceType = 1 AND treeAuthority IS NOT NULL AND parentDocId IS NOT NULL AND id > :afterId ORDER BY id LIMIT :limit"
     )
-    suspend fun allFilesystemDirKeys(): List<IdDirKey>
+    suspend fun allFilesystemDirKeysPage(afterId: Long, limit: Int): List<IdDirKey>
+
+    /** [allFilesystemDirKeysPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun allFilesystemDirKeys(): List<IdDirKey> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> allFilesystemDirKeysPage(afterId, limit) }
 
     /**
      * Probe-candidate URIs for a hierarchical root.
@@ -786,11 +828,11 @@ interface SongDao {
      * for root-key dispatch.
      *
      * This projection is the SINGLE
-     * reactive publisher cursor for the VM library feed — it drives BOTH the unfiltered
-     * `_allSongs`/`allSongsUnfiltered` and the hide-filtered `_filteredSongs`. One 27-col
-     * cursor is net-cheaper than two (25-col + 27-col): the 2 extra columns vs the narrow
-     * [SongListRow] are a negligible cost against a whole second full-table cursor + O(N)
-     * map per emission (CursorWindow pressure).
+     * reactive publisher read for the VM library feed (paged, see [availableSongs]) — it drives BOTH
+     * the unfiltered `_allSongs`/`allSongsUnfiltered` and the hide-filtered `_filteredSongs`. One
+     * 29-col read is net-cheaper than two (25-col + 29-col): the extra columns vs the narrow
+     * [SongListRow] are a negligible cost against a whole second full-table read + O(N)
+     * map per emission.
      *
      * Cross-reference: [treeAuthority]/[parentDocId]-carrying MediaStore rows are ALSO
      * structurally excluded from the revoke-delete cascade by [deleteByTreeAndPrefix]'s
@@ -835,23 +877,26 @@ interface SongDao {
     )
 
     /**
-     * Reactive hide-filter query.
+     * One bounded page of the library list: up to [limit] rows with `id > [afterId]`, in id order.
+     * The reactive hide-filter feed is assembled from these pages ([availableSongs]); no
+     * statement's cursor steps past one CursorWindow, so a concurrent delete cannot shrink a read
+     * between window refills.
      *
-     * Returns all songs — identical to [allSongs] in the unfiltered case. VM-layer code
-     * (PlaybackViewModel) post-filters this emission against [unreachableRoots] using
-     * hierarchical/opaque root dispatch and maps each [RootKeyedRow] to a [Song].
+     * Same rows as [allSongs] in the unfiltered case. VM-layer code (PlaybackViewModel) post-filters
+     * the assembled list against [unreachableRoots] using hierarchical/opaque root dispatch and maps
+     * each [RootKeyedRow] to a [Song].
      *
      * **Why this query carries the root-key fields:**
      * The hide filter needs [treeAuthority]/[parentDocId] for root-key dispatch, which the
-     * narrow [SongListRow] omits. This 27-col projection is the SINGLE
-     * VM publisher cursor: the ViewModel drives BOTH `_allSongs` (unfiltered) and
-     * `_filteredSongs` (filtered) from one `availableSongs()` emission.
+     * narrow [SongListRow] omits. This 29-col projection is the SINGLE
+     * VM publisher read: the ViewModel drives BOTH `_allSongs` (unfiltered) and
+     * `_filteredSongs` (filtered) from one assembled list.
      *
-     * **[allSongs] itself MUST NOT be modified** (it remains for [MusicRepository]'s
-     * own internal flows). `_allSongs`/`allSongsUnfiltered` stay unfiltered — the VM
+     * **[allSongs]'s row set and projection MUST NOT change** (it remains for [MusicRepository]'s
+     * own internal flows; only its read form is paged, the same rows in id order). `_allSongs`/`allSongsUnfiltered` stay unfiltered — the VM
      * assigns them the UNFILTERED `RootKeyedRow.toSong()` mapping, byte-for-byte equal to
      * what `allSongs()` produced (proven by `ToSongParityTest`). The VM does not subscribe
-     * to [allSongs] for `_allSongs`; it derives both feeds from this one cursor.
+     * to [allSongs] for `_allSongs`; it derives both feeds from this one list.
      */
     @Query("""
         SELECT id, title, artist, album, albumId, durationMs, uri, albumArtUri,
@@ -861,8 +906,29 @@ interface SongDao {
                compressionType, containerFormat,
                treeAuthority, parentDocId, sourceType, codec
         FROM songs
+        WHERE id > :afterId
+        ORDER BY id
+        LIMIT :limit
     """)
-    fun availableSongs(): Flow<List<RootKeyedRow>>
+    suspend fun availableSongsPage(afterId: Long, limit: Int): List<RootKeyedRow>
+
+    /**
+     * The library list as one `List` per emission: [availableSongsPage] pages drained in id order and
+     * re-read on every committed `songs` change ([songsChangeTicker]); the ticker's re-run after the
+     * last change is what makes a list assembled across a write converge.
+     */
+    fun availableSongs(): Flow<List<RootKeyedRow>> =
+        tickerDrain(songsChangeTicker()) { drainKeyset(SONGS_PAGE_SIZE, { it.id }, ::availableSongsPage) }
+
+    /**
+     * Change ticker for the library list: re-runs on every committed change to `songs`
+     * (Room 2.8.4 `FlowBuilder` / `InvalidationTracker`, no equality dedupe, UPDATE-only writes
+     * included), so each emission is a cue to re-read the list, not a value. Never add
+     * `distinctUntilChanged` — an unchanged count after a change would swallow the cue.
+     * See [availableSongs].
+     */
+    @Query("SELECT COUNT(*) FROM songs")
+    fun songsChangeTicker(): Flow<Long>
 
     /** Delete all cached songs. Used for full rescan. */
     @Query("DELETE FROM songs")
@@ -884,8 +950,12 @@ interface SongDao {
      * Narrow three-column projection — heap-bounded by niche-row count (artist = '<unknown>'
      * and sourceType = 1). Yields only the rows that the sentinel pass needs to re-extract.
      */
-    @Query("SELECT id AS songId, fileName, title FROM songs WHERE sourceType = 1 AND artist = '<unknown>'")
-    suspend fun fallbackCandidates(): List<FallbackCandidateRow>
+    @Query("SELECT id AS songId, fileName, title FROM songs WHERE sourceType = 1 AND artist = '<unknown>' AND id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun fallbackCandidatesPage(afterId: Long, limit: Int): List<FallbackCandidateRow>
+
+    /** [fallbackCandidatesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun fallbackCandidates(): List<FallbackCandidateRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }) { afterId, limit -> fallbackCandidatesPage(afterId, limit) }
 
     /**
      * Mass-zero [SongEntity.dateModified] for sentinel-matched IDs.
@@ -902,30 +972,36 @@ interface SongDao {
     suspend fun zeroDateModifiedByIds(ids: List<Long>)
 
     /**
-     * Projection for resolveArt — returns all unresolved rows with their APIC locator (if any).
+     * Projection for resolveArt — one bounded page (up to [limit] rows with `id > [afterId]`, in id
+     * order) of the unresolved rows with their APIC locator (if any). [LibrarySyncManager.resolveArt]
+     * drains it with [forEachKeysetPage]; the keyset keeps a row that fails to resolve from being
+     * read again in the same pass.
      *
      * [SOURCE_FILESYSTEM] rows with non-null [apicOffset] use the RAF APIC read path;
-     * all other rows use MediaMetadataRetriever. The [unresolvedArt] query is
-     * separate and unchanged — this additive projection supplies the APIC locator data needed
-     * by the niche art-resolution path.
+     * all other rows use MediaMetadataRetriever.
      *
      * Carries [UnresolvedArtWithApic.albumArtUri]. The wider per-row heap cost is accepted
      * in exchange for eliminating the
      * secondary `albumArtUriById` fetch in the phantom-URI sub-path. Note: [albumArtUri]
      * is captured at projection time; if a prior chunk's phantom-nullification has set the
-     * URI to null, subsequent chunks reading the projected snapshot may see the stale
+     * URI to null, subsequent chunks reading the projected page may see the stale
      * pre-null value. The phantom-URI check at LSM:1796 will fire redundantly in this case
      * — a benign no-op write since the DB is already null. SAF persisted-permission
-     * revocation between snapshot and consumption also resolves correctly: the phantom-URI
+     * revocation between page read and consumption also resolves correctly: the phantom-URI
      * probe catches the unresolvable URI via the `catch (_: Exception) { false }` arm,
      * `nullifyAlbumArt = true` fires, and the final DB state is identical to a
      * per-row-fetch outcome.
      */
     @Query(
         "SELECT id AS songId, uri, sourceType, apicOffset, apicSize, canonicalLocation, fileName, " +
-            "treeAuthority, parentDocId, albumArtUri, apicOffsetBack, apicSizeBack FROM songs WHERE artResolved = 0"
+            "treeAuthority, parentDocId, albumArtUri, apicOffsetBack, apicSizeBack FROM songs " +
+            "WHERE artResolved = 0 AND id > :afterId ORDER BY id LIMIT :limit"
     )
-    suspend fun unresolvedArtWithApicLocator(): List<UnresolvedArtWithApic>
+    suspend fun unresolvedArtPage(afterId: Long, limit: Int): List<UnresolvedArtWithApic>
+
+    /** Count of rows still awaiting art resolution — the progress total for [LibrarySyncManager.resolveArt]. */
+    @Query("SELECT COUNT(*) FROM songs WHERE artResolved = 0")
+    suspend fun unresolvedArtCount(): Int
 
     /**
      * Resolved rows (`artResolved = 1`) claiming a restorable art locator — either a cache-file
@@ -941,9 +1017,13 @@ interface SongDao {
      */
     @Query(
         "SELECT id, embeddedArtPath, albumArtUri FROM songs " +
-            "WHERE artResolved = 1 AND (embeddedArtPath IS NOT NULL OR albumArtUri IS NOT NULL)"
+            "WHERE artResolved = 1 AND (embeddedArtPath IS NOT NULL OR albumArtUri IS NOT NULL) AND id > :afterId ORDER BY id LIMIT :limit"
     )
-    suspend fun resolvedArtForLivenessSweep(): List<ArtLivenessCandidate>
+    suspend fun resolvedArtForLivenessSweepPage(afterId: Long, limit: Int): List<ArtLivenessCandidate>
+
+    /** [resolvedArtForLivenessSweepPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun resolvedArtForLivenessSweep(): List<ArtLivenessCandidate> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> resolvedArtForLivenessSweepPage(afterId, limit) }
 
     /**
      * Re-arms rows whose claimed art locator was found dead by the liveness sweep
@@ -1013,8 +1093,12 @@ interface SongDao {
      * Consumed by [LibrarySyncManager.syncFilesystem] before the filesystem
      * reachability gate. Pure Room work — no filesystem access required.
      */
-    @Query("SELECT * FROM songs WHERE sourceType = ${SongEntity.SOURCE_FILESYSTEM} AND albumId = 0")
-    suspend fun getSourceFilesystemRowsWithZeroAlbumId(): List<SongEntity>
+    @Query("SELECT * FROM songs WHERE sourceType = ${SongEntity.SOURCE_FILESYSTEM} AND albumId = 0 AND id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun getSourceFilesystemRowsWithZeroAlbumIdPage(afterId: Long, limit: Int): List<SongEntity>
+
+    /** [getSourceFilesystemRowsWithZeroAlbumIdPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun getSourceFilesystemRowsWithZeroAlbumId(): List<SongEntity> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> getSourceFilesystemRowsWithZeroAlbumIdPage(afterId, limit) }
 
     /**
      * Upserts the pre-computed backfill rows in a single SQLite transaction.
@@ -1773,9 +1857,13 @@ interface SongDao {
             "OR isrc IS NULL " +
             "OR releaseDate IS NULL OR style IS NULL OR country IS NULL " +
             "OR producer IS NULL OR engineer IS NULL OR mixer IS NULL " +
-            "OR codec IS NULL)"
+            "OR codec IS NULL) AND id > :afterId ORDER BY id LIMIT :limit"
     )
-    suspend fun tagEnrichmentCandidates(): List<TagEnrichmentCandidate>
+    suspend fun tagEnrichmentCandidatesPage(afterId: Long, limit: Int): List<TagEnrichmentCandidate>
+
+    /** [tagEnrichmentCandidatesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun tagEnrichmentCandidates(): List<TagEnrichmentCandidate> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> tagEnrichmentCandidatesPage(afterId, limit) }
 
     // Non-suspend inner query used by batchUpdateTagEnrichment @Transaction body.
     // Room does not permit calling suspend functions from a non-suspend @Transaction.
@@ -2258,9 +2346,13 @@ interface SongDao {
             "songs.compressionType AS compressionType " +
             BACKFILL_CANDIDATE_FROM_JOINS +
             "WHERE lm.songId IS NULL " +
-            "AND (lsf.parked IS NULL OR lsf.parked = 0)"
+            "AND (lsf.parked IS NULL OR lsf.parked = 0) AND songs.id > :afterId ORDER BY songs.id LIMIT :limit"
     )
-    suspend fun backfillCandidates(): List<BackfillCandidateRow>
+    suspend fun backfillCandidatesPage(afterId: Long, limit: Int): List<BackfillCandidateRow>
+
+    /** [backfillCandidatesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun backfillCandidates(): List<BackfillCandidateRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> backfillCandidatesPage(afterId, limit) }
 
     /**
      * The BACKFILL stale-measurement lane.
@@ -2285,9 +2377,14 @@ interface SongDao {
             "songs.mimeType AS mimeType, " +
             "songs.compressionType AS compressionType " +
             STALE_LANE_FROM_JOINS +
-            STALE_TRUE_PEAK_WHERE
+            STALE_TRUE_PEAK_WHERE +
+            " AND songs.id > :afterId ORDER BY songs.id LIMIT :limit"
     )
-    suspend fun staleTruePeakCandidates(cutoffMs: Long): List<BackfillCandidateRow>
+    suspend fun staleTruePeakCandidatesPage(cutoffMs: Long, afterId: Long, limit: Int): List<BackfillCandidateRow>
+
+    /** [staleTruePeakCandidatesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun staleTruePeakCandidates(cutoffMs: Long): List<BackfillCandidateRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> staleTruePeakCandidatesPage(cutoffMs, afterId, limit) }
 
     /**
      * The COUNT twin of [staleTruePeakCandidates], the same joins and predicate.
@@ -2317,9 +2414,14 @@ interface SongDao {
             "songs.mimeType AS mimeType, " +
             "songs.compressionType AS compressionType " +
             STALE_LANE_FROM_JOINS +
-            LOW_BAND_UNMEASURED_WHERE
+            LOW_BAND_UNMEASURED_WHERE +
+            " AND songs.id > :afterId ORDER BY songs.id LIMIT :limit"
     )
-    suspend fun lowBandUnmeasuredCandidates(): List<BackfillCandidateRow>
+    suspend fun lowBandUnmeasuredCandidatesPage(afterId: Long, limit: Int): List<BackfillCandidateRow>
+
+    /** [lowBandUnmeasuredCandidatesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun lowBandUnmeasuredCandidates(): List<BackfillCandidateRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> lowBandUnmeasuredCandidatesPage(afterId, limit) }
 
     /**
      * The COUNT twin of [lowBandUnmeasuredCandidates], the same joins and predicate (one
@@ -2360,13 +2462,26 @@ interface SongDao {
             "songs.mimeType AS mimeType, " +
             "songs.compressionType AS compressionType " +
             STALE_LANE_FROM_JOINS +
-            STALE_DSD_DECIMATOR_WHERE
+            STALE_DSD_DECIMATOR_WHERE +
+            " AND songs.id > :afterId ORDER BY songs.id LIMIT :limit"
     )
+    suspend fun staleDsdDecimatorCandidatesPage(
+        cutoffMs: Long,
+        dsdMimeTypes: Collection<String>,
+        dsdCompressionTypes: Collection<String>,
+        afterId: Long,
+        limit: Int,
+    ): List<BackfillCandidateRow>
+
+    /** [staleDsdDecimatorCandidatesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
     suspend fun staleDsdDecimatorCandidates(
         cutoffMs: Long,
         dsdMimeTypes: Collection<String>,
         dsdCompressionTypes: Collection<String>,
-    ): List<BackfillCandidateRow>
+    ): List<BackfillCandidateRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit ->
+            staleDsdDecimatorCandidatesPage(cutoffMs, dsdMimeTypes, dsdCompressionTypes, afterId, limit)
+        }
 
     /** The COUNT twin of [staleDsdDecimatorCandidates], the same joins and predicate. */
     @Query("SELECT COUNT(*) " + STALE_LANE_FROM_JOINS + STALE_DSD_DECIMATOR_WHERE)
@@ -2415,9 +2530,13 @@ interface SongDao {
             "songs.sampleRate AS sampleRate, songs.mimeType AS mimeType, " +
             "songs.fileSize AS fileSize, songs.canonicalLocation AS canonicalLocation, " +
             "songs.fileName AS fileName " +
-            "FROM songs"
+            "FROM songs WHERE songs.id > :afterId ORDER BY songs.id LIMIT :limit"
     )
-    suspend fun loudnessAnchorScanRows(): List<LoudnessAnchorScanRow>
+    suspend fun loudnessAnchorScanRowsPage(afterId: Long, limit: Int): List<LoudnessAnchorScanRow>
+
+    /** [loudnessAnchorScanRowsPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun loudnessAnchorScanRows(): List<LoudnessAnchorScanRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }) { afterId, limit -> loudnessAnchorScanRowsPage(afterId, limit) }
 }
 
 /**
