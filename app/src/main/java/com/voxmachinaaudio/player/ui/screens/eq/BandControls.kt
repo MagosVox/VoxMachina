@@ -489,8 +489,9 @@ internal fun PreampSliderRow(
 /**
  * Collapsible parametric band card.
  *
- * Collapsed: band-label tap-zone (chevron + "Band N") expands/collapses the card.
- *            Inline Hz TextField (20–20000 Hz, validated on Done/focus-loss), gain, Q, bypass toggle.
+ * Collapsed: band label (chevron + "Band N", tap to expand/collapse), type, frequency and
+ *            gain readouts (tap to enter), bypass switch. Q is read, dragged and entered
+ *            (tap the figure) in the expanded band.
  * Expanded: full card with type selector, frequency entry, gain/Q sliders, bypass toggle.
  * Card border DimWhite 0.08 alpha, 8dp rounded corners.
  *
@@ -533,8 +534,8 @@ internal fun ParametricBandCard(
     // Numeric-entry dialog flags.
     // Frequency uses the shared
     // top-positioned NumpadDialogShell so the band row remains visible
-    // beneath the dialog. Tapping the freq / gain / Q readouts in the header
-    // opens the matching dialog. OK = commit, tap-outside / back = cancel.
+    // beneath the dialog. Tapping the header freq / gain readouts, or the
+    // expanded Q figure, opens the matching dialog. OK = commit, tap-outside / back = cancel.
     var showFreqDialog by remember { mutableStateOf(false) }
     var showGainDialog by remember { mutableStateOf(false) }
     var showQDialog by remember { mutableStateOf(false) }
@@ -556,7 +557,8 @@ internal fun ParametricBandCard(
             .padding(8.dp),
     ) {
         Column {
-            // Header row — always visible, tap band-label zone to expand/collapse
+            // Header row — always visible, tap band-label zone to expand/collapse.
+            // Fixed cells sum to 264 dp (12+40+64+56+56+36 = 264), the row width at a 320 dp screen.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -570,7 +572,7 @@ internal fun ParametricBandCard(
                         if (expanded) "\u25BC" else "\u25B6",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
                         color = LocalTextContrastColors.current.tertiary,
-                        modifier = Modifier.width(14.dp),
+                        modifier = Modifier.width(12.dp),
                     )
                     Text(
                         "Band ${index + 1}",
@@ -607,30 +609,17 @@ internal fun ParametricBandCard(
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = if (band.gainDb != 0f) SoftWhite else DimWhite,
                     modifier = Modifier
-                        .width(56.dp)
+                        .padding(end = 6.dp)
+                        .width(50.dp)
                         .then(
                             if (enabled) Modifier.clickable { showGainDialog = true } else Modifier
                         ),
-                    // Fixed 56dp cell: clips on one line rather than wrapping.
+                    // 50 dp of figure and tap plus 6 dp under the switch's overhang, so a tap on
+                    // the visible switch never opens the gain dialog; clips on one line, never wraps.
                     maxLines = 1,
                     softWrap = false,
                 )
-                // Q readout — tap opens QEntryDialog.
-                Text(
-                    "Q ${String.format("%.2f", band.q)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LocalTextContrastColors.current.lead,
-                    modifier = Modifier
-                        .weight(1f)
-                        // The switch draws 6 dp past its 36 dp box on each side; this end padding
-                        // keeps that overhang over space that is not part of the Q tap area.
-                        .padding(end = 6.dp)
-                        .then(
-                            if (enabled) Modifier.clickable { showQDialog = true } else Modifier
-                        ),
-                    maxLines = 1,
-                    softWrap = false,
-                )
+                Spacer(Modifier.weight(1f))
                 // Per-band enable toggle. Honors the [enabled] gate so that
                 // BP locks the band toggle along with the rest of the EQ
                 // controls.
@@ -748,9 +737,14 @@ internal fun ParametricBandCard(
                     )
                     Text(
                         String.format("%.2f", band.q),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = DimWhite,
-                        modifier = Modifier.width(56.dp),
+                        modifier = Modifier
+                            .width(56.dp)
+                            .then(
+                                // This figure is where Q is read and entered (tap opens QEntryDialog).
+                                if (enabled) Modifier.clickable { showQDialog = true } else Modifier
+                            ),
                         textAlign = TextAlign.End,
                         // Same armor as the Gain cell
                         // above. The Q string has no spaces, so an overflow here

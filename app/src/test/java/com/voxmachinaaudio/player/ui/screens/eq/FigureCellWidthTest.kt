@@ -79,7 +79,7 @@ class FigureCellWidthTest {
                 Case("gain cell +12.0 dB", "+12.0 dB", tnum(t.bodyMedium), 64f),
                 Case("balance cell -24.0 dB", "${minus}24.0 dB", tnum(t.bodySmall), 64f),
                 Case("band header gain -12.0", "${minus}12.0", tnum(t.bodyMedium), 56f),
-                Case("band header gain -12.0 dB bodySmall", "${minus}12.0 dB", tnum(t.bodySmall), 56f),
+                Case("band header gain -12.0 dB bodySmall", "${minus}12.0 dB", tnum(t.bodySmall), 50f),
                 Case("band header gain -12.0 dB labelSmall", "${minus}12.0 dB", tnum(t.labelSmall), 56f),
                 Case("system face -12.0 dB", "${minus}12.0 dB", tnum(t.bodyMedium).copy(fontFamily = FontFamily.Default), 999f),
             ),
