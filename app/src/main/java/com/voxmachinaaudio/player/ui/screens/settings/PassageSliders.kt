@@ -23,8 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import com.voxmachinaaudio.player.ui.components.VoxFader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -103,7 +102,7 @@ internal fun PassageSliderRow(
             style = MaterialTheme.typography.bodySmall,
             color = WarmWhiteAccent.copy(alpha = contentAlpha),
         )
-        Slider(
+        VoxFader(
             value = sliderValue,
             onValueChange = { raw ->
                 sliderValue = raw.roundToInt().toFloat().coerceIn(min.toFloat(), max.toFloat())
@@ -112,11 +111,6 @@ internal fun PassageSliderRow(
             valueRange = min.toFloat()..max.toFloat(),
             steps = max - min - 1,
             enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = WarmWhiteAccent,
-                activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-            ),
             modifier = Modifier.semantics {
                 contentDescription = title
                 stateDescription = shownLabel

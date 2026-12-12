@@ -29,8 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import com.voxmachinaaudio.player.ui.components.VoxFader
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -42,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
-import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
@@ -115,17 +113,12 @@ fun TextContrastScreen(
         // Step precedent.
         var sliderValue by remember(level) { mutableStateOf(level.toFloat()) }
         val committedStop = sliderValue.roundToInt().coerceIn(0, 4)
-        Slider(
+        VoxFader(
             value = sliderValue,
             onValueChange = { raw -> sliderValue = raw.roundToInt().toFloat().coerceIn(0f, 4f) },
             onValueChangeFinished = { onLevelChange(sliderValue.roundToInt().coerceIn(0, 4)) },
             valueRange = 0f..4f,
             steps = 3,
-            colors = SliderDefaults.colors(
-                thumbColor = WarmWhiteAccent,
-                activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-            ),
             // TalkBack: announce the stop as "level N of 5" (1-indexed for the
             // ear; the ordinal is 0-based internally), anchoring the two
             // endpoints with their printed label so a screen-reader user

@@ -28,6 +28,7 @@ import com.voxmachinaaudio.player.data.loudness.TemperedResolution
 import com.voxmachinaaudio.player.engine.gain.NormalizationSource
 import com.voxmachinaaudio.player.engine.tempered.temperedUpperLiftDb
 import com.voxmachinaaudio.player.persistence.TemperedPreferenceStore
+import com.voxmachinaaudio.player.ui.util.formatSignedDb
 import com.voxmachinaaudio.player.ui.util.formatThousands
 import java.util.Locale
 
@@ -266,9 +267,9 @@ private fun liftedLine(
     synthesisCornerHz: Double?,
     shaping: Boolean,
 ): String {
-    val lift = String.format(Locale.ROOT, "%+.1f", liftDb)
+    val lift = formatSignedDb(liftDb)
     if (synthesisCornerHz != null || shaping) {
-        val highs = if (upperTermShown(upperLiftDb)) "up to ${String.format(Locale.ROOT, "%+.1f", upperLiftDb)} dB against the midrange" else null
+        val highs = upperLiftFigure(upperLiftDb)?.let { "up to $it dB against the midrange" }
         val head = if (synthesisCornerHz != null) {
             val synthesis = "Low bass raised $lift dB, and sub-bass the recording does not hold synthesized below ${String.format(Locale.ROOT, "%.0f", synthesisCornerHz)} Hz."
             when {
@@ -281,29 +282,30 @@ private fun liftedLine(
             "Low bass raised $lift dB, and the onset of each stroke of bass shaped${if (highs != null) "; highs $highs" else ""}."
         }
         val loudness = when {
-            returnedDb < RETURNED_LEVEL_FLOOR_DB -> "Loudness ${String.format(Locale.ROOT, "%+.1f", netLevelDb)} dB."
+            returnedDb < RETURNED_LEVEL_FLOOR_DB -> "Loudness ${formatSignedDb(netLevelDb)} dB."
             kotlin.math.abs(netLevelDb + returnedDb) < RETURNED_LEVEL_FLOOR_DB ->
                 "Loudness Normalization returns the level this costs, so loudness is unchanged."
-            else -> "Loudness ${String.format(Locale.ROOT, "%+.1f", netLevelDb + returnedDb)} dB after Loudness Normalization returned ${String.format(Locale.ROOT, "%.1f", returnedDb)} dB."
+            else -> "Loudness ${formatSignedDb(netLevelDb + returnedDb)} dB after Loudness Normalization returned ${String.format(Locale.ROOT, "%.1f", returnedDb)} dB."
         }
         val composed = "$head $loudness"
         return if (reachesTarget) composed else "$composed The lift has reached its limit, short of the level you chose."
     }
     // With the term the lift is named against the midrange (the highs and the bass stand raised against it); the clause ends in a semicolon where a loudness
-    // figure follows and a full stop where the returned-level sentence follows. Without it the three bass-only strings stand byte for byte.
-    val raised = if (upperTermShown(upperLiftDb)) {
-        "Low bass raised $lift dB and highs up to ${String.format(Locale.ROOT, "%+.1f", upperLiftDb)} dB, against the midrange"
+    // figure follows and a full stop where the returned-level sentence follows. Without it the three bass-only strings name the bass alone.
+    val upperFigure = upperLiftFigure(upperLiftDb)
+    val raised = if (upperFigure != null) {
+        "Low bass raised $lift dB and highs up to $upperFigure dB, against the midrange"
     } else {
         "Low bass raised $lift dB"
     }
-    val figureJoin = if (upperTermShown(upperLiftDb)) ";" else ","
+    val figureJoin = if (upperFigure != null) ";" else ","
     val base = when {
         returnedDb < RETURNED_LEVEL_FLOOR_DB ->
-            "$raised$figureJoin loudness ${String.format(Locale.ROOT, "%+.1f", netLevelDb)} dB."
+            "$raised$figureJoin loudness ${formatSignedDb(netLevelDb)} dB."
         kotlin.math.abs(netLevelDb + returnedDb) < RETURNED_LEVEL_FLOOR_DB ->
             "$raised. Loudness Normalization returns the level this costs, so loudness is unchanged."
         else -> {
-            val applied = String.format(Locale.ROOT, "%+.1f", netLevelDb + returnedDb)
+            val applied = formatSignedDb(netLevelDb + returnedDb)
             val returned = String.format(Locale.ROOT, "%.1f", returnedDb)
             "$raised$figureJoin loudness $applied dB after Loudness Normalization returned $returned dB."
         }
@@ -311,9 +313,9 @@ private fun liftedLine(
     return if (reachesTarget) base else "$base The lift has reached its limit, short of the level you chose."
 }
 
-/** The upper term is stated only when its figure would print above 0.0 dB (a withheld term, or one under half a tenth, leaves today's strings byte for byte). */
-private fun upperTermShown(upperLiftDb: Double?): Boolean =
-    upperLiftDb != null && upperLiftDb.isFinite() && upperLiftDb >= RETURNED_LEVEL_FLOOR_DB
+/** The signed figure of the upper term, or null when it is not stated: a withheld term, or one under half a tenth that would print as 0.0 dB. */
+private fun upperLiftFigure(upperLiftDb: Double?): String? =
+    upperLiftDb?.takeIf { it.isFinite() && it >= RETURNED_LEVEL_FLOOR_DB }?.let { formatSignedDb(it) }
 
 /** Below this the returned level is not stated (it would print as 0.0 dB). */
 private const val RETURNED_LEVEL_FLOOR_DB = 0.05
@@ -385,11 +387,11 @@ internal fun benedictionCardRowTextOf(
     val extras = listOfNotNull(
         synthesisCornerHz?.let { "sub-bass synthesized below ${String.format(Locale.ROOT, "%.0f", it)} Hz" },
         "onsets shaped".takeIf { shaping },
-        if (upperTermShown(upperLiftDb)) "highs ${String.format(Locale.ROOT, "%+.1f", upperLiftDb)} dB against the midrange" else null,
+        upperLiftFigure(upperLiftDb)?.let { "highs $it dB against the midrange" },
     )
-    // With any further segment the bass figure is labelled ("bass +9.9 dB · onsets shaped · loudness ..."); alone the row is today's string.
-    val bass = "${if (extras.isEmpty()) "" else "bass "}${String.format(Locale.ROOT, "%+.1f", liftDb)} dB"
-    val loudness = "loudness ${String.format(Locale.ROOT, "%+.1f", netLevelDb + returnedDb)} dB"
+    // With any further segment the bass figure is labelled ("bass +9.9 dB · onsets shaped · loudness ..."); alone the row is the bass figure and the loudness figure.
+    val bass = "${if (extras.isEmpty()) "" else "bass "}${formatSignedDb(liftDb)} dB"
+    val loudness = "loudness ${formatSignedDb(netLevelDb + returnedDb)} dB"
     return (listOf(bass) + extras + loudness).joinToString(" · ")
 }
 

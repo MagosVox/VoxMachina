@@ -31,8 +31,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -50,8 +48,8 @@ import com.voxmachinaaudio.player.engine.autoeq.AutoEqIndex
 import com.voxmachinaaudio.player.engine.dsp.EqMode
 import com.voxmachinaaudio.player.persistence.EqPresetStore
 import com.voxmachinaaudio.player.ui.components.VoxChip
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import com.voxmachinaaudio.player.ui.theme.DimWhite
-import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 
 /**
@@ -60,7 +58,7 @@ import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
  * Presets | mode toggle | ON/OFF switch row, plus the band-count picker / AutoEQ profile label
  * row directly beneath it. All mutation logic stays hoisted at the call site
  * (EqScreen); this composable only assembles the existing [PresetDropdown],
- * [VoxChip], [Switch], and band-count [VoxChip] row.
+ * [VoxChip], [VoxSwitch], and band-count [VoxChip] row.
  */
 @Composable
 internal fun EqControlHeader(
@@ -176,7 +174,7 @@ internal fun EqControlHeader(
             }
 
             // Right: ON/OFF switch
-            Switch(
+            VoxSwitch(
                 checked = enabled && !isBitPerfect,
                 onCheckedChange = {
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
@@ -185,13 +183,7 @@ internal fun EqControlHeader(
                 // I-ADOPTION-GATED: disable during session adoption.
                 // BP stays on its checked=x&&!isBitPerfect path; two distinct disable sources.
                 enabled = dspMutationEnabled,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = WarmWhiteAccent,
-                    checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.3f),
-                    uncheckedThumbColor = if (isBitPerfect) DimWhite.copy(alpha = 0.4f) else DimWhite,
-                    uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                    uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                ),
+                dimThumbWhenOff = isBitPerfect,
             )
         }
 

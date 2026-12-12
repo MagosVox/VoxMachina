@@ -43,8 +43,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
+import com.voxmachinaaudio.player.ui.util.formatSignedDb
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -590,9 +590,8 @@ private fun ActiveIrHeader(ir: ConvolverIr) {
             }
             val peakLabel = if (ir.peakGainDb.isFinite()) {
                 // One locale for the whole sentence: the figures are Locale.ROOT, as the kept-room label's are.
-                val sign = if (ir.peakGainDb >= 0f) "+" else ""
                 val at = ir.peakGainHz?.let { " at ${formatFixed(it.toDouble(), 0)} Hz" }.orEmpty()
-                "$sign${formatFixed(ir.peakGainDb.toDouble(), 1)} dB peak gain$at"
+                "${formatSignedDb(ir.peakGainDb)} dB peak gain$at"
             } else {
                 "silent"
             }
@@ -636,17 +635,11 @@ private fun EnableRow(
         // the parent composable's showTogglePopup state).
         // I-ADOPTION-GATED: separate adoption gate via dspMutationEnabled.
         // BP stays on its checked=x&&!isBitPerfect path; two distinct disable sources.
-        Switch(
+        VoxSwitch(
             checked = enabled && !isBitPerfect,
             onCheckedChange = onSetEnabled,
             enabled = dspMutationEnabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = WarmWhiteAccent,
-                checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.4f),
-                uncheckedThumbColor = if (isBitPerfect) DimWhite.copy(alpha = 0.4f) else DimWhite,
-                uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-            ),
+            dimThumbWhenOff = isBitPerfect,
         )
     }
 }

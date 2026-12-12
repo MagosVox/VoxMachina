@@ -21,6 +21,7 @@ import com.voxmachinaaudio.player.engine.dsp.BiquadBand
 import com.voxmachinaaudio.player.engine.dsp.EqMode
 import com.voxmachinaaudio.player.engine.dsp.FilterType
 import com.voxmachinaaudio.player.persistence.EqPresetStore
+import com.voxmachinaaudio.player.ui.util.formatDb
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -225,10 +226,9 @@ internal fun formatFrequency(hz: Float): String = when {
 }
 
 internal fun formatGain(db: Float): String {
-    val formatted = String.format("%.1f", db)
-    // Collapse +0.0 / -0.0 to plain 0.0
-    if (formatted == "0.0" || formatted == "-0.0") return "0.0"
-    return if (db > 0) "+$formatted" else formatted
+    val unsigned = formatDb(db)
+    // A value that rounds to zero stays plain 0.0, with neither sign.
+    return if (db > 0 && unsigned != "0.0") "+$unsigned" else unsigned
 }
 
 /**

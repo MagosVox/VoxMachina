@@ -23,6 +23,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.em
 import com.voxmachinaaudio.player.R
 import com.voxmachinaaudio.player.ui.theme.OutfitFontFamily
+import com.voxmachinaaudio.player.ui.util.formatDb
 import com.voxmachinaaudio.player.ui.util.formatTrackDuration
 import com.voxmachinaaudio.player.ui.util.LocalNowPlayingBudget
 import com.voxmachinaaudio.player.ui.verse.VerseFeed
@@ -54,6 +55,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -239,6 +241,8 @@ import com.voxmachinaaudio.player.ui.components.QueueRail
 import com.voxmachinaaudio.player.ui.components.RenderPipelineCard
 import com.voxmachinaaudio.player.ui.components.PipelineCard
 import com.voxmachinaaudio.player.ui.components.VoxAphorism
+import com.voxmachinaaudio.player.ui.components.HairlineTickHeight
+import com.voxmachinaaudio.player.ui.components.drawHairlineSlider
 import com.voxmachinaaudio.player.ui.components.auramiteBorderSmall
 import com.voxmachinaaudio.player.ui.components.auramiteBorderArtwork
 import androidx.compose.foundation.basicMarquee
@@ -270,7 +274,10 @@ import com.voxmachinaaudio.player.ui.viewmodel.PlayerLevel
 import com.voxmachinaaudio.player.ui.components.LuminousChevron
 import com.voxmachinaaudio.player.ui.components.LuminousHushAndGrain
 import com.voxmachinaaudio.player.ui.components.LuminousLight
+import com.voxmachinaaudio.player.ui.components.rememberCoverThreadColours
+import com.voxmachinaaudio.player.ui.util.rememberReduceMotion
 import com.voxmachinaaudio.player.ui.components.LuminousLitBackground
+import com.voxmachinaaudio.player.ui.components.LuminousPalette
 import com.voxmachinaaudio.player.ui.components.LuminousStage
 import com.voxmachinaaudio.player.ui.components.LuminousStageSignals
 import com.voxmachinaaudio.player.ui.components.SoundingLineBand
@@ -3183,6 +3190,8 @@ fun NowPlayingScreen(
                 Modifier
             }
 
+            // The seek bar's colour: the cover's thread colour (also used by the Luminous stage; the load is cached).
+            val seekCoverColours = rememberCoverThreadColours(displayedCurrent?.artworkUri, displayedCurrent?.artist ?: "")
             ElegantSlider(positionMs = positionMs, durationMs = durationMs,
                 seekDisplay = seekDisplay,
                 modifier = descendInLuminous.onGloballyPositioned {
@@ -3249,7 +3258,10 @@ fun NowPlayingScreen(
                     if (luminous && controls.up) controls.summon()
                 },
                 // A timestamp tap likewise (the right-hand toggle of remaining and total); off LUMINOUS nothing runs.
-                onTimestampToggle = { if (luminous && controls.up) controls.summon() })
+                onTimestampToggle = { if (luminous && controls.up) controls.summon() },
+                coverColours = seekCoverColours,
+                threadLight = luminousLight,
+                threadBlend = { luminousProgress })
 
             // Collapse zone: spacer + TransportControls + spacer fade out together.
             // graphicsLayer keeps TransportControls in composition so cog animation
@@ -4300,9 +4312,8 @@ private fun ChartaSectionLabel(title: String) {
 
 /**
  * The Charta's loudness line. A measured track names its
- * stored integrated loudness, "Loudness: Measured at -14.2 LUFS", through the same
- * formatter as Advanced Diagnostics' Measured Loudness row, so the two surfaces agree; the
- * figure is the raw stored value, never an applied or clamped gain. Every
+ * stored integrated loudness, "Loudness: Measured at −14.2 LUFS" (true minus, root locale,
+ * one decimal); the figure is the raw stored value, never an applied or clamped gain. Every
  * other tier, and a Measured tier with no stored value, keeps "Loudness: <tier>".
  */
 internal fun chartaLoudnessLine(
@@ -4310,7 +4321,7 @@ internal fun chartaLoudnessLine(
 ): String {
     val lufs = provenance.integratedLufs
     return if (provenance.displayTier == "Measured" && lufs != null) {
-        "Loudness: Measured at ${formatMeasuredLoudnessRow(lufs)}"
+        "Loudness: Measured at ${formatDb(lufs)} LUFS"
     } else {
         "Loudness: ${provenance.displayTier}"
     }
@@ -5719,6 +5730,25 @@ private fun randomBinary(length: Int): String {
 internal fun shouldReleaseAnchor(progress: Float, anchor: Float, hasCoherenceGateZero: Boolean): Boolean =
     (progress - anchor).absoluteValue < 0.005f || (hasCoherenceGateZero && progress < 0.005f)
 
+/** The least HSL lightness the seek bar gives the thread's colour, so a dark cover's fill still reads. */
+private const val SEEK_THREAD_MIN_LIGHTNESS = 0.62
+
+/** The seek bar's colour change on a new cover, ms. */
+private const val SEEK_COVER_EASE_MS = 900
+
+/** [r], [g], [b] (0..255) as a colour of at least [SEEK_THREAD_MIN_LIGHTNESS] lightness; [hsl] is scratch. */
+private fun liftedSeekColour(r: Int, g: Int, b: Int, hsl: DoubleArray): Color {
+    LuminousPalette.rgbToHsl(r, g, b, hsl)
+    if (hsl[2] >= SEEK_THREAD_MIN_LIGHTNESS) return Color(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
+    val rgb = LuminousPalette.hslToRgb(hsl[0], hsl[1], SEEK_THREAD_MIN_LIGHTNESS)
+    return Color(rgb[0].coerceIn(0, 255), rgb[1].coerceIn(0, 255), rgb[2].coerceIn(0, 255))
+}
+
+/**
+ * The seek bar. Its tick and fill take the cover's colour (the Luminous thread's), lifted for legibility: [coverColours]
+ * eased in on a track change, and in Luminous the thread's live colour ([threadLight], blended in by [threadBlend]).
+ * The unplayed hairline stays neutral.
+ */
 @Composable
 private fun ElegantSlider(positionMs: Long, durationMs: Long,
     seekDisplay: SeekDisplayState,
@@ -5728,9 +5758,23 @@ private fun ElegantSlider(positionMs: Long, durationMs: Long,
     hasCoherenceGateZero: Boolean = true,
     onScrubStateChanged: (isDragging: Boolean, direction: Float) -> Unit = { _, _ -> },
     onTapSeek: (direction: Float) -> Unit = {},
-    onTimestampToggle: () -> Unit = {}) {
+    onTimestampToggle: () -> Unit = {},
+    coverColours: IntArray? = null,
+    threadLight: LuminousLight? = null,
+    threadBlend: () -> Float = { 0f }) {
     val voxDims = LocalVoxDimensions.current
     val budget = LocalNowPlayingBudget.current
+    val threadHsl = remember { DoubleArray(3) }
+    val coverLo = coverColours?.let { (it[0] shl 16) or (it[1] shl 8) or it[2] }
+    val coverTarget = remember(coverLo) {
+        if (coverLo == null) WarmWhiteAccent
+        else liftedSeekColour((coverLo shr 16) and 0xFF, (coverLo shr 8) and 0xFF, coverLo and 0xFF, DoubleArray(3))
+    }
+    val coverTint = animateColorAsState(
+        targetValue = coverTarget,
+        animationSpec = if (rememberReduceMotion()) snap() else tween(SEEK_COVER_EASE_MS),
+        label = "seekCoverTint",
+    )
     val view = LocalView.current
     val progress = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
 
@@ -5764,10 +5808,6 @@ private fun ElegantSlider(positionMs: Long, durationMs: Long,
     // through the transient teardown zero until the rebuilt session's absolute position
     // (D7 `seekBaseFrames`) converges via the primary `|progress - anchor| < 0.005f` term.
     seekDisplay.releaseAnchorIfSettled(progress, hasCoherenceGateZero)
-
-    val barHeight by animateFloatAsState(
-        targetValue = if (seekDisplay.isDragging) 5f else 4f,
-        animationSpec = tween(120), label = "barH")
 
     Column(modifier = modifier.fillMaxWidth()) {
         // Touch envelope: the seek Box is `budget.scrubberHeight` tall (40dp full size,
@@ -5846,18 +5886,26 @@ private fun ElegantSlider(positionMs: Long, durationMs: Long,
             else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Box(modifier = Modifier
-                .fillMaxWidth()
-                .height(barHeight.dp)
-                .background(DimWhite.copy(alpha = 0.20f), RoundedCornerShape(2.dp)))
-            Box(modifier = Modifier
-                .fillMaxWidth()
-                .height(barHeight.dp),
-                contentAlignment = Alignment.CenterStart) {
-                Box(modifier = Modifier
-                    .fillMaxWidth(displayProgress.coerceIn(0.001f, 1f))
-                    .height(barHeight.dp)
-                    .background(WarmWhiteAccent, RoundedCornerShape(2.dp)))
+            // Hairline track, fill from the start to the displayed position, and the tick.
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                // Read here, in the draw phase: the light's tick is bumped every frame, so the colour drifting toward a new
+                // cover redraws this canvas without recomposing it.
+                val cover = coverTint.value
+                val fillColor = if (threadLight == null) {
+                    cover
+                } else {
+                    threadLight.tick.intValue
+                    val thread = threadLight.colours.mix(0f, 1f)
+                    val lit = liftedSeekColour((thread shr 16) and 0xFF, (thread shr 8) and 0xFF, thread and 0xFF, threadHsl)
+                    lerpColor(cover, lit, threadBlend().coerceIn(0f, 1f))
+                }
+                drawHairlineSlider(
+                    fraction = displayProgress,
+                    origin = 0f,
+                    color = fillColor,
+                    tickHeight = HairlineTickHeight,
+                    dimmed = !seekEnabled,
+                )
             }
         }
 

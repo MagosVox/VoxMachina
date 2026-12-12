@@ -37,10 +37,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.voxmachinaaudio.player.ui.components.VoxFader
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -75,6 +73,7 @@ import com.voxmachinaaudio.player.engine.gain.NormalizationSource
 import com.voxmachinaaudio.player.engine.gain.RgSink
 import com.voxmachinaaudio.player.ui.components.BpPlaylistBullet
 import com.voxmachinaaudio.player.ui.components.VoxChip
+import com.voxmachinaaudio.player.ui.util.formatSignedDb
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.rememberWitnessBreath
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
@@ -393,6 +392,7 @@ internal fun ChannelBalanceSlidersBody(
     onChanged: (leftDb: Float, rightDb: Float) -> Unit,
     enabled: Boolean,
 ) {
+    val voxDims = LocalVoxDimensions.current
     // Body-only: emits the description + two sliders (L/R) as a vertical column.
     // This body is inlined directly into the DVC CollapsibleSection
     // body (no peer "Channel Balance" header), mirroring HVC's inline balance pattern.
@@ -412,23 +412,21 @@ internal fun ChannelBalanceSlidersBody(
             color = if (enabled) SoftWhite else DimWhite.copy(alpha = 0.4f),
             modifier = Modifier.width(24.dp),
         )
-        Slider(
+        VoxFader(
             value = leftDb,
             onValueChange = { onChanged(it, rightDb) },
             valueRange = -24f..0f,
             enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = WarmWhiteAccent,
-                activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-            ),
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "%+.1f dB".format(leftDb),
-            style = MaterialTheme.typography.bodySmall,
+            text = "${formatSignedDb(leftDb)} dB",
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             color = if (enabled) WarmWhiteAccent else DimWhite.copy(alpha = 0.4f),
-            modifier = Modifier.width(56.dp).padding(start = 8.dp),
+            // The start padding sits outside the width, so the 64 dp cell holds the figure whole.
+            modifier = Modifier.padding(start = 8.dp).width(voxDims.volumeLabelWidth),
+            maxLines = 1,
+            softWrap = false,
         )
     }
     Row(
@@ -441,23 +439,21 @@ internal fun ChannelBalanceSlidersBody(
             color = if (enabled) SoftWhite else DimWhite.copy(alpha = 0.4f),
             modifier = Modifier.width(24.dp),
         )
-        Slider(
+        VoxFader(
             value = rightDb,
             onValueChange = { onChanged(leftDb, it) },
             valueRange = -24f..0f,
             enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = WarmWhiteAccent,
-                activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-            ),
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "%+.1f dB".format(rightDb),
-            style = MaterialTheme.typography.bodySmall,
+            text = "${formatSignedDb(rightDb)} dB",
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             color = if (enabled) WarmWhiteAccent else DimWhite.copy(alpha = 0.4f),
-            modifier = Modifier.width(56.dp).padding(start = 8.dp),
+            // The start padding sits outside the width, so the 64 dp cell holds the figure whole.
+            modifier = Modifier.padding(start = 8.dp).width(voxDims.volumeLabelWidth),
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -892,17 +888,10 @@ internal fun ReplayGainSection(
         title = "ReplayGain",
         interactable = interactable,
         trailingHeaderContent = {
-            Switch(
+            VoxSwitch(
                 checked = displayedEnabled,
                 onCheckedChange = onEnabledChanged,
                 enabled = interactable,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = WarmWhiteAccent,
-                    checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.3f),
-                    uncheckedThumbColor = DimWhite,
-                    uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                    uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                ),
             )
         },
     ) {
@@ -1052,28 +1041,24 @@ internal fun HvcSection(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(vertical = 2.dp),
         ) {
-            Slider(
+            VoxFader(
                 value = hvcVolumeDb,
                 onValueChange = { db -> onHvcVolumeDbChanged?.invoke(db) },
                 valueRange = hvcSliderRange,
                 enabled = sliderEnabled,
-                colors = SliderDefaults.colors(
-                    thumbColor = WarmWhiteAccent,
-                    activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                    inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                ),
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "%+.1f dB".format(hvcVolumeDb),
-                style = MaterialTheme.typography.labelSmall,
+                text = "${formatSignedDb(hvcVolumeDb)} dB",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = DimWhite.copy(alpha = if (sliderEnabled) 0.7f else 0.35f),
                 // Widened to voxDims.volumeLabelWidth (64dp) to accommodate deep-range
-                // labels like "-127.0 dB". maxLines/Ellipsis guards against wrap at
+                // labels like "−127.0 dB". maxLines/Ellipsis guards against wrap at
                 // system fontScale ≥ 1.3 in the fixed-width box.
                 modifier = Modifier.width(voxDims.volumeLabelWidth),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1126,7 +1111,7 @@ internal fun HvcSection(
                 // wire-truth label never show a between-steps value even without visible ticks.
                 val stepPositionCount = stepNMax - stepNMin + 1
                 val stepShowTicks = stepPositionCount <= GRANULARITY_TICK_THRESHOLD
-                Slider(
+                VoxFader(
                     value = stepSlider,
                     onValueChange = { raw ->
                         stepSlider = if (stepShowTicks) {
@@ -1138,11 +1123,6 @@ internal fun HvcSection(
                     onValueChangeFinished = { onHvcStepNChanged(Math.round(stepSlider)) },
                     valueRange = stepNMin.toFloat()..stepNMax.toFloat(),
                     steps = if (stepShowTicks) (stepPositionCount - 2).coerceAtLeast(0) else 0,
-                    colors = SliderDefaults.colors(
-                        thumbColor = WarmWhiteAccent,
-                        activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                        inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                    ),
                 )
                 val stepCurN = Math.round(stepSlider)
                 // Decimals sufficient to distinguish adjacent choices. One-decimal
@@ -1199,23 +1179,21 @@ internal fun HvcSection(
                     color = SoftWhite,
                     modifier = Modifier.width(24.dp),
                 )
-                Slider(
+                VoxFader(
                     value = hvcBalanceLeftDb,
                     onValueChange = { onHvcBalanceChanged(it, hvcBalanceRightDb) },
                     valueRange = -24f..0f,
                     enabled = true,
-                    colors = SliderDefaults.colors(
-                        thumbColor = WarmWhiteAccent,
-                        activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                        inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                    ),
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "%+.1f dB".format(hvcBalanceLeftDb),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "${formatSignedDb(hvcBalanceLeftDb)} dB",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = WarmWhiteAccent,
-                    modifier = Modifier.width(56.dp).padding(start = 8.dp),
+                    // The start padding sits outside the width, so the 64 dp cell holds the figure whole.
+                    modifier = Modifier.padding(start = 8.dp).width(voxDims.volumeLabelWidth),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
             Row(
@@ -1228,23 +1206,21 @@ internal fun HvcSection(
                     color = SoftWhite,
                     modifier = Modifier.width(24.dp),
                 )
-                Slider(
+                VoxFader(
                     value = hvcBalanceRightDb,
                     onValueChange = { onHvcBalanceChanged(hvcBalanceLeftDb, it) },
                     valueRange = -24f..0f,
                     enabled = true,
-                    colors = SliderDefaults.colors(
-                        thumbColor = WarmWhiteAccent,
-                        activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                        inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                    ),
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "%+.1f dB".format(hvcBalanceRightDb),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "${formatSignedDb(hvcBalanceRightDb)} dB",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = WarmWhiteAccent,
-                    modifier = Modifier.width(56.dp).padding(start = 8.dp),
+                    // The start padding sits outside the width, so the 64 dp cell holds the figure whole.
+                    modifier = Modifier.padding(start = 8.dp).width(voxDims.volumeLabelWidth),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         } else if (!supportsHardwareBalance) {
@@ -1270,7 +1246,7 @@ internal fun HvcSection(
             title = "ReplayGain",
             interactable = rgToggleEnabled,
             trailingHeaderContent = {
-                Switch(
+                VoxSwitch(
                     checked = hvcRgEnabled,
                     onCheckedChange = { newValue ->
                         onRgSinkChanged?.invoke(
@@ -1279,13 +1255,6 @@ internal fun HvcSection(
                         )
                     },
                     enabled = rgToggleEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = WarmWhiteAccent,
-                        checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.3f),
-                        uncheckedThumbColor = DimWhite,
-                        uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                        uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                    ),
                 )
             },
         ) {
@@ -1533,7 +1502,7 @@ internal fun DvcSection(
         title = "Digital Volume Control",
         interactable = onDigitalVolumeEnabledChanged != null,
         trailingHeaderContent = {
-            Switch(
+            VoxSwitch(
                 checked = digitalVolumeEnabled,
                 onCheckedChange = { newValue ->
                     if (dvcSwitchEnabled) {
@@ -1542,13 +1511,6 @@ internal fun DvcSection(
                     }
                 },
                 enabled = dvcSwitchEnabled,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = WarmWhiteAccent,
-                    checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.3f),
-                    uncheckedThumbColor = DimWhite,
-                    uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                    uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                ),
             )
         },
     ) {
@@ -1557,7 +1519,7 @@ internal fun DvcSection(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(vertical = 2.dp),
         ) {
-            Slider(
+            VoxFader(
                 value = sliderDb,
                 onValueChange = { db ->
                     val level = ((db + 60f) / 60f * 100f).toInt().coerceIn(0, 100)
@@ -1565,22 +1527,18 @@ internal fun DvcSection(
                 },
                 valueRange = -60f..0f,
                 enabled = dvcEffective && onDigitalVolumeLevelChanged != null,
-                colors = SliderDefaults.colors(
-                    thumbColor = WarmWhiteAccent,
-                    activeTrackColor = WarmWhiteAccent.copy(alpha = 0.5f),
-                    inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                ),
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "%+.1f dB".format(sliderDb),
-                style = MaterialTheme.typography.labelSmall,
+                text = "${formatSignedDb(sliderDb)} dB",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = DimWhite.copy(alpha = if (dvcEffective) 0.7f else 0.35f),
                 // Widened to voxDims.volumeLabelWidth (64dp) for sibling symmetry with
                 // HVC label box. maxLines/Ellipsis guards against wrap at fontScale ≥ 1.3.
                 modifier = Modifier.width(voxDims.volumeLabelWidth),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1720,7 +1678,7 @@ internal fun LoudnessNormalizationSection(
         title = "Loudness Normalization",
         interactable = interactable,
         trailingHeaderContent = {
-            Switch(
+            VoxSwitch(
                 checked = displayedEnabled,
                 onCheckedChange = { newValue ->
                     if (newValue && !consentAcknowledged) {
@@ -1730,13 +1688,6 @@ internal fun LoudnessNormalizationSection(
                     }
                 },
                 enabled = interactable,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = WarmWhiteAccent,
-                    checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.3f),
-                    uncheckedThumbColor = DimWhite,
-                    uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                    uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                ),
             )
         },
     ) {

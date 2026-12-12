@@ -12,10 +12,10 @@ Filter | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
 Mathematical · cascade | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
 PRE-GAIN | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
 Gain | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
--10.5 dB (pre -3.0 · hdr -3.0 · auto -4.5) | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+−10.5 dB (pre −3.0 · hdr −3.0 · auto −4.5) | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
 HEADROOM | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
 Attenuation | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
--2.0 dB | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+−2.0 dB | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
 EQ | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
 Mode | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
 Parametric · 7/10 bands | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
@@ -39,7 +39,7 @@ Output | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
 32-bit | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
 DIGITAL VOLUME | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
 Level | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
--12.0 dB | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
+−12.0 dB | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp
 DAC | #59FFFFFF | 600 | 10.0.sp | - | 1.2.sp
 Device | #FFC0C0C0 | 400 | 10.0.sp | - | 0.5.sp
 Reference Class Balanced Streaming DAC and Headphone Amplifier Mark IV Anniversary Edition | #FFF5F5F5 | 500 | 11.0.sp | - | 0.5.sp

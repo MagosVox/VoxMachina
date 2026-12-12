@@ -64,8 +64,8 @@ class BenedictionNowMeasuredLineTruthTest {
             liftDb = 9.9, shelfGain = 2.0, boundLinear = 1.1, headroomLinear = 0.9, netLevelDb = -5.6, reachesTarget = true,
             tiers = setOf(TemperedTier.LIFT), upperGain = 0.0,
         )
-        assertEquals("(e) complete and Tempered: the lifted line, the flag is not read", "Low bass raised +9.9 dB, loudness -5.6 dB.", line(tempered, nowMeasured = true))
-        assertEquals("(e) the same with the flag false", "Low bass raised +9.9 dB, loudness -5.6 dB.", line(tempered))
+        assertEquals("(e) complete and Tempered: the lifted line, the flag is not read", "Low bass raised +9.9 dB, loudness \u22125.6 dB.", line(tempered, nowMeasured = true))
+        assertEquals("(e) the same with the flag false", "Low bass raised +9.9 dB, loudness \u22125.6 dB.", line(tempered))
         // the flag is read only for NOT_MEASURED: another identity reason keeps its own line
         assertFalse(line(TemperedResolution.Identity(IdentityReason.AT_OR_ABOVE_TARGET), nowMeasured = true).contains("now been measured"))
     }

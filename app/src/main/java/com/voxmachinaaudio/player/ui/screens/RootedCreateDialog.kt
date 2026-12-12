@@ -34,7 +34,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -50,7 +50,6 @@ import com.voxmachinaaudio.player.data.rooted.RootedScrollResult
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
 import com.voxmachinaaudio.player.ui.theme.WarningAmber
-import com.voxmachinaaudio.player.ui.theme.voxSwitchColors
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 import com.voxmachinaaudio.player.ui.viewmodel.RootedScrollTexts
 
@@ -191,7 +190,7 @@ internal fun ColumnScope.RootedCreateBody(
             color = SoftWhite,
             modifier = Modifier.weight(1f).padding(end = voxDims.spacerSm),
         )
-        Switch(checked = includeSubfolders, onCheckedChange = null, enabled = enabled, colors = voxSwitchColors())
+        VoxSwitch(checked = includeSubfolders, onCheckedChange = null, enabled = enabled)
     }
     if (count == null) {
         // Not settled: a blank of one line holds the slot (no "0", no warning).

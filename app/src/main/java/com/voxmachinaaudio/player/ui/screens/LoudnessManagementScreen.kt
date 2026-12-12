@@ -32,7 +32,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -56,7 +56,6 @@ import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
-import com.voxmachinaaudio.player.ui.theme.voxSwitchColors
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 import com.voxmachinaaudio.player.ui.util.formatThousands
 
@@ -340,10 +339,9 @@ private fun AcquisitionEnableToggle(
                 modifier = Modifier.padding(top = 2.dp, end = 8.dp),
             )
         }
-        Switch(
+        VoxSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = voxSwitchColors(),
         )
     }
 }
@@ -504,11 +502,10 @@ private fun FullSpeedToggle(
                 modifier = Modifier.padding(top = 2.dp, end = 8.dp),
             )
         }
-        Switch(
+        VoxSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
-            colors = voxSwitchColors(),
         )
     }
 }

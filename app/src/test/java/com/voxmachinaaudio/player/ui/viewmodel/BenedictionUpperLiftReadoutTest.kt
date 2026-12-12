@@ -95,20 +95,20 @@ class BenedictionUpperLiftReadoutTest {
     @Test
     fun `with the term running the line names the highs in each of the three returned-level cases`() {
         // g = 0.48 -> +3.4 dB (hand figure in the class KDoc).
-        assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -5.6 dB.", usb(tempered(), 0f))
+        assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22125.6 dB.", usb(tempered(), 0f))
         assertEquals(
             "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange. Loudness Normalization returns the level this costs, so loudness is unchanged.",
             usb(tempered(netDb = -4.4), 4.4f),
         )
-        assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -1.2 dB after Loudness Normalization returned 4.4 dB.", usb(tempered(), 4.4f))
+        assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22121.2 dB after Loudness Normalization returned 4.4 dB.", usb(tempered(), 4.4f))
         // the heretical lane shows the same wording, from its own truth
-        assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -5.6 dB.", heretical(truth()))
+        assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22125.6 dB.", heretical(truth()))
         assertEquals(
             "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange. Loudness Normalization returns the level this costs, so loudness is unchanged.",
             heretical(truth(netDb = -4.4, returned = 4.4f)),
         )
         assertEquals(
-            "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -1.2 dB after Loudness Normalization returned 4.4 dB.",
+            "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22121.2 dB after Loudness Normalization returned 4.4 dB.",
             heretical(truth(returned = 4.4f)),
         )
     }
@@ -117,38 +117,38 @@ class BenedictionUpperLiftReadoutTest {
     fun `with the term withheld the line is exactly the pre-gate string in each case, on both lanes`() {
         // Pinned literals, taken from BenedictionReadout.kt before the gate.
         val none = 0.0
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", usb(tempered(upperGain = none), 0f))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", usb(tempered(upperGain = none), 0f))
         assertEquals("Low bass raised +9.9 dB. Loudness Normalization returns the level this costs, so loudness is unchanged.", usb(tempered(netDb = -4.4, upperGain = none), 4.4f))
-        assertEquals("Low bass raised +9.9 dB, loudness -1.2 dB after Loudness Normalization returned 4.4 dB.", usb(tempered(upperGain = none), 4.4f))
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", heretical(truth(upperGain = none)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22121.2 dB after Loudness Normalization returned 4.4 dB.", usb(tempered(upperGain = none), 4.4f))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", heretical(truth(upperGain = none)))
         assertEquals("Low bass raised +9.9 dB. Loudness Normalization returns the level this costs, so loudness is unchanged.", heretical(truth(netDb = -4.4, returned = 4.4f, upperGain = none)))
-        assertEquals("Low bass raised +9.9 dB, loudness -1.2 dB after Loudness Normalization returned 4.4 dB.", heretical(truth(returned = 4.4f, upperGain = none)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22121.2 dB after Loudness Normalization returned 4.4 dB.", heretical(truth(returned = 4.4f, upperGain = none)))
     }
 
     @Test
     fun `a figure that would print as 0_0 is absent, and the first that prints 0_1 is present`() {
         assertEquals("below the floor: 0.049368 prints +0.0", "+0.0", String.format(Locale.ROOT, "%+.1f", upperDb(0.0057)))
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", usb(tempered(upperGain = 0.0057)))
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", usb(tempered(upperGain = 0.001)))
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", heretical(truth(upperGain = 0.0057)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", usb(tempered(upperGain = 0.0057)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", usb(tempered(upperGain = 0.001)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", heretical(truth(upperGain = 0.0057)))
         assertEquals("above the floor: 0.050232 prints +0.1", "+0.1", String.format(Locale.ROOT, "%+.1f", upperDb(0.0058)))
-        assertEquals("Low bass raised +9.9 dB and highs up to +0.1 dB, against the midrange; loudness -5.6 dB.", usb(tempered(upperGain = 0.0058)))
-        assertEquals("Low bass raised +9.9 dB and highs up to +0.1 dB, against the midrange; loudness -5.6 dB.", heretical(truth(upperGain = 0.0058)))
+        assertEquals("Low bass raised +9.9 dB and highs up to +0.1 dB, against the midrange; loudness \u22125.6 dB.", usb(tempered(upperGain = 0.0058)))
+        assertEquals("Low bass raised +9.9 dB and highs up to +0.1 dB, against the midrange; loudness \u22125.6 dB.", heretical(truth(upperGain = 0.0058)))
         // a figure that is not finite or is negative is never a raise (nothing is printed, never "NaN")
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", usb(tempered(upperGain = Double.NaN)))
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", usb(tempered(upperGain = -0.2)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", usb(tempered(upperGain = Double.NaN)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", usb(tempered(upperGain = -0.2)))
     }
 
     @Test
     fun `the limit suffix survives with and without the term`() {
         val tail = " The lift has reached its limit, short of the level you chose."
-        assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -5.6 dB.$tail", usb(tempered(reaches = false), 0f))
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.$tail", usb(tempered(reaches = false, upperGain = 0.0), 0f))
+        assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22125.6 dB.$tail", usb(tempered(reaches = false), 0f))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.$tail", usb(tempered(reaches = false, upperGain = 0.0), 0f))
         assertEquals(
-            "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -1.2 dB after Loudness Normalization returned 4.4 dB.$tail",
+            "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22121.2 dB after Loudness Normalization returned 4.4 dB.$tail",
             heretical(truth(reaches = false, returned = 4.4f)),
         )
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.$tail", heretical(truth(reaches = false, upperGain = 0.0)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.$tail", heretical(truth(reaches = false, upperGain = 0.0)))
     }
 
     @Test
@@ -156,8 +156,8 @@ class BenedictionUpperLiftReadoutTest {
         val saved = Locale.getDefault()
         try {
             Locale.setDefault(Locale.GERMANY)
-            assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -5.6 dB.", usb(tempered()))
-            assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -5.6 dB.", heretical(truth()))
+            assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22125.6 dB.", usb(tempered()))
+            assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22125.6 dB.", heretical(truth()))
             val card = card(9.9, -5.6, 0f, 0.48)!!
             assertTrue(card, card.contains("highs +3.4 dB against the midrange") && !card.contains(","))
         } finally {
@@ -166,7 +166,7 @@ class BenedictionUpperLiftReadoutTest {
         // g > 0 but tiny never yields "-0.0" or "+0.0" in the clause: the clause is absent instead
         for (g in listOf(1e-9, 1e-4, 0.0057)) {
             val l = usb(tempered(upperGain = g))
-            assertFalse(l, l.contains("highs") || l.contains("-0.0 dB and") || l.contains("+0.0 dB and"))
+            assertFalse(l, l.contains("highs") || l.contains("\u22120.0 dB and") || l.contains("+0.0 dB and"))
         }
     }
 
@@ -183,11 +183,11 @@ class BenedictionUpperLiftReadoutTest {
 
     @Test
     fun `the card row gains the highs figure between the lift and the loudness, and is today's string without the term`() {
-        assertEquals("bass +9.9 dB · highs +3.4 dB against the midrange · loudness -5.6 dB", card(9.9, -5.6, 0f, 0.48))
-        assertEquals("bass +9.9 dB · highs +3.4 dB against the midrange · loudness -1.2 dB", card(9.9, -5.6, 4.4f, 0.48))
-        assertEquals("+9.9 dB · loudness -5.6 dB", card(9.9, -5.6, 0f, 0.0))
-        assertEquals("+9.9 dB · loudness -1.2 dB", card(9.9, -5.6, 4.4f, 0.0))
-        assertEquals("below the print floor: no highs figure", "+9.9 dB · loudness -5.6 dB", card(9.9, -5.6, 0f, 0.0057))
+        assertEquals("bass +9.9 dB · highs +3.4 dB against the midrange · loudness \u22125.6 dB", card(9.9, -5.6, 0f, 0.48))
+        assertEquals("bass +9.9 dB · highs +3.4 dB against the midrange · loudness \u22121.2 dB", card(9.9, -5.6, 4.4f, 0.48))
+        assertEquals("+9.9 dB · loudness \u22125.6 dB", card(9.9, -5.6, 0f, 0.0))
+        assertEquals("+9.9 dB · loudness \u22121.2 dB", card(9.9, -5.6, 4.4f, 0.0))
+        assertEquals("below the print floor: no highs figure", "+9.9 dB · loudness \u22125.6 dB", card(9.9, -5.6, 0f, 0.0057))
         // the whole cost returned: the figure's sign is the sum's, the lift and highs are as before
         val whole = card(9.9, -4.4, 4.4f, 0.48)!!
         assertTrue(whole, whole.startsWith("bass +9.9 dB · highs +3.4 dB against the midrange · loudness ") && whole.endsWith(" dB"))
@@ -201,11 +201,11 @@ class BenedictionUpperLiftReadoutTest {
     fun `the engine card reads the figure off the displayed resolution and still gives one row, one string`() {
         val d = TemperedDisplay(tempered(), 7)
         val row = benedictionCardRowText(d, 4.4f)
-        assertEquals("bass +9.9 dB · highs +3.4 dB against the midrange · loudness -1.2 dB", row)
+        assertEquals("bass +9.9 dB · highs +3.4 dB against the midrange · loudness \u22121.2 dB", row)
         assertEquals("the engine card and the heretical card share one wording", row, card(9.9, -5.6, 4.4f, 0.48))
         assertEquals("one row: a single line, no break, no second row's label", 1, row!!.lines().size)
         assertFalse("the label is the card's existing one, the figure rides in its value", row.contains(BENEDICTION_CARD_ROW_LABEL))
-        assertEquals("+9.9 dB · loudness -5.6 dB", benedictionCardRowText(TemperedDisplay(tempered(upperGain = 0.0), 7)))
+        assertEquals("+9.9 dB · loudness \u22125.6 dB", benedictionCardRowText(TemperedDisplay(tempered(upperGain = 0.0), 7)))
         assertNull(benedictionCardRowText(TemperedDisplay(TemperedResolution.Identity(IdentityReason.NOT_MEASURED), 7), 1f))
         assertNull(benedictionCardRowText(null, 1f))
     }

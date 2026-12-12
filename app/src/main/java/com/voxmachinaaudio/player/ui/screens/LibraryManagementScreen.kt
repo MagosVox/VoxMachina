@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
@@ -215,16 +216,9 @@ private fun IgnorePrefixToggle(
                 modifier = Modifier.padding(top = 2.dp, end = 8.dp),
             )
         }
-        androidx.compose.material3.Switch(
+        VoxSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = androidx.compose.material3.SwitchDefaults.colors(
-                checkedThumbColor = WarmWhiteAccent,
-                checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.3f),
-                uncheckedThumbColor = DimWhite,
-                uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-            ),
         )
     }
 }

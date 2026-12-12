@@ -123,7 +123,7 @@ class AssayRowFormatTest {
 
     @Test
     fun `noise floor row formats dBFS`() {
-        assertEquals("-92.3 dBFS", AssayRowFormat.noiseFloorRowValue(pcmResult(noiseFloorDbfs = -92.3)))
+        assertEquals("\u221292.3 dBFS", AssayRowFormat.noiseFloorRowValue(pcmResult(noiseFloorDbfs = -92.3)))
     }
 
     @Test
@@ -138,7 +138,7 @@ class AssayRowFormatTest {
 
     @Test
     fun `peak row formats dBFS`() {
-        assertEquals("-3.0 dBFS", AssayRowFormat.peakRowValue(pcmResult(peakLinear = 0.7079457843841379)))
+        assertEquals("\u22123.0 dBFS", AssayRowFormat.peakRowValue(pcmResult(peakLinear = 0.7079457843841379)))
     }
 
     @Test

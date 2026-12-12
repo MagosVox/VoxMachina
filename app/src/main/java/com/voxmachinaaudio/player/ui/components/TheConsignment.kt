@@ -88,6 +88,7 @@ import com.voxmachinaaudio.player.ui.util.rememberReduceMotion
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
+import com.voxmachinaaudio.player.ui.util.formatDb
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -1828,7 +1829,7 @@ private fun khz(rateHz: Int): String {
 
 private fun fmtDb(db: Float?): String {
     if (db == null) return "—"
-    return if (db % 1f == 0f) "${db.toLong()} dB" else "%.1f dB".format(db)
+    return "${formatDb(db, decimals = if (db % 1f == 0f) 0 else 1)} dB"
 }
 
 private fun fmtMs(ms: Long): String {

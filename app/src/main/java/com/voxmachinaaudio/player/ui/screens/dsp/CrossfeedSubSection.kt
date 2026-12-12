@@ -40,8 +40,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -161,7 +160,7 @@ fun CrossfeedSubSection(
                     color = LocalTextContrastColors.current.tertiary,
                 )
             }
-            Switch(
+            VoxSwitch(
                 checked = configuration.enabled && !isBitPerfect,
                 onCheckedChange = { newValue ->
                     view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -174,13 +173,7 @@ fun CrossfeedSubSection(
                 // I-ADOPTION-GATED: disable during session adoption.
                 // BP stays on its checked=x&&!isBitPerfect path; two distinct disable sources.
                 enabled = dspMutationEnabled,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = WarmWhiteAccent,
-                    checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.4f),
-                    uncheckedThumbColor = if (isBitPerfect) DimWhite.copy(alpha = 0.4f) else DimWhite,
-                    uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                    uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                ),
+                dimThumbWhenOff = isBitPerfect,
             )
         }
 

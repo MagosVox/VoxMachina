@@ -303,7 +303,7 @@ internal fun FrequencyResponseCurve(
         // draw pass.
         Text(
             text = "±${maxDb.toInt()} dB",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             color = LocalTextContrastColors.current.tertiary,
             modifier = Modifier
                 .align(Alignment.TopEnd)

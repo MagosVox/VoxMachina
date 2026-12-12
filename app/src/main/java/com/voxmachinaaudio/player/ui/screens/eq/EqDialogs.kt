@@ -20,6 +20,9 @@ package com.voxmachinaaudio.player.ui.screens.eq
 import android.view.HapticFeedbackConstants
 import com.voxmachinaaudio.player.ui.components.StatusBadge
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
+import com.voxmachinaaudio.player.ui.components.HairlineTickHeight
+import com.voxmachinaaudio.player.ui.components.drawHairlineSlider
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
 import com.voxmachinaaudio.player.ui.components.auramiteBorderSmall
 import androidx.compose.foundation.Canvas
@@ -46,8 +49,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -69,7 +70,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -105,6 +105,7 @@ import com.voxmachinaaudio.player.engine.autoeq.AutoEqIndex
 import com.voxmachinaaudio.player.ui.util.LocalReduceMotion
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 import com.voxmachinaaudio.player.ui.util.rememberReduceMotion
+import com.voxmachinaaudio.player.ui.util.formatSignedDb
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -932,40 +933,32 @@ internal fun GainStagingSection(
                         } else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Track
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(4.dp)
-                            .background(DimWhite.copy(alpha = 0.20f), RoundedCornerShape(2.dp))
-                    )
-                    // Fill — from left edge to thumb position
+                    // Hairline track, fill from the left edge to the value, and the tick.
                     val thumbFrac = ((displayHeadroom + 12f) / 12f).coerceIn(0f, 1f)
-                    Canvas(modifier = Modifier.fillMaxWidth().height(4.dp)) {
-                        drawRect(
-                            color = WarmWhiteAccent,
-                            topLeft = Offset(0f, 0f),
-                            size = androidx.compose.ui.geometry.Size(thumbFrac * size.width, size.height),
-                        )
-                    }
-                    // Thumb
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(
+                        drawHairlineSlider(
+                            fraction = thumbFrac,
+                            origin = 0f,
                             color = WarmWhiteAccent,
-                            radius = 6.dp.toPx(),
-                            center = Offset(thumbFrac * size.width, size.height / 2f),
+                            tickHeight = HairlineTickHeight,
+                            dimmed = !(isActive && dspMutationEnabled),
                         )
                     }
                 }
 
                 Text(
                     text = "${formatGain(displayHeadroom)} dB",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = if (kotlin.math.abs(displayHeadroom) >= 0.05f) WarmWhiteAccent else DimWhite,
-                    // 64.dp — fixed-width readout column. "+−12.0 dB" is ~62dp at bodyMedium
-                    // base scale. Sentinel.
+                    // 64.dp: fixed-width readout column. The widest value, "−12.0 dB", has to
+                    // fit it at the base font scale; a longer value clips on one line (maxLines,
+                    // softWrap) instead of wrapping.
                     modifier = Modifier.width(64.dp)
                         // I-ADOPTION-GATED: tap-to-type headroom entry also blocked during adoption.
                         .then(if (isActive && dspMutationEnabled) Modifier.clickable { showHeadroomEntry = true } else Modifier),
                     textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
 
@@ -993,7 +986,7 @@ internal fun GainStagingSection(
                     color = DimWhite,
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                Switch(
+                VoxSwitch(
                     checked = auditoryCompEnabled && !isBitPerfect,
                     onCheckedChange = {
                         if (isBitPerfect) {
@@ -1006,13 +999,7 @@ internal fun GainStagingSection(
                     // BP lockout stays on its checked=x&&!isBitPerfect path; two distinct
                     // disable sources, two distinct expressions (spec §6 BP correctness).
                     enabled = dspMutationEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = WarmWhiteAccent,
-                        checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.3f),
-                        uncheckedThumbColor = if (isBitPerfect) DimWhite.copy(alpha = 0.4f) else DimWhite,
-                        uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                        uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                    ),
+                    dimThumbWhenOff = isBitPerfect,
                 )
             }
 
@@ -1107,37 +1094,28 @@ internal fun GainStagingSection(
                                 else Modifier),
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Track
-                            Box(
-                                modifier = Modifier.fillMaxWidth().height(4.dp)
-                                    .background(DimWhite.copy(alpha = 0.20f), RoundedCornerShape(2.dp))
-                            )
-                            // Fill — from left edge to thumb position
+                            // Hairline track, fill from the left edge to the value, and the tick.
                             val thumbFrac = ((displayRefLevel - 50f) / 40f).coerceIn(0f, 1f)
-                            Canvas(modifier = Modifier.fillMaxWidth().height(4.dp)) {
-                                drawRect(
-                                    color = WarmWhiteAccent,
-                                    topLeft = Offset(0f, 0f),
-                                    size = androidx.compose.ui.geometry.Size(thumbFrac * size.width, size.height),
-                                )
-                            }
-                            // Thumb
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawCircle(
+                                drawHairlineSlider(
+                                    fraction = thumbFrac,
+                                    origin = 0f,
                                     color = WarmWhiteAccent,
-                                    radius = 6.dp.toPx(),
-                                    center = Offset(thumbFrac * size.width, size.height / 2f),
+                                    tickHeight = HairlineTickHeight,
+                                    dimmed = !dspMutationEnabled,
                                 )
                             }
                         }
 
                         Text(
                             text = "${"%.0f".format(displayRefLevel)} dB",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             color = WarmWhiteAccent,
                             // 64.dp — same readout-column sentinel as Headroom row above.
                             modifier = Modifier.width(64.dp),
                             textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
 
@@ -1145,13 +1123,13 @@ internal fun GainStagingSection(
                     val lowGain = (80f - displayRefLevel).coerceAtLeast(0f) * 0.22f
                     val highGain = (80f - displayRefLevel).coerceAtLeast(0f) * 0.12f
                     Text(
-                        "Low shelf: +${"%.1f".format(lowGain)} dB at 120 Hz",
+                        "Low shelf: ${formatSignedDb(lowGain)} dB at 120 Hz",
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalTextContrastColors.current.tertiary,
                         modifier = Modifier.padding(start = 4.dp),
                     )
                     Text(
-                        "High shelf: +${"%.1f".format(highGain)} dB at 8 kHz",
+                        "High shelf: ${formatSignedDb(highGain)} dB at 8 kHz",
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalTextContrastColors.current.tertiary,
                         modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
@@ -1199,7 +1177,7 @@ internal fun GainReadoutLine(
         )
         Text(
             "${formatGain(valueDb)} dB",
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = if (highlight) WarmWhiteAccent else SoftWhite.copy(alpha = 0.7f),
         )
     }

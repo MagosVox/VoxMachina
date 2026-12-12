@@ -87,9 +87,9 @@ class BenedictionWholePrintReadoutTest {
     ).heardLine
 
     private val synth = "sub-bass the recording does not hold synthesized below 63 Hz"
-    private val none = "Loudness -5.6 dB."
+    private val none = "Loudness \u22125.6 dB."
     private val whole = "Loudness Normalization returns the level this costs, so loudness is unchanged."
-    private val partial = "Loudness -1.2 dB after Loudness Normalization returned 4.4 dB."
+    private val partial = "Loudness \u22121.2 dB after Loudness Normalization returned 4.4 dB."
     private val limit = " The lift has reached its limit, short of the level you chose."
 
     /** The sentence(s) before the loudness ending, for each S/P/H combination that names tier 2 or 3. */
@@ -120,18 +120,18 @@ class BenedictionWholePrintReadoutTest {
 
     @Test
     fun `shelf-only and shelf-plus-highs lines are today's strings exactly, on both lanes`() {
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", usbLine(tempered(false, false, false)))
-        assertEquals("Low bass raised +9.9 dB, loudness -5.6 dB.", hereticalLine(truth(false, false, false)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", usbLine(tempered(false, false, false)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22125.6 dB.", hereticalLine(truth(false, false, false)))
         assertEquals(
             "Low bass raised +9.9 dB. Loudness Normalization returns the level this costs, so loudness is unchanged.",
             usbLine(tempered(false, false, false, net = -4.4), 4.4f),
         )
-        assertEquals("Low bass raised +9.9 dB, loudness -1.2 dB after Loudness Normalization returned 4.4 dB.", hereticalLine(truth(false, false, false, returned = 4.4f)))
+        assertEquals("Low bass raised +9.9 dB, loudness \u22121.2 dB after Loudness Normalization returned 4.4 dB.", hereticalLine(truth(false, false, false, returned = 4.4f)))
         val highs = "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange"
-        assertEquals("$highs; loudness -5.6 dB.", usbLine(tempered(false, false, true)))
-        assertEquals("$highs; loudness -5.6 dB.", hereticalLine(truth(false, false, true)))
+        assertEquals("$highs; loudness \u22125.6 dB.", usbLine(tempered(false, false, true)))
+        assertEquals("$highs; loudness \u22125.6 dB.", hereticalLine(truth(false, false, true)))
         assertEquals("$highs. $whole", usbLine(tempered(false, false, true, net = -4.4), 4.4f))
-        assertEquals("$highs; loudness -1.2 dB after Loudness Normalization returned 4.4 dB.", hereticalLine(truth(false, false, true, returned = 4.4f)))
+        assertEquals("$highs; loudness \u22121.2 dB after Loudness Normalization returned 4.4 dB.", hereticalLine(truth(false, false, true, returned = 4.4f)))
     }
 
     @Test
@@ -168,8 +168,8 @@ class BenedictionWholePrintReadoutTest {
         val syn = " · sub-bass synthesized below 63 Hz"
         val sha = " · onsets shaped"
         val hi = " · highs +3.4 dB against the midrange"
-        val end = " · loudness -5.6 dB"
-        assertEquals("+9.9 dB · loudness -5.6 dB", card(false, false, false))
+        val end = " · loudness \u22125.6 dB"
+        assertEquals("+9.9 dB · loudness \u22125.6 dB", card(false, false, false))
         assertEquals("bass +9.9 dB$hi$end", card(false, false, true))
         assertEquals("bass +9.9 dB$syn$end", card(true, false, false))
         assertEquals("bass +9.9 dB$sha$end", card(false, true, false))
@@ -177,8 +177,8 @@ class BenedictionWholePrintReadoutTest {
         assertEquals("bass +9.9 dB$syn$hi$end", card(true, false, true))
         assertEquals("bass +9.9 dB$sha$hi$end", card(false, true, true))
         assertEquals("bass +9.9 dB$syn$sha$hi$end", card(true, true, true))
-        assertEquals("bass +9.9 dB · sub-bass synthesized below 63 Hz · onsets shaped · highs +3.4 dB against the midrange · loudness -5.6 dB", card(true, true, true))
-        assertEquals("returned level moves only the loudness figure", "bass +9.9 dB$syn$sha$hi · loudness -1.2 dB", card(true, true, true, 4.4f))
+        assertEquals("bass +9.9 dB · sub-bass synthesized below 63 Hz · onsets shaped · highs +3.4 dB against the midrange · loudness \u22125.6 dB", card(true, true, true))
+        assertEquals("returned level moves only the loudness figure", "bass +9.9 dB$syn$sha$hi · loudness \u22121.2 dB", card(true, true, true, 4.4f))
         assertEquals("one row", 1, card(true, true, true)!!.lines().size)
         // null inputs stay null with the new arguments
         assertNull(benedictionCardRowTextOf(null, -5.6, 0f, 0.0, 63.0, true))
@@ -218,7 +218,7 @@ class BenedictionWholePrintReadoutTest {
                 assertFalse("'$word' in: $line", line.contains(word))
                 assertFalse("'$word' in: $row", row.contains(word))
             }
-            assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -5.6 dB.", line)
+            assertEquals("Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22125.6 dB.", line)
         }
         val heretical = hereticalLine(truth(false, false, false))
         assertFalse(heretical, heretical.contains("synthesi") || heretical.contains("shaped"))

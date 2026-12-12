@@ -62,7 +62,7 @@ class StudioHonestyReadoutTest {
 
     @Test
     fun `formatEstimatedTruePeak renders one-decimal dBTP when source is present`() {
-        assertEquals("-0.6 dBTP", formatEstimatedTruePeak(sourceTruePeakDbtp = -3.6, eqPeakGainDb = 3.0f))
+        assertEquals("\u22120.6 dBTP", formatEstimatedTruePeak(sourceTruePeakDbtp = -3.6, eqPeakGainDb = 3.0f))
     }
 
     @Test
@@ -74,9 +74,9 @@ class StudioHonestyReadoutTest {
 
     @Test
     fun `formatHeadroom renders one-decimal dB regardless of value`() {
-        assertEquals("-4.0 dB", formatHeadroom(-4.0f))
+        assertEquals("\u22124.0 dB", formatHeadroom(-4.0f))
         assertEquals("0.0 dB", formatHeadroom(0f))
-        assertEquals("-12.0 dB", formatHeadroom(-12.0f))
+        assertEquals("\u221212.0 dB", formatHeadroom(-12.0f))
     }
 
     // ---- studioHonestyReadoutText — the full label, "est." binding + null-fallback + always-present headroom ----
@@ -84,14 +84,14 @@ class StudioHonestyReadoutTest {
     @Test
     fun `studioHonestyReadoutText labels the estimate 'est' and composes both terms when source is present`() {
         val text = studioHonestyReadoutText(sourceTruePeakDbtp = -3.6, eqPeakGainDb = 3.0f, headroomDb = -4.0f)
-        assertEquals("est. true-peak -0.6 dBTP · headroom -4.0 dB", text)
+        assertEquals("est. true-peak \u22120.6 dBTP · headroom \u22124.0 dB", text)
         assertTrue("label must read 'est.' — never present as an exact measurement", text.startsWith("est. true-peak"))
     }
 
     @Test
     fun `studioHonestyReadoutText shows em-dash for true-peak when unassayed while headroom still renders`() {
         val text = studioHonestyReadoutText(sourceTruePeakDbtp = null, eqPeakGainDb = 3.0f, headroomDb = -4.0f)
-        assertEquals("est. true-peak — · headroom -4.0 dB", text)
+        assertEquals("est. true-peak — · headroom \u22124.0 dB", text)
     }
 
     @Test
@@ -100,6 +100,6 @@ class StudioHonestyReadoutTest {
         // when EQ is FLAT/DISABLED/ABSENT — headroom is a config-level policy value,
         // independent of whether the EqProcessor is even instantiated.
         val text = studioHonestyReadoutText(sourceTruePeakDbtp = -2.0, eqPeakGainDb = 0f, headroomDb = -4.0f)
-        assertEquals("est. true-peak -2.0 dBTP · headroom -4.0 dB", text)
+        assertEquals("est. true-peak \u22122.0 dBTP · headroom \u22124.0 dB", text)
     }
 }

@@ -58,20 +58,20 @@ class BenedictionGiveBackReadoutTest {
 
     @Test
     fun `nothing returned states the stage own cost, as before the rite`() {
-        assertEquals("Low bass raised +3.2 dB, loudness -4.0 dB.", line(0f))
-        assertEquals("a returned level below the print floor is not stated", "Low bass raised +3.2 dB, loudness -4.0 dB.", line(0.04f))
+        assertEquals("Low bass raised +3.2 dB, loudness \u22124.0 dB.", line(0f))
+        assertEquals("a returned level below the print floor is not stated", "Low bass raised +3.2 dB, loudness \u22124.0 dB.", line(0.04f))
     }
 
     @Test
     fun `the whole cost returned says loudness is unchanged`() {
         val l = line(4.0f)
         assertEquals("Low bass raised +3.2 dB. Loudness Normalization returns the level this costs, so loudness is unchanged.", l)
-        assertFalse("no figure for a cost that was returned", l.contains("-4.0"))
+        assertFalse("no figure for a cost that was returned", l.contains("\u22124.0"))
     }
 
     @Test
     fun `a part returned names the remaining level and what came back`() {
-        assertEquals("Low bass raised +3.2 dB, loudness -2.5 dB after Loudness Normalization returned 1.5 dB.", line(1.5f))
+        assertEquals("Low bass raised +3.2 dB, loudness \u22122.5 dB after Loudness Normalization returned 1.5 dB.", line(1.5f))
     }
 
     @Test
@@ -91,8 +91,8 @@ class BenedictionGiveBackReadoutTest {
     @Test
     fun `the Pipeline Card row shows the applied level, net plus returned`() {
         val d = TemperedDisplay(lifted(), 7)
-        assertEquals("+3.2 dB · loudness -4.0 dB", benedictionCardRowText(d))
-        assertEquals("+3.2 dB · loudness -2.5 dB", benedictionCardRowText(d, 1.5f))
+        assertEquals("+3.2 dB · loudness \u22124.0 dB", benedictionCardRowText(d))
+        assertEquals("+3.2 dB · loudness \u22122.5 dB", benedictionCardRowText(d, 1.5f))
         assertEquals("+3.2 dB · loudness +0.0 dB", benedictionCardRowText(d, 4.0f))
         assertNull("not a running stage", benedictionCardRowText(TemperedDisplay(TemperedResolution.Identity(IdentityReason.NOT_MEASURED), 7), 1f))
         assertNull(benedictionCardRowText(null, 1f))

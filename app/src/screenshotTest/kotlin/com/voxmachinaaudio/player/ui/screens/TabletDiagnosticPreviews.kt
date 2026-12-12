@@ -795,7 +795,7 @@ private fun DspEqTwoPane(mode: EqMode) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         StatusBadge("DSP ACTIVE", BadgeDspActive)
                         Spacer(Modifier.width(10.dp))
-                        StatusBadge("HDR -4.0", WarmWhiteAccent)
+                        StatusBadge("HDR \u22124.0", WarmWhiteAccent)
                     }
                     Spacer(Modifier.weight(1f))
                 }

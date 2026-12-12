@@ -12,7 +12,7 @@
 ## Conventions
 
 - **Citation form:** `registry.<section><number>` — e.g., `registry.H1`, `registry.C3`. A clause ID may carry a suffix: a letter (`registry.T1a`, `registry.B2a`), a decimal (`registry.M1.1`) or a hyphenated qualifier (`registry.H4-rm`, `registry.H4-audit`). Distinct namespace from `charter.*`, `queue.*`, `diag.*`. Retired IDs, and labels that code cites but that no longer head a clause, are listed in the ID index at the foot of this file.
-- **Namespace letters:** `H` Header • `A` Aphorism • `E` Empty-state • `V` Voice • `B` Back affordance • `N` Navigation bar • `T` Track row • `C` Color tokens • `D` Dialog • `P` Chip • `S` Spacers • `M` Markers + lux underline • `O` Ornament • `L` Layout / Reflow • `K` Checkbox.
+- **Namespace letters:** `H` Header • `A` Aphorism • `E` Empty-state • `V` Voice • `B` Back affordance • `N` Navigation bar • `T` Track row • `C` Color tokens • `D` Dialog • `P` Chip • `S` Spacers • `M` Markers + lux underline • `O` Ornament • `L` Layout / Reflow • `K` Checkbox, switch and slider • `F` Figures.
 - **Status notation per law:**
   - **CANON** — the law as written is binding. New code must comply; drift is a P1 minimum.
   - **DECLARED** — the law records what is already canonical in code; included so an audit can cite it. Same binding force as CANON.
@@ -626,7 +626,7 @@ A policy change takes effect at the next track. The policy a control is locked a
 
 ---
 
-## §K — Checkbox
+## §K — Checkbox, switch and slider
 
 ### registry.K1 — VoxCheckbox canon (CANON)
 
@@ -655,6 +655,30 @@ A policy change takes effect at the next track. The policy a control is locked a
 **Reduce-motion partial-compliance acknowledgment:** the `VoxCheckbox` is built on Material3's `Checkbox`, reusing existing animation, accessibility, and focus semantics. Material3 `Checkbox` drives an internal checkmark-draw animation (~150ms) that is not exposed to the call site for `animationSpec` override. The Vox-authored outer animations (pressed scale pulse, focus ring transitions) are correctly suppressed under reduce-motion via `rememberReduceMotion()`. The Material3 internal checkmark draw animation runs regardless, but is suppressed at the platform level when `ANIMATOR_DURATION_SCALE == 0f` (one of the three keys `rememberReduceMotion()` reads). This constitutes partial reduce-motion compliance — Vox-layer animations honor the helper directly; Material3-internal animations rely on platform-level scale propagation. Subthreshold for vestibular risk (short, bounded, content-driven, not looping). Forking Material3 `Checkbox` to suppress the checkmark animation independently is disproportionate; the partial gap is recorded doctrine, not a violation.
 
 **Inaugural instance:** tickbox rows inside the sectioned filter dialog (`registry.D3`). Each row is `Row(label, Spacer(Modifier.weight(1f)), count)` with the `VoxCheckbox` as the leading affordance.
+
+### registry.K2 — VoxSwitch canon (CANON)
+
+`VoxSwitch` at `ui/components/VoxSwitch.kt` is the canonical on/off switch: a machined drawing, not Material 3's `Switch`. Direct `Switch` use outside it is a P1 finding (the debug verse harness and a screenshot preview excepted), as is a local palette.
+
+**Drawing:** track 48 × 20dp, `CutCornerShape(3.5.dp)`, 1dp outline; thumb 16 × 12dp, `CutCornerShape(2.5.dp)`, inset 4dp, 24dp travel. Off: outline `#4A4A4A`, no fill, thumb `#8A8A8A`. On: outline `WarmWhiteAccent` 0.8, fill `WarmWhiteAccent` 0.14, thumb `WarmWhiteAccent`. Disabled-off: outline `#4A4A4A` 0.5, thumb `#8A8A8A` 0.38. Disabled-on: outline 0.35, fill 0.06, thumb 0.38 of `WarmWhiteAccent`. A switch locked off by bit-perfect may dim its off thumb to 0.4. The figures are bucket-invariant sentinels (`registry.S1`).
+
+**Behaviour:** draws only from `checked`, holds no state of its own. With a callback it is a `Role.Switch` toggle with a 48dp touch target (Geometric Canon §II.5), the 20dp track centred in it; its press ripple is drawn on the track, clipped to the track's chamfer, never as a rectangle over the target. One named exception: the parametric EQ band header holds the switch in a 36dp box so the header keeps its height; the drawing overhangs the box and the space it overhangs is not clickable, so a tap on the visible switch never lands on a neighbour. With no callback it draws only, and the enclosing row owns the toggle and its semantics. The thumb slides, and snaps under `rememberReduceMotion()`.
+
+### registry.K3 — Hairline slider canon (CANON)
+
+Every slider draws a hairline track and a tick thumb. Hand-drawn sliders call `drawHairlineSlider` (`ui/components/HairlineSlider.kt`); Material 3 sliders go through `VoxFader` (`ui/components/VoxFader.kt`). Direct `Slider` use outside `VoxFader`, or a slider drawing of its own, is a P1 finding (the debug verse harness excepted). The player's seek bar draws through `drawHairlineSlider` as well; its tick and fill take the cover's colour (the colour the Luminous thread draws from), lifted to a lightness of at least 0.62 and eased to the new cover's colour on a track change, while its unplayed hairline stays neutral. A cover with no colour of its own falls back to the Ambient accent, as the thread does.
+
+**Drawing:** track 1dp `#2E2E2E`; fill 1dp in the slider's colour at 0.55, from centre zero on a bipolar slider (with a 0.6 × 7dp `#555555` centre mark) or from the start; tick thumb 3.5dp wide, 15dp tall (20dp on the EQ preamp), `CutCornerShape(1.dp)`, in the slider's colour; step marks 1 × 5dp `#555555` at every step position on a stepped slider (a fine grid passes no steps and so shows none). A slider whose input is locked or disabled (bit-perfect, an inactive stage, seeking unavailable) is greyed in place: track `#3A3A3A`, fill 0.25, tick 0.4, step marks 0.5. `VoxFader` draws in `WarmWhiteAccent`; a hand-drawn slider passes its own colour. Sentinels per `registry.S1`.
+
+**Touch:** sliders keep their container heights and the continuous-control exemption of Geometric Canon §II.5; the tick is visual only.
+
+---
+
+## §F — Figures
+
+### registry.F1 — Signed decibels and steady figures (CANON)
+
+A decibel value shown on screen uses a true minus (U+2212), never a hyphen, and is formatted under `Locale.ROOT` through `formatSignedDb` or `formatDb` (`ui/util/DecibelFormat.kt`), or the EQ's `formatGain` (`ui/screens/eq/EqFormatUtils.kt`), one decimal separator per block: `formatSignedDb` always carries a sign and prints a value that rounds to zero as `+0.0`; `formatGain` prints zero bare; `formatDb` signs only negatives. The Advanced Diagnostics screen and export files keep ASCII. Figure readouts (gain cells, preamp, headroom, reference level, range labels, the band counts) set `fontFeatureSettings = "tnum"` so their digits keep one width as values change; prose sentences do not. A fixed-width figure cell sets `maxLines = 1` and `softWrap = false`. A typed value in a numeric entry field keeps the keyboard's hyphen.
 
 ---
 

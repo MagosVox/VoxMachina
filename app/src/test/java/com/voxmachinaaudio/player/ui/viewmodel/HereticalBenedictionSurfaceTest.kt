@@ -158,11 +158,11 @@ class HereticalBenedictionSurfaceTest {
 
     @Test
     fun `the lifted line is the USB lane's wording in its three returned-level cases and the limit clause`() {
-        assertEquals("Low bass raised +3.2 dB, loudness -4.0 dB.", heard(truth(returned = 0f)))
+        assertEquals("Low bass raised +3.2 dB, loudness \u22124.0 dB.", heard(truth(returned = 0f)))
         assertEquals(usbLine(lifted(), 0f), heard(truth(returned = 0f)))
         assertEquals("Low bass raised +3.2 dB. Loudness Normalization returns the level this costs, so loudness is unchanged.", heard(truth(returned = 4f)))
         assertEquals(usbLine(lifted(), 4f), heard(truth(returned = 4f)))
-        assertEquals("Low bass raised +3.2 dB, loudness -2.5 dB after Loudness Normalization returned 1.5 dB.", heard(truth(returned = 1.5f)))
+        assertEquals("Low bass raised +3.2 dB, loudness \u22122.5 dB after Loudness Normalization returned 1.5 dB.", heard(truth(returned = 1.5f)))
         assertEquals(usbLine(lifted(), 1.5f), heard(truth(returned = 1.5f)))
         assertEquals(usbLine(lifted(reaches = false), 0f), heard(truth(reaches = false)))
         assertTrue(heard(truth(reaches = false)).endsWith("The lift has reached its limit, short of the level you chose."))
@@ -245,8 +245,8 @@ class HereticalBenedictionSurfaceTest {
         assertEquals(truth(returned = 1.5f), t)
         val line = heard(t)
         val card = benedictionCardRowTextOf(t.liftDb, t.netLevelDb, t.returnedDb, null)
-        assertEquals("+3.2 dB · loudness -2.5 dB", card)
-        assertTrue("line and card agree on the applied level -2.5", line.contains("-2.5") && card!!.contains("-2.5"))
+        assertEquals("+3.2 dB · loudness \u22122.5 dB", card)
+        assertTrue("line and card agree on the applied level \u22122.5", line.contains("\u22122.5") && card!!.contains("\u22122.5"))
         val export = hereticalStageExportSummary(t)!!
         assertTrue(export, export.contains("active=true") && export.contains("liftDb=3.2") && export.contains("netLevelDb=-4.0") && export.contains("returnedDb=1.5") && export.contains("builtNotch=7"))
         assertNull(hereticalStageExportSummary(null))

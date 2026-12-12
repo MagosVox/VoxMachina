@@ -767,7 +767,7 @@ class LuminousWiringStructureTest {
         assertTrue("the guarded summon is the lambda's last statement", tapSeek.trimEnd().endsWith("if (luminous && controls.up) controls.summon()"))
         assertTrue("after the cog's own writes", tapSeek.indexOf("luminousSignals.tapSeekCount = tapSeekTrigger.second") in 0 until tapSeek.indexOf("controls.summon()"))
         assertEquals("one guarded summon in the tap-seek", 1, Regex(Regex.escape("controls.summon()")).findAll(tapSeek).count())
-        assertTrue(s.contains("onTimestampToggle = { if (luminous && controls.up) controls.summon() })"))
+        assertTrue(s.contains("onTimestampToggle = { if (luminous && controls.up) controls.summon() },"))
         assertEquals("only these two guarded seekbar summons", 2, Regex(Regex.escape("if (luminous && controls.up) controls.summon()")).findAll(s).count())
 
         assertEquals("the parameter, defaulting to a no-op", 1, Regex(Regex.escape("onTimestampToggle: () -> Unit = {}")).findAll(s).count())

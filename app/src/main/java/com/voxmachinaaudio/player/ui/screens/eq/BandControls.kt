@@ -20,7 +20,6 @@ package com.voxmachinaaudio.player.ui.screens.eq
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -36,12 +35,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -54,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -69,6 +63,10 @@ import com.voxmachinaaudio.player.ui.util.rememberReduceMotion
 import com.voxmachinaaudio.player.engine.dsp.BiquadBand
 import com.voxmachinaaudio.player.engine.dsp.FilterType
 import com.voxmachinaaudio.player.ui.components.VoxChip
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
+import com.voxmachinaaudio.player.ui.components.HairlinePreampTickHeight
+import com.voxmachinaaudio.player.ui.components.HairlineTickHeight
+import com.voxmachinaaudio.player.ui.components.drawHairlineSlider
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
@@ -208,39 +206,15 @@ internal fun GraphicBandRow(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            // Track background
-            Box(modifier = Modifier.fillMaxWidth().height(4.dp)
-                .background(DimWhite.copy(alpha = 0.20f), RoundedCornerShape(2.dp)))
-            // Filled portion — from center (0dB) to current gain
-            val centerFrac = 0.5f
+            // Hairline track, centre mark, fill from the centre (0 dB) to the gain, and the tick.
             val gainFrac = (displayGain + 12f) / 24f
-            val startFrac = minOf(centerFrac, gainFrac)
-            val endFrac = maxOf(centerFrac, gainFrac)
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier
-                    .fillMaxWidth(endFrac)
-                    .height(4.dp)
-                    .padding(start = (startFrac * 300).dp) // Approximate — use fraction math
-                )
-            }
-            // Simple center-to-gain bar
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val barH = 4.dp.toPx()
-                val barY = (size.height - barH) / 2
-                val centerX = size.width / 2
-                val gainX = gainFrac * size.width
-                val left = minOf(centerX, gainX)
-                val right = maxOf(centerX, gainX)
-                drawRect(
-                    WarmWhiteAccent,
-                    topLeft = Offset(left, barY),
-                    size = androidx.compose.ui.geometry.Size(right - left, barH),
-                )
-                // Thumb dot at gain position
-                drawCircle(
-                    WarmWhiteAccent,
-                    radius = 3.dp.toPx(),
-                    center = Offset(gainX, size.height / 2),
+                drawHairlineSlider(
+                    fraction = gainFrac,
+                    origin = 0.5f,
+                    color = WarmWhiteAccent,
+                    tickHeight = HairlineTickHeight,
+                    dimmed = !enabled,
                 )
             }
         }
@@ -248,12 +222,15 @@ internal fun GraphicBandRow(
         // Gain value — tappable for numeric entry
         Text(
             text = formatGain(displayGain),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             color = if (enabled) SoftWhite else DimWhite.copy(alpha = 0.4f),
             modifier = Modifier
                 .width(56.dp)
                 .clickable(enabled = enabled) { showNumericEntry = true },
             textAlign = TextAlign.End,
+            // Fixed 56dp cell: a value too wide for it clips on one line, never wraps.
+            maxLines = 1,
+            softWrap = false,
         )
     }
 
@@ -380,36 +357,15 @@ internal fun SimpleSlider(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        val fillAlpha = if (enabled) 1f else 0.3f
-        // Track background
-        Box(modifier = Modifier.fillMaxWidth().height(3.dp)
-            .background(DimWhite.copy(alpha = 0.15f), RoundedCornerShape(1.5.dp)))
-        // Filled portion — bipolar fills from center, unipolar from left
-        if (bipolar) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val barH = 3.dp.toPx()
-                val barY = (size.height - barH) / 2
-                val centerX = size.width / 2
-                val posX = fraction * size.width
-                val left = minOf(centerX, posX)
-                val right = maxOf(centerX, posX)
-                drawRect(color.copy(alpha = fillAlpha),
-                    topLeft = Offset(left, barY),
-                    size = androidx.compose.ui.geometry.Size(right - left, barH))
-                drawCircle(color.copy(alpha = fillAlpha),
-                    radius = 3.dp.toPx(),
-                    center = Offset(posX, size.height / 2))
-            }
-        } else {
-            Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp)
-                .background(color.copy(alpha = fillAlpha), RoundedCornerShape(1.5.dp)))
-            // Thumb dot
-            Box(modifier = Modifier
-                .fillMaxWidth(fraction)
-                .wrapContentWidth(Alignment.End)
-                .size(6.dp)
-                .background(color.copy(alpha = fillAlpha),
-                    androidx.compose.foundation.shape.CircleShape))
+        // Bipolar fills from the centre, unipolar from the left; dimmed (not hidden) when disabled.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawHairlineSlider(
+                fraction = fraction,
+                origin = if (bipolar) 0.5f else 0f,
+                color = color,
+                tickHeight = HairlineTickHeight,
+                dimmed = !enabled,
+            )
         }
     }
 }
@@ -417,8 +373,8 @@ internal fun SimpleSlider(
 
 /**
  * Preamp slider row — sits directly under the frequency response curve.
- * Same visual language as graphic band gain sliders (WarmWhiteAccent fill,
- * DimWhite background, 4dp bar height). +/-12 dB range.
+ * Same visual language as graphic band gain sliders (hairline track, warm fill from the
+ * centre, chamfered tick; the tick is 20 dp tall here). +/-12 dB range.
  */
 @Composable
 internal fun PreampSliderRow(
@@ -490,60 +446,32 @@ internal fun PreampSliderRow(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // Track background
-            Box(
-                modifier = Modifier.fillMaxWidth().height(4.dp)
-                    .background(DimWhite.copy(alpha = 0.20f), RoundedCornerShape(2.dp))
-            )
-            // Filled portion — from center (0dB) to current preamp
-            val centerFrac = 0.5f
+            // Hairline track, centre mark, fill from the centre (0 dB) to the preamp, and the
+            // tick. The box above is the 32dp continuous-control touch area, exempt from the
+            // 48dp floor.
             val gainFrac = (displayGain + 12f) / 24f
-            val startFrac = minOf(centerFrac, gainFrac)
-            val endFrac = maxOf(centerFrac, gainFrac)
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(endFrac)
-                        .height(4.dp)
-                        .padding(start = (startFrac * 100).dp.coerceAtMost(500.dp))
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawHairlineSlider(
+                    fraction = gainFrac,
+                    origin = 0.5f,
+                    color = WarmWhiteAccent,
+                    tickHeight = HairlinePreampTickHeight,
+                    dimmed = !enabled,
                 )
-                // Active fill
-                Canvas(modifier = Modifier.fillMaxWidth().height(4.dp)) {
-                    val left = startFrac * size.width
-                    val right = endFrac * size.width
-                    drawRect(
-                        color = WarmWhiteAccent,
-                        topLeft = Offset(left, 0f),
-                        size = androidx.compose.ui.geometry.Size(right - left, size.height),
-                    )
-                }
-            }
-            // Thumb indicator — height(32.dp): continuous control touch area, exempt from 48dp floor.
-            val thumbFrac = (displayGain + 12f) / 24f
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp),
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cx = thumbFrac * size.width
-                    drawCircle(
-                        color = WarmWhiteAccent,
-                        radius = 6.dp.toPx(),
-                        center = Offset(cx, size.height / 2f),
-                    )
-                }
             }
         }
 
         // Gain value label — tappable for numeric entry (when enabled)
         Text(
             text = "${formatGain(displayGain)} dB",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             color = if (!enabled) DimWhite.copy(alpha = 0.4f)
                     else if (kotlin.math.abs(displayGain) >= 0.05f) WarmWhiteAccent else DimWhite,
             modifier = Modifier.width(64.dp).clickable(enabled = enabled) { showNumericEntry = true },
             textAlign = TextAlign.End,
+            // Fixed 64dp cell: clips on one line rather than wrapping.
+            maxLines = 1,
+            softWrap = false,
         )
     }
 
@@ -676,13 +604,16 @@ internal fun ParametricBandCard(
                 // Gain readout — tap opens GainEntryDialog.
                 Text(
                     "${formatGain(band.gainDb)} dB",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = if (band.gainDb != 0f) SoftWhite else DimWhite,
                     modifier = Modifier
                         .width(56.dp)
                         .then(
                             if (enabled) Modifier.clickable { showGainDialog = true } else Modifier
                         ),
+                    // Fixed 56dp cell: clips on one line rather than wrapping.
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 // Q readout — tap opens QEntryDialog.
                 Text(
@@ -691,26 +622,25 @@ internal fun ParametricBandCard(
                     color = LocalTextContrastColors.current.lead,
                     modifier = Modifier
                         .weight(1f)
+                        // The switch draws 6 dp past its 36 dp box on each side; this end padding
+                        // keeps that overhang over space that is not part of the Q tap area.
+                        .padding(end = 6.dp)
                         .then(
                             if (enabled) Modifier.clickable { showQDialog = true } else Modifier
                         ),
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 // Per-band enable toggle. Honors the [enabled] gate so that
                 // BP locks the band toggle along with the rest of the EQ
                 // controls.
-                Switch(
+                VoxSwitch(
                     checked = band.enabled && enabled,
                     onCheckedChange = { if (enabled) onBandChanged(band.copy(enabled = it)) },
                     enabled = enabled,
-                    // size(36.dp): Material3 Switch component-internal visual size. Not structural layout.
+                    // size(36.dp): the fixed box that keeps this header row's height. The switch
+                    // draws at its own 48 x 20 dp size over it, centred, and does not grow it.
                     modifier = Modifier.size(36.dp),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = WarmWhiteAccent,
-                        checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.3f),
-                        uncheckedThumbColor = DimWhite,
-                        uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                        uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                    ),
                 )
             }
 
@@ -777,7 +707,7 @@ internal fun ParametricBandCard(
                     )
                     Text(
                         "${formatGain(band.gainDb)} dB",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = SoftWhite,
                         modifier = Modifier.width(56.dp),
                         textAlign = TextAlign.End,

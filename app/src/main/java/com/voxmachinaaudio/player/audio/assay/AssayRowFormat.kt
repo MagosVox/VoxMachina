@@ -17,6 +17,8 @@
 
 package com.voxmachinaaudio.player.audio.assay
 
+import com.voxmachinaaudio.player.ui.util.formatDb
+
 /**
  * Pure (Compose-free) row-value formatting for the Assay reveal.
  *
@@ -88,26 +90,26 @@ internal object AssayRowFormat {
         return "Edge at ${formatKhz(edgeHz)}"
     }
 
-    /** "-92.3 dBFS" — measured noise floor. Null for DSD or pre-seal. */
+    /** "−92.3 dBFS" — measured noise floor. Null for DSD or pre-seal. */
     fun noiseFloorRowValue(result: AssayResult): String? {
         if (result.isDsd) return null
         val floor = result.noiseFloorDbfs ?: return null
-        return "%.1f dBFS".format(floor)
+        return "${formatDb(floor)} dBFS"
     }
 
 
-    /** "-3.2 dBFS" / "Silent" — peak level in dBFS (0 dBFS = full scale,
+    /** "−3.2 dBFS" / "Silent" — peak level in dBFS (0 dBFS = full scale,
      *  linear 1.0). "Silent" on a zero-peak (digitally silent) file rather
      *  than a formatted negative-infinity. */
     fun peakRowValue(result: AssayResult): String {
         val db = linearToDbfs(result.peakLinear) ?: return "Silent"
-        return "%.1f dBFS".format(db)
+        return "${formatDb(db)} dBFS"
     }
 
-    /** "-18.4 dBFS" / "Silent" — RMS level in dBFS. */
+    /** "−18.4 dBFS" / "Silent" — RMS level in dBFS. */
     fun rmsRowValue(result: AssayResult): String {
         val db = linearToDbfs(result.rmsLinear) ?: return "Silent"
-        return "%.1f dBFS".format(db)
+        return "${formatDb(db)} dBFS"
     }
 
     /** "DR 12.3" — crest factor, the shipped DR proxy (Decision 3). */
@@ -115,29 +117,29 @@ internal object AssayRowFormat {
         val crestDb = if (result.crestFactor > 0.0) {
             20.0 * kotlin.math.log10(result.crestFactor)
         } else 0.0
-        return "DR %.1f".format(crestDb)
+        return "DR ${formatDb(crestDb)}"
     }
 
-    /** "-14.2 LUFS" — integrated loudness. Null for DSD or when every gating
+    /** "−14.2 LUFS" — integrated loudness. Null for DSD or when every gating
      *  block was silence-gated out, or pre-seal. */
     fun integratedLoudnessRowValue(result: AssayResult): String? {
         if (result.isDsd) return null
         val lufs = result.integratedLoudnessLufs ?: return null
-        return "%.1f LUFS".format(lufs)
+        return "${formatDb(lufs)} LUFS"
     }
 
     /** "6.8 LU" — loudness range. Null for DSD or pre-seal. */
     fun loudnessRangeRowValue(result: AssayResult): String? {
         if (result.isDsd) return null
         val lra = result.loudnessRangeLu ?: return null
-        return "%.1f LU".format(lra)
+        return "${String.format(java.util.Locale.ROOT, "%.1f", lra)} LU"
     }
 
-    /** "-0.8 dBTP" — 4x-oversampled true peak. Null for DSD or pre-seal. */
+    /** "−0.8 dBTP" — 4x-oversampled true peak. Null for DSD or pre-seal. */
     fun truePeakRowValue(result: AssayResult): String? {
         if (result.isDsd) return null
         val tp = result.truePeakDbtp ?: return null
-        return "%.1f dBTP".format(tp)
+        return "${formatDb(tp)} dBTP"
     }
 
     /** "+0.0002" / "None found" — worst-magnitude channel's DC offset

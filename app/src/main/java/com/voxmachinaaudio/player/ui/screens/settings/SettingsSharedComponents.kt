@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,7 +33,6 @@ import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
-import com.voxmachinaaudio.player.ui.theme.voxSwitchColors
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 
 /**
@@ -99,11 +98,10 @@ internal fun ToggleSetting(
                 }
             }
         }
-        Switch(
+        VoxSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
-            colors = voxSwitchColors(),
         )
     }
 }

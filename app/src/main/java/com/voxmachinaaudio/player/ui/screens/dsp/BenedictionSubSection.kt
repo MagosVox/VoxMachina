@@ -34,8 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -210,7 +209,7 @@ internal fun BenedictionSubSection(
                     modifier = Modifier.padding(start = BASSPRINT_MARK_ICON_SIZE + voxDims.spacerXs),
                 )
             }
-            Switch(
+            VoxSwitch(
                 checked = on,
                 onCheckedChange = { newValue ->
                     view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -222,13 +221,7 @@ internal fun BenedictionSubSection(
                 },
                 // I-ADOPTION-GATED: disable during session adoption; Bit Perfect stays on its checked = x && !isBitPerfect path. A closed gate disables it (I6).
                 enabled = dspMutationEnabled && !gated,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = WarmWhiteAccent,
-                    checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.4f),
-                    uncheckedThumbColor = if (isBitPerfect) DimWhite.copy(alpha = 0.4f) else DimWhite,
-                    uncheckedTrackColor = DimWhite.copy(alpha = 0.15f),
-                    uncheckedBorderColor = DimWhite.copy(alpha = 0.3f),
-                ),
+                dimThumbWhenOff = isBitPerfect,
             )
         }
 

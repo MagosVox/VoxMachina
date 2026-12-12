@@ -3943,7 +3943,7 @@ class PlaybackViewModel : ViewModel() {
 
     /**
      * Persist a new [CanonicalPreference]. The
-     * Manage Duplicates VoxPill row tap surfaces here.
+     * Manage Duplicates VoxChip row tap surfaces here.
      */
     fun setCanonicalPreference(
         preference: com.voxmachinaaudio.player.data.preferences.CanonicalPreference,

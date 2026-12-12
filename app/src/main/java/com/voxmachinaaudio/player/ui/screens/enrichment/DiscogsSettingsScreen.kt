@@ -29,7 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -42,7 +42,6 @@ import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
-import com.voxmachinaaudio.player.ui.theme.voxSwitchColors
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 
 /**
@@ -155,10 +154,9 @@ fun DiscogsSettingsScreen(
                     color = WarmWhiteAccent,
                     modifier = Modifier.weight(1f).padding(end = voxDims.spacerSm),
                 )
-                Switch(
+                VoxSwitch(
                     checked = discogsEgressConsentEnabled,
                     onCheckedChange = onDiscogsEgressConsentChanged,
-                    colors = voxSwitchColors(),
                 )
             }
             // Inline disclosure — LOAD-BEARING structural requirement (class

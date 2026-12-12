@@ -85,6 +85,8 @@ import com.voxmachinaaudio.player.audio.diagnostics.SourceMetadata
 import com.voxmachinaaudio.player.audio.source.PipelineDomain
 import com.voxmachinaaudio.player.audio.diagnostics.IntegrityDigest
 import com.voxmachinaaudio.player.audio.diagnostics.IntegrityStatus
+import com.voxmachinaaudio.player.ui.util.formatDb
+import com.voxmachinaaudio.player.ui.util.formatSignedDb
 import com.voxmachinaaudio.player.ui.viewmodel.BENEDICTION_CARD_ROW_LABEL
 import com.voxmachinaaudio.player.ui.viewmodel.BENEDICTION_CARD_STAGE
 import com.voxmachinaaudio.player.ui.viewmodel.benedictionCardRowTextOf
@@ -487,7 +489,7 @@ fun HereticalPipelineCard(
                     PipelineStage("DSP") {
                         if (snap.eqActive) {
                             val preamp = if (snap.eqPreampDb != 0f)
-                                " · ${"%+.1f".format(snap.eqPreampDb)} dB" else ""
+                                " · ${formatSignedDb(snap.eqPreampDb)} dB" else ""
                             PipelineRow("EQ", "${snap.eqBandCount} bands$preamp")
                         }
                         if (snap.crossfeedActive) {
@@ -564,7 +566,7 @@ fun HereticalPipelineCard(
                 val stageTitle = normalizationStageTitle(engineSource)
                 if (stageTitle != null) {
                     PipelineStage(stageTitle) {
-                        PipelineRow("Level", "${"%.1f".format(rgDb)} dB")
+                        PipelineRow("Level", "${formatDb(rgDb)} dB")
                         // The Mode row shows Track/Album under REPLAYGAIN (byte-identical
                         // to pre-fold-in — INV-NG-1). Under LOUDNESS the resolver's modeLabel
                         // is always "Loudness" (HereticalGainResolver.resolve), which is
@@ -1655,12 +1657,12 @@ fun RenderPipelineCard(
             val computedEffectivePreGainDb = livePreampDb + liveUserHeadroomDb + liveAutoAttenuationDb
             if (computedEffectivePreGainDb != 0f) {
                 val parts = mutableListOf<String>()
-                if (kotlin.math.abs(livePreampDb) >= 0.05f) parts.add("pre ${"%.1f".format(livePreampDb)}")
-                if (kotlin.math.abs(liveUserHeadroomDb) >= 0.05f) parts.add("hdr ${"%.1f".format(liveUserHeadroomDb)}")
-                if (kotlin.math.abs(liveAutoAttenuationDb) >= 0.05f) parts.add("auto ${"%.1f".format(liveAutoAttenuationDb)}")
+                if (kotlin.math.abs(livePreampDb) >= 0.05f) parts.add("pre ${formatDb(livePreampDb)}")
+                if (kotlin.math.abs(liveUserHeadroomDb) >= 0.05f) parts.add("hdr ${formatDb(liveUserHeadroomDb)}")
+                if (kotlin.math.abs(liveAutoAttenuationDb) >= 0.05f) parts.add("auto ${formatDb(liveAutoAttenuationDb)}")
                 val detail = if (parts.isNotEmpty()) " (${parts.joinToString(" · ")})" else ""
                 PipelineStage("PRE-GAIN") {
-                    PipelineRow("Gain", "${"%.1f".format(computedEffectivePreGainDb)} dB$detail")
+                    PipelineRow("Gain", "${formatDb(computedEffectivePreGainDb)} dB$detail")
                 }
                 Spacer(modifier = Modifier.height(1.dp))
             }
@@ -1675,7 +1677,7 @@ fun RenderPipelineCard(
         val clipConfession = clipCounts?.confessionText()
         if (pipelineCardRowsState.headroomApplierActive) {
             PipelineStage("HEADROOM") {
-                PipelineRow("Attenuation", "${"%.1f".format(HeadroomApplier.STABLE_HEADROOM_DB)} dB")
+                PipelineRow("Attenuation", "${formatDb(HeadroomApplier.STABLE_HEADROOM_DB)} dB")
                 if (clipConfession != null) PipelineRow("Clamped", clipConfession, valueColor = DimWhite)
             }
             Spacer(modifier = Modifier.height(1.dp))
@@ -1701,7 +1703,7 @@ fun RenderPipelineCard(
             PipelineStage("EQ") {
                 PipelineRow("Mode", "$modeLabel · ${eq.activeBandCount}/${eq.bandCount} bands")
                 if (eq.peakGainDb > 0f) {
-                    PipelineRow("Peak", "+${"%.1f".format(eq.peakGainDb)} dB @ ${"%.0f".format(eq.peakGainFrequencyHz)} Hz")
+                    PipelineRow("Peak", "${formatSignedDb(eq.peakGainDb)} dB @ ${"%.0f".format(eq.peakGainFrequencyHz)} Hz")
                 }
             }
             Spacer(modifier = Modifier.height(1.dp))
@@ -1887,12 +1889,12 @@ fun RenderPipelineCard(
             val balanceEngaged = kotlin.math.abs(balLeft) > 0.05f ||
                 kotlin.math.abs(balRight) > 0.05f
             PipelineStage("DIGITAL VOLUME") {
-                PipelineRow("Level", "${"%.1f".format(dvcDb)} dB")
+                PipelineRow("Level", "${formatDb(dvcDb)} dB")
                 if (balanceEngaged) {
                     PipelineRow(
                         "Balance",
-                        "${"%+.1f".format(balLeft)} / " +
-                            "${"%+.1f".format(balRight)} dB",
+                        "${formatSignedDb(balLeft)} / " +
+                            "${formatSignedDb(balRight)} dB",
                     )
                 }
                 if (pcmRender?.gainDitherActive == true) {
@@ -1914,7 +1916,7 @@ fun RenderPipelineCard(
                 val stageTitle = normalizationStageTitle(normSource)
                 if (stageTitle != null) {
                     PipelineStage(stageTitle) {
-                        PipelineRow("Level", "${"%.1f".format(normDb)} dB")
+                        PipelineRow("Level", "${formatDb(normDb)} dB")
                     }
                     Spacer(modifier = Modifier.height(1.dp))
                 }
@@ -2664,9 +2666,9 @@ internal fun sealedWitnessJudgment(
 /**
  * The CONVOLUTION card's "Peak gain" value, or null when the row is omitted: the peak is null, not finite (the all-zero IR's
  * negative infinity) or no more than +0.05 dB. Otherwise "+X.X dB @ N Hz", or "+X.X dB" where the peak has no frequency.
- * The card's default-locale format, as its sibling rows.
+ * The figure is formatted through [formatSignedDb] (root locale, true minus); the frequency is a whole number of hertz.
  */
 internal fun convolverPeakRowValue(peakDb: Float?, peakHz: Float?): String? {
     if (peakDb == null || !peakDb.isFinite() || peakDb <= 0.05f) return null
-    return "+${"%.1f".format(peakDb)} dB${peakHz?.let { " @ ${"%.0f".format(it)} Hz" }.orEmpty()}"
+    return "${formatSignedDb(peakDb)} dB${peakHz?.let { " @ ${"%.0f".format(it)} Hz" }.orEmpty()}"
 }

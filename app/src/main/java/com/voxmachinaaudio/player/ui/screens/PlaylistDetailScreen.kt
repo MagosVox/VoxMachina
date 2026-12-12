@@ -61,7 +61,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
@@ -119,7 +119,6 @@ import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
 import com.voxmachinaaudio.player.ui.theme.WarningAmber
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
-import com.voxmachinaaudio.player.ui.theme.voxSwitchColors
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 import com.voxmachinaaudio.player.ui.util.rememberDebouncedMarqueeActive
 import com.voxmachinaaudio.player.ui.util.rememberReduceMotion
@@ -1408,7 +1407,7 @@ private fun OverflowMenuDropdown(
                         {
                             // Decorative: the item itself is the control (the same switch, in the same colours, as
                             // the create dialog's row).
-                            Switch(checked = checked, onCheckedChange = null, enabled = item.enabled, colors = voxSwitchColors())
+                            VoxSwitch(checked = checked, onCheckedChange = null, enabled = item.enabled)
                         }
                     },
                 )

@@ -99,9 +99,9 @@ internal fun LazyListScope.eqBandListContent(
                 // decorative-border class, which names a different
                 // site, AuguryDisclosureCard.kt's `.border(color=…)`).
                 Text(
-                    String.format("%.1f dB", band.gainDb),
+                    "${formatGain(band.gainDb)} dB",
                     color = if (band.gainDb >= 0f) SoftWhite.copy(alpha = 0.85f) else DimWhite.copy(alpha = 0.65f),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 )
             }
         } else if (mode == EqMode.GRAPHIC) {

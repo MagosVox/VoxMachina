@@ -90,6 +90,8 @@ import com.voxmachinaaudio.player.ui.screens.annex.annexActive
 import com.voxmachinaaudio.player.ui.screens.annex.wideAnnexPairRateHz
 import com.voxmachinaaudio.player.ui.screens.annex.wideOutputDepthBits
 import com.voxmachinaaudio.player.ui.screens.settings.wideEffectivePcmPair
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
+import com.voxmachinaaudio.player.ui.components.VoxFader
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
@@ -137,9 +139,9 @@ import kotlinx.coroutines.flow.StateFlow
  *   2.dp top-pad on Auto/ForceDoPCeiling/ForcePcm sub-rows + 2.dp vertical on the
  *   radio row; 4.dp vertical on dropdown trigger rows; 6.dp inner vertical on the
  *   warning bubble.
- * - Raw [androidx.compose.material3.Slider] / [androidx.compose.material3.Switch]
- *   `SliderDefaults.colors` / `SwitchDefaults.colors` retain [WarmWhiteAccent] tint
- *   as an accepted power-user-surface tolerance (no new hex introduced).
+ * - Sliders and switches are the shared [com.voxmachinaaudio.player.ui.components.VoxFader]
+ *   and [com.voxmachinaaudio.player.ui.components.VoxSwitch], the same as every other
+ *   screen; no raw Material3 `Slider` / `Switch` and no per-site colours.
  *
  * **Screen layout — three labeled benches:**
  * - **Bench ①: THE INSTRUMENTS** — staged controls (Whetstone,
@@ -345,17 +347,12 @@ fun ArtificersAnnexScreen(
             var sliderValue by remember(postSetCurDelayMs) {
                 mutableStateOf(postSetCurDelayMs.toFloat())
             }
-            androidx.compose.material3.Slider(
+            VoxFader(
                 value = sliderValue,
                 onValueChange = { sliderValue = it },
                 onValueChangeFinished = { onPostSetCurDelayChanged(sliderValue.roundToInt()) },
                 valueRange = 0f..500f,
                 steps = 9,
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = WarmWhiteAccent,
-                    activeTrackColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                    inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                ),
             )
             Text(
                 text = "${sliderValue.roundToInt()}ms (default: 50ms)",
@@ -383,17 +380,12 @@ fun ArtificersAnnexScreen(
             var ifaceDelaySlider by remember(postSetInterfaceDelayMs) {
                 mutableStateOf(postSetInterfaceDelayMs.toFloat())
             }
-            androidx.compose.material3.Slider(
+            VoxFader(
                 value = ifaceDelaySlider,
                 onValueChange = { ifaceDelaySlider = it },
                 onValueChangeFinished = { onPostSetInterfaceDelayChanged(ifaceDelaySlider.roundToInt()) },
                 valueRange = 0f..500f,
                 steps = 19,
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = WarmWhiteAccent,
-                    activeTrackColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                    inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                ),
             )
             Text(
                 text = "${ifaceDelaySlider.roundToInt()}ms (default: " +
@@ -428,17 +420,12 @@ fun ArtificersAnnexScreen(
             var retrySlider by remember(setInterfaceRetryCount) {
                 mutableStateOf(setInterfaceRetryCount.toFloat())
             }
-            androidx.compose.material3.Slider(
+            VoxFader(
                 value = retrySlider,
                 onValueChange = { retrySlider = it },
                 onValueChangeFinished = { onSetInterfaceRetryCountChanged(retrySlider.roundToInt()) },
                 valueRange = 1f..5f,
                 steps = 3,
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = WarmWhiteAccent,
-                    activeTrackColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                    inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                ),
             )
             Text(
                 text = "${retrySlider.roundToInt()} (default: ${PlaybackStateStore.DEFAULT_SET_INTERFACE_RETRY_COUNT})",
@@ -473,15 +460,9 @@ fun ArtificersAnnexScreen(
                     color = if (forceIfaceReset) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                     modifier = Modifier.weight(1f),
                 )
-                androidx.compose.material3.Switch(
+                VoxSwitch(
                     checked = forceIfaceReset,
                     onCheckedChange = onForceIfaceResetChanged,
-                    colors = androidx.compose.material3.SwitchDefaults.colors(
-                        checkedThumbColor = WarmWhiteAccent,
-                        checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.4f),
-                        uncheckedThumbColor = DimWhite,
-                        uncheckedTrackColor = DimWhite.copy(alpha = 0.2f),
-                    ),
                 )
             }
 
@@ -503,17 +484,12 @@ fun ArtificersAnnexScreen(
             var reservoirSlider by remember(reservoirSizeMb) {
                 mutableStateOf(reservoirSizeMb.toFloat())
             }
-            androidx.compose.material3.Slider(
+            VoxFader(
                 value = reservoirSlider,
                 onValueChange = { reservoirSlider = it },
                 onValueChangeFinished = { onReservoirSizeChanged(reservoirSlider.roundToInt()) },
                 valueRange = 0f..PlaybackStateStore.MAX_RESERVOIR_SIZE_MB.toFloat(),
                 steps = PlaybackStateStore.MAX_RESERVOIR_SIZE_MB / 5 - 1,
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = WarmWhiteAccent,
-                    activeTrackColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                    inactiveTrackColor = DimWhite.copy(alpha = 0.2f),
-                ),
             )
             Text(
                 text = if (reservoirSlider.roundToInt() == 0) "Budget default"
@@ -552,15 +528,9 @@ fun ArtificersAnnexScreen(
                     color = if (daemonEnabled) WarmWhiteAccent else LocalTextContrastColors.current.lead,
                     modifier = Modifier.weight(1f),
                 )
-                androidx.compose.material3.Switch(
+                VoxSwitch(
                     checked = daemonEnabled,
                     onCheckedChange = onDaemonEnabledChanged,
-                    colors = androidx.compose.material3.SwitchDefaults.colors(
-                        checkedThumbColor = WarmWhiteAccent,
-                        checkedTrackColor = WarmWhiteAccent.copy(alpha = 0.4f),
-                        uncheckedThumbColor = DimWhite,
-                        uncheckedTrackColor = DimWhite.copy(alpha = 0.2f),
-                    ),
                 )
             }
         }

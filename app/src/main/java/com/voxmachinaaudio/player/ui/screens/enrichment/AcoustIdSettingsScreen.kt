@@ -33,7 +33,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.voxmachinaaudio.player.ui.components.VoxSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -54,7 +54,6 @@ import com.voxmachinaaudio.player.ui.layout.ReadingColumnHost
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
-import com.voxmachinaaudio.player.ui.theme.voxSwitchColors
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 import kotlinx.coroutines.launch
 
@@ -368,10 +367,9 @@ private fun ConsentToggleRow(title: String, checked: Boolean, onCheckedChange: (
             color = WarmWhiteAccent,
             modifier = Modifier.weight(1f).padding(end = voxDims.spacerSm),
         )
-        Switch(
+        VoxSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = voxSwitchColors(),
         )
     }
 }

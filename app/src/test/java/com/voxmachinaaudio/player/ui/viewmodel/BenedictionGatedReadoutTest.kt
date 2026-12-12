@@ -139,7 +139,7 @@ class BenedictionGatedReadoutTest {
         )
         assertEquals("BassPrint is off, and leaves this track unaltered.", line(inputs(BenedictionGate.OPEN, heretical = true, liveNotch = 0)))
         assertTrue(line(inputs(BenedictionGate.OPEN, demotes = true, liveNotch = 7)).endsWith("Engaging BassPrint converts native DSD to PCM."))
-        assertEquals("Low bass raised +3.2 dB, loudness -0.6 dB.", line(inputs(BenedictionGate.OPEN, liveNotch = 7)))
+        assertEquals("Low bass raised +3.2 dB, loudness \u22120.6 dB.", line(inputs(BenedictionGate.OPEN, liveNotch = 7)))
     }
 
     /**

@@ -17,7 +17,7 @@
 
 package com.voxmachinaaudio.player.ui.screens.studio
 
-import java.util.Locale
+import com.voxmachinaaudio.player.ui.util.formatDb
 
 /**
  * The honesty readout's pure composition arithmetic: UI arithmetic over two
@@ -54,10 +54,11 @@ internal fun estimatedPostEqTruePeakDbtp(
     eqPeakGainDb: Float,
 ): Double? = sourceTruePeakDbtp?.plus(eqPeakGainDb.toDouble())
 
-/** "-1.2 dBTP" (one decimal, matches [com.voxmachinaaudio.player.audio.assay.AssayRowFormat.truePeakRowValue]'s
- *  existing "%.1f dBTP" convention) or "—" when [sourceTruePeakDbtp] is null.
+/** "−1.2 dBTP" (one decimal with the typographic minus, the same figure form as
+ *  [com.voxmachinaaudio.player.audio.assay.AssayRowFormat.truePeakRowValue]) or "—" when
+ *  [sourceTruePeakDbtp] is null.
  *
- *  Formats under [Locale.ROOT], not the device locale: a bare
+ *  Formats through [formatDb], which uses `Locale.ROOT` and not the device locale: a bare
  *  `String.format` renders a comma decimal separator ("-1,2") on comma-decimal locales,
  *  which is a fabrication-adjacent defect on a fidelity-truth numeric readout — the
  *  decimal point is load-bearing, not cosmetic. */
@@ -66,12 +67,12 @@ internal fun formatEstimatedTruePeak(
     eqPeakGainDb: Float,
 ): String {
     val estimate = estimatedPostEqTruePeakDbtp(sourceTruePeakDbtp, eqPeakGainDb) ?: return "—"
-    return String.format(Locale.ROOT, "%.1f dBTP", estimate)
+    return "${formatDb(estimate)} dBTP"
 }
 
-/** "-4.0 dB" — one decimal, always present (never "—"; headroom is a policy value, not a
- *  measurement). Uses [Locale.ROOT], same rationale as [formatEstimatedTruePeak]. */
-internal fun formatHeadroom(headroomDb: Float): String = String.format(Locale.ROOT, "%.1f dB", headroomDb)
+/** "−4.0 dB" — one decimal, always present (never "—"; headroom is a policy value, not a
+ *  measurement). Formats through [formatDb], same rationale as [formatEstimatedTruePeak]. */
+internal fun formatHeadroom(headroomDb: Float): String = "${formatDb(headroomDb)} dB"
 
 /**
  * The full top-center readout string: `est. true-peak <value> · headroom <value>`.

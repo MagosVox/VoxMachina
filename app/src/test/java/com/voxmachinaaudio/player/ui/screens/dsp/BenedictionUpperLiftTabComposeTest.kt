@@ -49,7 +49,7 @@ class BenedictionUpperLiftTabComposeTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val line = "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness -5.6 dB."
+    private val line = "Low bass raised +9.9 dB and highs up to +3.4 dB, against the midrange; loudness \u22125.6 dB."
 
     @Test
     fun `the line with the highs figure shows once and the tab keeps one switch and one slider`() {

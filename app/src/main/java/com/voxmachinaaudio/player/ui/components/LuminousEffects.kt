@@ -100,13 +100,23 @@ private const val LIT_CROSSFADE_MS = 1400
 
 /**
  * Takes the thread's two colours from the cover's hue histogram (once per cover) and hands them to [light], which
- * drifts toward them over about a second. A cover with no vivid hue, or no cover, falls back to the Ambient palette's
- * own vibrant accent ([rememberAmbientPalette], reused), lifted in lightness so the thread glows on the dark ground.
+ * drifts toward them over about a second. The colours are those of [rememberCoverThreadColours].
+ */
+@Composable
+internal fun LuminousThreadPaletteEffect(artworkUri: String?, fallbackArtist: String, light: LuminousLight) {
+    val colours = rememberCoverThreadColours(artworkUri, fallbackArtist)
+    SideEffect { light.colours.setTargets(colours) }
+}
+
+/**
+ * The cover's thread colours as six bytes (the low colour's r, g, b, then the high colour's), from the cover's hue
+ * histogram (once per cover). A cover with no vivid hue, or no cover, falls back to the Ambient palette's own vibrant
+ * accent ([rememberAmbientPalette], reused), lifted in lightness so the thread glows on the dark ground.
  *
  * The load is the SAME 64 x 64 software request the Ambient palette makes, so Coil serves it from its cache.
  */
 @Composable
-internal fun LuminousThreadPaletteEffect(artworkUri: String?, fallbackArtist: String, light: LuminousLight) {
+internal fun rememberCoverThreadColours(artworkUri: String?, fallbackArtist: String): IntArray {
     val context = LocalContext.current
     val ambient = rememberAmbientPalette(artworkUri, fallbackArtist)
     var histogram by remember(artworkUri) { mutableStateOf<IntArray?>(null) }
@@ -141,7 +151,8 @@ internal fun LuminousThreadPaletteEffect(artworkUri: String?, fallbackArtist: St
         }
     }
     val accent = ambient.accent
-    SideEffect { light.colours.setTargets(histogram ?: liftAccent(accent)) }
+    val measured = histogram
+    return remember(measured, accent) { measured ?: liftAccent(accent) }
 }
 
 /** The Ambient accent as a thread colour: its hue and a vivid saturation at the thread's lightness, over the default pale. */

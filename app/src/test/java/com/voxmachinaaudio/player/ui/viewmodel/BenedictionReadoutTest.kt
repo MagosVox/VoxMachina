@@ -87,10 +87,10 @@ class BenedictionReadoutTest {
     @Test
     fun `a lifted track shows the lift, its level cost and short of target at the bound`() {
         val reached = derive(inputs(display = shown(lifted()))).heardLine
-        assertTrue(reached, reached.contains("+3.2") && reached.contains("-0.6"))
+        assertTrue(reached, reached.contains("+3.2") && reached.contains("\u22120.6"))
         assertFalse(reached.contains("short of the level you chose", ignoreCase = true))
         val short = derive(inputs(display = shown(lifted(reaches = false)))).heardLine
-        assertTrue(short, short.contains("+3.2") && short.contains("-0.6"))
+        assertTrue(short, short.contains("+3.2") && short.contains("\u22120.6"))
         assertTrue(short, short.contains("short of the level you chose", ignoreCase = true))
         assertTrue(derive(inputs(display = null, enabled = true)).heardLine.isNotBlank())
         assertTrue(derive(inputs(display = null, enabled = false)).heardLine.startsWith("BassPrint is off"))
@@ -165,7 +165,7 @@ class BenedictionReadoutTest {
      */
     @Test
     fun `the card row text is the lift and its level cost only for a running stage`() {
-        assertEquals("+3.2 dB · loudness -0.6 dB", benedictionCardRowText(shown(lifted())))
+        assertEquals("+3.2 dB · loudness \u22120.6 dB", benedictionCardRowText(shown(lifted())))
         assertNull(benedictionCardRowText(null))
         for (r in IdentityReason.entries) assertNull("$r", benedictionCardRowText(shown(TemperedResolution.Identity(r))))
         assertEquals("BassPrint", BENEDICTION_LABEL)
@@ -282,9 +282,9 @@ class BenedictionReadoutTest {
      */
     @Test
     fun `the ruled sentences are exact`() {
-        assertEquals("Low bass raised +3.2 dB, loudness -0.6 dB.", derive(inputs(display = shown(lifted()))).heardLine)
+        assertEquals("Low bass raised +3.2 dB, loudness \u22120.6 dB.", derive(inputs(display = shown(lifted()))).heardLine)
         assertEquals(
-            "Low bass raised +3.2 dB, loudness -0.6 dB. The lift has reached its limit, short of the level you chose.",
+            "Low bass raised +3.2 dB, loudness \u22120.6 dB. The lift has reached its limit, short of the level you chose.",
             derive(inputs(display = shown(lifted(reaches = false)))).heardLine,
         )
         assertEquals(
