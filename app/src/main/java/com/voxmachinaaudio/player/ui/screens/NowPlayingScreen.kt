@@ -20,6 +20,9 @@ package com.voxmachinaaudio.player.ui.screens
 import android.os.Build
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.unit.em
+import com.voxmachinaaudio.player.R
+import com.voxmachinaaudio.player.ui.theme.OutfitFontFamily
 import com.voxmachinaaudio.player.ui.util.formatTrackDuration
 import com.voxmachinaaudio.player.ui.util.LocalNowPlayingBudget
 import com.voxmachinaaudio.player.ui.verse.VerseFeed
@@ -116,17 +119,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -203,6 +197,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.util.lerp
@@ -4908,11 +4904,13 @@ private fun TrackTitleArtistPanel(
         ScrollableTitleText(
             text = titleString,
             style = MaterialTheme.typography.headlineSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = (22 + voxDims.trackTitleDeltaSp).sp,
+                fontFamily = OutfitFontFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = (23 + voxDims.trackTitleDeltaSp).sp,
+                letterSpacing = 0.035.em,
                 textAlign = TextAlign.Center,
             ),
-            color = SoftWhite,
+            color = WarmWhiteAccent,
             modifier = titleModifier,
             enabled = titleScrollEnabled,
         )
@@ -5889,14 +5887,14 @@ private fun ElegantSlider(positionMs: Long, durationMs: Long,
         ) {
             // Timestamps at edges — independent of scope label.
             Text(text = if (durationMs > 0) formatTrackDuration(displayMs) else "--:--",
-                style = MaterialTheme.typography.bodySmall, color = DimWhite,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = DimWhite,
                 modifier = Modifier.align(Alignment.CenterStart))
             val rightText = if (durationMs > 0) {
                 if (showTotalDuration) formatTrackDuration(durationMs)
-                else "-${formatTrackDuration(remainingMs.coerceAtLeast(0L))}"
+                else "−${formatTrackDuration(remainingMs.coerceAtLeast(0L))}"
             } else "--:--"
             Text(text = rightText,
-                style = MaterialTheme.typography.bodySmall, color = DimWhite,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = DimWhite,
                 modifier = Modifier.align(Alignment.CenterEnd)
                     .clickable {
                         showTotalDuration = !showTotalDuration
@@ -5947,7 +5945,7 @@ private fun TransportControls(isPlaying: Boolean, shuffleOn: Boolean, repeatMode
      * is in flight ([PlaybackViewModel.isSessionStarting]): the tap→sound window,
      * up to several seconds against a slow network server. Renders the Kept Vow
      * glow (same visual grammar — the surface visibly works) while the play icon
-     * stays PlayArrow, and dims the skip affordances (whose handlers no-op while
+     * stays the play glyph, and dims the skip affordances (whose handlers no-op while
      * `!isSessionActive`; the dim makes the no-op honest instead of silent).
      */
     sessionStarting: Boolean = false,
@@ -6073,7 +6071,7 @@ private fun TransportControls(isPlaying: Boolean, shuffleOn: Boolean, repeatMode
         // No Modifier.size() on IconButton — its internal minimumInteractiveComponentSize()
         // enforces the 48dp touch target floor (§II.5). Visual size is voxDims.skipIconSize.
         IconButton(onClick = onShuffleToggle) {
-            Icon(Icons.Filled.Shuffle, "Shuffle",
+            Icon(ImageVector.vectorResource(R.drawable.ic_transport_shuffle), "Shuffle",
                 tint = if (shuffleOn) WarmWhiteAccent else SoftWhite.copy(alpha = 0.35f),
                 modifier = Modifier.size(voxDims.skipIconSize))
         }
@@ -6086,7 +6084,7 @@ private fun TransportControls(isPlaying: Boolean, shuffleOn: Boolean, repeatMode
                 onSkipPrevious()
             }
         }) {
-            Icon(Icons.Filled.SkipPrevious, "Previous",
+            Icon(ImageVector.vectorResource(R.drawable.ic_transport_skip_previous), "Previous",
                 // Dimmed while starting — matches the established
                 // disabled-tint idiom (shuffle/repeat inactive arms in this Row).
                 tint = if (sessionStarting) SoftWhite.copy(alpha = 0.35f) else WarmWhiteAccent,
@@ -6322,7 +6320,7 @@ private fun TransportControls(isPlaying: Boolean, shuffleOn: Boolean, repeatMode
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                Icon(ImageVector.vectorResource(if (isPlaying) R.drawable.ic_transport_pause else R.drawable.ic_transport_play),
                     if (isPlaying) "Pause" else "Play",
                     tint = if (sessionStarting) SoftWhite.copy(alpha = 0.35f) else WarmWhiteAccent,
                     modifier = Modifier.size(budget.playIconSize))
@@ -6335,15 +6333,15 @@ private fun TransportControls(isPlaying: Boolean, shuffleOn: Boolean, repeatMode
                 onSkipNext()
             }
         }) {
-            Icon(Icons.Filled.SkipNext, "Next",
+            Icon(ImageVector.vectorResource(R.drawable.ic_transport_skip_next), "Next",
                 tint = if (sessionStarting) SoftWhite.copy(alpha = 0.35f) else WarmWhiteAccent,
                 modifier = Modifier.size(voxDims.skipIconSize))
         }
         IconButton(onClick = onRepeatToggle) {
             val (icon, tint) = when (repeatMode) {
-                "ONE" -> Icons.Filled.RepeatOne to WarmWhiteAccent
-                "ALL" -> Icons.Filled.Repeat to WarmWhiteAccent
-                else -> Icons.Filled.Repeat to SoftWhite.copy(alpha = 0.35f)
+                "ONE" -> ImageVector.vectorResource(R.drawable.ic_transport_repeat_one) to WarmWhiteAccent
+                "ALL" -> ImageVector.vectorResource(R.drawable.ic_transport_repeat) to WarmWhiteAccent
+                else -> ImageVector.vectorResource(R.drawable.ic_transport_repeat) to SoftWhite.copy(alpha = 0.35f)
             }
             Icon(icon, "Repeat", tint = tint, modifier = Modifier.size(voxDims.skipIconSize))
         }
@@ -6712,7 +6710,7 @@ private fun CollapseChevron(
             .graphicsLayer { rotationZ = rotation },
     ) {
         Icon(
-            Icons.Default.KeyboardArrowDown,
+            ImageVector.vectorResource(R.drawable.ic_header_chevron_down),
             contentDescription = if (isCollapsed) "Expand transport controls" else "Collapse transport controls",
             tint = WarmWhiteAccent,
             modifier = Modifier.size(CHEVRON_GLYPH_SIZE),
@@ -6762,7 +6760,7 @@ internal fun AmbientStyleMenu(
                 .size(28.dp),
         ) {
             Icon(
-                Icons.Filled.MoreVert, if (luminous) "Immersive Background" else "Ambient Style",
+                ImageVector.vectorResource(R.drawable.ic_header_menu), if (luminous) "Immersive Background" else "Ambient Style",
                 tint = DimWhite.copy(alpha = 0.6f),
                 modifier = Modifier.size(18.dp),
             )
@@ -6785,7 +6783,7 @@ internal fun AmbientStyleMenu(
                         Icons.Filled.Share,
                         contentDescription = null,
                         tint = DimWhite.copy(alpha = shareAlpha),
-                        // 18 dp: a sub-bucket sentinel, the menu's inline-icon size (the picker's own MoreVert glyph is
+                        // 18 dp: a sub-bucket sentinel, the menu's inline-icon size (the header menu glyph is
                         // 18 dp too), not a VoxDimensions token — the menu has no icon-bearing item to take one from.
                         modifier = Modifier.size(18.dp),
                     )

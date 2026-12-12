@@ -17,14 +17,6 @@
 
 package com.voxmachinaaudio.player.ui.navigation
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
  * Top-level navigation tabs. Each tab owns its own NavController. The shell keys each tab's
@@ -55,42 +47,40 @@ public sealed class ShellOverlay : java.io.Serializable {
 sealed class Screen(
     val route: String,
     val label: String,
-    val icon: ImageVector,
     val enabled: Boolean = true,
 ) {
-    data object Library : Screen("library", "Library", Icons.Filled.LibraryMusic)
-    data object NowPlaying : Screen("now_playing", "Player", Icons.Filled.MusicNote)
-    data object Playlists : Screen("playlists", "Playlists", Icons.Filled.PlaylistPlay)
-    data object PlaylistDetail : Screen("playlist_detail/{id}", "Playlist", Icons.Filled.PlaylistPlay)
+    data object Library : Screen("library", "Library")
+    data object NowPlaying : Screen("now_playing", "Player")
+    data object Playlists : Screen("playlists", "Playlists")
+    data object PlaylistDetail : Screen("playlist_detail/{id}", "Playlist")
 
     /**
      * A folder playlist's detail page: `rooted_detail/{id}`, `{id}` the rule's
      * id. A destination of the Playlists NavHost only, like [PlaylistDetail] and the Augury detail.
      */
-    data object RootedDetail : Screen("rooted_detail/{id}", "Playlist", Icons.Filled.PlaylistPlay)
-    data object Dsp : Screen("dsp", "DSP", Icons.Filled.Equalizer)
-    data object Settings : Screen("settings", "Settings", Icons.Filled.Settings)
-    data object AdvancedDiagnostics : Screen("diagnostics", "Diagnostics", Icons.Filled.Settings)
+    data object RootedDetail : Screen("rooted_detail/{id}", "Playlist")
+    data object Dsp : Screen("dsp", "DSP")
+    data object Settings : Screen("settings", "Settings")
+    data object AdvancedDiagnostics : Screen("diagnostics", "Diagnostics")
 
     /**
      * The Artificer's Annex — power-user tinkering bench promoted from the
      * RITES OF THE FORGE section of Advanced Diagnostics.
      */
-    data object ArtificersAnnex : Screen("artificers_annex", "The Artificer's Annex", Icons.Filled.Settings)
-    data object Licenses : Screen("licenses", "Licenses", Icons.Filled.Settings)
-    data object PrivacyPolicy : Screen("privacy_policy", "Privacy Policy", Icons.Filled.Settings)
-    data object Permissions : Screen("permissions", "Permissions", Icons.Filled.Settings)
-    data object Codex : Screen("codex", "Codex", Icons.Filled.Settings)
+    data object ArtificersAnnex : Screen("artificers_annex", "The Artificer's Annex")
+    data object Licenses : Screen("licenses", "Licenses")
+    data object PrivacyPolicy : Screen("privacy_policy", "Privacy Policy")
+    data object Permissions : Screen("permissions", "Permissions")
+    data object Codex : Screen("codex", "Codex")
 
     /**
      * Codex Heretika — the second, earned codex. Always reachable from Settings ABOUT
      * (the dais door is always findable); content is gated by [HeretikaGates] at render time.
      */
-    data object Heretika : Screen("heretika", "Codex Heretika", Icons.Filled.Settings)
+    data object Heretika : Screen("heretika", "Codex Heretika")
 
-    // Sub-screen — icon is constructor-required placeholder; never displayed
-    // (sub-screens are not bottom-nav items).
-    data object ForgeConnect : Screen("forge_connect", "Connect with the Forge", Icons.Filled.Settings)
+    // Sub-screen — not a bottom-nav item.
+    data object ForgeConnect : Screen("forge_connect", "Connect with the Forge")
 
     /**
      * Sanctum Anamnesium — hidden interior surface, unlocked via 10-tap rite
@@ -103,7 +93,7 @@ sealed class Screen(
      *
      * Route: `"sanctum"` (no arg) or `"sanctum?showWelcome=true"`.
      */
-    data object Sanctum : Screen("sanctum?showWelcome={showWelcome}", "Sanctum Anamnesium", Icons.Filled.Settings) {
+    data object Sanctum : Screen("sanctum?showWelcome={showWelcome}", "Sanctum Anamnesium") {
         /** Route base used for silent re-entry (no dialog). */
         const val ROUTE_SILENT: String = "sanctum"
         /** Route used on the unlock path — triggers welcome dialog. */
@@ -121,7 +111,6 @@ sealed class Screen(
     data object AuguryDetail : Screen(
         "augury_detail/{slug}/{dayKey}?title={title}",
         "Augury",
-        Icons.Filled.PlaylistPlay,
     ) {
         const val ARG_SLUG: String = "slug"
         const val ARG_DAY_KEY: String = "dayKey"
@@ -154,14 +143,14 @@ sealed class Screen(
      * album-artist drill-in predicate; see [ARG_FACET] and `ArtistDetailRoute` in
      * `MainActivity.kt`, per the `AuguryDetail` optional-nav-arg precedent above.
      */
-    data object ArtistDetail : Screen("artist_detail/{artistName}?facet={facet}", "Artist", Icons.Filled.LibraryMusic) {
+    data object ArtistDetail : Screen("artist_detail/{artistName}?facet={facet}", "Artist") {
         const val ARG_FACET: String = "facet"
     }
-    data object AlbumDetail : Screen("album_detail/{albumId}", "Album", Icons.Filled.LibraryMusic)
-    data object ManageDuplicates : Screen("manage_duplicates", "Manage Duplicates", Icons.Filled.LibraryMusic)
-    data object LibraryRoots : Screen("library_roots", "Library Roots", Icons.Filled.Folder)
-    data object Legal : Screen("legal", "Legal", Icons.Filled.Settings)
-    data object LibraryManagement : Screen("library_management", "Library Management", Icons.Filled.Settings)
+    data object AlbumDetail : Screen("album_detail/{albumId}", "Album")
+    data object ManageDuplicates : Screen("manage_duplicates", "Manage Duplicates")
+    data object LibraryRoots : Screen("library_roots", "Library Roots")
+    data object Legal : Screen("legal", "Legal")
+    data object LibraryManagement : Screen("library_management", "Library Management")
 
     /**
      * The Text Contrast accessibility
@@ -169,24 +158,24 @@ sealed class Screen(
      * DISPLAY → Text Contrast ›. Hosts the 5-stop contrast slider + the
      * tier exemplar. Presentation-layer only; OS-decoupled.
      */
-    data object TextContrast : Screen("text_contrast", "Text Contrast", Icons.Filled.Settings)
+    data object TextContrast : Screen("text_contrast", "Text Contrast")
 
     /**
      * The enrichment review queue page. Mirrors the [LibraryManagement] two-hop nav pattern:
      * Settings → LIBRARY → [MetadataArtwork] (hosts the
      * consent/enable placeholder + [RecentUpdates]) → [ReviewQueue] ›.
      */
-    data object MetadataArtwork : Screen("metadata_artwork", "Metadata & Artwork", Icons.Filled.Settings)
+    data object MetadataArtwork : Screen("metadata_artwork", "Metadata & Artwork")
 
     /**
      * The "hub refactor." [MetadataArtwork] is a HUB with two source-option spokes:
      * [AcoustIdSettings] and [DiscogsSettings].
      */
-    data object AcoustIdSettings : Screen("acoustid_settings", "AcoustID", Icons.Filled.Settings)
+    data object AcoustIdSettings : Screen("acoustid_settings", "AcoustID")
 
     /** The Discogs spoke. Mirrors
      *  [AcoustIdSettings]'s own one-hop-below-the-hub nav shape. */
-    data object DiscogsSettings : Screen("discogs_settings", "Discogs", Icons.Filled.Settings)
+    data object DiscogsSettings : Screen("discogs_settings", "Discogs")
 
     /** The Discogs review queue,
      *  reached from [DiscogsSettings]'s own entry row. Separate from
@@ -195,7 +184,6 @@ sealed class Screen(
     data object DiscogsReviewQueue : Screen(
         "discogs_review_queue",
         com.voxmachinaaudio.player.ui.screens.enrichment.DiscogsReviewCopy.REVIEW_QUEUE_ENTRY_TITLE,
-        Icons.Filled.Settings,
     )
 
     /** The Discogs
@@ -206,7 +194,6 @@ sealed class Screen(
     data object DiscogsFolderScope : Screen(
         "discogs_folder_scope",
         com.voxmachinaaudio.player.ui.screens.enrichment.DiscogsReviewCopy.FOLDER_SCOPE_ENTRY_ROW_TITLE,
-        Icons.Filled.Folder,
     )
 
     /**
@@ -223,7 +210,6 @@ sealed class Screen(
     data object DiscogsReviewDetail : Screen(
         "discogs_review_detail/{songId}",
         com.voxmachinaaudio.player.ui.screens.enrichment.DiscogsReviewCopy.REVIEW_QUEUE_ENTRY_TITLE,
-        Icons.Filled.Settings,
     ) {
         const val ARG_SONG_ID: String = "songId"
         fun route(songId: Long): String = "discogs_review_detail/$songId"
@@ -235,14 +221,13 @@ sealed class Screen(
      * Mirrors the [MetadataArtwork] two-hop nav pattern: Settings → LIBRARY →
      * Library Management → [LoudnessManagement].
      */
-    data object LoudnessManagement : Screen("loudness_management", "Loudness Measurement", Icons.Filled.Settings)
+    data object LoudnessManagement : Screen("loudness_management", "Loudness Measurement")
     // References the canonical copy constant
     // (com.voxmachinaaudio.player.ui.screens.enrichment.EnrichmentReviewCopy.ENTRY_ROW_TITLE)
     // rather than a duplicate "Review song info" literal drifting from it.
     data object ReviewQueue : Screen(
         "enrichment_review_queue",
         com.voxmachinaaudio.player.ui.screens.enrichment.EnrichmentReviewCopy.ENTRY_ROW_TITLE,
-        Icons.Filled.Settings,
     )
 
     /**
@@ -253,12 +238,11 @@ sealed class Screen(
         "enrichment_review_detail/{songId}",
         // Canonical copy constant, not a duplicate literal (mirrors [ReviewQueue]).
         com.voxmachinaaudio.player.ui.screens.enrichment.EnrichmentReviewCopy.ENTRY_ROW_TITLE,
-        Icons.Filled.Settings,
     ) {
         const val ARG_SONG_ID: String = "songId"
         fun route(songId: Long): String = "enrichment_review_detail/$songId"
     }
-    data object RecentUpdates : Screen("enrichment_recent_updates", "Recent Updates", Icons.Filled.Settings)
+    data object RecentUpdates : Screen("enrichment_recent_updates", "Recent Updates")
 
     /**
      * Fingerprint folder-scope picker.
@@ -266,7 +250,7 @@ sealed class Screen(
      * Metadata & Artwork → [FingerprintScope] ›, one level below the
      * fingerprint (local compute) toggle it refines.
      */
-    data object FingerprintScope : Screen("fingerprint_scope", "Choose which folders", Icons.Filled.Folder)
+    data object FingerprintScope : Screen("fingerprint_scope", "Choose which folders")
 
     /**
      * The "Contribute to AcoustID"
@@ -277,7 +261,6 @@ sealed class Screen(
     data object AcoustIdSubmission : Screen(
         "acoustid_submission",
         com.voxmachinaaudio.player.ui.screens.enrichment.AcoustIdSubmissionCopy.CONTRIBUTE_ENTRY_ROW_TITLE,
-        Icons.Filled.Settings,
     )
 
     /**
@@ -292,7 +275,6 @@ sealed class Screen(
     data object ContentDirectoryBrowse : Screen(
         "content_directory_browse/{serverId}/{containerId}",
         "Network Browse",
-        Icons.Filled.LibraryMusic,
     )
 
     companion object {

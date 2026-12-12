@@ -30,7 +30,7 @@ import com.voxmachinaaudio.player.R
  * Variable font (outfit.ttf) supports all weights.
  *
  * Type scale:
- *   ExtraBold 22sp — track title
+ *   Regular 23sp + bucket delta, tracked 0.035em — player track title (set at its call site)
  *   Medium 16sp — artist
  *   SemiBold 11sp — format labels
  *   Regular — everything else
@@ -43,7 +43,7 @@ val OutfitFontFamily = FontFamily(
 )
 
 val VoxTypography = Typography(
-    // Track title — Outfit ExtraBold 22sp
+    // Large numerals and glyphs (Sanctum figures, Library empty-state mark) — Outfit ExtraBold 22sp
     headlineMedium = TextStyle(
         fontFamily = OutfitFontFamily,
         fontWeight = FontWeight.ExtraBold,

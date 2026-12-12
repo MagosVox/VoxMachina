@@ -36,7 +36,8 @@ import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
  * below) belongs to the call site - the rule itself carries none, so each host keeps its own rhythm.
  *
  * Distinct from the header lux underline (`registry.H5`: 30 % width, peak 0.50) and from the pronounced
- * heresy threshold (`registry.M1.2`: 2 dp, peak 0.85, the SOLE rule above Heretical).
+ * heresy threshold (`registry.M1.2`: 2 dp, peak 0.85, the SOLE rule above Heretical), and from the
+ * bottom bar's selected-tab hairline (`registry.M1.3`: 34 dp wide, 1 dp, peak 0.85).
  */
 @Composable
 internal fun LuxBodyDivider(modifier: Modifier = Modifier) {

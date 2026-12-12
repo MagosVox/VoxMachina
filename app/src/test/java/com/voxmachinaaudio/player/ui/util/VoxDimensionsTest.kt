@@ -610,4 +610,25 @@ class VoxDimensionsTest {
         assertEquals(explicitPortrait, omitted)
         assertEquals(6.dp, omitted.spacerXs)
     }
+
+    /**
+     * TA1: bar label size and tracking per bucket: Compact 8 sp / 0.09 em, Regular 8 sp / 0.18 em, Large and up
+     * 8.9 sp / 0.20 em, checked at the bucket edges.
+     * TA2: narrow phones keep the flanked caps label on one line; wider ones get the fuller tracking.
+     * TA3: the figures are written here, never read from the code under test.
+     */
+    @Test
+    fun `bar label size and tracking per bucket`() {
+        val expected = listOf(
+            320 to (8f to 0.09f), 359 to (8f to 0.09f),
+            360 to (8f to 0.18f), 409 to (8f to 0.18f),
+            410 to (8.9f to 0.20f), 411 to (8.9f to 0.20f), 599 to (8.9f to 0.20f),
+            600 to (8.9f to 0.20f), 840 to (8.9f to 0.20f),
+        )
+        for ((w, want) in expected) {
+            val d = VoxDimensions.from(widthDp = w, heightDp = 800)
+            assertEquals("size at ${w}dp", want.first, d.barLabelSizeSp, 0f)
+            assertEquals("tracking at ${w}dp", want.second, d.barLabelTrackingEm, 0f)
+        }
+    }
 }

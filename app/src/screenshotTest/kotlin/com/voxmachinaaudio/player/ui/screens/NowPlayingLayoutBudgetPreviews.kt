@@ -44,10 +44,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.android.tools.screenshot.PreviewTest
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
+import com.voxmachinaaudio.player.ui.theme.OutfitFontFamily
 import com.voxmachinaaudio.player.ui.theme.VoxMachinaSecundusTheme
+import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 import com.voxmachinaaudio.player.ui.util.SYSTEM_INSET_DP_3BUTTON
 import com.voxmachinaaudio.player.ui.util.TABLET_CHROME_3BUTTON_DP
@@ -622,10 +625,12 @@ private fun LayoutBudgetSkeleton(dims: VoxDimensions, embedded: Boolean = false)
                 Spacer(modifier = Modifier.height(resolved.spacerSm))
                 Text("Track Title",
                     style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = (22 + dims.trackTitleDeltaSp).sp,
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = (23 + dims.trackTitleDeltaSp).sp,
+                        letterSpacing = 0.035.em,
                     ),
-                    color = Color.White)
+                    color = WarmWhiteAccent)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text("Artist",
                     style = MaterialTheme.typography.titleMedium.copy(
@@ -669,7 +674,7 @@ private fun LayoutBudgetSkeleton(dims: VoxDimensions, embedded: Boolean = false)
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text("1:23", color = Color.Gray, fontSize = 11.sp)
-            Text("-2:45", color = Color.Gray, fontSize = 11.sp)
+            Text("−2:45", color = Color.Gray, fontSize = 11.sp)
         }
 
         Spacer(modifier = Modifier.height(resolved.spacerXs))

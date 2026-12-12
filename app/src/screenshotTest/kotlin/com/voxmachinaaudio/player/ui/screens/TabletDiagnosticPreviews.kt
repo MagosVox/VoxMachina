@@ -40,11 +40,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,10 +59,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.voxmachinaaudio.player.ui.components.StatusBadge
 import com.voxmachinaaudio.player.ui.theme.BadgeBitPerfect
 import com.voxmachinaaudio.player.ui.theme.BadgeDspActive
+import com.voxmachinaaudio.player.ui.theme.OutfitFontFamily
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import kotlin.math.cos
@@ -94,6 +91,9 @@ import com.voxmachinaaudio.player.ui.util.SYSTEM_INSET_DP_3BUTTON
 import com.voxmachinaaudio.player.ui.util.VoxDimensions
 import com.voxmachinaaudio.player.ui.util.resolveNowPlayingBudget
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import com.voxmachinaaudio.player.R
 
 /**
  * Tablet-diagnostic carnage gallery — Pict Manifold successor spitball, pass 1.
@@ -475,8 +475,8 @@ private fun NowPlayingProjectionContent(song: Song, resolved: ResolvedBudget) {
 
         Text(
             song.title,
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-            color = Color.White,
+            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = OutfitFontFamily, fontWeight = FontWeight.Normal, letterSpacing = 0.035.em),
+            color = WarmWhiteAccent,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -517,7 +517,7 @@ private fun NowPlayingProjectionContent(song: Song, resolved: ResolvedBudget) {
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("1:37", color = SoftWhite.copy(alpha = 0.5f), fontSize = 11.sp)
-            Text("-2:31", color = SoftWhite.copy(alpha = 0.5f), fontSize = 11.sp)
+            Text("−2:31", color = SoftWhite.copy(alpha = 0.5f), fontSize = 11.sp)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -529,20 +529,20 @@ private fun NowPlayingProjectionContent(song: Song, resolved: ResolvedBudget) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Shuffle, "Shuffle",
+                Icon(ImageVector.vectorResource(R.drawable.ic_transport_shuffle), "Shuffle",
                     tint = SoftWhite.copy(alpha = 0.35f), modifier = Modifier.size(SkipIconSize))
             }
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.SkipPrevious, "Previous",
+                Icon(ImageVector.vectorResource(R.drawable.ic_transport_skip_previous), "Previous",
                     tint = WarmWhiteAccent, modifier = Modifier.size(SkipIconSize))
             }
             CogPlayButton(resolved)
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.SkipNext, "Next",
+                Icon(ImageVector.vectorResource(R.drawable.ic_transport_skip_next), "Next",
                     tint = WarmWhiteAccent, modifier = Modifier.size(SkipIconSize))
             }
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Repeat, "Repeat",
+                Icon(ImageVector.vectorResource(R.drawable.ic_transport_repeat), "Repeat",
                     tint = SoftWhite.copy(alpha = 0.35f), modifier = Modifier.size(SkipIconSize))
             }
         }
@@ -612,7 +612,7 @@ private fun CogPlayButton(resolved: ResolvedBudget) {
                 .background(WarmWhiteAccent.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.PlayArrow, "Play",
+            Icon(ImageVector.vectorResource(R.drawable.ic_transport_play), "Play",
                 tint = WarmWhiteAccent, modifier = Modifier.size(resolved.playIconSize))
         }
     }
@@ -1136,8 +1136,8 @@ private fun NowPlayingSpicedWide() {
                 Spacer(Modifier.height(20.dp))
 
                 Text(current.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = OutfitFontFamily, fontWeight = FontWeight.Normal, letterSpacing = 0.035.em),
+                    color = WarmWhiteAccent, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(4.dp))
                 Text(current.artist,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
@@ -1159,7 +1159,7 @@ private fun NowPlayingSpicedWide() {
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("1:37", color = SoftWhite.copy(alpha = 0.5f), fontSize = 11.sp)
-                    Text("-2:31", color = SoftWhite.copy(alpha = 0.5f), fontSize = 11.sp)
+                    Text("−2:31", color = SoftWhite.copy(alpha = 0.5f), fontSize = 11.sp)
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -1167,20 +1167,20 @@ private fun NowPlayingSpicedWide() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Shuffle, "Shuffle", tint = SoftWhite.copy(alpha = 0.35f),
+                        Icon(ImageVector.vectorResource(R.drawable.ic_transport_shuffle), "Shuffle", tint = SoftWhite.copy(alpha = 0.35f),
                             modifier = Modifier.size(SkipIconSize))
                     }
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.SkipPrevious, "Previous", tint = WarmWhiteAccent,
+                        Icon(ImageVector.vectorResource(R.drawable.ic_transport_skip_previous), "Previous", tint = WarmWhiteAccent,
                             modifier = Modifier.size(SkipIconSize))
                     }
                     CogPlayButton(SpicedWidePlayCluster)
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.SkipNext, "Next", tint = WarmWhiteAccent,
+                        Icon(ImageVector.vectorResource(R.drawable.ic_transport_skip_next), "Next", tint = WarmWhiteAccent,
                             modifier = Modifier.size(SkipIconSize))
                     }
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Repeat, "Repeat", tint = SoftWhite.copy(alpha = 0.35f),
+                        Icon(ImageVector.vectorResource(R.drawable.ic_transport_repeat), "Repeat", tint = SoftWhite.copy(alpha = 0.35f),
                             modifier = Modifier.size(SkipIconSize))
                     }
                 }

@@ -36,7 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -125,9 +125,13 @@ class LuminousBarReachComposeTest {
     /** The bar slot's measured height, px (the footprint the content and the tab beneath are laid out against). */
     private fun barHeightPx(): Int = rule.onNodeWithTag("bar").fetchSemanticsNode().size.height
 
-    /** True while the live bar's items are composed (the inert spacer composes none). */
+    /**
+     * True while the live bar's items are composed (the inert spacer composes none). The labels are uppercase caps
+     * ("LIBRARY") and the selected one is flanked, so the probe is the tab's plain name, which the bar keeps as the
+     * content description (TalkBack reads "Library") whatever the label shows.
+     */
     private fun liveBarComposed(): Boolean =
-        rule.onAllNodesWithText("Library", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        rule.onAllNodesWithContentDescription("Library", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun tapRoot(xFrac: Float, yFromBottomPx: Float) {
         rule.onRoot().performTouchInput { click(Offset(width * xFrac, height - yFromBottomPx)) }
@@ -198,7 +202,7 @@ class LuminousBarReachComposeTest {
      *   Library item fires `NavTab.Library` (the harness hits the live bar), and the bar slot's height is recorded. Then,
      *   on one snapshot, it is driven to the entry from a tab (inert = true, collapsed = true, reaching, overlay Now
      *   Playing) with the main clock paused. ~150 ms in (mid-fade): the bar slot's height is the recorded one, the live
-     *   bar's items are still composed (its "Library" node exists), and a tap at the Library item fires no tab or shell
+     *   bar's items are still composed (its "Library" content-description node exists), and a tap at the Library item fires no tab or shell
      *   callback AND reaches no content beneath (the live bar's COLLAPSED swallow takes it). After the fade settles
      *   (> 300 ms): the height is still the recorded one, the items are gone (the inert spacer stands), and the same tap
      *   reaches the content beneath and fires no tab.

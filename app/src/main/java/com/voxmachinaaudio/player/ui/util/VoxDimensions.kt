@@ -181,6 +181,10 @@ data class VoxDimensions(
     // Typography deltas (sp additive offsets applied to nominal Type.kt values)
     val trackTitleDeltaSp: Int,   // applied in NowPlayingScreen TrackTitleArtistPanel
     val artistNameDeltaSp: Int,   // applied in NowPlayingScreen TrackTitleArtistPanel
+    /** Bottom-bar label size in sp. C 8 / R 8 / L+ 8.9. */
+    val barLabelSizeSp: Float,
+    /** Bottom-bar label letter-spacing in em. C 0.09 / R 0.18 / L+ 0.20. */
+    val barLabelTrackingEm: Float,
     /**
      * List-screen `labelLarge` upper-size delta. Bucketed 0/0/+1 for C/R/L.
      *
@@ -428,6 +432,8 @@ data class VoxDimensions(
                     glyphXl                = 44.dp,
                     trackTitleDeltaSp      = 0,
                     artistNameDeltaSp      = 0,
+                    barLabelSizeSp         = 8f,
+                    barLabelTrackingEm     = 0.09f,
                     labelLargeDeltaSp      = 0,
                     headerFontSizeCeilingSp = 16,
                     albumDetailHeroFraction = 0.62f,
@@ -479,6 +485,8 @@ data class VoxDimensions(
                     glyphXl                = 48.dp,
                     trackTitleDeltaSp      = 0,
                     artistNameDeltaSp      = 0,
+                    barLabelSizeSp         = 8f,
+                    barLabelTrackingEm     = 0.18f,
                     labelLargeDeltaSp      = 0,
                     headerFontSizeCeilingSp = 20,
                     albumDetailHeroFraction = 0.58f,
@@ -535,6 +543,8 @@ data class VoxDimensions(
                     glyphXl                = 52.dp,
                     trackTitleDeltaSp      = 2,
                     artistNameDeltaSp      = 1,
+                    barLabelSizeSp         = 8.9f,
+                    barLabelTrackingEm     = 0.20f,
                     labelLargeDeltaSp      = 1,
                     headerFontSizeCeilingSp = 22,
                     albumDetailHeroFraction = 0.54f,
@@ -595,6 +605,8 @@ data class VoxDimensions(
                     glyphXl                = 52.dp,
                     trackTitleDeltaSp      = 2,
                     artistNameDeltaSp      = 1,
+                    barLabelSizeSp         = 8.9f,
+                    barLabelTrackingEm     = 0.20f,
                     labelLargeDeltaSp      = 1,
                     headerFontSizeCeilingSp = 22,
                     albumDetailHeroFraction = 0.54f,
@@ -650,6 +662,8 @@ data class VoxDimensions(
                     glyphXl                = 52.dp,
                     trackTitleDeltaSp      = 2,
                     artistNameDeltaSp      = 1,
+                    barLabelSizeSp         = 8.9f,
+                    barLabelTrackingEm     = 0.20f,
                     labelLargeDeltaSp      = 1,
                     headerFontSizeCeilingSp = 22,
                     albumDetailHeroFraction = 0.54f,

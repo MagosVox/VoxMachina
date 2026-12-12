@@ -1,0 +1,28 @@
+<!--
+  Vox Machina
+  Copyright (C) 2026 MagosVox
+
+  This file is part of Vox Machina. Vox Machina is free software: you can
+  redistribute it and/or modify it under the terms of the GNU General
+  Public License, version 3 only, as published by the Free Software
+  Foundation, with the additional terms and the additional permission in
+  ADDITIONAL-TERMS.md.
+
+  Vox Machina is distributed WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<!-- Bottom bar Library: chamfered plate with the note knocked out, plus a base angle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M8.6 3h10.8L21 4.6v10.8L19.4 17H8.6L7 15.4V4.6zM14.7 12.6a2.1 2.1 0 1 1-4.2 0a2.1 2.1 0 1 1 4.2 0zM14.5 6.2h1.6v6.4h-1.6zM16.1 6.2h2.2v1.7h-2.2zM3 8.2 4 7.2l1 1V19h11.8l1 1-1 1H4.6L3 19.4z" />
+</vector>

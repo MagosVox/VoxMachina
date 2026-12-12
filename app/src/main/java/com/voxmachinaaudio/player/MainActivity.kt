@@ -215,6 +215,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 
 /**
  * The shell's two composition keys, named so a test can pin them.
@@ -8420,6 +8435,7 @@ internal fun VoxBottomBar(
     onShellTap: (ShellOverlay) -> Unit = {},
     inert: Boolean = false,
 ) {
+    val voxDims = LocalVoxDimensions.current
     // N7: rewired from currentRoute == Screen.NowPlaying.route to shellOverlay check.
     val hideForCollapse = isPlayerCollapsed && shellOverlay == ShellOverlay.NowPlaying
     val barAlpha by animateFloatAsState(
@@ -8476,10 +8492,14 @@ internal fun VoxBottomBar(
                     )
                 )
             ))
+    // Items share the full width in one inner row (no inter-item gaps). The press ripple is off on the bar
+    // (its shape is the removed indicator pill); the selected tab is shown by a warm glow, a flanked label and a hairline.
     NavigationBar(
         containerColor = MatteBlack,
         tonalElevation = 0.dp,
     ) {
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+    Row(Modifier.fillMaxWidth()) {
         Screen.bottomNavItems.forEach { screen ->
             // State-based selected check (Path T). Hierarchy check superseded.
             // Tab items selected when currentTab matches AND no overlay is showing.
@@ -8492,16 +8512,43 @@ internal fun VoxBottomBar(
                 Screen.Dsp -> shellOverlay == ShellOverlay.Dsp
                 else -> false
             }
+            val iconRes = when (screen) {
+                Screen.Library -> R.drawable.ic_nav_library
+                Screen.Dsp -> R.drawable.ic_nav_dsp
+                Screen.Playlists -> R.drawable.ic_nav_playlists
+                Screen.Settings -> R.drawable.ic_nav_settings
+                else -> R.drawable.ic_player_emblem
+            }
             // EQ tab shows golden tint when EQ is active (DSP processing)
             val isEqTab = screen == Screen.Dsp
             val eqGlow = isEqTab && isEqActive
             NavigationBarItem(
                 icon = {
-                    Box(contentAlignment = Alignment.TopCenter) {
-                        val icon = if (screen == Screen.NowPlaying) {
-                            ImageVector.vectorResource(R.drawable.ic_player_emblem)
-                        } else screen.icon
-                        Icon(icon, contentDescription = screen.label)
+                    // The slot is measured at 24dp for every tab so all labels share one baseline;
+                    // the custom glyphs are drawn at 26dp, centred on it.
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(24.dp).then(if (selected) Modifier.drawBehind {
+                            // Static warm glow behind the selected icon, 46dp across.
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to WarmWhiteAccent.copy(alpha = 0.26f),
+                                    0.55f to WarmWhiteAccent.copy(alpha = 0.08f),
+                                    1f to Color.Transparent,
+                                    center = center,
+                                    radius = 23.dp.toPx(),
+                                ),
+                                radius = 23.dp.toPx(),
+                                center = center,
+                            )
+                        } else Modifier),
+                    ) {
+                        Icon(
+                            ImageVector.vectorResource(iconRes),
+                            // The tab's plain name is carried once, by the label slot.
+                            contentDescription = null,
+                            modifier = if (screen == Screen.NowPlaying) Modifier else Modifier.requiredSize(26.dp),
+                        )
                         // Golden dot when EQ is actively processing
                         if (eqGlow) {
                             Box(
@@ -8515,7 +8562,49 @@ internal fun VoxBottomBar(
                         }
                     }
                 },
-                label = { Text(screen.label, style = MaterialTheme.typography.labelSmall) },
+                label = {
+                    // Tracked caps on one line, centred over the icon; a flanked label may spill into its
+                    // neighbours' space. Start padding of one tracking step cancels the trailing letter-spacing.
+                    var baselinePx by remember { mutableFloatStateOf(0f) }
+                    val trackingDp = with(density) { (voxDims.barLabelSizeSp * voxDims.barLabelTrackingEm).sp.toDp() }
+                    val title = screen.label
+                    Text(
+                        text = if (selected) "+ ${title.uppercase()} +" else title.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Normal,
+                            fontSize = voxDims.barLabelSizeSp.sp,
+                            letterSpacing = voxDims.barLabelTrackingEm.em,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Visible,
+                        onTextLayout = { baselinePx = it.firstBaseline },
+                        modifier = Modifier
+                            .wrapContentWidth(Alignment.CenterHorizontally, unbounded = true)
+                            .semantics { contentDescription = title }
+                            .then(
+                                if (selected) Modifier.drawBehind {
+                                    // Hairline 7dp under the caps' baseline, 34dp wide, fading out at both ends.
+                                    val w = 34.dp.toPx()
+                                    val x = (size.width - w) / 2f
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            listOf(
+                                                Color.Transparent,
+                                                WarmWhiteAccent.copy(alpha = 0.85f),
+                                                Color.Transparent,
+                                            ),
+                                            startX = x,
+                                            endX = x + w,
+                                        ),
+                                        topLeft = Offset(x, baselinePx + 7.dp.toPx()),
+                                        size = Size(w, 1.dp.toPx()),
+                                    )
+                                } else Modifier
+                            )
+                            .padding(start = trackingDp),
+                    )
+                },
                 selected = selected,
                 onClick = {
                     if (!screen.enabled) return@NavigationBarItem
@@ -8535,13 +8624,14 @@ internal fun VoxBottomBar(
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = WarmWhiteAccent,
                     selectedTextColor = WarmWhiteAccent,
-                    unselectedIconColor = if (eqGlow) WarmWhiteAccent.copy(alpha = 0.7f) else DimWhite,
-                    unselectedTextColor = if (eqGlow) WarmWhiteAccent.copy(alpha = 0.7f) else DimWhite,
-                    indicatorColor = if (eqGlow && selected) WarmWhiteAccent.copy(alpha = 0.25f)
-                        else WarmWhiteAccent.copy(alpha = 0.20f),
+                    unselectedIconColor = if (eqGlow) WarmWhiteAccent.copy(alpha = 0.7f) else DimWhite.copy(alpha = 0.62f),
+                    unselectedTextColor = if (eqGlow) WarmWhiteAccent.copy(alpha = 0.7f) else DimWhite.copy(alpha = 0.72f),
+                    indicatorColor = Color.Transparent,
                 ),
             )
         }
+    }
+    }
     }
     } // Column wrapping golden border + NavigationBar
     } // Box wrapping collapse fade

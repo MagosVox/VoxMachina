@@ -561,9 +561,27 @@ class LuminousWiringStructureTest {
         val button = menu.substringAfter("IconButton(\n            onClick = { expanded = true },").substringBefore("Icon(")
         assertTrue("the button is a plain 28 dp IconButton", button.contains(".size(28.dp)"))
         assertFalse("no disc behind the picker", button.contains("CircleShape") || button.contains("background(") || button.contains("MatteBlack"))
-        val icon = menu.substringAfter("Icons.Filled.MoreVert, if (luminous) \"Immersive Background\" else \"Ambient Style\",").substringBefore("modifier =")
+        val icon = menu.substringAfter("ImageVector.vectorResource(R.drawable.ic_header_menu), if (luminous) \"Immersive Background\" else \"Ambient Style\",").substringBefore("modifier =")
+        assertFalse("the menu glyph is no Material icon", menu.contains("Icons.Filled.MoreVert"))
         assertTrue("the tint is the ordinary one", icon.contains("tint = DimWhite.copy(alpha = 0.6f),"))
         assertFalse("no luminous term in the tint", icon.contains("luminous") || icon.contains("WarmWhiteAccent"))
+    }
+
+    /**
+     * TA1 (what tested): (structural) in `NowPlayingScreen.kt`, comments removed, the hero play button's glyph is the
+     *   app's own drawable pair: the source references `ic_transport_play` and `ic_transport_pause` and no longer
+     *   contains the Material `Icons.Filled.Pause` or `Icons.Filled.PlayArrow`.
+     * TA2 (user-observable): the Now Playing play and pause glyphs are the app's own drawables, not Material's.
+     * TA3 (semantics): the transport glyphs come from the app's drawables. NOT covered: the rendered pixels, and other screens'
+     *   Material play glyphs (unchanged by design).
+     */
+    @Test
+    fun heroPlayGlyph_isTheOwnDrawablePair_noMaterialPlayOrPause() {
+        val s = screen.codeOnly()
+        assertTrue("the play drawable is referenced", s.contains("R.drawable.ic_transport_play"))
+        assertTrue("the pause drawable is referenced", s.contains("R.drawable.ic_transport_pause"))
+        assertFalse("no Material pause glyph remains", s.contains("Icons.Filled.Pause"))
+        assertFalse("no Material play glyph remains", s.contains("Icons.Filled.PlayArrow"))
     }
 
     /**

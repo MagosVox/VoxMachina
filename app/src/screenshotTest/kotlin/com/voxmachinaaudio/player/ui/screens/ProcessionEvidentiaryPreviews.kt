@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.android.tools.screenshot.PreviewTest
 import com.voxmachinaaudio.player.engine.queue.QueueDisplayEntry
@@ -54,7 +55,9 @@ import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest
 import com.voxmachinaaudio.player.ui.components.QueueRail
 import com.voxmachinaaudio.player.ui.theme.BadgeLosslessProcessing
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
+import com.voxmachinaaudio.player.ui.theme.OutfitFontFamily
 import com.voxmachinaaudio.player.ui.theme.VoxMachinaSecundusTheme
+import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import com.voxmachinaaudio.player.ui.util.QUEUE_OPEN_ART_SCALE_CEILING
 import com.voxmachinaaudio.player.ui.util.QUEUE_OPEN_ART_SCALE_FLOOR
 import com.voxmachinaaudio.player.ui.util.ResolvedBudget
@@ -477,8 +480,8 @@ private fun QueueOpenSkeleton(widthDp: Int, heightDp: Int, deviceLabel: String) 
             // TrackTitleArtistPanel + TrackDiagnosticsPanel shape).
             Text(
                 "Track Title",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = (22 + dims.trackTitleDeltaSp).sp),
-                color = Color.White,
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = OutfitFontFamily, fontWeight = FontWeight.Normal, fontSize = (23 + dims.trackTitleDeltaSp).sp, letterSpacing = 0.035.em),
+                color = WarmWhiteAccent,
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -499,7 +502,7 @@ private fun QueueOpenSkeleton(widthDp: Int, heightDp: Int, deviceLabel: String) 
             Box(Modifier.fillMaxWidth().height(resolved.scrubberHeight).background(Color(0xFF1A0000)))
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("1:23", color = Color.Gray, fontSize = 11.sp)
-                Text("-2:45", color = Color.Gray, fontSize = 11.sp)
+                Text("−2:45", color = Color.Gray, fontSize = 11.sp)
             }
             Spacer(Modifier.height(resolved.spacerXs))
             Row(
