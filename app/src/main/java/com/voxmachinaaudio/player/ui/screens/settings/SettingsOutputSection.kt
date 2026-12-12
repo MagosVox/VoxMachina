@@ -1721,9 +1721,9 @@ internal fun LoudnessNormalizationSection(
                 modifier = Modifier.padding(bottom = 12.dp),
             )
             if (onInviteFullSpeedScan != null && acquisitionEnabled && (measuredCoveragePercent ?: 0) < 100) {
-                TextButton(onClick = onInviteFullSpeedScan) {
+                VoxChip(selected = false, onClick = onInviteFullSpeedScan, label = {
                     Text("Hasten measurement", color = WarmWhiteAccent)
-                }
+                })
             }
         }
     }

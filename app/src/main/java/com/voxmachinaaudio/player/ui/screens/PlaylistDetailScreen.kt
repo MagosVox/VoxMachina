@@ -399,7 +399,7 @@ fun PlaylistDetailScreen(
     /**
      * A folder playlist's NoTracks body: when non-null the empty body is this
      * text, centred, under an amber warning glyph, instead of the manual playlist's line. [emptyActionLabel]
-     * and [onEmptyAction] add one inline text button beneath it. `null` leaves the empty body unchanged.
+     * and [onEmptyAction] add one action chip (an unselected VoxChip) beneath it. `null` leaves the empty body unchanged.
      */
     emptyText: String? = null,
     emptyActionLabel: String? = null,
@@ -830,9 +830,9 @@ fun PlaylistDetailScreen(
                         )
                         if (emptyActionLabel != null && onEmptyAction != null) {
                             Spacer(modifier = Modifier.height(12.dp))
-                            TextButton(onClick = onEmptyAction) {
+                            VoxChip(selected = false, onClick = onEmptyAction, label = {
                                 Text(emptyActionLabel, color = WarmWhiteAccent)
-                            }
+                            })
                         }
                     } else {
                     Text(
@@ -844,9 +844,9 @@ fun PlaylistDetailScreen(
                     }
                     if (!isBitPerfect && emptyText == null && onNavigateToLibrary != null) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        TextButton(onClick = onNavigateToLibrary) {
+                        VoxChip(selected = false, onClick = onNavigateToLibrary, label = {
                             Text("Add from Library", color = WarmWhiteAccent)
-                        }
+                        })
                     }
                 }
             }

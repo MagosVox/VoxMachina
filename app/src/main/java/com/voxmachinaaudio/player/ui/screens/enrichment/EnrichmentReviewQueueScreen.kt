@@ -237,9 +237,10 @@ fun EnrichmentReviewQueueScreen(
         )
 
         // The tier-filtered
-        // view is computed BEFORE the explainer/bulk-accept row below, so the
-        // bulk-accept trigger's visibility can be gated on what's actually
-        // in view rather than on tier-selection alone.
+        // view is computed BEFORE the Sort row, explainer body and Apply line
+        // below, so the bulk-accept trigger's enabled state (not its
+        // visibility) can be gated on what's actually in view rather than on
+        // tier-selection alone.
         val visibleRows = rows.filter { row ->
             when (row) {
                 is ReviewQueueRow.Resolving -> selectedTier == null
@@ -247,7 +248,8 @@ fun EnrichmentReviewQueueScreen(
             }
         }
         // "Apply to all shown" must
-        // never render over a view with nothing acceptable to write (the
+        // never be live over a view with nothing acceptable to write: it is
+        // still shown while a tier is selected, but greyed and inert (the
         // no-match/SILENT tab being the case: every row there is
         // tier SILENT, which [EnrichmentVerdictClassifier.classify] never
         // gives fills/conflicts, so [EnrichmentReviewViewModel.actionableFields]
@@ -261,19 +263,22 @@ fun EnrichmentReviewQueueScreen(
         // toggle-aware check, not the raw fills+conflicts MEMBERSHIP count: a
         // tier composed entirely of untouched identity-suspect rows has
         // non-empty `actionableFields` on every row yet dispatches NOTHING
-        // (every field defaults off), so a membership gate would surface a live
+        // (every field defaults off), so a membership gate would leave a live
         // "Apply to all shown" whose manifest is 0/0 and whose Apply is a silent
-        // no-op indistinguishable from success. Gating on the dispatch predicate
-        // hides the trigger exactly when the batch would write nothing, for ANY
-        // zero-dispatch view (SILENT, all-requiresPick, or all-identity-suspect).
+        // no-op indistinguishable from success. Gating `enabled` on the dispatch
+        // predicate greys and disarms the trigger exactly when the batch would
+        // write nothing, for ANY zero-dispatch view (SILENT, all-requiresPick,
+        // or all-identity-suspect).
         val hasAcceptableVisibleRow = visibleRows.any { row ->
             row is ReviewQueueRow.Ready &&
                 rowHasDispatchableField(row.candidate, selectedCandidateRank[row.songId], fieldAcceptStateFor)
         }
 
         // The Sort chip shares ONE
-        // row with the "What do these mean?" explainer (left group); the
-        // conditional "Apply to all shown" bulk trigger stays on the right.
+        // row with the "What do these mean?" explainer; the "Apply to all
+        // shown" bulk trigger sits on its own line beneath it (and beneath
+        // the explainer body), start-aligned, so it is never squeezed on a
+        // narrow phone.
         // Sort control reuses ManageDuplicatesScreen's VoxChip + DropdownMenu
         // shape (`ManageDuplicatesScreen.kt:359-415`).
         Row(
@@ -342,23 +347,13 @@ fun EnrichmentReviewQueueScreen(
                     }
                 }
                 // The "What do these mean?" explainer, dismissible.
-                TextButton(onClick = { showExplainer = !showExplainer }) {
+                VoxChip(selected = false, onClick = { showExplainer = !showExplainer }, label = {
                     Text(EnrichmentReviewCopy.EXPLAINER_LINK_LABEL, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            // Bulk/tier accept (C5): only surfaced once a
-            // tier is actually selected (chip filter) AND that tier's
-            // visible rows actually have something acceptable to write
-            // (see above); "all shown" is scoped to that filter,
-            // mirroring EnrichmentTierChipRow's own selection state.
-            selectedTier?.let { tier ->
-                if (hasAcceptableVisibleRow) {
-                    TextButton(onClick = { manifestTierTarget = tier }) {
-                        Text(EnrichmentReviewCopy.ACCEPT_TIER_LABEL, color = WarmWhiteAccent, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+                })
             }
         }
+        // The explainer body opens directly beneath the Sort row whose
+        // "What do these mean?" chip toggles it.
         if (showExplainer) {
             Text(
                 EnrichmentReviewCopy.EXPLAINER_BODY,
@@ -366,6 +361,33 @@ fun EnrichmentReviewQueueScreen(
                 color = DimWhite,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerXs),
             )
+        }
+        // Bulk/tier accept (C5): shown whenever a tier is selected (chip
+        // filter), so the list below never jumps; "all shown" is scoped to
+        // that filter, mirroring EnrichmentTierChipRow's own selection state.
+        // It is actionable only while that tier's visible rows actually have
+        // something acceptable to write (see above); otherwise it is greyed
+        // in place and cannot fire.
+        selectedTier?.let { tier ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = voxDims.horizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VoxChip(
+                    selected = false,
+                    enabled = hasAcceptableVisibleRow,
+                    onClick = { manifestTierTarget = tier },
+                    label = {
+                        Text(
+                            EnrichmentReviewCopy.ACCEPT_TIER_LABEL,
+                            color = if (hasAcceptableVisibleRow) WarmWhiteAccent else DimWhite.copy(alpha = 0.4f),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    },
+                )
+            }
         }
         Spacer(modifier = Modifier.height(voxDims.spacerSm))
 

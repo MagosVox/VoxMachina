@@ -54,6 +54,7 @@ import com.voxmachinaaudio.player.persistence.TemperedPreferenceStore
 import com.voxmachinaaudio.player.ui.components.COGITATING_SIGIL_INLINE_SLOT_SIZE
 import com.voxmachinaaudio.player.ui.components.CogitatingSigil
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
 import com.voxmachinaaudio.player.ui.components.rememberAlterationForbiddenText
 import com.voxmachinaaudio.player.ui.screens.settings.PassageSliderRow
@@ -235,9 +236,9 @@ internal fun BenedictionSubSection(
                 modifier = Modifier.fillMaxWidth(),
             )
             if (gate == BenedictionGate.NOT_LOUDNESS) {
-                TextButton(onClick = onOpenNormalizationSettings) {
+                VoxChip(selected = false, onClick = onOpenNormalizationSettings, label = {
                     Text(BENEDICTION_GIVE_BACK_NOTE_LINK, color = WarmWhiteAccent)
-                }
+                })
             }
         }
 
@@ -275,9 +276,9 @@ internal fun BenedictionSubSection(
                 color = LocalTextContrastColors.current.tertiary,
                 modifier = Modifier.fillMaxWidth(),
             )
-            TextButton(onClick = onOpenNormalizationSettings) {
+            VoxChip(selected = false, onClick = onOpenNormalizationSettings, label = {
                 Text(BENEDICTION_GIVE_BACK_NOTE_LINK, color = WarmWhiteAccent)
-            }
+            })
         }
 
         Spacer(modifier = Modifier.height(voxDims.spacerSm))
@@ -364,9 +365,9 @@ internal fun BenedictionSubSection(
                     color = LocalTextContrastColors.current.secondary,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                TextButton(onClick = onOpenLoudnessManagement) {
+                VoxChip(selected = false, onClick = onOpenLoudnessManagement, label = {
                     Text(BENEDICTION_SOFT_GATE_LINK, color = WarmWhiteAccent)
-                }
+                })
             }
         }
 

@@ -30,7 +30,7 @@ import java.io.File
  *   the resolution's, at every build site; the PlaybackService site passes `temperedUpperLiftDb(it.upperGain)`, the resolver's own); (b) the Codex paragraph that names BassPrint at the track boundary
  *   (Entry XI) now speaks of the highs, as a measured level, and carries none of the forbidden words; (c) the string literals of BenedictionReadout.kt and the heretical export
  *   file carry none of the forbidden words (the campaign's section 16), scoped to those BassPrint files; (d) BenedictionSubSection.kt holds exactly the controls it held before the gate:
- *   one Switch, one PassageSliderRow (the slider), two AlertDialogs, five TextButtons, no other Slider, Checkbox, clickable or toggleable.
+ *   one Switch, one PassageSliderRow (the slider), one AlertDialog, one TextButton (its OK), three VoxChips, no other Slider, Checkbox, clickable or toggleable.
  * TA2 (user-observable): the figure the listener reads on the heretical card equals what the chain applied at every place a session's level is built; the Codex does not promise a
  *   quality of sound the Engine has not measured; the BassPrint tab gains no control the listener must now understand ("no second row, no new control").
  * TA3 (semantics): campaign L7 and section 16 ("Must not travel into user-facing copy"), F7's "Existing row and line", G4-I5 (displayed equals applied),
@@ -156,10 +156,12 @@ class BenedictionUpperLiftSourcePinTest {
         assertEquals("Switch", 1, count("Switch("))
         assertEquals("the slider (PassageSliderRow)", 1, count("PassageSliderRow("))
         // Rite of the Gated Print deleted the give-back dialog (was 2 AlertDialogs, 5 TextButtons): one AlertDialog remains (Alteration Forbidden, with its OK),
-        // and four TextButtons: that OK, the gated line's "Open normalization settings" link, the kept note's link, and the soft gate's link.
+        // and one TextButton, that OK. The gated line's "Open normalization settings" link, the kept note's link and the soft gate's link are three unselected VoxChips
+        // (the action form of registry.P1); the bare FilterChip stays at zero.
         assertEquals("AlertDialog", 1, count("AlertDialog("))
-        assertEquals("TextButton", 4, count("TextButton("))
-        for (token in listOf("Slider(", "Checkbox(", "RadioButton(", "FilterChip(", "VoxChip(", "IconButton(", "OutlinedButton(", "Button(", ".clickable", ".toggleable", ".selectable")) {
+        assertEquals("TextButton", 1, count("TextButton("))
+        assertEquals("VoxChip", 3, count("VoxChip("))
+        for (token in listOf("Slider(", "Checkbox(", "RadioButton(", "FilterChip(", "IconButton(", "OutlinedButton(", "Button(", ".clickable", ".toggleable", ".selectable")) {
             val n = count(token) - if (token == "Button(") count("TextButton(") + count("IconButton(") + count("OutlinedButton(") else 0
             assertEquals("'$token' in the BassPrint tab", 0, n)
         }

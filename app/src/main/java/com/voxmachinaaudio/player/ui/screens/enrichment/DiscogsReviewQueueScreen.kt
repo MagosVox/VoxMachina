@@ -234,8 +234,8 @@ fun DiscogsReviewQueueScreen(
         Spacer(modifier = Modifier.height(voxDims.spacerSm))
 
         // Discogs REVIEW QUEUE ONLY, per
-        // Discogs' own API Terms of Service (attribution). Mirrors AcoustIdSubmissionScreen's
-        // own tappable-link pattern (TextButton + LocalUriHandler.openUri).
+        // Discogs' own API Terms of Service (attribution). The link is a
+        // TextButton inline with prose that opens via LocalUriHandler.openUri.
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = voxDims.horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -421,7 +421,7 @@ fun DiscogsReviewQueueScreen(
             // ([DiscogsReviewCopy.applyAllLabel]).
             selectedConfidenceTier?.let { tier ->
                 if (hasDispatchableRow) {
-                    TextButton(onClick = { manifestTierTarget = tier }) {
+                    VoxChip(selected = false, onClick = { manifestTierTarget = tier }, label = {
                         // The FILL_AND_REPLACE label ("Fill & replace shown") is
                         // longer than the sibling FILL_ONLY one ("Fill all
                         // shown"), so it needs the overflow guard
@@ -434,7 +434,7 @@ fun DiscogsReviewQueueScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
+                    })
                 }
             }
         }

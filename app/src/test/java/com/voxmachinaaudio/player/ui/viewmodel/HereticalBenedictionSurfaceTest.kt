@@ -92,7 +92,7 @@ class HereticalBenedictionSurfaceTest {
 
     /**
      * TA1: source pin on `BenedictionSubSection.kt` (comments stripped): the kept passive note's block (`if (benedictionShowsGiveBackNote(...)) {`) draws the
-     *   one note and the one tap-through (`TextButton(onClick = onOpenNormalizationSettings)`, `BENEDICTION_GIVE_BACK_NOTE_LINK`), with no condition on the path
+     *   one note and the one tap-through (an unselected `VoxChip(selected = false, onClick = onOpenNormalizationSettings, ...)`, `BENEDICTION_GIVE_BACK_NOTE_LINK`), with no condition on the path
      *   in the link; and the Penitent wording of the note, the dialog predicate and the once-ever flag's consumer are gone.
      * TA2: a listener whose gate is open but whose level cannot be returned still reads the quiet note with its way out; on Penitent the gate's own line
      *   speaks and no note is drawn there.
@@ -108,9 +108,10 @@ class HereticalBenedictionSurfaceTest {
         assertTrue(noteAt >= 0)
         val noteBlock = src.substring(noteAt, src.indexOf("Spacer(modifier = Modifier.height(voxDims.spacerSm))", noteAt))
         assertTrue("the note's own text is drawn", Regex("BENEDICTION_GIVE_BACK_NOTE(?![A-Z_])").containsMatchIn(noteBlock))
-        assertTrue("the tap-through is the note's TextButton", noteBlock.contains("TextButton(onClick = onOpenNormalizationSettings)"))
+        assertTrue("the tap-through is the note's VoxChip", Regex("VoxChip\\([^)]*onClick = onOpenNormalizationSettings").containsMatchIn(noteBlock))
+        assertFalse("the note's link is no longer a TextButton", noteBlock.contains("TextButton"))
         assertTrue(noteBlock.contains("BENEDICTION_GIVE_BACK_NOTE_LINK"))
-        assertFalse("the link is not conditioned on the path", noteBlock.substringAfter("TextButton").contains("penitent"))
+        assertFalse("the link is not conditioned on the path", noteBlock.substringAfter("VoxChip(").contains("penitent"))
     }
 
     /**

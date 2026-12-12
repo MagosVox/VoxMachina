@@ -419,13 +419,13 @@ private fun submissionStatusColor(displayStatus: String?): androidx.compose.ui.g
 private fun DisclosureLearnMoreBlock() {
     var showDialog by rememberSaveable { mutableStateOf(false) }
 
-    TextButton(onClick = { showDialog = true }) {
+    VoxChip(selected = false, onClick = { showDialog = true }, label = {
         Text(
             AcoustIdSubmissionCopy.DISCLOSURE_LEARN_MORE_ACTION,
             color = WarmWhiteAccent,
             style = MaterialTheme.typography.labelSmall,
         )
-    }
+    })
     if (showDialog) {
         AlertDialog(
             onDismissRequest = { showDialog = false },
@@ -472,13 +472,13 @@ private fun KeyEntryBody(onSaveKey: (String) -> Unit) {
         style = MaterialTheme.typography.bodySmall,
         color = DimWhite,
     )
-    TextButton(onClick = { uriHandler.openUri(ACOUSTID_SIGNUP_URL) }) {
+    VoxChip(selected = false, onClick = { uriHandler.openUri(ACOUSTID_SIGNUP_URL) }, label = {
         Text(
             ACOUSTID_SIGNUP_LINK_LABEL,
             color = WarmWhiteAccent,
             style = MaterialTheme.typography.bodySmall,
         )
-    }
+    })
     Spacer(modifier = Modifier.height(voxDims.spacerMd))
 
     OutlinedTextField(

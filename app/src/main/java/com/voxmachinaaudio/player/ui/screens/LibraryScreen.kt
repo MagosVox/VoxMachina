@@ -1214,12 +1214,12 @@ private fun FilterEmptyState(
                 style = MaterialTheme.typography.bodyLarge,
                 color = DimWhite,
             )
-            TextButton(onClick = onClearAll) {
+            VoxChip(selected = false, onClick = onClearAll, label = {
                 Text(
                     text = "Clear all",
                     color = WarmWhiteAccent,
                 )
-            }
+            })
         }
     }
 }
