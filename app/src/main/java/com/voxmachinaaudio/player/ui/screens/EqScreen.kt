@@ -331,7 +331,7 @@ fun EqScreen(
     /**
      * The desk-foot Add/Remove-Band affordance does not use [changeBandCount], which
      * regenerates ALL bands to flat behind an isDirty "Replace?" confirm.
-     * That's correct for the count-picker pills (an explicit "regenerate to
+     * That's correct for the count-picker chips (an explicit "regenerate to
      * N bands" gesture) but wrong for an incremental Add/Remove pair — that
      * reads as a targeted single-band edit and must behave like one.
      *
@@ -1032,8 +1032,8 @@ fun EqScreen(
  * affordance for the EQ control desk (left pane).
  *
  * Enablement floor/ceiling: [bandCount]'s position
- * in [activeCounts] (Graphic pills 5/7/10/15/31, Parametric 1..31 — the same
- * lists [EqControlHeader]'s count pills already iterate) determines whether
+ * in [activeCounts] (Graphic chips 5/7/10/15/31, Parametric 1..31 — the same
+ * lists [EqControlHeader]'s count chips already iterate) determines whether
  * "Remove Band" / "Add Band" are enabled, exactly as the pill-stepping did.
  *
  * What the buttons DO on click is caller-supplied

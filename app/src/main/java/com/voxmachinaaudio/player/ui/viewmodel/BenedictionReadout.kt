@@ -36,7 +36,7 @@ import java.util.Locale
 // release re-derives it. Voice is the user-facing role's (`ui_canonical_registry.md` §V): elevated, precise, teaching; no internal terms.
 
 /**
- * The feature's public name: the DSP pill and the switch row read it. The Pipeline Card stage is its own capitals constant,
+ * The feature's public name: the DSP tab and the switch row read it. The Pipeline Card stage is its own capitals constant,
  * [BENEDICTION_CARD_STAGE], and the Codex (Entry XI) hard-codes "BassPrint" in its prose, so renaming the feature means changing this
  * constant, that one, and that paragraph.
  */
@@ -48,7 +48,7 @@ internal const val BENEDICTION_APPLYING_TEXT = "Taking effect on this track…"
 /** The line under the toggle's name: what powers the lift. */
 internal const val BENEDICTION_TAGLINE = "Powered by the Engine's own QSS (Quadrature Sub-Octave Synthesis)"
 
-/** The BassPrint mark's drawn size, shared by the DSP pill and the switch row so the tagline can align under the title. */
+/** The BassPrint mark's drawn size, shared by the DSP tab and the switch row so the tagline can align under the title. */
 internal val BASSPRINT_MARK_ICON_SIZE: Dp = 18.dp
 
 /** The Pipeline Card stage title (sibling grammar: capitals) and its one row's label. */

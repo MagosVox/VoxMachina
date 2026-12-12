@@ -44,7 +44,6 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +74,7 @@ import com.voxmachinaaudio.player.engine.dsp.BiquadBand
 import com.voxmachinaaudio.player.engine.dsp.EqConfiguration
 import com.voxmachinaaudio.player.engine.dsp.EqMode
 import com.voxmachinaaudio.player.persistence.EqPresetStore
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
 import com.voxmachinaaudio.player.ui.components.auramiteBorderCard
@@ -439,7 +439,7 @@ fun TuningStudioShell(
     // through the extracted, unit-testable [studioCurveReplaceNeedsConfirm]
     // predicate — the SAME isDirty(...) check EqScreen.changeBandCount uses.
     fun selectMode(newMode: EqMode) {
-        // Redundant in-callback guard (defense-in-depth) alongside the FilterChip
+        // Redundant in-callback guard (defense-in-depth) alongside the VoxChip
         // `enabled = modeControlsEnabled` gate, mirroring EqScreen's own
         // `onModeGraphicClick`/`onModeParametricClick` double-gate
         // (EqScreen.kt:731,750). `enabled=false` alone is a UI-only
@@ -1343,7 +1343,7 @@ private fun StudioPaintCanvas(
 }
 
 /**
- * Left palette: mode selector (canonical [FilterChip] pills — correct
+ * Left palette: mode selector (canonical [VoxChip] chips — correct
  * selection semantics), band stepper (IconButtons, NOT chips — chips are for
  * selection, not increment/decrement), undo/redo
  * (IconButtons, backed by [StudioEditHistory]), and the
@@ -1388,11 +1388,11 @@ private fun StudioPalette(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Mode selector — canonical FilterChip pills, TWO STACKED full-width
+        // Mode selector — canonical VoxChip chips, TWO STACKED full-width
         // chips, one per line, so each label gets the FULL palette width and
         // "PARAMETRIC" fits without truncation (no `weight`/ellipsis carve-out
         // needed).
-        FilterChip(
+        VoxChip(
             modifier = Modifier.fillMaxWidth(),
             selected = mode == EqMode.GRAPHIC,
             onClick = { onModeSelected(EqMode.GRAPHIC) },
@@ -1410,7 +1410,7 @@ private fun StudioPalette(
             },
         )
         Spacer(modifier = Modifier.height(voxDims.spacerXs))
-        FilterChip(
+        VoxChip(
             modifier = Modifier.fillMaxWidth(),
             selected = mode == EqMode.PARAMETRIC,
             onClick = { onModeSelected(EqMode.PARAMETRIC) },

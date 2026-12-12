@@ -39,8 +39,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +78,7 @@ import com.voxmachinaaudio.player.ui.components.TheDescent
 import com.voxmachinaaudio.player.ui.components.deriveConsignmentReel
 import com.voxmachinaaudio.player.ui.components.VoxAphorism
 import com.voxmachinaaudio.player.ui.components.VoxCheckbox
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.diagnostics.sessionPolicyOf
 
@@ -645,6 +644,13 @@ private fun AnnexLibraryDivider() {
 // THE WRIGHT'S WHETSTONE — dither finish
 // ============================================================================
 
+/** Label colour for a Whetstone chip: dimmed when disabled, accent when selected. */
+private fun whetstoneLabelColor(selected: Boolean, enabled: Boolean): Color = when {
+    !enabled -> DimWhite.copy(alpha = 0.3f)
+    selected -> WarmWhiteAccent
+    else -> DimWhite
+}
+
 /**
  * The Wright's Whetstone — quantization finish toggle (Honed vs The Burr).
  *
@@ -698,35 +704,38 @@ private fun AnnexWhetstoneSection(
             // Both finishes are always surfaced, side by side. Enabled wherever the packer
             // dithers (output < 32-bit on an active Annex); greyed + inert otherwise.
             val buttonsEnabled = whetstoneEnabled
-            val chipColors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = WarmWhiteAccent.copy(alpha = 0.2f),
-                selectedLabelColor = WarmWhiteAccent,
-                labelColor = DimWhite,
-                disabledLabelColor = DimWhite.copy(alpha = 0.3f),
-                disabledSelectedContainerColor = DimWhite.copy(alpha = 0.06f),
-            )
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(voxDims.spacerSm, Alignment.CenterHorizontally),
                 modifier = Modifier.fillMaxWidth().padding(bottom = voxDims.spacerSm),
             ) {
                 item {
-                    FilterChip(
+                    VoxChip(
                         selected = !staged,
                         enabled = buttonsEnabled,
                         onClick = { onStagedChange(false) },
-                        label = { Text("Honed (TPDF)", style = MaterialTheme.typography.bodySmall) },
+                        label = {
+                            Text(
+                                "Honed (TPDF)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = whetstoneLabelColor(selected = !staged, enabled = buttonsEnabled),
+                            )
+                        },
                         modifier = Modifier.minimumInteractiveComponentSize(),
-                        colors = chipColors,
                     )
                 }
                 item {
-                    FilterChip(
+                    VoxChip(
                         selected = staged,
                         enabled = buttonsEnabled,
                         onClick = { onStagedChange(true) },
-                        label = { Text("The Burr (no dither)", style = MaterialTheme.typography.bodySmall) },
+                        label = {
+                            Text(
+                                "The Burr (no dither)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = whetstoneLabelColor(selected = staged, enabled = buttonsEnabled),
+                            )
+                        },
                         modifier = Modifier.minimumInteractiveComponentSize(),
-                        colors = chipColors,
                     )
                 }
             }

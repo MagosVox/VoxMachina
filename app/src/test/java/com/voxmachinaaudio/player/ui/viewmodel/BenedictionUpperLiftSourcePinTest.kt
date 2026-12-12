@@ -159,7 +159,7 @@ class BenedictionUpperLiftSourcePinTest {
         // and four TextButtons: that OK, the gated line's "Open normalization settings" link, the kept note's link, and the soft gate's link.
         assertEquals("AlertDialog", 1, count("AlertDialog("))
         assertEquals("TextButton", 4, count("TextButton("))
-        for (token in listOf("Slider(", "Checkbox(", "RadioButton(", "FilterChip(", "IconButton(", "OutlinedButton(", "Button(", ".clickable", ".toggleable", ".selectable")) {
+        for (token in listOf("Slider(", "Checkbox(", "RadioButton(", "FilterChip(", "VoxChip(", "IconButton(", "OutlinedButton(", "Button(", ".clickable", ".toggleable", ".selectable")) {
             val n = count(token) - if (token == "Button(") count("TextButton(") + count("IconButton(") + count("OutlinedButton(") else 0
             assertEquals("'$token' in the BassPrint tab", 0, n)
         }

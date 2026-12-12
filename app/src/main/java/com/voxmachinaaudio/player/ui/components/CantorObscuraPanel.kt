@@ -51,8 +51,6 @@ import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -554,7 +552,7 @@ fun CantorObscuraPanel(
             // Compact + Compact-Short: zero vertical padding — the 48dp IconButton's
             // intrinsic interactive size is the entire vertical budget
             // (Compact-Short LazyColumn cannot absorb extra padding).
-            // Regular + Large: two FilterChips with weight(1f) per chip, matching the
+            // Regular + Large: two VoxChips with weight(1f) per chip, matching the
             // ViewModeSelector precedent at LibraryScreen.kt:2261.
             if (onModeSwap != null) {
                 CantorModeToggle(
@@ -647,7 +645,7 @@ fun CantorObscuraPanel(
  *   `Person` when [mode] == ALBUM (button means "switch to artist"). The outer [Row] carries
  *   **zero** `padding(vertical = ...)` — the `IconButton`'s intrinsic 48 dp interactive size
  *   is the entire vertical budget (budget protection for Compact-Short).
- * - **Regular + Large** (`VoxScreenClass.Regular`, `VoxScreenClass.Large`): two `FilterChip`s
+ * - **Regular + Large** (`VoxScreenClass.Regular`, `VoxScreenClass.Large`): two `VoxChip`s
  *   ("Artist" / "Album") with `weight(1f)` per chip, mirroring `ViewModeSelector` at
  *   `LibraryScreen.kt:2261`. Tab tap inverts the mode.
  *
@@ -705,13 +703,13 @@ private fun CantorModeToggle(
         VoxScreenClass.Large,
         VoxScreenClass.XLarge,
         VoxScreenClass.XXLarge -> {
-            // Regular + Large: tab strip — two FilterChips with weight(1f) per chip.
+            // Regular + Large: tab strip — two VoxChips with weight(1f) per chip.
             // Mirrors ViewModeSelector at LibraryScreen.kt:2261. Horizontal padding
             // matches header inset for visual alignment; no vertical padding so the
             // chip-to-lux gap collapses to the single spacerXs Spacer above (canonical
             // precedent: ViewModeSelector at LibraryScreen.kt:2261).
             //
-            // Touch-halo suppression: Material3 inflates each FilterChip's touch zone to
+            // Touch-halo suppression: Material3 inflates each chip's touch zone to
             // 48dp via internal minimumInteractiveComponentSize(), adding ~8dp invisible
             // padding above and below the 32dp visible chip. With the tight spacerXs gap,
             // the Album chip's 8dp upward halo sits within ~10dp of
@@ -729,7 +727,7 @@ private fun CantorModeToggle(
                         .padding(horizontal = voxDims.spacerMd),
                     horizontalArrangement = Arrangement.spacedBy(voxDims.spacerXs),
                 ) {
-                    FilterChip(
+                    VoxChip(
                         modifier = Modifier.weight(1f),
                         selected = mode == CantorMode.ARTIST,
                         onClick = { if (mode != CantorMode.ARTIST) onSwap(CantorMode.ARTIST) },
@@ -737,25 +735,14 @@ private fun CantorModeToggle(
                             Text(
                                 text = "Artist",
                                 style = MaterialTheme.typography.labelSmall,
+                                color = if (mode == CantorMode.ARTIST) WarmWhiteAccent else SoftWhite.copy(alpha = 0.55f),
                                 maxLines = 1,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = WarmWhiteAccent.copy(alpha = 0.18f),
-                            selectedLabelColor = WarmWhiteAccent,
-                            containerColor = SoftWhite.copy(alpha = 0.04f),
-                            labelColor = SoftWhite.copy(alpha = 0.55f),
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = mode == CantorMode.ARTIST,
-                            borderColor = SoftWhite.copy(alpha = 0.15f),
-                            selectedBorderColor = WarmWhiteAccent.copy(alpha = 0.35f),
-                        ),
                     )
-                    FilterChip(
+                    VoxChip(
                         modifier = Modifier.weight(1f),
                         selected = mode == CantorMode.ALBUM,
                         onClick = { if (mode != CantorMode.ALBUM) onSwap(CantorMode.ALBUM) },
@@ -763,23 +750,12 @@ private fun CantorModeToggle(
                             Text(
                                 text = "Album",
                                 style = MaterialTheme.typography.labelSmall,
+                                color = if (mode == CantorMode.ALBUM) WarmWhiteAccent else SoftWhite.copy(alpha = 0.55f),
                                 maxLines = 1,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = WarmWhiteAccent.copy(alpha = 0.18f),
-                            selectedLabelColor = WarmWhiteAccent,
-                            containerColor = SoftWhite.copy(alpha = 0.04f),
-                            labelColor = SoftWhite.copy(alpha = 0.55f),
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = mode == CantorMode.ALBUM,
-                            borderColor = SoftWhite.copy(alpha = 0.15f),
-                            selectedBorderColor = WarmWhiteAccent.copy(alpha = 0.35f),
-                        ),
                     )
                 }
             }

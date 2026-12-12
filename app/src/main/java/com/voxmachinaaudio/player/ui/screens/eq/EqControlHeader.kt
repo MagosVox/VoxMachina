@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.voxmachinaaudio.player.engine.autoeq.AutoEqIndex
 import com.voxmachinaaudio.player.engine.dsp.EqMode
 import com.voxmachinaaudio.player.persistence.EqPresetStore
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
@@ -60,7 +60,7 @@ import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
  * Presets | mode toggle | ON/OFF switch row, plus the band-count picker / AutoEQ profile label
  * row directly beneath it. All mutation logic stays hoisted at the call site
  * (EqScreen); this composable only assembles the existing [PresetDropdown],
- * [FilterChip], [Switch], and band-count [FilterChip] row.
+ * [VoxChip], [Switch], and band-count [VoxChip] row.
  */
 @Composable
 internal fun EqControlHeader(
@@ -114,7 +114,7 @@ internal fun EqControlHeader(
             // `weight(1f, fill = false)` bounds this trigger to whatever width the
             // (fixed-size) mode chips + Switch leave behind, so IT concedes space
             // under pressure instead of the chips. The chips deliberately get no
-            // such bound — their FilterChip labels have no overflow guard, so
+            // such bound — their VoxChip labels have no overflow guard, so
             // shrinking them mid-word-wraps ("PARAMETRI"/"C"); "Presets" carries a
             // maxLines/ellipsis guard instead (EqDialogs.kt PresetDropdown) and is
             // short enough that this is a no-op at every comfortable pane width.
@@ -144,7 +144,7 @@ internal fun EqControlHeader(
             // a defense-in-depth guard: if this Row is ever squeezed, the labels
             // overflow rather than mid-word-wrap.
             Row(horizontalArrangement = Arrangement.Center) {
-                FilterChip(
+                VoxChip(
                     selected = mode == EqMode.GRAPHIC,
                     onClick = onModeGraphicClick,
                     label = {
@@ -159,7 +159,7 @@ internal fun EqControlHeader(
                     enabled = dspMutationEnabled,
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                FilterChip(
+                VoxChip(
                     selected = mode == EqMode.PARAMETRIC,
                     onClick = onModeParametricClick,
                     label = {
@@ -254,10 +254,10 @@ internal fun EqControlHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items(activeCounts) { count ->
-                    FilterChip(
+                    VoxChip(
                         selected = bandCount == count,
                         onClick = { onBandCountSelected(count) },
-                        label = { Text("$count", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text("$count", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")) },
                         // I-ADOPTION-GATED: no prior BP enabled-param; adoption gate only.
                         enabled = dspMutationEnabled,
                     )

@@ -56,8 +56,6 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -115,6 +113,7 @@ import com.voxmachinaaudio.player.ui.components.SongItem
 import com.voxmachinaaudio.player.ui.components.TrackContextMenu
 import com.voxmachinaaudio.player.ui.components.resolveContextMenuAlbumSongs
 import com.voxmachinaaudio.player.ui.components.VinylGroovePlaceholder
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
@@ -324,7 +323,7 @@ fun LibraryScreen(
         // top-level destination.
         //
         // registry.L2 mode-selector tab strip zone: fixed small peer-option set
-        // (2 entries) → Row + weight(1f) equal-width FilterChips, matching the
+        // (2 entries) → Row + weight(1f) equal-width VoxChips, matching the
         // ViewModeSelector idiom below in this file (the canonical instance of the
         // zone). A Material3 PrimaryTabRow is not used: it would be an
         // un-registered second tab idiom on the same screen as
@@ -339,13 +338,11 @@ fun LibraryScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LibrarySubTab.entries.forEach { tab ->
-                FilterChip(
+                VoxChip(
                     modifier = Modifier.weight(1f),
                     selected = subTab == tab,
                     enabled = true,
                     onClick = { subTab = tab },
-                    colors = FilterChipDefaults.filterChipColors(),
-                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = subTab == tab),
                     label = {
                         Text(
                             text = tab.name,
@@ -1144,7 +1141,7 @@ private fun LibraryDivider() {
 
 /**
  * Count of active filter facets in a [FilterState]. Each facet with at least one selection
- * contributes 1 to the count. Used for the "Filters · N" pill label.
+ * contributes 1 to the count. Used for the "Filters · N" chip label.
  */
 private fun activeFilterCount(state: FilterState): Int {
     var count = 0
@@ -1188,7 +1185,7 @@ private fun SieveDialogSectionHeader(text: String, voxDims: VoxDimensions) {
 /**
  * Empty-state shown when an active filter narrows the Tracks tab to zero rows.
  *
- * The filter pill remains visible above this state
+ * The filter chip remains visible above this state
  * (rendered by [LibraryHeader], not inside this composable). This composable fills
  * the remaining space below the control row — it does NOT overlay the header.
  *
@@ -1230,7 +1227,7 @@ private fun FilterEmptyState(
 // ---- Headers ----
 
 /**
- * Library tab header — search bar + sort menu + filter pill (Tracks tab only).
+ * Library tab header — search bar + sort menu + filter chip (Tracks tab only).
  *
  * Layout switch per `registry.L4`: on Compact
  * (`voxDims.screenClass == VoxScreenClass.Compact`), Row 1 is search-only and
@@ -1288,7 +1285,7 @@ private fun LibraryHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(voxDims.spacerSm),
             ) {
-                FilterChip(
+                VoxChip(
                     selected = activeFilterCount(filterState) > 0,
                     onClick = onFilterPillTap,
                     label = {
@@ -1296,32 +1293,20 @@ private fun LibraryHeader(
                             text = if (activeFilterCount(filterState) == 0) "Filters"
                                    else "Filters · ${activeFilterCount(filterState)}",
                             style = MaterialTheme.typography.labelMedium,
+                                   color = WarmWhiteAccent,
                         )
                     },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MatteBlack,
-                        labelColor = WarmWhiteAccent,
-                        selectedContainerColor = WarmWhiteAccent.copy(alpha = 0.15f),
-                        selectedLabelColor = WarmWhiteAccent,
-                        iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                        selectedLeadingIconColor = WarmWhiteAccent,
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = activeFilterCount(filterState) > 0,
-                        borderColor = DimWhite.copy(alpha = 0.4f),
-                        selectedBorderColor = WarmWhiteAccent.copy(alpha = 0.6f),
-                    ),
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Box {
-                    FilterChip(
+                    VoxChip(
                         selected = false,
                         onClick = { showSortDropdown = true },
                         label = {
                             Text(
                                 text = trackSortLabel(sortMode),
                                 style = MaterialTheme.typography.labelMedium,
+                                color = WarmWhiteAccent,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
@@ -1331,18 +1316,9 @@ private fun LibraryHeader(
                                 imageVector = Icons.Filled.ArrowDropDown,
                                 contentDescription = "Sort options",
                                 modifier = Modifier.size(voxDims.glyphSm),
+                                tint = WarmWhiteAccent.copy(alpha = 0.7f),
                             )
                         },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MatteBlack,
-                            labelColor = WarmWhiteAccent,
-                            iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = false,
-                            borderColor = DimWhite.copy(alpha = 0.4f),
-                        ),
                     )
                     androidx.compose.material3.DropdownMenu(
                         expanded = showSortDropdown,
@@ -1406,13 +1382,14 @@ private fun LibraryHeader(
                 )
 
                 Box {
-                    FilterChip(
+                    VoxChip(
                         selected = false,
                         onClick = { showSortDropdown = true },
                         label = {
                             Text(
                                 text = trackSortLabel(sortMode),
                                 style = MaterialTheme.typography.labelMedium,
+                                color = WarmWhiteAccent,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
@@ -1422,18 +1399,9 @@ private fun LibraryHeader(
                                 imageVector = Icons.Filled.ArrowDropDown,
                                 contentDescription = "Sort options",
                                 modifier = Modifier.size(voxDims.glyphSm),
+                                tint = WarmWhiteAccent.copy(alpha = 0.7f),
                             )
                         },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MatteBlack,
-                            labelColor = WarmWhiteAccent,
-                            iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = false,
-                            borderColor = DimWhite.copy(alpha = 0.4f),
-                        ),
                     )
                     androidx.compose.material3.DropdownMenu(
                         expanded = showSortDropdown,
@@ -1480,10 +1448,9 @@ private fun LibraryHeader(
                     }
                 }
 
-                // Filter pill — rightmost sibling on Regular/Large (voxDims.spacerSm gap from Sort).
-                // Explicit FilterChipDefaults color overrides — no ambient Material3 theme routing
-                // per registry.C1 cross-category constraint.
-                FilterChip(
+                // Filter chip — rightmost sibling on Regular/Large (voxDims.spacerSm gap from Sort).
+                // VoxChip carries its own explicit colours; no ambient Material3 theme routing.
+                VoxChip(
                     selected = activeFilterCount(filterState) > 0,
                     onClick = onFilterPillTap,
                     label = {
@@ -1491,22 +1458,9 @@ private fun LibraryHeader(
                             text = if (activeFilterCount(filterState) == 0) "Filters"
                                    else "Filters · ${activeFilterCount(filterState)}",
                             style = MaterialTheme.typography.labelMedium,
+                                   color = WarmWhiteAccent,
                         )
                     },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MatteBlack,
-                        labelColor = WarmWhiteAccent,
-                        selectedContainerColor = WarmWhiteAccent.copy(alpha = 0.15f),
-                        selectedLabelColor = WarmWhiteAccent,
-                        iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                        selectedLeadingIconColor = WarmWhiteAccent,
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = activeFilterCount(filterState) > 0,
-                        borderColor = DimWhite.copy(alpha = 0.4f),
-                        selectedBorderColor = WarmWhiteAccent.copy(alpha = 0.6f),
-                    ),
                 )
             }
         }
@@ -1913,26 +1867,27 @@ private fun FolderBrowserContent(
                 // Sort dropdown — only when inside a folder that has tracks
                 if (showTracks) {
                     Box(modifier = Modifier.padding(end = voxDims.horizontalPadding)) {
-                        Row(
-                            modifier = Modifier
-                                .clickable { showSortDropdown = true }
-                                .border(1.dp, DimWhite.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = trackSortLabel(sortMode),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = WarmWhiteAccent,
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.ArrowDropDown,
-                                contentDescription = "Sort options",
-                                tint = WarmWhiteAccent,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
+                        VoxChip(
+                            selected = false,
+                            onClick = { showSortDropdown = true },
+                            label = {
+                                Text(
+                                    text = trackSortLabel(sortMode),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = WarmWhiteAccent,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.ArrowDropDown,
+                                    contentDescription = "Sort options",
+                                    modifier = Modifier.size(voxDims.glyphSm),
+                                    tint = WarmWhiteAccent.copy(alpha = 0.7f),
+                                )
+                            },
+                        )
                         androidx.compose.material3.DropdownMenu(
                             expanded = showSortDropdown,
                             onDismissRequest = { showSortDropdown = false },
@@ -2264,19 +2219,19 @@ private fun ViewModeSelector(
     onViewModeChanged: (LibraryViewMode) -> Unit,
 ) {
     val voxDims = LocalVoxDimensions.current
-    // registry.L2 mode-selector tab strip zone: Row + weight(1f) per FilterChip so the
+    // registry.L2 mode-selector tab strip zone: Row + weight(1f) per VoxChip so the
     // four peer options (Tracks / Artists / Albums / Folders) fill screen width at equal
     // 25% each. Label enforces maxLines=1 + Ellipsis as the canonical fallback for the
     // narrowest Compact bucket — equal-width coherence takes priority over natural-width
     // preservation. Compare filter-chip zone (LazyRow, natural widths, scrollable) which
-    // governs unbounded dynamic pill sets.
+    // governs unbounded dynamic chip sets.
     //
     // The strip does not iterate
     // LibraryViewMode.entries (that set now also contains ALBUM_ARTISTS, which is
     // presented under the Artists chevron rather than as its own top-level chip).
     // A curated top-level list of four peer chips;
     // the Artists chip is a dropdown trigger over {ARTISTS, ALBUM_ARTISTS}, mirroring
-    // the Tracks-sort dropdown-trigger idiom (see the sort FilterChip + DropdownMenu
+    // the Tracks-sort dropdown-trigger idiom (see the sort VoxChip + DropdownMenu
     // above in this file). Label stays the stable literal "Artists": a variable "Album Artists"
     // label cannot fit the equal-width chip at any bucket without marquee, which is a
     // registry.L2 canon violation. Active variant is denoted inside the dropdown by
@@ -2301,7 +2256,7 @@ private fun ViewModeSelector(
         topLevelModes.forEach { mode ->
             if (mode == LibraryViewMode.ARTISTS) {
                 Box(modifier = Modifier.weight(1f)) {
-                    FilterChip(
+                    VoxChip(
                         modifier = Modifier.fillMaxWidth(),
                         selected = isArtistsFacetActive,
                         onClick = { showArtistsDropdown = true },
@@ -2369,7 +2324,7 @@ private fun ViewModeSelector(
                     }
                 }
             } else {
-                FilterChip(
+                VoxChip(
                     modifier = Modifier.weight(1f),
                     selected = viewMode == mode,
                     onClick = { onViewModeChanged(mode) },

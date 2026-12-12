@@ -18,8 +18,6 @@
 package com.voxmachinaaudio.player.ui.components
 
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.EnrichmentVerdictTier
 import com.voxmachinaaudio.player.ui.screens.enrichment.EnrichmentReviewCopy
-import com.voxmachinaaudio.player.ui.theme.DimWhite
-import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 
 /**
@@ -38,7 +34,7 @@ import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
  * horizontal scroll), carried by [GutteredChipRow]: a side gutter on each
  * side holds a decorative chevron that shows only while the row can scroll
  * that way. Count folds INTO the single-line label — `"Strong match · 12"` —
- * no two-line chip variant, preserving the 32dp pill-height floor.
+ * no two-line chip variant, preserving the 32dp chip-height floor.
  *
  * `null` selection = "All".
  */
@@ -75,28 +71,17 @@ fun EnrichmentTierChipRow(
 
 @Composable
 private fun TierChip(label: String, isSelected: Boolean, onClick: () -> Unit) {
-    FilterChip(
+    VoxChip(
         selected = isSelected,
         onClick = onClick,
         label = {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
+                color = WarmWhiteAccent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = MatteBlack,
-            labelColor = WarmWhiteAccent,
-            selectedContainerColor = WarmWhiteAccent.copy(alpha = 0.18f),
-            selectedLabelColor = WarmWhiteAccent,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = isSelected,
-            borderColor = DimWhite.copy(alpha = 0.4f),
-            selectedBorderColor = WarmWhiteAccent,
-        ),
     )
 }

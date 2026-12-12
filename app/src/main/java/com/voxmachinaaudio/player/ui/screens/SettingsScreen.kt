@@ -638,7 +638,7 @@ internal fun SettingsScreen(
         // precedes every section in portrait and belongs to neither
         // thematic pane — it spans full width above both panes here,
         // mirroring the DSP host-chrome-above-the-branch idiom
-        // (`DspScreen`'s header/pill row sit above its per-sub-tab pane
+        // (`DspScreen`'s header/tab row sit above its per-sub-tab pane
         // branches; Settings has no such shared chrome of its own, so the
         // battery banner is the closest analog and takes its place).
         Column(modifier = Modifier.fillMaxSize()) {

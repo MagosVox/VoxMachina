@@ -36,7 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -479,10 +480,9 @@ private fun ModeCard(
      */
     dspMutationEnabled: Boolean = true,
 ) {
-    // Canonical pill geometry: 8dp matches the DspScreen top-row pills and the
-    // Material3 FilterChip default used in LibraryScreen and EqScreen. Sharper,
-    // more rectangular — one geometry across every selector pill in the app.
-    val cardShape = RoundedCornerShape(8.dp)
+    // Chamfered geometry: the same 4dp cut as the selector chips (VoxChip), used for the
+    // background, the border and the clip, so the ripple follows the cut corners.
+    val cardShape = CutCornerShape(4.dp)
     // Under BIT_PERFECT, every card is rendered as locked-and-dim
     // regardless of which mode is "active". The click is still wired so the
     // parent composable can show the "Alteration Forbidden" dialog; we
@@ -505,6 +505,7 @@ private fun ModeCard(
             .alpha(if (dspMutationEnabled) 1f else 0.55f)
             .then(backgroundModifier)
             .border(1.dp, borderColor, cardShape)
+            .clip(cardShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,

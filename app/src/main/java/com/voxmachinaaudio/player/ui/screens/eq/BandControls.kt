@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -69,6 +68,7 @@ import com.voxmachinaaudio.player.ui.util.LocalReduceMotion
 import com.voxmachinaaudio.player.ui.util.rememberReduceMotion
 import com.voxmachinaaudio.player.engine.dsp.BiquadBand
 import com.voxmachinaaudio.player.engine.dsp.FilterType
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.LocalTextContrastColors
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
@@ -568,9 +568,9 @@ internal fun PreampSliderRow(
  *
  * The [enabled] parameter is the universal "controls may mutate" gate. Phase
  * 0.5 of the Constitutional Amendment wired this to `!isBitPerfect` so the
- * per-band Switch, filter type FilterChip, and gain/Q sliders all respect
+ * per-band Switch, filter type VoxChip, and gain/Q sliders all respect
  * the universal "no DSP under BP except DVC" rule. The band header Switch
- * and FilterChip honor [enabled] in addition to the sliders that already
+ * and VoxChip honor [enabled] in addition to the sliders that already
  * did.
  */
 @Composable
@@ -732,7 +732,7 @@ internal fun ParametricBandCard(
                             FilterType.HIGH_PASS -> "HP"
                             FilterType.LOW_PASS -> "LP"
                         }
-                        FilterChip(
+                        VoxChip(
                             selected = band.type == type,
                             onClick = { onBandChanged(band.copy(type = type)) },
                             // Honors the [enabled] gate (BP-locked).

@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,12 +42,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxmachinaaudio.player.R
 import com.voxmachinaaudio.player.ui.components.StripGutter
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
@@ -56,14 +57,14 @@ import com.voxmachinaaudio.player.ui.viewmodel.BASSPRINT_MARK_ICON_SIZE
 import com.voxmachinaaudio.player.ui.viewmodel.BENEDICTION_LABEL
 import kotlinx.coroutines.flow.collectLatest
 
-/** The BassPrint pill's index (the second pill, between EQ and Crossfeed). */
+/** The BassPrint tab's index (the second tab, between EQ and Crossfeed). */
 const val DSP_TAB_BENEDICTION = 1
 
 /**
  * DSP screen — hosts Equalizer, BassPrint (the Basshead's Benediction), Crossfeed, Resampler, and Convolver
- * sub-sections via pill selector, in that order (indices 0..4). The selected index lives in the host
+ * sub-sections via tab selector, in that order (indices 0..4). The selected index lives in the host
  * beside `shellOverlay` (`MainActivity`), so it survives the overlay's disposal and is sticky: DSP
- * reopens on the pill last shown, and Back from the Loudness Measurement link returns to BassPrint.
+ * reopens on the tab last shown, and Back from the Loudness Measurement link returns to BassPrint.
  * It is `rememberSaveable` there, never on disk.
  */
 @Composable
@@ -79,22 +80,22 @@ fun DspScreen(
 ) {
     val pagerState = rememberPagerState(initialPage = selectedTab) { 5 }
 
-    // Sync pager → pill
+    // Sync pager → tab
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.collectLatest { page ->
             onTabSelected(page)
         }
     }
 
-    // Sync pill → pager.
+    // Sync tab → pager.
     //
-    // With three pills, end-to-end taps
+    // With three tabs, end-to-end taps
     // (e.g. EQ → Convolver) animated through the middle page and the user
     // could interrupt the animation, leaving the pager visually stuck
     // between two tabs. animateScrollToPage doesn't snap, and chaining
-    // multi-page animations through a discrete pill tap is the wrong
+    // multi-page animations through a discrete tab tap is the wrong
     // semantic anyway. scrollToPage is an instant snap — same UX the EQ /
-    // Resampler 2-pill version had for adjacent jumps, applied uniformly.
+    // Resampler 2-tab version had for adjacent jumps, applied uniformly.
     LaunchedEffect(selectedTab) {
         if (pagerState.currentPage != selectedTab) {
             pagerState.scrollToPage(selectedTab)
@@ -110,10 +111,10 @@ fun DspScreen(
         VoxScreenHeader(title = "DIGITAL SIGNAL PROCESSING")
 
         // Title→nav gap is spacerXs (6dp Compact) to reclaim vertical
-        // above the pill stack, part of the EQ/DSP compaction.
+        // above the tab stack, part of the EQ/DSP compaction.
         Spacer(modifier = Modifier.height(voxDims.spacerXs))
 
-        // Pill selector — five natural-width tabs in a scrolling strip.
+        // Tab selector — five natural-width tabs in a scrolling strip.
         // Labels show whole; the strip scrolls, and a fixed gutter on each side holds a decorative chevron
         // that shows only while the strip can scroll that way. voxDims.spacerXs for the outer padding and the spacing.
         val tabs = listOf("Equalizer", BENEDICTION_LABEL, "Crossfeed", "Resampler", "Convolver")
@@ -150,18 +151,19 @@ fun DspScreen(
             ) {
                 itemsIndexed(tabs) { index, label ->
                     val isActive = selectedTab == index
-                    FilterChip(
+                    VoxChip(
                         selected = isActive,
                         onClick = { onTabSelected(index) },
                         label = {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall,
+                                color = if (isActive) WarmWhiteAccent else Color(0xFFE1E1E1).copy(alpha = 0.85f),
                                 maxLines = 1,
                                 softWrap = false,
                             )
                         },
-                        // The BassPrint pill carries the BassPrint mark (cog ring with three bars) beside its name.
+                        // The BassPrint tab carries the BassPrint mark (cog ring with three bars) beside its name.
                         leadingIcon = if (index == DSP_TAB_BENEDICTION) {
                             {
                                 Icon(

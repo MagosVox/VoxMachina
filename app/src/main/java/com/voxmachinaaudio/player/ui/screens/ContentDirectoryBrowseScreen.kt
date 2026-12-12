@@ -41,8 +41,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,6 +75,7 @@ import com.voxmachinaaudio.player.ui.components.CogitatingSigil
 import com.voxmachinaaudio.player.ui.components.FolderBreadcrumb
 import com.voxmachinaaudio.player.ui.components.SearchBar
 import com.voxmachinaaudio.player.ui.components.TrackRow
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.components.auramiteBorderSmall
 import com.voxmachinaaudio.player.ui.components.toTrackRowModel
@@ -533,13 +532,14 @@ fun ContentDirectoryBrowseScreen(
             // sufficient to show the control.
             if (shouldShowSortChip(sortCapabilities, clientSortKeys)) {
                 Box(modifier = Modifier.padding(end = voxDims.horizontalPadding)) {
-                    FilterChip(
+                    VoxChip(
                         selected = false,
                         onClick = { showSortDropdown = true },
                         label = {
                             Text(
                                 text = browseSortLabel(sortMode),
                                 style = MaterialTheme.typography.labelMedium,
+                                color = WarmWhiteAccent,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -549,18 +549,9 @@ fun ContentDirectoryBrowseScreen(
                                 imageVector = Icons.Filled.ArrowDropDown,
                                 contentDescription = stringResource(R.string.network_browse_sort_content_description),
                                 modifier = Modifier.size(voxDims.glyphSm),
+                                tint = WarmWhiteAccent.copy(alpha = 0.7f),
                             )
                         },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MatteBlack,
-                            labelColor = WarmWhiteAccent,
-                            iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = false,
-                            borderColor = DimWhite.copy(alpha = 0.4f),
-                        ),
                     )
                     DropdownMenu(
                         expanded = showSortDropdown,

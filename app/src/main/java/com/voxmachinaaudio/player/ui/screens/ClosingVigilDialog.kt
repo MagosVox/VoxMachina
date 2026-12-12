@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.voxmachinaaudio.player.R
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
 import com.voxmachinaaudio.player.ui.screens.eq.NumpadDialogShell
@@ -333,8 +332,8 @@ internal fun ClosingVigilDialog(
  *
  * **Color discipline:**
  * - Selected: `WarmWhiteAccent` — text/interactive-affordance token (`registry.K1` precedent).
- * - Unselected: `WarmWhiteAccent.copy(alpha = 0.40f)` — warm-ghost maintaining color-temperature
- *   coherence with selected state and MatteBlack body.
+ * - Unselected: `WarmWhiteAccent` at 0.40 — a warm ghost of the selected label colour. The chip
+ *   frame and container come from [VoxChip].
  * - Auramite FORBIDDEN here (`registry.C1` / `registry.O2` — ornament category, not interactive).
  */
 @Composable
@@ -344,7 +343,7 @@ private fun PresetChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FilterChip(
+    VoxChip(
         modifier = modifier,
         selected = selected,
         onClick = onClick,
@@ -352,22 +351,11 @@ private fun PresetChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
+                color = if (selected) WarmWhiteAccent else WarmWhiteAccent.copy(alpha = 0.40f),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
                 maxLines = 1,
             )
         },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = WarmWhiteAccent.copy(alpha = 0.18f),
-            selectedLabelColor = WarmWhiteAccent,
-            containerColor = MatteBlack,
-            labelColor = WarmWhiteAccent.copy(alpha = 0.40f),
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = WarmWhiteAccent.copy(alpha = 0.20f),
-            selectedBorderColor = WarmWhiteAccent.copy(alpha = 0.50f),
-        ),
     )
 }

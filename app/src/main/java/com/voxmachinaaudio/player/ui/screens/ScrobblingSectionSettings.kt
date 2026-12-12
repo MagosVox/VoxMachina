@@ -31,7 +31,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -51,6 +50,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.voxmachinaaudio.player.audio.scrobble.ScrobblingSettingsState
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
 import com.voxmachinaaudio.player.ui.theme.DimWhite
@@ -101,8 +101,8 @@ fun ScrobblingSectionSettings(
             trailingHeaderContent = null,
         ) {
             if (!state.lastFm.authenticated) {
-                // Unauthenticated: Connect pill
-                FilterChip(
+                // Unauthenticated: Connect chip
+                VoxChip(
                     selected = false,
                     onClick = onLastFmConnectClick,
                     label = {
@@ -117,7 +117,7 @@ fun ScrobblingSectionSettings(
                     ErrorRow(message = lastFmError)
                 }
             } else {
-                // Authenticated: status pill + sign-out pill + toggle
+                // Authenticated: status chip + sign-out chip + toggle
                 AuthenticatedRow(
                     username = state.lastFm.username,
                     enabled = state.lastFm.enabled,
@@ -138,7 +138,7 @@ fun ScrobblingSectionSettings(
             trailingHeaderContent = null,
         ) {
             if (!state.listenBrainz.authenticated) {
-                // Unauthenticated: token field + Validate pill on the same row.
+                // Unauthenticated: token field + Validate chip on the same row.
                 // Validate becomes a column rather than a stranded button below the field —
                 // keeps the action visually paired with its input.
                 Row(
@@ -179,7 +179,7 @@ fun ScrobblingSectionSettings(
                     )
                     Spacer(Modifier.width(voxDims.spacerSm))
                     val canValidate = lbTokenInput.isNotBlank()
-                    FilterChip(
+                    VoxChip(
                         selected = false,
                         onClick = {
                             if (canValidate) onListenBrainzValidate(lbTokenInput.trim())
@@ -198,7 +198,7 @@ fun ScrobblingSectionSettings(
                     ErrorRow(message = listenBrainzError)
                 }
             } else {
-                // Authenticated: status pill + sign-out pill + toggle
+                // Authenticated: status chip + sign-out chip + toggle
                 AuthenticatedRow(
                     username = state.listenBrainz.username,
                     enabled = state.listenBrainz.enabled,
@@ -271,9 +271,9 @@ fun ScrobblingSectionSettings(
 }
 
 /**
- * Authenticated service row: `[Scrobbling as <username> pill]` `[Sign Out pill]` `[Switch]`.
+ * Authenticated service row: `[Scrobbling as <username> chip]` `[Sign Out chip]` `[Switch]`.
  *
- * The username pill uses `weight(1f)` and `basicMarquee` for long usernames —
+ * The username chip uses `weight(1f)` and `basicMarquee` for long usernames —
  * matches `registry.T2b` track-title idiom and `registry.H4 Tier 2` long-title fallback.
  * Spacers use `voxDims.spacerSm` — no hardcoded dp.
  *
@@ -292,10 +292,10 @@ private fun AuthenticatedRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterChip(
+        VoxChip(
             selected = false,
             onClick = {},
-            enabled = false, // status pill — not actionable
+            enabled = false, // status chip — not actionable
             label = {
                 Text(
                     "Scrobbling as ${username ?: "unknown"}",
@@ -308,7 +308,7 @@ private fun AuthenticatedRow(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(voxDims.spacerSm))
-        FilterChip(
+        VoxChip(
             selected = false,
             onClick = onSignOut,
             label = {
@@ -345,7 +345,7 @@ private fun AuthenticatedRow(
  *   which is too garish on the Vox dark palette
  * - `basicMarquee(iterations = Int.MAX_VALUE)` on the message Text — matches
  *   `registry.L1` row-overflow strategy + `registry.H4 Tier 2` long-text fallback
- * - `padding(start = voxDims.spacerSm)` to align the glyph with the FilterChip
+ * - `padding(start = voxDims.spacerSm)` to align the glyph with the VoxChip
  *   inset; matches the same token as inter-element spacing in `AuthenticatedRow`
  *
  * Does NOT depend on row expand state — the caller (`CollapsibleSection` with

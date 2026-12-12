@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -69,6 +68,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
@@ -243,18 +243,15 @@ fun AcoustIdSubmissionScreen(
  * `EnrichmentReviewQueueScreen` fork").
  *
  * **Reuses `LibraryScreen`'s own `ViewModeSelector` shape (registry.L2
- * "mode-selector tab strip zone": `Row` + `weight(1f)` per [FilterChip], equal-width
+ * "mode-selector tab strip zone": `Row` + `weight(1f)` per [VoxChip], equal-width
  * peer options), the codebase's ALREADY-canonical selectable-tab-strip
  * idiom**, adapted from four peer options down
  * to two. Deliberately NOT [MarkerPill] (that component is a passive,
  * non-clickable display marker; `MarkerPill`'s own KDoc: "marks the status
  * of an item within a list row", never a `onClick`-driven control) and
  * deliberately NOT a fresh hand-rolled pill `Box` (reuse the forged visual).
- * The selected
- * chip carries [FilterChip]'s own default M3 `selected` state styling, the
- * SAME default-color posture `ViewModeSelector`'s own peer chips use (no
- * custom [androidx.compose.material3.FilterChipDefaults] override there
- * either).
+ * Both chips take the canonical [VoxChip] look, the same as
+ * `ViewModeSelector`'s own peer chips.
  */
 @Composable
 private fun SubmissionTabSelector(
@@ -269,11 +266,11 @@ private fun SubmissionTabSelector(
         horizontalArrangement = Arrangement.spacedBy(voxDims.spacerXs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterChip(
+        VoxChip(
             // 48dp touch-target floor
             // (registry.L2 discrete-point-target invariant), matching
             // ArtificersAnnexScreen's own established
-            // minimumInteractiveComponentSize() idiom for FilterChip rows.
+            // minimumInteractiveComponentSize() idiom for VoxChip rows.
             // weight(1f) first so the Row still
             // splits width equally between the two chips; the interactive-
             // size floor is then enforced within that allocated width.
@@ -291,7 +288,7 @@ private fun SubmissionTabSelector(
                 )
             },
         )
-        FilterChip(
+        VoxChip(
             modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
             selected = selectedTab == AcoustIdSubmissionTab.SUBMITTED,
             onClick = { onSelectTab(AcoustIdSubmissionTab.SUBMITTED) },

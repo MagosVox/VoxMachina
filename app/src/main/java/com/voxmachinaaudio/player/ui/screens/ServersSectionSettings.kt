@@ -39,8 +39,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -80,6 +78,7 @@ import com.voxmachinaaudio.player.network.jellyfin.JellyfinDiscoveryHint
 import com.voxmachinaaudio.player.network.jellyfin.JellyfinDiscoveryProbe
 import com.voxmachinaaudio.player.network.jellyfin.JellyfinQuickConnectInitiation
 import com.voxmachinaaudio.player.network.subsonic.SubsonicAuthScheme
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
 import com.voxmachinaaudio.player.ui.theme.DimWhite
@@ -191,7 +190,7 @@ internal object ServersSectionCopy {
  * Functional floor only: enrolled servers render as a flat list with a minimal lane tag.
  *
  * Structural template reuse: mirrors [ScrobblingSectionSettings]'s
- * `CollapsibleSection`-per-affordance shape, `FilterChip` action idiom, and
+ * `CollapsibleSection`-per-affordance shape, `VoxChip` action idiom, and
  * `AlertDialog` + [auramiteBorder] + [VoxDialogTitle] destructive-confirm
  * pattern — Subsonic enrollment is the user+password flavor of the SAME
  * archetype Last.fm/ListenBrainz already ship, and Jellyfin's password
@@ -430,12 +429,10 @@ internal fun ServersSectionSettings(
             Spacer(Modifier.height(voxDims.spacerSm))
         }
 
-        FilterChip(
+        VoxChip(
             selected = false,
             onClick = { showAddDialog = true },
             enabled = true,
-            colors = FilterChipDefaults.filterChipColors(),
-            border = FilterChipDefaults.filterChipBorder(enabled = true, selected = false),
             label = {
                 Text(
                     "Add Server",
@@ -552,7 +549,7 @@ internal fun ServersSectionSettings(
 }
 
 /**
- * One enrolled-server row — `[name/host pill]` `[Edit pill]` `[Remove pill]`,
+ * One enrolled-server row — `[name/host chip]` `[Edit chip]` `[Remove chip]`,
  * plus a status sub-row when [serverRowStatusOf] is not
  * [ServerRowStatus.OK] (re-prompt surfacing: no modal interruption,
  * no notification — the row itself carries the state, discoverable on the
@@ -560,12 +557,12 @@ internal fun ServersSectionSettings(
  *
  * **Plain-HTTP indicator.** A quiet, TRUTHFUL
  * (not alarmist) `· Plain HTTP` suffix appears on
- * the identity pill when [isPlainHttpAuthority] reports true for this row's
+ * the identity chip when [isPlainHttpAuthority] reports true for this row's
  * [ServerEnrollmentEntity.hostAuthority] — LAN-only per doctrine, never a
  * warning color, never a dialog.
  */
 /**
- * This row's identity-pill annotated label, kept in ONE named place so the row's
+ * This row's identity-chip annotated label, kept in ONE named place so the row's
  * annotation composition is not fragmented inside the composable body.
  * Only the identity half ([row.friendlyName]/[row.lane])
  * takes the status color; the `· Plain HTTP` suffix stays neutral REGARDLESS
@@ -608,10 +605,10 @@ private fun ServerRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilterChip(
+            VoxChip(
                 selected = false,
                 onClick = {},
-                enabled = false, // identity pill — not actionable
+                enabled = false, // identity chip — not actionable
                 label = {
                     Text(
                         serverRowIdentityLabel(row, status),
@@ -623,7 +620,7 @@ private fun ServerRow(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(voxDims.spacerSm))
-            FilterChip(
+            VoxChip(
                 selected = false,
                 onClick = onEditClick,
                 enabled = !editLoading,
@@ -633,7 +630,7 @@ private fun ServerRow(
                 modifier = Modifier.minimumInteractiveComponentSize(),
             )
             Spacer(Modifier.width(voxDims.spacerSm))
-            FilterChip(
+            VoxChip(
                 selected = false,
                 onClick = onUnenrollClick,
                 label = {
@@ -660,7 +657,7 @@ private fun ServerRow(
                 ServerStatusRow(com.voxmachinaaudio.player.network.trust.TlsTrustCopy.TRUST_CHANGED_CARD_LINE)
                 Spacer(Modifier.height(voxDims.spacerXs))
                 Row(modifier = Modifier.padding(start = voxDims.spacerSm)) {
-                    FilterChip(
+                    VoxChip(
                         selected = false,
                         onClick = onReConfirmClick,
                         label = {
@@ -779,7 +776,7 @@ private val QuickConnectUiStateSaver = listSaver<QuickConnectUiState, Any>(
  * optional display name (Add only), and lane-specific teaching copy.
  *
  * **Lane selection.** [laneSelectable] gates
- * whether the FilterChip pair "Subsonic"/"Jellyfin" renders at all — `true`
+ * whether the VoxChip pair "Subsonic"/"Jellyfin" renders at all — `true`
  * only for the Add flow ([ServersSectionSettings]'s own `showAddDialog`
  * branch); the Edit flow's lane is fixed to the enrolled row's own
  * [ServerLane] and never offers the picker (a row cannot change lanes —
@@ -1022,7 +1019,7 @@ private fun ServerEnrollDialog(
     // lane-scoped cancellation (a keyed effect's coroutine is cancelled on a
     // lane switch automatically; a named function's job is not).
     // These two functions restore clause (b) EXPLICITLY: called from the
-    // lane FilterChips' own onClick further below, at exactly the sites
+    // lane VoxChips' own onClick further below, at exactly the sites
     // where `resetJellyfinCredState`/`resetPlexPinStatePreservingApproval`
     // already cancel THEIR lanes' own in-flight work on a lane-away tap.
     // Only the job is cancelled here, never the latch directly — a
@@ -1470,7 +1467,7 @@ private fun ServerEnrollDialog(
                         // switch clears typed credentials — the username/
                         // password entered for one server lane must never
                         // silently carry into the other's submit.
-                        FilterChip(
+                        VoxChip(
                             selected = lane == ServerLane.SUBSONIC,
                             enabled = !submitting,
                             onClick = {
@@ -1499,7 +1496,7 @@ private fun ServerEnrollDialog(
                         )
                         }
                         item {
-                        FilterChip(
+                        VoxChip(
                             selected = lane == ServerLane.JELLYFIN,
                             enabled = !submitting,
                             onClick = {
@@ -1529,7 +1526,7 @@ private fun ServerEnrollDialog(
                         // PIN poll (resetPlexPinState's own ordering) so a
                         // late approval can never write behind another lane's
                         // form.
-                        FilterChip(
+                        VoxChip(
                             selected = lane == ServerLane.PLEX,
                             enabled = !submitting,
                             onClick = {
@@ -2073,7 +2070,7 @@ private fun subsonicAuthSchemeLabel(scheme: SubsonicAuthScheme?): String = when 
  * Jellyfin's own credential archetype. [mode] toggles between the
  * password fields and the Quick Connect alternative, both inside this same
  * dialog body (never a separate flow surface). The mode toggle itself is a
- * [FilterChip] pair mirroring the lane picker's own visual idiom.
+ * [VoxChip] pair mirroring the lane picker's own visual idiom.
  */
 @Composable
 private fun JellyfinCredentialFields(
@@ -2161,7 +2158,7 @@ private fun JellyfinCredentialFields(
                 Text(note, style = MaterialTheme.typography.bodySmall, color = DimWhite)
             }
             Spacer(Modifier.height(voxDims.spacerSm))
-            FilterChip(
+            VoxChip(
                 selected = false,
                 enabled = !submitting,
                 onClick = { onModeChange(JellyfinCredentialMode.QUICK_CONNECT) },
@@ -2212,7 +2209,7 @@ private fun JellyfinCredentialFields(
                 )
             }
             Spacer(Modifier.height(voxDims.spacerSm))
-            FilterChip(
+            VoxChip(
                 selected = false,
                 enabled = true,
                 onClick = { onModeChange(JellyfinCredentialMode.PASSWORD) },
@@ -2282,7 +2279,7 @@ private fun JellyfinDiscoveryArea(
         outcome is DiscoveryPrefillOutcome.Found -> Column {
             outcome.candidates.forEach { hint ->
                 val chosen = selectedAddress == hint.address
-                FilterChip(
+                VoxChip(
                     selected = chosen,
                     enabled = enabled,
                     onClick = { onSelect(hint) },
@@ -2387,7 +2384,7 @@ private fun AuthSchemeOption(label: String, selected: Boolean, enabled: Boolean,
 /**
  * Plex's own credential archetype (both vessels, PIN primary).
  * Structural sibling of [JellyfinCredentialFields]
- * (mode toggle as a [FilterChip] pair inside the SAME dialog body, never a
+ * (mode toggle as a [VoxChip] pair inside the SAME dialog body, never a
  * separate flow surface), inverted primary: [PlexCredentialMode.PIN] is the
  * mode this composable's caller opens into by default
  * ([initialPlexCredentialMode]), never [PlexCredentialMode.TOKEN_PASTE].
@@ -2500,7 +2497,7 @@ private fun PlexCredentialFields(
                 )
             }
             Spacer(Modifier.height(voxDims.spacerSm))
-            FilterChip(
+            VoxChip(
                 selected = false,
                 enabled = true,
                 onClick = { onModeChange(PlexCredentialMode.TOKEN_PASTE) },
@@ -2544,7 +2541,7 @@ private fun PlexCredentialFields(
                 )
             }
             Spacer(Modifier.height(voxDims.spacerSm))
-            FilterChip(
+            VoxChip(
                 selected = false,
                 enabled = !submitting,
                 onClick = { onModeChange(PlexCredentialMode.PIN) },
@@ -2644,7 +2641,7 @@ private fun PlexDiscoveryArea(
         candidates.isNotEmpty() -> Column {
             candidates.forEach { candidate ->
                 val chosen = selectedAddress == candidate.address
-                FilterChip(
+                VoxChip(
                     selected = chosen,
                     enabled = enabled,
                     onClick = { onSelect(candidate) },

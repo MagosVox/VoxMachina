@@ -40,7 +40,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +65,7 @@ import com.voxmachinaaudio.player.ui.components.SongItem
 import com.voxmachinaaudio.player.ui.components.TrackContextMenu
 import com.voxmachinaaudio.player.ui.components.resolveContextMenuAlbumSongs
 import com.voxmachinaaudio.player.ui.components.VinylGroovePlaceholder
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.util.formatArtistDuration
 import com.voxmachinaaudio.player.ui.theme.DimWhite
@@ -120,12 +120,12 @@ fun ArtistDetailScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
+                VoxChip(
                     selected = tab == ArtistTab.ALBUMS,
                     onClick = { tab = ArtistTab.ALBUMS },
                     label = { Text("Albums", style = MaterialTheme.typography.labelSmall) },
                 )
-                FilterChip(
+                VoxChip(
                     selected = tab == ArtistTab.TRACKS,
                     onClick = { tab = ArtistTab.TRACKS },
                     label = { Text("Tracks", style = MaterialTheme.typography.labelSmall) },

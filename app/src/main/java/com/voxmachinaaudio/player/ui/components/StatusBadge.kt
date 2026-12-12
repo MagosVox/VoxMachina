@@ -20,27 +20,33 @@ package com.voxmachinaaudio.player.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private val BadgeShape = CutCornerShape(3.dp)
+
+/** Fraction of the badge colour's own alpha that the outline stroke keeps. */
+private const val OutlineAlphaScale = 0.7f
+
 /**
- * Canonical read-only status capsule for Vox Machina — `registry.M3`.
+ * Canonical read-only status badge for Vox Machina — `registry.M3`.
  *
- * Renders a thin outlined capsule badge conveying operational or pipeline status
- * (e.g., "DSP ACTIVE", "EQ OFF", "BIT PERFECT", "RESAMPLING"). The fill is
- * transparent; the outline is `color.copy(alpha = 0.3f)` at 1dp stroke weight.
+ * Renders a thin outlined badge with chamfered (cut) corners conveying operational or
+ * pipeline status (e.g., "DSP ACTIVE", "EQ OFF", "BIT PERFECT", "RESAMPLING"). The fill is
+ * transparent; the outline is `color` at 0.7 of its own alpha, at 1dp stroke weight.
  * Text is rendered at `labelSmall` + `0.8.sp` letterSpacing in the full `color`.
  *
  * This is the **single** canonical operational-status badge form per `registry.M3`.
- * Reinventions of the outlined-capsule pattern are defects.
+ * Reinventions of the outlined chamfered-badge pattern are defects.
  *
  * Canonical location: `ui/components/StatusBadge.kt`.
  *
@@ -48,13 +54,15 @@ import androidx.compose.ui.unit.sp
  *
  * ## Visual identity — dark cockpit aesthetic
  * - Fill: `Color.Transparent`
- * - Outline: `drawBehind { drawRoundRect(color.copy(alpha = 0.3f), Stroke(1dp)) }` at
- *   `cornerRadius = 12.dp`.
- * - Shape: `RoundedCornerShape(12.dp)` — fixed capsule radius, not bucket-driven.
- *   (12.dp is a sub-bucket visual sentinel for the capsule shape; confirmed across
- *   Compact / Regular / Large.)
+ * - Shape: `CutCornerShape(3.dp)` — four 3.dp chamfers, fixed and not bucket-driven
+ *   (a sub-bucket visual sentinel, the same across Compact / Regular / Large).
+ * - Outline: the same shape's outline drawn with `drawOutline`, `color` at 0.7 of its own
+ *   alpha (`color.alpha * 0.7f`), at a 1dp [Stroke], so the stroke follows the chamfers
+ *   exactly. An on badge (`WarmWhiteAccent`, alpha 1.0) strokes at 0.7; an off badge
+ *   (`DimWhite` at alpha 0.4) strokes at 0.28; a half-bright badge (`WarmWhiteAccent` at
+ *   alpha 0.5, e.g. "BIT PERFECT") strokes at 0.35.
  * - Inset: `padding(horizontal = 8.dp, vertical = 2.dp)` — sub-bucket micro-padding
- *   sentinels. Horizontal 8.dp matches the capsule's internal text margin.
+ *   sentinels. Horizontal 8.dp matches the badge's internal text margin.
  * - Text: `labelSmall` + `letterSpacing = 0.8.sp` in full `color`.
  *
  * ## Semantic distinction from `MarkerPill` (`registry.M2`)
@@ -81,12 +89,12 @@ fun StatusBadge(
 ) {
     Box(
         modifier = modifier
-            .background(Color.Transparent, RoundedCornerShape(12.dp))
+            .background(Color.Transparent, BadgeShape)
             .drawBehind {
-                drawRoundRect(
-                    color = color.copy(alpha = 0.3f),
+                drawOutline(
+                    outline = BadgeShape.createOutline(size, layoutDirection, this),
+                    color = color.copy(alpha = color.alpha * OutlineAlphaScale),
                     style = Stroke(width = 1.dp.toPx()),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
                 )
             }
             .padding(horizontal = 8.dp, vertical = 2.dp),

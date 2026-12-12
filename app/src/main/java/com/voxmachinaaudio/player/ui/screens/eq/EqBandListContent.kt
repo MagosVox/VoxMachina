@@ -71,7 +71,7 @@ internal fun LazyListScope.eqBandListContent(
 ) {
     // ---- Band list ----
     // The per-band controls
-    // (graphic gain bars, parametric Switch / FilterChip / sliders)
+    // (graphic gain bars, parametric Switch / VoxChip / sliders)
     // honor the universal "no DSP under BP except DVC" rule via the
     // `enabled = !isBitPerfect` gate. The master enable AlertDialog
     // already fires on BP entry; this gate makes the sub-controls
@@ -130,7 +130,7 @@ internal fun LazyListScope.eqBandListContent(
                 onCommit = onParametricCommit,
                 // Uniform guard across both orientations, even
                 // though portrait's only band-count mutation path (count-picker
-                // pills) already gates on a confirm dialog.
+                // chips) already gates on a confirm dialog.
                 structuralKey = bands.size,
                 onDragActiveChanged = onDragActiveChanged,
             )

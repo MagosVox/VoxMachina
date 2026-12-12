@@ -39,8 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,6 +75,7 @@ import com.voxmachinaaudio.player.ui.components.FastScrollSidebar
 import com.voxmachinaaudio.player.ui.components.LocalRegrantFolder
 import com.voxmachinaaudio.player.ui.components.MarkerPill
 import com.voxmachinaaudio.player.ui.components.buildLetterIndexMap
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.screens.GrantedTreeStrings
 import com.voxmachinaaudio.player.ui.theme.DimWhite
@@ -323,7 +322,7 @@ fun DiscogsReviewQueueScreen(
         }
 
         // The Sort chip, mirroring EnrichmentReviewQueueScreen's
-        // own FilterChip + DropdownMenu shape verbatim
+        // own VoxChip + DropdownMenu shape verbatim
         // (EnrichmentReviewQueueScreen.kt:293-350). "Fill
         // all shown" sits on the right, only surfaced when there is
         // genuinely something fillable AND pickable to write AMONG THE
@@ -362,13 +361,14 @@ fun DiscogsReviewQueueScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                FilterChip(
+                VoxChip(
                     selected = false,
                     onClick = { showSortDropdown = true },
                     label = {
                         Text(
                             text = "Sort: ${DiscogsReviewCopy.sortModeLabel(sortMode)}",
                             style = MaterialTheme.typography.labelMedium,
+                            color = WarmWhiteAccent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -378,18 +378,9 @@ fun DiscogsReviewQueueScreen(
                             imageVector = Icons.Filled.ArrowDropDown,
                             contentDescription = "Sort options",
                             modifier = Modifier.size(18.dp),
+                            tint = WarmWhiteAccent.copy(alpha = 0.7f),
                         )
                     },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MatteBlack,
-                        labelColor = WarmWhiteAccent,
-                        iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = false,
-                        borderColor = DimWhite.copy(alpha = 0.4f),
-                    ),
                 )
                 DropdownMenu(
                     expanded = showSortDropdown,
@@ -810,7 +801,7 @@ private fun ReadyQueueRow(
  * [AcoustIdSubmissionScreen][com.voxmachinaaudio.player.ui.screens.enrichment.AcoustIdSubmissionScreen]'s
  * own `SubmissionTabSelector` shape verbatim (that composable's own
  * class KDoc "registry.L2 mode-selector tab strip
- * zone")**: two equal-width [FilterChip]s, `weight(1f)` each, floored at
+ * zone")**: two equal-width [VoxChip]s, `weight(1f)` each, floored at
  * [minimumInteractiveComponentSize]. Deliberately NOT a fresh segmented
  * control or a hand-rolled toggle Row.
  *
@@ -830,7 +821,7 @@ private fun DiscogsApplyModeRow(
         horizontalArrangement = Arrangement.spacedBy(voxDims.spacerXs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterChip(
+        VoxChip(
             modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
             selected = mode == DiscogsApplyMode.FILL_ONLY,
             onClick = { onModeChange(DiscogsApplyMode.FILL_ONLY) },
@@ -845,7 +836,7 @@ private fun DiscogsApplyModeRow(
                 )
             },
         )
-        FilterChip(
+        VoxChip(
             modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
             selected = mode == DiscogsApplyMode.FILL_AND_REPLACE,
             onClick = { onModeChange(DiscogsApplyMode.FILL_AND_REPLACE) },

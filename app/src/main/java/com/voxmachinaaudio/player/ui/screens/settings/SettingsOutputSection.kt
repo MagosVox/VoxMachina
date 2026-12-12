@@ -22,7 +22,6 @@ import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +74,7 @@ import com.voxmachinaaudio.player.common.refusesSoftwareVolume
 import com.voxmachinaaudio.player.engine.gain.NormalizationSource
 import com.voxmachinaaudio.player.engine.gain.RgSink
 import com.voxmachinaaudio.player.ui.components.BpPlaylistBullet
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.rememberWitnessBreath
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
@@ -866,7 +865,7 @@ private fun WitnessDialog_Preview() {
  * ([GainController.computeLinearGain] drops `rgLinear` to `1.0f` when `dvcActive == false`).
  * The UI mirrors that reality: when `digitalVolumeEnabled == false`, the Switch displays
  * as OFF regardless of the persisted RG state, the whole section is greyed, and the
- * toggle + pills are non-interactive. The chevron remains functional so the user can
+ * toggle + chips are non-interactive. The chevron remains functional so the user can
  * still expand the blurb to learn why. The persisted RG state is never silently mutated;
  * when DVC comes back on, the RG toggle returns to its prior setting.
  */
@@ -932,26 +931,13 @@ internal fun ReplayGainSection(
                     ReplayGainMode.TRACK -> "Track"
                     ReplayGainMode.ALBUM -> "Album"
                 }
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 6.dp)
-                        .border(
-                            width = 1.dp,
-                            color = if (isSelected) WarmWhiteAccent.copy(alpha = if (interactable) 0.8f else 0.4f)
-                                    else DimWhite.copy(alpha = if (interactable) 0.3f else 0.15f),
-                            shape = RoundedCornerShape(16.dp),
-                        )
-                        .then(if (interactable) Modifier.clickable { onModeChanged(rgMode) } else Modifier)
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = modeLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isSelected) WarmWhiteAccent.copy(alpha = if (interactable) 1f else 0.5f)
-                                else DimWhite.copy(alpha = if (interactable) 0.5f else 0.25f),
-                    )
-                }
+                VoxChip(
+                    selected = isSelected,
+                    onClick = { onModeChanged(rgMode) },
+                    enabled = interactable,
+                    label = { Text(text = modeLabel, style = MaterialTheme.typography.bodySmall) },
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
             }
         }
     }
@@ -1329,26 +1315,13 @@ internal fun HvcSection(
                         ReplayGainMode.TRACK -> "Track"
                         ReplayGainMode.ALBUM -> "Album"
                     }
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 6.dp)
-                            .border(
-                                width = 1.dp,
-                                color = if (isSelected) WarmWhiteAccent.copy(alpha = if (modePickerInteractable) 0.8f else 0.4f)
-                                        else DimWhite.copy(alpha = if (modePickerInteractable) 0.3f else 0.15f),
-                                shape = RoundedCornerShape(16.dp),
-                            )
-                            .then(if (modePickerInteractable) Modifier.clickable { onReplayGainModeChanged?.invoke(rgMode) } else Modifier)
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = modeLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isSelected) WarmWhiteAccent.copy(alpha = if (modePickerInteractable) 1f else 0.5f)
-                                    else DimWhite.copy(alpha = if (modePickerInteractable) 0.5f else 0.25f),
-                        )
-                    }
+                    VoxChip(
+                        selected = isSelected,
+                        onClick = { onReplayGainModeChanged?.invoke(rgMode) },
+                        enabled = modePickerInteractable,
+                        label = { Text(text = modeLabel, style = MaterialTheme.typography.bodySmall) },
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                    )
                 }
             }
         }

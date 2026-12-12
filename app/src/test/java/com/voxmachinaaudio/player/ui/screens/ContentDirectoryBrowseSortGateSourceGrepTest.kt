@@ -408,8 +408,8 @@ class ContentDirectoryBrowseSortGateSourceGrepTest {
      *   the Mirrored-Hand-converged sibling family this cure wave covers --
      *   `ContentDirectoryBrowseScreen.kt` (the network sort chip, P1-GEO-1) and
      *   `LibraryScreen.kt` (the two LOCAL Tracks-tab sort-chip siblings, the
-     *   sibling-parity follow-up) -- asserting the combined count is exactly 3,
-     *   and that every one of the 3 matched windows reads
+     *   sibling-parity follow-up) -- asserting the combined count is exactly 4,
+     *   and that every one of the 4 matched windows reads
      *   `Modifier.size(voxDims.glyphSm)` with none reading a bare `size(18.dp)`.
      * TA2 (user-observable): all three sort chips this cure wave named --
      *   network browse, and BOTH LibraryScreen Tracks-tab layouts (Compact
@@ -434,18 +434,13 @@ class ContentDirectoryBrowseSortGateSourceGrepTest {
      * Tracks-tab locals) named; asserting `== 3` over the WHOLE tree here
      * would be false today and would encode a false premise into a pin. Widening
      * this pin's scope to those three sites is a separate, undocketed campaign.
-     * Separately, `LibraryScreen.kt:1928` (the folder-browse sort chevron --
-     * `Icon(Icons.Filled.ArrowDropDown, "Sort options", Modifier.size(16.dp))`
-     * inside a bare `Row` + `clickable`, not a `FilterChip`'s `trailingIcon`
-     * slot) is correctly OUTSIDE this census by shape -- it is a genuine
-     * untokenized sort chevron in the same file, but this pin's anchor is
-     * `trailingIcon = {`, which that site never opens, so this residual list
-     * is complete for `LibraryScreen.kt`: one census-excluded shape (Artists
-     * chevron, `label` slot) plus one census-excluded, still-untokenized
-     * chevron (this one, no `trailingIcon` slot at all).
+     * The folder-browse sort trigger is now a chip with a `trailingIcon` chevron
+     * sized by `voxDims.glyphSm`, so it is the third `LibraryScreen.kt` site in
+     * this census. The one census-excluded shape left in that file is the
+     * Artists chevron (`label` slot).
      */
     @Test
-    fun `sibling census over ContentDirectoryBrowseScreen and LibraryScreen finds exactly 3 sort-chip sites, all reading voxDims-glyphSm`() {
+    fun `sibling census over ContentDirectoryBrowseScreen and LibraryScreen finds exactly 4 sort-chip sites, all reading voxDims-glyphSm`() {
         val contentDirectorySrc = stripLineComments(readSource())
         val librarySrc = stripLineComments(readLibraryScreenSource())
 
@@ -458,23 +453,23 @@ class ContentDirectoryBrowseSortGateSourceGrepTest {
             contentDirectorySites.size == 1,
         )
         assertTrue(
-            "expected exactly 2 trailingIcon-ArrowDropDown sort-chip sites in LibraryScreen.kt (the " +
-                "Compact Row 1.5 and Regular/Large Row 1 Tracks-tab sort chips) -- found ${librarySites.size}",
-            librarySites.size == 2,
+            "expected exactly 3 trailingIcon-ArrowDropDown sort-chip sites in LibraryScreen.kt (the " +
+                "Compact Row 1.5 and Regular/Large Row 1 Tracks-tab sort chips and the folder-view sort chip) -- found ${librarySites.size}",
+            librarySites.size == 3,
         )
 
         val allSites = contentDirectorySites + librarySites
         assertTrue(
             "expected the combined ContentDirectoryBrowseScreen.kt + LibraryScreen.kt sort-chip census " +
-                "to equal exactly 3 -- if this fails, either a sibling site was silently added/removed, " +
+                "to equal exactly 4 -- if this fails, either a sibling site was silently added/removed, " +
                 "or an existing site's shape drifted enough that the windowing anchor no longer matches " +
                 "it (found ${allSites.size})",
-            allSites.size == 3,
+            allSites.size == 4,
         )
         for (window in allSites) {
             assertTrue(
                 "every sort-chip site in the ContentDirectoryBrowseScreen.kt + LibraryScreen.kt sibling " +
-                    "family must read `Modifier.size(voxDims.glyphSm)` -- if this fails, one of the 3 " +
+                    "family must read `Modifier.size(voxDims.glyphSm)` -- if this fails, one of the 4 " +
                     "sibling sites regressed off the bucketed glyph token: $window",
                 Regex("modifier\\s*=\\s*Modifier\\.size\\(voxDims\\.glyphSm\\)").containsMatchIn(window),
             )

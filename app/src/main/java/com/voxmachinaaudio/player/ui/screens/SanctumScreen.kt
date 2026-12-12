@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +71,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import com.voxmachinaaudio.player.ui.components.LuxBodyDivider
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
@@ -171,7 +171,7 @@ internal fun rememberSanctumPagerState(
  * of internal `Doctrine/`; sibling to (and distinct from) the Codex Machina
  * narrative surface. The Machina narrates; the Aeterna states. See
  * [com.voxmachinaaudio.player.ui.screens.sanctum.ChapterCodexAeterna].
- * Tab strip: [Row] of Material3 [FilterChip] pills per numeral, each at
+ * Tab strip: [Row] of [VoxChip] chips per numeral, each at
  * [Modifier.weight]`(1f)` + [Modifier.minimumInteractiveComponentSize] for
  * the 48dp touch floor (Geometric Canon II.5).
  *
@@ -1020,10 +1020,10 @@ fun SanctumScreen(
 
         Spacer(modifier = Modifier.height(voxDims.spacerSm))
 
-        // ── Roman numeral tab pills (DspScreen pattern) ─────────────────────────
+        // ── Roman numeral tab chips (DspScreen pattern) ─────────────────────────
         // The bespoke "Roman numeral + Auramite dot"
         // indicator has no precedent elsewhere in Vox — adopt the canonical
-        // FilterChip pill row used by DspScreen.kt:160–208 instead. Five equal-
+        // VoxChip row used by DspScreen.kt:160–208 instead. Five equal-
         // width chips with single-letter labels (I…V) carry the same selection
         // semantics. spacerXs horizontal row padding matches DSP.
         Row(
@@ -1035,7 +1035,7 @@ fun SanctumScreen(
         ) {
             numerals.forEachIndexed { index, numeral ->
                 val isActive = pagerState.currentPage == index
-                FilterChip(
+                VoxChip(
                     selected = isActive,
                     onClick = {
                         scope.launch { pagerState.animateScrollToPage(index) }
@@ -1052,7 +1052,7 @@ fun SanctumScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        // Material3 FilterChip default height is 32dp; without this modifier the vertical touch target falls below
+                        // VoxChip is 32dp tall by default; without this modifier the vertical touch target falls below
                         // Canon II.5's 48dp floor on the primary Sanctum navigation control. minimumInteractiveComponentSize
                         // pads the touchable bounds without altering the visible chip rendering.
                         .minimumInteractiveComponentSize(),

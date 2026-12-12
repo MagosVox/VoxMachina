@@ -59,7 +59,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
@@ -107,6 +106,7 @@ import com.voxmachinaaudio.player.ui.components.lazyVerticalScrollbar
 import com.voxmachinaaudio.player.ui.components.GhostSongItem
 import com.voxmachinaaudio.player.ui.components.HeaderAccent
 import com.voxmachinaaudio.player.ui.components.SongItem
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
@@ -757,7 +757,7 @@ fun PlaylistDetailScreen(
             // the row fits, the LazyRow is visually identical to a plain Row.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(detailSortModes(hasEntryOrder = entryOrder != null)) { mode ->
-                    FilterChip(
+                    VoxChip(
                         selected = sortMode == mode,
                         onClick = {
                             sortMode = mode

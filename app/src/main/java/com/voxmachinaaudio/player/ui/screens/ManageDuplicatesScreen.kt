@@ -46,8 +46,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -75,6 +73,7 @@ import com.voxmachinaaudio.player.data.preferences.CanonicalPreference
 import com.voxmachinaaudio.player.ui.components.LazyVerticalScrollbarOverlay
 import com.voxmachinaaudio.player.ui.components.MarkerPill
 import com.voxmachinaaudio.player.ui.components.LuxBodyDivider
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxDialogTitle
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.components.auramiteBorder
@@ -96,7 +95,7 @@ import com.voxmachinaaudio.player.ui.viewmodel.PlaybackViewModel
  * items 4–7 live in the LazyColumn inside a `Box(weight(1f).fillMaxWidth())`):
  *  1. Subscreen header: back arrow + centered `+ MANAGE DUPLICATES +`
  *     with golden lux underline.
- *  2. Canonical Preference pill row (`[Bit-depth]` `[Recency]` `[Size]`).
+ *  2. Canonical Preference chip row (`[Bit-depth]` `[Recency]` `[Size]`).
  *     Live re-projection on tap; no Run Dedup gating for changes.
  *  3. Three-button action stack:
  *      - **Scan** [[PlaybackViewModel.scanForDuplicates]]: rebuilds
@@ -144,7 +143,7 @@ import com.voxmachinaaudio.player.ui.viewmodel.PlaybackViewModel
  *
  * Single `running` flag derived from `dedupState` gates every action
  * surface except the search field, which is read-only observation
- * (buttons, FilterChips, sort dropdown, per-row TextButtons) so a
+ * (buttons, chips, sort dropdown, per-row TextButtons) so a
  * long-running Scan on a massive library cannot interleave writes
  * against the in-flight rebuild on the dedup mutex.
  */
@@ -354,10 +353,10 @@ fun ManageDuplicatesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // Sort dropdown — transcribed from LibraryScreen.kt:1316-1389,
-                            // extended with disabled-color overrides (chip has a real
-                            // disabled state here; Library's does not).
+                            // with a disabled state while a scan runs: the dimmed frame comes from
+                            // VoxChip; the label and the arrow are dimmed to DimWhite at 0.4 while running.
                             Box {
-                                FilterChip(
+                                VoxChip(
                                     selected = false,
                                     onClick = { showSortDropdown = true },
                                     enabled = !running,
@@ -365,6 +364,7 @@ fun ManageDuplicatesScreen(
                                         Text(
                                             text = duplicateSortLabel(sortMode),
                                             style = MaterialTheme.typography.labelMedium,
+                                            color = if (running) DimWhite.copy(alpha = 0.4f) else WarmWhiteAccent,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -374,20 +374,9 @@ fun ManageDuplicatesScreen(
                                             imageVector = Icons.Filled.ArrowDropDown,
                                             contentDescription = "Sort options",
                                             modifier = Modifier.size(18.dp),
+                                            tint = if (running) DimWhite.copy(alpha = 0.4f) else WarmWhiteAccent.copy(alpha = 0.7f),
                                         )
                                     },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = MatteBlack,
-                                        labelColor = WarmWhiteAccent,
-                                        iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                                        disabledContainerColor = MatteBlack,
-                                        disabledLabelColor = DimWhite.copy(alpha = 0.4f),
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = false,
-                                        borderColor = DimWhite.copy(alpha = 0.4f),
-                                    ),
                                 )
                                 DropdownMenu(
                                     expanded = showSortDropdown,
@@ -563,7 +552,7 @@ private fun CanonicalPreferenceRow(
         Triple("Size", CanonicalPreference.LargestFile, selected == CanonicalPreference.LargestFile),
     )
     // Spacing follows the Geometric Canon — spacerXs (6dp Compact, 8dp
-    // Regular/Large) for inter-pill gap, mirroring the DSP-screen tab
+    // Regular/Large) for inter-chip gap, mirroring the DSP-screen tab
     // strip pattern. No hardcoded dp values.
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -571,7 +560,7 @@ private fun CanonicalPreferenceRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         pills.forEach { (label, value, isActive) ->
-            FilterChip(
+            VoxChip(
                 selected = isActive,
                 onClick = { onSelected(value) },
                 enabled = enabled,

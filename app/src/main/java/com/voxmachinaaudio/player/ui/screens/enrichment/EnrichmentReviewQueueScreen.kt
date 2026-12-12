@@ -40,8 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +77,7 @@ import com.voxmachinaaudio.player.ui.components.LocalRegrantFolder
 import com.voxmachinaaudio.player.ui.components.MarkerPill
 import com.voxmachinaaudio.player.ui.components.buildLetterIndexMap
 import com.voxmachinaaudio.player.ui.components.VoxCheckbox
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.screens.GrantedTreeStrings
 import com.voxmachinaaudio.player.ui.theme.DimWhite
@@ -275,7 +274,7 @@ fun EnrichmentReviewQueueScreen(
         // The Sort chip shares ONE
         // row with the "What do these mean?" explainer (left group); the
         // conditional "Apply to all shown" bulk trigger stays on the right.
-        // Sort control reuses ManageDuplicatesScreen's FilterChip + DropdownMenu
+        // Sort control reuses ManageDuplicatesScreen's VoxChip + DropdownMenu
         // shape (`ManageDuplicatesScreen.kt:359-415`).
         Row(
             modifier = Modifier
@@ -293,13 +292,14 @@ fun EnrichmentReviewQueueScreen(
                 horizontalArrangement = Arrangement.spacedBy(voxDims.spacerXs),
             ) {
                 Box {
-                    FilterChip(
+                    VoxChip(
                         selected = false,
                         onClick = { showSortDropdown = true },
                         label = {
                             Text(
                                 text = "Sort: ${EnrichmentReviewCopy.sortModeLabel(sortMode)}",
                                 style = MaterialTheme.typography.labelMedium,
+                                color = WarmWhiteAccent,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -309,18 +309,9 @@ fun EnrichmentReviewQueueScreen(
                                 imageVector = Icons.Filled.ArrowDropDown,
                                 contentDescription = "Sort options",
                                 modifier = Modifier.size(18.dp),
+                                tint = WarmWhiteAccent.copy(alpha = 0.7f),
                             )
                         },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MatteBlack,
-                            labelColor = WarmWhiteAccent,
-                            iconColor = WarmWhiteAccent.copy(alpha = 0.7f),
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = false,
-                            borderColor = DimWhite.copy(alpha = 0.4f),
-                        ),
                     )
                     DropdownMenu(
                         expanded = showSortDropdown,
