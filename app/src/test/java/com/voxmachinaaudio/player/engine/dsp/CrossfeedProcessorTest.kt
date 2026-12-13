@@ -118,14 +118,23 @@ class CrossfeedProcessorTest {
         assertTrue("Left channel should receive crossfeed", buf[0] > 0.001f)
     }
 
+    /**
+     * TA1 (what tested): Drives a DC left-only signal (L=1, R=0) for 10000 frames through LOW and
+     *   HIGH at 44.1 kHz and compares the last frame's outputs; asserts HIGH's left (direct) output
+     *   is smaller and HIGH's right (far) output is larger than LOW's.
+     *
+     * TA2 (user-observable): A bass note panned hard left sounds more centred (the left ear loses
+     *   more of it, the right ear gains more) at Strong than at Subtle; Strong is the stronger crossfeed.
+     *
+     * TA3 (semantics): Preserves the preset order of the libbs2b derivation: a smaller feed figure
+     *   (HIGH, 4.5 dB) is a stronger crossfeed than a larger one (LOW, 9.5 dB), so the direct
+     *   channel keeps less of its level. The exact levels are held by Bs2bReferenceTest.
+     */
     @Test
     fun `higher preset attenuates direct channel more at steady state`() {
-        // With output normalization, the steady-state crossfeed bleed (R_out)
-        // converges to 1.0 for ALL presets. The observable difference is in the
-        // direct channel: higher crossfeed → more energy shifted to the opposite
-        // channel → direct channel (L_out) is more attenuated. At DC steady
-        // state for L=1, R=0: L_out = (1-G)/G — smaller (more negative) for
-        // larger G.
+        // At DC for L=1, R=0 the direct channel settles at the near-ear level and the opposite
+        // channel at the far-ear level; the near-minus-far difference equals the feed figure in dB.
+        // Strong (smaller figure) shifts more energy to the far ear, so its near-ear level is lower.
         val procLow = CrossfeedProcessor(44100, CrossfeedPreset.LOW)
         val procHigh = CrossfeedProcessor(44100, CrossfeedPreset.HIGH)
 
@@ -146,6 +155,11 @@ class CrossfeedProcessorTest {
         assertTrue(
             "HIGH preset direct channel ($lOutHigh) should be more attenuated than LOW ($lOutLow)",
             lOutHigh < lOutLow,
+        )
+        // ...and the far ear gains more of it.
+        assertTrue(
+            "HIGH preset far channel should carry more than LOW",
+            bufHigh[(frames - 1) * 2 + 1] > bufLow[(frames - 1) * 2 + 1],
         )
     }
 
@@ -236,11 +250,21 @@ class CrossfeedProcessorTest {
 
     // ---- Steady-state gain verification ----
 
+    /**
+     * TA1 (what tested): Drives a DC left-only signal (L=1, R=0) for 10000 frames through MEDIUM
+     *   at 44.1 kHz; asserts the last frame's right output equals the independent reference's far-ear
+     *   DC level and its left output the near-ear level, that the near-minus-far difference is the
+     *   6.0 dB feed figure, and that the far ear is in phase (positive) with the source.
+     *
+     * TA2 (user-observable): Bass panned hard to one side reaches the other ear a little quieter than
+     *   the near ear (6 dB at Natural) and not inverted, as the reference crossfeed specifies; it is
+     *   no longer swapped to the far ear at full level.
+     *
+     * TA3 (semantics): Preserves the libbs2b derivation (feed level = near-minus-far bass level) as
+     *   restated in Bs2bReference; the far channel is NOT normalised to unity.
+     */
     @Test
-    fun `steady state DC gain matches expected normalized crossfeed level for MEDIUM preset`() {
-        // For a DC signal with L=1, R=0, the lowpass crossfeed path converges
-        // to G at steady state. With output normalization (1/G), R_out converges
-        // to G * (1/G) = 1.0 — the worst-case output is bounded to unity.
+    fun `steady state DC levels match the reference near and far ear for MEDIUM preset`() {
         val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
         val frames = 10000
         val buf = FloatArray(frames * 2)
@@ -250,11 +274,15 @@ class CrossfeedProcessorTest {
         }
         proc.process(buf, frames * 2)
 
-        // After convergence, R_out should be 1.0 (normalized worst-case)
-        val rOut = buf[(frames - 1) * 2 + 1].toDouble()
+        val nearOut = buf[(frames - 1) * 2].toDouble()
+        val farOut = buf[(frames - 1) * 2 + 1].toDouble()
+        val ref = Bs2bReference.magnitudes(700.0, 6.0, 44100, 0.0)
+        assertEquals("Near-ear DC level", ref.near, nearOut, 1e-4)
+        assertEquals("Far-ear DC level", ref.far, farOut, 1e-4)
+        assertTrue("Far ear must be in phase with the source, got $farOut", farOut > 0.0)
         assertEquals(
-            "Steady-state R output for L=1 DC should be 1.0 after normalization",
-            1.0, rOut, 0.01,
+            "Near minus far bass level equals the feed figure",
+            6.0, Bs2bReference.db(nearOut / farOut), 0.01,
         )
     }
 

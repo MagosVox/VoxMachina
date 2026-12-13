@@ -43,17 +43,19 @@ data class CrossfeedConfiguration(
 /**
  * Bauer BS2B crossfeed presets.
  *
- * Each preset defines a crossover frequency and a feed level (cross-channel
- * bleed in dB). Higher feed level = more aggressive crossfeed = more
- * "speaker-like" imaging on headphones.
+ * Each preset defines a crossover frequency and a feed level (the level
+ * difference between the near and far ear at low frequency, in dB). A larger
+ * feed figure is a weaker crossfeed, so [LOW] is the mildest and [HIGH] the
+ * strongest.
  *
- * Standard values from the libbs2b reference implementation:
- * - [LOW]: Bauer standard (30-degree speaker azimuth, ~3m distance)
- * - [MEDIUM]: Chu Moy (most popular preset in audiophile crossfeed usage)
- * - [HIGH]: Jan Meier (aggressive, for relaxed listening)
+ * Values from the libbs2b reference implementation's three settings:
+ * - [LOW]: 650 Hz, 9.5 dB (Jan Meier)
+ * - [MEDIUM]: 700 Hz, 6.0 dB (Chu Moy)
+ * - [HIGH]: 700 Hz, 4.5 dB (Bauer, the library's default)
  *
  * @property frequencyHz Crossover frequency in Hz.
- * @property feedLevelDb Cross-channel feed level in dB.
+ * @property feedLevelDb Bass level difference in dB between the near and far ear (direct minus
+ *   crossfed at low frequency); a larger figure is a weaker crossfeed.
  * @property label User-facing label for the DSP screen radio selector.
  */
 enum class CrossfeedPreset(
@@ -61,7 +63,7 @@ enum class CrossfeedPreset(
     val feedLevelDb: Float,
     val label: String,
 ) {
-    LOW(700, 4.5f, "Subtle"),
+    LOW(650, 9.5f, "Subtle"),
     MEDIUM(700, 6.0f, "Natural"),
-    HIGH(650, 9.5f, "Strong"),
+    HIGH(700, 4.5f, "Strong"),
 }

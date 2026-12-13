@@ -34,10 +34,12 @@ data class CrossfeedConfiguration(
 )
 
 /**
- * Bauer BS2B crossfeed presets.
+ * Bauer BS2B crossfeed presets. A larger feed figure is a weaker crossfeed, so [LOW] is the
+ * mildest and [HIGH] the strongest.
  *
  * @property frequencyHz Crossover frequency in Hz.
- * @property feedLevelDb Cross-channel feed level in dB.
+ * @property feedLevelDb Bass level difference in dB between the near and far ear (direct minus
+ *   crossfed at low frequency); a larger figure is a weaker crossfeed.
  * @property label User-facing label for the DSP screen radio selector.
  */
 enum class CrossfeedPreset(
@@ -45,7 +47,7 @@ enum class CrossfeedPreset(
     val feedLevelDb: Float,
     val label: String,
 ) {
-    LOW(700, 4.5f, "Subtle"),
+    LOW(650, 9.5f, "Subtle"),
     MEDIUM(700, 6.0f, "Natural"),
-    HIGH(650, 9.5f, "Strong"),
+    HIGH(700, 4.5f, "Strong"),
 }

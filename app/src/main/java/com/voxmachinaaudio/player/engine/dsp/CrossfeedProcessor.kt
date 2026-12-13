@@ -19,6 +19,7 @@ package com.voxmachinaaudio.player.engine.dsp
 
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.pow
 
 /**
@@ -27,7 +28,11 @@ import kotlin.math.pow
  * Mixes low-frequency information from the opposite channel into each direct
  * channel, simulating speaker-like stereo imaging on headphones. Uses two
  * single-pole IIR filters per channel — a lowpass for the crossfeed path and
- * a highboost for the direct path — following the libbs2b reference algorithm.
+ * a highboost for the direct path — following the libbs2b reference algorithm
+ * (`bs2b.c`, function `init()`, libbs2b version 3.1.0). The coefficients are
+ * derived from two numbers, the cut frequency and the feed level in dB; a
+ * larger feed figure is a weaker crossfeed. The derivation is applied at the
+ * session's own sample rate at every rate.
  *
  * Pure Kotlin, no native code. Single-pole IIR is trivial at this filter order
  * and does not benefit from NEON/SIMD. Processes in-place on the producer
@@ -57,27 +62,32 @@ class CrossfeedProcessor(
     private val a1Hi: Double
     private val b1Hi: Double
 
-    // Output normalization: the crossfeed mix can amplify hard-panned content
-    // by up to G at DC. Pre-dividing by G bounds worst-case output to unity.
+    // Output normalization: 1 / (1 - G_hi + G_lo) is the reference's gain. It
+    // sets the level of centre content (equal in both channels) at low frequency.
     private val outputGain: Double
 
     init {
-        val fc = preset.frequencyHz.toDouble()
-        val g = 10.0.pow(preset.feedLevelDb.toDouble() / 20.0)
-        val x = exp(-2.0 * PI * fc / sampleRateHz.toDouble())
+        val cutHz = preset.frequencyHz.toDouble()
+        val feedDb = preset.feedLevelDb.toDouble()
+        val levelLoDb = -5.0 * feedDb / 6.0 - 3.0
+        val levelHiDb = feedDb / 6.0 - 3.0
+        val gainLo = 10.0.pow(levelLoDb / 20.0)
+        val gainHi = 1.0 - 10.0.pow(levelHiDb / 20.0)
+        val cutHiHz = cutHz * 2.0.pow((levelLoDb - 20.0 * log10(gainHi)) / 12.0)
+        val rate = sampleRateHz.toDouble()
 
         // Lowpass: extracts low-frequency energy from the opposite channel
-        a0Lo = g * (1.0 - x)
-        b1Lo = x
+        val xLo = exp(-2.0 * PI * cutHz / rate)
+        a0Lo = gainLo * (1.0 - xLo)
+        b1Lo = xLo
 
         // Highboost: preserves high-frequency directional cues in the direct channel
-        a0Hi = 1.0 - g * (1.0 - x)
-        a1Hi = -x
-        b1Hi = x
+        val xHi = exp(-2.0 * PI * cutHiHz / rate)
+        a0Hi = 1.0 - gainHi * (1.0 - xHi)
+        a1Hi = -xHi
+        b1Hi = xHi
 
-        // Worst-case output at DC for hard-panned content (L=1, R=0):
-        // R_out = loL = G at steady state. Normalize so max output = 1.0.
-        outputGain = 1.0 / g
+        outputGain = 1.0 / (1.0 - gainHi + gainLo)
     }
 
 
@@ -125,12 +135,12 @@ class CrossfeedProcessor(
             hiPrevInputL = inL
             hiPrevInputR = inR
 
-            // Mix: direct highboost + opposite lowpass, normalized by 1/G to bound
-            // worst-case DC steady-state to unity. Transients can still briefly
-            // exceed ±1.0 on certain frequency content — this is bounded
-            // downstream by PcmPacker's implicit float→int clamp at the pack
-            // boundary. No additional soft limiter is applied here to avoid
-            // coloring the crossfeed character.
+            // Mix: direct highboost + opposite lowpass, scaled by the reference's
+            // output gain. Full-scale input of the same frequency in both channels
+            // stays at or below full scale; different frequencies per channel, or a
+            // step, can exceed it by up to about 2.7 dB. The excess is clamped and
+            // counted by PcmPacker at the pack boundary on the USB path. No soft
+            // limiter is applied here, to avoid coloring the crossfeed character.
             buffer[idx] = (outputGain * (hiL + loR)).toFloat()
             buffer[idx + 1] = (outputGain * (hiR + loL)).toFloat()
 

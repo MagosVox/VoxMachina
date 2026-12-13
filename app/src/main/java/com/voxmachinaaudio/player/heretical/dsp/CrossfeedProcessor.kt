@@ -21,6 +21,7 @@ package com.voxmachinaaudio.player.heretical.dsp
 
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.pow
 
 /**
@@ -32,6 +33,12 @@ import kotlin.math.pow
  *
  * Mixes low-frequency information from the opposite channel into each direct
  * channel, simulating speaker-like stereo imaging on headphones. Pure Kotlin, no native code.
+ * The coefficients follow libbs2b (`bs2b.c`, function `init()`, version 3.1.0), derived from
+ * the cut frequency and the feed level in dB (a larger feed figure is a weaker crossfeed), at
+ * the session's own sample rate.
+ *
+ * On this lane a sample above full scale after crossfeed is not clamped here: on the float output
+ * arm it passes to the platform as is, and the integer arms clamp it at packing.
  *
  * @param sampleRateHz Session sample rate. Coefficients depend on this.
  * @param preset The BS2B crossfeed preset (LOW / MEDIUM / HIGH).
@@ -50,18 +57,25 @@ class CrossfeedProcessor(
     private val outputGain: Double
 
     init {
-        val fc = preset.frequencyHz.toDouble()
-        val g = 10.0.pow(preset.feedLevelDb.toDouble() / 20.0)
-        val x = exp(-2.0 * PI * fc / sampleRateHz.toDouble())
+        val cutHz = preset.frequencyHz.toDouble()
+        val feedDb = preset.feedLevelDb.toDouble()
+        val levelLoDb = -5.0 * feedDb / 6.0 - 3.0
+        val levelHiDb = feedDb / 6.0 - 3.0
+        val gainLo = 10.0.pow(levelLoDb / 20.0)
+        val gainHi = 1.0 - 10.0.pow(levelHiDb / 20.0)
+        val cutHiHz = cutHz * 2.0.pow((levelLoDb - 20.0 * log10(gainHi)) / 12.0)
+        val rate = sampleRateHz.toDouble()
 
-        a0Lo = g * (1.0 - x)
-        b1Lo = x
+        val xLo = exp(-2.0 * PI * cutHz / rate)
+        a0Lo = gainLo * (1.0 - xLo)
+        b1Lo = xLo
 
-        a0Hi = 1.0 - g * (1.0 - x)
-        a1Hi = -x
-        b1Hi = x
+        val xHi = exp(-2.0 * PI * cutHiHz / rate)
+        a0Hi = 1.0 - gainHi * (1.0 - xHi)
+        a1Hi = -xHi
+        b1Hi = xHi
 
-        outputGain = 1.0 / g
+        outputGain = 1.0 / (1.0 - gainHi + gainLo)
     }
 
     private var loStateL = 0.0
