@@ -117,6 +117,7 @@ import com.voxmachinaaudio.player.data.rooted.RootedScrollViews
 import com.voxmachinaaudio.player.data.rooted.RootedScrolls
 import com.voxmachinaaudio.player.ui.components.LuxBodyDivider
 import com.voxmachinaaudio.player.ui.components.VinylGroovePlaceholder
+import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.components.VoxSelectionHeader
 import com.voxmachinaaudio.player.ui.theme.BadgeBitPerfect
@@ -552,13 +553,11 @@ fun PlaylistListScreen(
             VoxScreenHeader(title = "MY PLAYLISTS", lockAtFloor = true)
             Spacer(modifier = Modifier.height(voxDims.spacerSm))
             if (!selectionMode) {
-                // New · From Folder · Import · Export. labelSmall and voxDims spacers (registry.S1). The row is a pair-wrap
-                // FlowRow of two fixed pairs ([New, From Folder] and [Import, Export]): registry.L2 "Header
-                // action row", allowed per registry.L4. Measured: the four buttons
-                // take 278.4dp of the 280dp a Compact 320 screen leaves, so at 320 it is ONE row with 1.6dp to
-                // spare, pixel-identical to the plain Row it replaced, as at every wider width; below about 318dp
-                // it wraps as 2 + 2 (the HeaderRowNarrow preview), and no button is ever clipped. A null member
-                // shrinks its pair; an empty pair is not composed.
+                // New · From Folder · Import · Export as labelSmall action chips, voxDims spacers (registry.S1). The row is a
+                // pair-wrap FlowRow of two fixed pairs ([New, From Folder] and [Import, Export]): registry.L2 "Header
+                // action row", allowed per registry.L4. The pairs wrap whole, as a centred 2 + 2 at Compact and as one
+                // row where all four fit (figures in the registry row). A null member shrinks its pair; an empty pair
+                // is not composed; no chip is ever clipped.
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(voxDims.spacerSm, Alignment.CenterHorizontally),
@@ -568,9 +567,9 @@ fun PlaylistListScreen(
                         horizontalArrangement = Arrangement.spacedBy(voxDims.spacerSm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        HeaderRowButton("New", headerEnabled(PlaylistHeaderControl.NEW)) { showCreateDialog = true }
+                        HeaderRowChip("New", headerEnabled(PlaylistHeaderControl.NEW)) { showCreateDialog = true }
                         if (onFromFolder != null) {
-                            HeaderRowButton(
+                            HeaderRowChip(
                                 RootedScrollTexts.FROM_FOLDER_LABEL,
                                 headerEnabled(PlaylistHeaderControl.FROM_FOLDER) && fromFolderGate == FromFolderGate.AVAILABLE,
                                 onFromFolder,
@@ -583,10 +582,10 @@ fun PlaylistListScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (onImport != null) {
-                                HeaderRowButton("Import", headerEnabled(PlaylistHeaderControl.IMPORT), onImport)
+                                HeaderRowChip("Import", headerEnabled(PlaylistHeaderControl.IMPORT), onImport)
                             }
                             if (onExport != null) {
-                                HeaderRowButton("Export", headerEnabled(PlaylistHeaderControl.EXPORT), onExport)
+                                HeaderRowChip("Export", headerEnabled(PlaylistHeaderControl.EXPORT), onExport)
                             }
                         }
                     }
@@ -1486,7 +1485,24 @@ private fun CardActionButton(
     }
 }
 
-/** A text button of the New · Import · Export row and of the export action row: labelSmall, dimmed when disabled. */
+/** An action chip of the MY PLAYLISTS header row (New · From Folder · Import · Export): an unselected VoxChip, labelSmall, its label dimmed and the chip inert when gated. */
+@Composable
+private fun HeaderRowChip(label: String, enabled: Boolean, onClick: () -> Unit) {
+    VoxChip(
+        selected = false,
+        onClick = onClick,
+        enabled = enabled,
+        label = {
+            Text(
+                text = label,
+                color = if (enabled) WarmWhiteAccent else DisabledDimWhite,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        },
+    )
+}
+
+/** A text button of the export selection header's action slot (Export, Cancel): labelSmall, dimmed when disabled. */
 @Composable
 private fun HeaderRowButton(label: String, enabled: Boolean, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled) {

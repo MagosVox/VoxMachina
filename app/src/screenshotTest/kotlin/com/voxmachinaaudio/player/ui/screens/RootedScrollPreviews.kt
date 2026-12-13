@@ -59,8 +59,8 @@ import com.voxmachinaaudio.player.ui.viewmodel.RootedScrollTexts
  * `@PreviewTest` classes: Compact 320x600 (also the "Compact-Short" cell: 600 dp is below the 700 dp short-screen
  * line), Regular 390x844, Large 430x932 and the tablet landscape canvas 1280x800.
  *
- * TA1 (what tested): the header row at Compact 320 (ONE row: 278.4 dp of the 280 dp available, 1.6 dp to spare),
- * at 300 dp (`HeaderRowNarrow`, the wrapped 2 + 2: it wraps below about 318 dp), Regular (one row), Large, and the
+ * TA1 (what tested): the header row of action chips at Compact 320, at 300 dp (`HeaderRowNarrow`, the wrapped 2 + 2),
+ * Regular, Large, and the
  * two-pane left pane at its 360 clamp; the picker at the root, at depth (Regular and Compact), pending, with no library and
  * with only untraceable sources; the create dialog's body with the switch on, and at Compact with the zero-count
  * warning (a dialog window is not captured, so the body is drawn inline in a dialog-width column, the
@@ -71,15 +71,14 @@ import com.voxmachinaaudio.player.ui.viewmodel.RootedScrollTexts
  * drag handles and the five sort chips at Regular and at Compact, and the page under the Folder chip, which lists
  * the folder's own order); the two-pane landscape Playlists with the folder-playlist group and its detail.
  *
- * TA2 (user-observable): the New / From Folder / Import / Export row stays one row down to about 318 dp and wraps
- * by pairs below it, and never cuts a label; every
+ * TA2 (user-observable): the New / From Folder / Import / Export action chips share one row where the width allows
+ * and wrap by pairs (2 + 2, a pair wrapping whole) where it does not, and never cut a label; every
  * state of a folder playlist's card says only what the Engine knows (a blank count while waiting, never "0 tracks"
  * over an unread library); a long folder path wraps in the dialog, runs on one marqueeing line on the page, and is
  * never cut off (the card carries no path); the picker shows a count only where it can be vouched for.
  *
  * TA3 (semantics): Preserves Rooted Scroll section 5.4 (every surface), Geometric Canon (screen-class buckets, no
- * content cut-off) and `registry.L2` "Header action row: pair-wrap" (Geometricus P1-1; the figures corrected, the blessing
- * re-affirmed by the Regent 2026-10-29); I4 for every Pending cell.
+ * content cut-off) and `registry.L2` "Header action row: pair-wrap"; I4 for every Pending cell.
  */
 
 // ---- fixtures ----

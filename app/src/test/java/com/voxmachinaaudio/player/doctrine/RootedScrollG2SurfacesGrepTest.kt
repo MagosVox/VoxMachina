@@ -587,10 +587,10 @@ class RootedScrollG2SurfacesGrepTest {
      * TA1: Reads the header of the Playlists list screen; asserts it holds exactly one `FlowRow(` whose block holds
      *   exactly two direct pair `Row(`s, the first holding New and From Folder and the second Import and Export, and that
      *   the FlowRow centres its items with the `voxDims.spacerSm` gap.
-     * TA2: The four header buttons wrap as two pairs (2 + 2) when the width is too small for one row and are never cut
-     *   off; the look at 300 dp is the `HeaderRowNarrow` preview.
-     * TA3: Preserves registry.L2 "Header action row: pair-wrap" (the Regent's blessing, re-affirmed 2026-10-29) and "any
-     *   content cut-off is a no-go". Catches the mutation that puts the buttons back in one plain Row or regroups the pairs.
+     * TA2: The four header action chips wrap as two pairs (2 + 2) when the width is too small for one row, and a pair
+     *   wraps whole; no chip is ever cut off. The look at 300 dp is the `HeaderRowNarrow` preview.
+     * TA3: Preserves registry.L2 "Header action row: pair-wrap" and "any content cut-off is a no-go". Catches the
+     *   mutation that puts the chips back in one plain Row or regroups the pairs.
      */
     @Test
     fun `the header row is one FlowRow of two fixed pairs`() {
@@ -611,12 +611,12 @@ class RootedScrollG2SurfacesGrepTest {
         val rows = Regex("""\n {20}(?:if \([^\n]*\) \{\n {24})?Row\(""").findAll(flow).count()
         assertEquals("exactly two pair rows", 2, rows)
         val firstRow = flow.substringBefore("if (onImport != null || onExport != null) {")
-        assertTrue(firstRow.contains("HeaderRowButton(\"New\""))
+        assertTrue(firstRow.contains("HeaderRowChip(\"New\""))
         assertTrue(firstRow.contains("RootedScrollTexts.FROM_FOLDER_LABEL"))
         assertFalse(firstRow.contains("\"Import\""))
         val secondRow = flow.substringAfter("if (onImport != null || onExport != null) {")
-        assertTrue(secondRow.contains("HeaderRowButton(\"Import\""))
-        assertTrue(secondRow.contains("HeaderRowButton(\"Export\""))
+        assertTrue(secondRow.contains("HeaderRowChip(\"Import\""))
+        assertTrue(secondRow.contains("HeaderRowChip(\"Export\""))
     }
 
     /**
