@@ -8880,7 +8880,7 @@ private fun Song.toPlaybackRequest() = OneFilePlaybackRequest(
 /**
  * Derive the queue scope label from the library sort mode.
  * Grouped sorts (Artist/Album/AlbumArtist/Folder) produce a scope label matching the group.
- * Flat sorts (Title/Date Added) return null — no scope to declare.
+ * Flat sorts (Title/Recent/Oldest/Filename/Track) return null — no scope to declare.
  */
 private fun libraryScopeLabel(song: Song, sortMode: com.voxmachinaaudio.player.data.SortMode): String? {
     return when (sortMode) {

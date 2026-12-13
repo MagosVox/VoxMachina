@@ -146,6 +146,54 @@ class MusicRepositoryTest {
         assertEquals(listOf(ms, saf), sorted)
     }
 
+    // ----- OLDEST, the ascending twin of RECENT ---
+    @Test
+    fun `sort_oldest - ascending by witness`() {
+        val repo = makeRepo()
+        val nowSec = System.currentTimeMillis() / 1000
+        val a = song(id = 1, dateModified = nowSec - 100)
+        val b = song(id = 2, dateModified = nowSec - 10_000)
+        val c = song(id = 3, dateModified = nowSec - 1_000)
+        assertEquals(listOf(b, c, a), repo.sorted(listOf(a, b, c), SortMode.OLDEST))
+    }
+
+    @Test
+    fun `sort_oldest - distinct dates are exactly the reverse of RECENT`() {
+        val repo = makeRepo()
+        val nowSec = System.currentTimeMillis() / 1000
+        val songs = listOf(
+            song(id = 1, dateModified = nowSec - 100),
+            song(id = 2, dateModified = (nowSec - 5_000) * 1000L),       // SAF millis
+            song(id = 3, dateModified = 0L, dateAdded = nowSec - 700),   // fallback
+            song(id = 4, dateModified = nowSec - 9_000),
+        )
+        assertEquals(
+            repo.sorted(songs, SortMode.RECENT).reversed(),
+            repo.sorted(songs, SortMode.OLDEST),
+        )
+    }
+
+    @Test
+    fun `sort_recent and sort_oldest - tied dates keep input order in both directions`() {
+        val repo = makeRepo()
+        val nowSec = System.currentTimeMillis() / 1000
+        val t1 = song(id = 7, dateModified = nowSec - 500)
+        val t2 = song(id = 3, dateModified = nowSec - 500)
+        val t3 = song(id = 5, dateModified = nowSec - 500)
+        assertEquals(listOf(t1, t2, t3), repo.sorted(listOf(t1, t2, t3), SortMode.RECENT))
+        assertEquals(listOf(t1, t2, t3), repo.sorted(listOf(t1, t2, t3), SortMode.OLDEST))
+    }
+
+    @Test
+    fun `sort_oldest - future dates clamp and tie, keeping input order`() {
+        val repo = makeRepo()
+        val nowSec = System.currentTimeMillis() / 1000
+        val futureA = song(id = 10, dateModified = nowSec + 100_000)
+        val futureB = song(id = 11, dateModified = nowSec + 200_000)
+        assertEquals(listOf(futureA, futureB), repo.sorted(listOf(futureA, futureB), SortMode.OLDEST))
+        assertEquals(listOf(futureB, futureA), repo.sorted(listOf(futureB, futureA), SortMode.OLDEST))
+    }
+
     // ----- Rite of the Reunified Annal — P2: tracksByAlbum disc-0 sort --------
     // The disc sort key folds `discNumber?.takeIf { it > 0 } ?: 1`, mirroring
     // groupTracksByDisc EXACTLY so a DISCNUMBER=0 track sorts INTO the disc-1 run

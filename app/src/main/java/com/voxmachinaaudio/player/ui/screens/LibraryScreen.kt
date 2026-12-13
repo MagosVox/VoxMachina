@@ -89,6 +89,7 @@ import com.voxmachinaaudio.player.data.FolderNode
 import com.voxmachinaaudio.player.data.LibraryViewMode
 import com.voxmachinaaudio.player.data.Song
 import com.voxmachinaaudio.player.data.SortMode
+import com.voxmachinaaudio.player.data.recencyComparator
 import com.voxmachinaaudio.player.data.FacetCounts
 import com.voxmachinaaudio.player.data.articleAwareSortKey
 import com.voxmachinaaudio.player.data.effectiveAlbumArtist
@@ -562,8 +563,8 @@ fun LibraryScreen(
         val sidebarApplicable = effectiveSortMode in sidebarApplicableTrackSortModes
 
         // Draggable scrollbar surface
-        // for the RECENT-sorted Tracks tab. Mutually exclusive with
-        // sidebarApplicable above by enumeration — RECENT is not in the
+        // for the RECENT- or OLDEST-sorted Tracks tab. Mutually exclusive with
+        // sidebarApplicable above by enumeration — neither RECENT nor OLDEST is in the
         // alphabetical set. scrollbarGrabState is hoisted here so the
         // .lazyVerticalScrollbar modifier on the LazyColumn (thumb-alpha
         // switch) and the LazyVerticalScrollbarOverlay sibling (pointer-
@@ -719,9 +720,9 @@ fun LibraryScreen(
                     }
 
                     // Draggable scrollbar
-                    // overlay for RECENT-sorted Tracks tab. Sort-mode mutex with
+                    // overlay for RECENT- or OLDEST-sorted Tracks tab. Sort-mode mutex with
                     // FastScrollSidebar above by enumeration — sidebarApplicable
-                    // excludes RECENT. The overlay's auto-hide (visibleItems.size
+                    // excludes RECENT and OLDEST. The overlay's auto-hide (visibleItems.size
                     // >= totalCount inside lazyVerticalScrollbar) handles short
                     // libraries; no songs.size threshold here, unlike the sidebar.
                     // try/finally grab-state reset lives inside
@@ -1045,8 +1046,8 @@ internal fun buildLetterIndexMap(
     sortMode: SortMode,
     stripArticleOnArtistSort: Boolean = false,   // NEW — default OFF preserves all existing callers
 ): Map<Char, Int> {
-    // No alphabetical index for recent sort — the sidebar hides via isEmpty() check.
-    if (sortMode == SortMode.RECENT) return emptyMap()
+    // No alphabetical index for the recency sorts — the sidebar hides via isEmpty() check.
+    if (sortMode == SortMode.RECENT || sortMode == SortMode.OLDEST) return emptyMap()
 
     val map = mutableMapOf<Char, Int>()
     for ((index, item) in items.withIndex()) {
@@ -1062,7 +1063,7 @@ internal fun buildLetterIndexMap(
                 SortMode.ALBUM -> item.song.album
                 SortMode.ALBUM_ARTIST -> item.song.effectiveAlbumArtist()
                 SortMode.FOLDER -> item.song.folderPath.substringAfterLast('/')
-                SortMode.RECENT -> null // unreachable — early return above
+                SortMode.RECENT, SortMode.OLDEST -> null // unreachable — early return above
                 SortMode.FILENAME -> item.song.fileName
                 SortMode.TRACK_NUMBER -> null // no alpha index for an ordinal sort — mirrors RECENT
             }
@@ -1495,7 +1496,7 @@ private fun LibraryHeader(
     }
 }
 
-internal val trackSortModes = listOf(SortMode.TITLE, SortMode.ARTIST, SortMode.ALBUM, SortMode.ALBUM_ARTIST, SortMode.RECENT)
+internal val trackSortModes = listOf(SortMode.TITLE, SortMode.ARTIST, SortMode.ALBUM, SortMode.ALBUM_ARTIST, SortMode.RECENT, SortMode.OLDEST)
 
 // The
 // right-edge chrome assignment for Tracks-tab sort modes lives in two
@@ -1509,8 +1510,8 @@ internal val trackSortModes = listOf(SortMode.TITLE, SortMode.ARTIST, SortMode.A
 internal val sidebarApplicableTrackSortModes = setOf(
     SortMode.TITLE, SortMode.ARTIST, SortMode.ALBUM, SortMode.ALBUM_ARTIST,
 )
-internal val scrollbarApplicableTrackSortModes = setOf(SortMode.RECENT)
-private val folderSortModes = listOf(SortMode.TITLE, SortMode.ARTIST, SortMode.ALBUM, SortMode.FILENAME, SortMode.TRACK_NUMBER)
+internal val scrollbarApplicableTrackSortModes = setOf(SortMode.RECENT, SortMode.OLDEST)
+private val folderSortModes = listOf(SortMode.TITLE, SortMode.ARTIST, SortMode.ALBUM, SortMode.FILENAME, SortMode.TRACK_NUMBER, SortMode.RECENT, SortMode.OLDEST)
 
 private fun trackSortLabel(mode: SortMode) = when (mode) {
     SortMode.TITLE -> "Title"
@@ -1518,6 +1519,7 @@ private fun trackSortLabel(mode: SortMode) = when (mode) {
     SortMode.ALBUM -> "Album"
     SortMode.ALBUM_ARTIST -> "Album Artist"
     SortMode.RECENT -> "Recent"
+    SortMode.OLDEST -> "Oldest"
     SortMode.FOLDER -> "Folder"
     SortMode.FILENAME -> "Filename"
     SortMode.TRACK_NUMBER -> "Track"
@@ -1730,7 +1732,12 @@ private fun FolderBrowserContent(
                 compareBy<Song, String>(collator) { it.fileName }.thenBy(collator) { it.title }
             )
             SortMode.TRACK_NUMBER -> tracks.sortedWith(folderTrackComparator(collator))
-            else -> tracks // FOLDER, RECENT, and ALBUM_ARTIST not applicable in folder browser
+            SortMode.RECENT, SortMode.OLDEST -> {
+                val nowSec = System.currentTimeMillis() / 1000
+                tracks.sortedWith(recencyComparator(sortMode, nowSec))
+            }
+            // FOLDER and ALBUM_ARTIST do not apply in the folder browser.
+            SortMode.FOLDER, SortMode.ALBUM_ARTIST -> tracks
         }
     }
 

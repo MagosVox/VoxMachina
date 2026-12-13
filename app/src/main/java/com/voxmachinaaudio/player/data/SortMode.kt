@@ -25,6 +25,10 @@ package com.voxmachinaaudio.player.data
  * ("Recent"). String-persisted; legacy `"DATE_ADDED"` values are migrated
  * read-side in `PlaybackViewModel` via `migrateLegacySortName`.
  *
+ * [OLDEST]: [RECENT]'s ascending twin (oldest first). Same recency witness and
+ * same fallback; tracks with equal witnesses keep their incoming order.
+ * String-persisted; no migration required.
+ *
  * [ALBUM_ARTIST]: sort by the file's
  * `albumArtist` tag, falling back to `artist` when null or blank (via
  * [Song.effectiveAlbumArtist]). Groups compilation tracks under their shared
@@ -44,6 +48,7 @@ enum class SortMode {
     ALBUM_ARTIST,
     FOLDER,
     RECENT,
+    OLDEST,
     FILENAME,
     TRACK_NUMBER,
 }

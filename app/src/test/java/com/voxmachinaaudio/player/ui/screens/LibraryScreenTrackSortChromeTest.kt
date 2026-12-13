@@ -17,8 +17,11 @@
 
 package com.voxmachinaaudio.player.ui.screens
 
+import com.voxmachinaaudio.player.data.Song
 import com.voxmachinaaudio.player.data.SortMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -67,5 +70,41 @@ class LibraryScreenTrackSortChromeTest {
             emptySet<SortMode>(),
             overlap,
         )
+    }
+
+    @Test
+    fun `OLDEST gets the scrollbar and no sidebar`() {
+        assertTrue(SortMode.OLDEST in scrollbarApplicableTrackSortModes)
+        assertFalse(SortMode.OLDEST in sidebarApplicableTrackSortModes)
+        assertTrue(SortMode.RECENT in scrollbarApplicableTrackSortModes)
+    }
+
+    @Test
+    fun `OLDEST sits directly after RECENT in the track sort menu`() {
+        val recentAt = trackSortModes.indexOf(SortMode.RECENT)
+        assertTrue(recentAt >= 0)
+        assertEquals(SortMode.OLDEST, trackSortModes[recentAt + 1])
+        assertEquals(1, trackSortModes.count { it == SortMode.OLDEST })
+    }
+
+    @Test
+    fun `chrome sets union equals trackSortModes`() {
+        assertEquals(
+            trackSortModes.toSet(),
+            sidebarApplicableTrackSortModes + scrollbarApplicableTrackSortModes,
+        )
+    }
+
+    @Test
+    fun `buildLetterIndexMap is empty for OLDEST and RECENT on non-empty items`() {
+        val song = Song(
+            id = 1L, title = "Alpha", artist = "Beta", album = "Gamma", albumId = 0L,
+            durationMs = 1_000L, uri = "content://stub/1", albumArtUri = null, folderPath = "/m",
+            dateAdded = 1L, fileName = "1.flac", dateModified = 1L,
+        )
+        val items = listOf(LibraryItem.Header("A"), LibraryItem.Track(song), LibraryItem.Header("Z"))
+        assertTrue(buildLetterIndexMap(items, SortMode.OLDEST).isEmpty())
+        assertTrue(buildLetterIndexMap(items, SortMode.RECENT).isEmpty())
+        assertFalse(buildLetterIndexMap(items, SortMode.TITLE).isEmpty())
     }
 }

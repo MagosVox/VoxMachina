@@ -41,7 +41,9 @@ internal enum class FallbackPolicy { DateAddedOnZero, SortToBottom }
  * at the top of recency-ordered sorts.
  *
  * Used by:
- *   - [MusicRepository.sorted] — `SortMode.RECENT` (Library), policy=DateAddedOnZero.
+ *   - [MusicRepository.sorted] — `SortMode.RECENT` and `SortMode.OLDEST` (Library), policy=DateAddedOnZero,
+ *     via [recencyComparator].
+ *   - The folder browser's track sort — `SortMode.RECENT` and `SortMode.OLDEST`, via [recencyComparator].
  *   - [MusicRepository.canonicalComparator] — `byDateModified`, policy=SortToBottom.
  *   - [com.voxmachinaaudio.player.data.resolver.LibraryPlaybackResolver.canonicalComparator] —
  *     `byDateModified`, policy=SortToBottom.
@@ -61,6 +63,23 @@ internal fun recencyWitness(song: Song, nowSec: Long, policy: FallbackPolicy): L
         else -> 0L
     }
     return witness.coerceAtMost(nowSec)
+}
+
+/**
+ * Comparator for the recency sort modes, keyed on [recencyWitness] with
+ * [FallbackPolicy.DateAddedOnZero].
+ *
+ * [SortMode.RECENT] is descending (newest first); [SortMode.OLDEST] is ascending (oldest
+ * first). Each is a true comparator in its own direction, never a reversed list, so under a
+ * stable sort tracks with equal witnesses keep their incoming order in both directions.
+ *
+ * This is the single place a recency mode maps to a direction. Any other mode throws
+ * [IllegalArgumentException].
+ */
+internal fun recencyComparator(mode: SortMode, nowSec: Long): Comparator<Song> = when (mode) {
+    SortMode.RECENT -> compareByDescending { recencyWitness(it, nowSec, FallbackPolicy.DateAddedOnZero) }
+    SortMode.OLDEST -> compareBy { recencyWitness(it, nowSec, FallbackPolicy.DateAddedOnZero) }
+    else -> throw IllegalArgumentException("Not a recency sort mode: $mode")
 }
 
 /**

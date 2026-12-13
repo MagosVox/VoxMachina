@@ -392,7 +392,7 @@ class MusicRepository(
      *
      * @param stripArticleOnArtistSort When true, strips a leading "The " from the artist sort
      * key via [articleAwareSortKey]. Applies ONLY to the [SortMode.ARTIST] branch. All other
-     * sort modes (TITLE/ALBUM/ALBUM_ARTIST/FOLDER/RECENT/FILENAME) pass through untouched —
+     * sort modes (TITLE/ALBUM/ALBUM_ARTIST/FOLDER/RECENT/OLDEST/FILENAME) pass through untouched —
      * single-axis discipline. The helper strips ONLY "The ".
      * Default false preserves all existing callers byte-for-byte.
      */
@@ -428,11 +428,11 @@ class MusicRepository(
                 compareBy<Song, String>(collator) { it.folderPath }
                     .thenBy(collator) { it.title }
             )
-            SortMode.RECENT -> {
-                // Per-row recency witness via [recencyWitness] with DateAddedOnZero fallback.
+            SortMode.RECENT, SortMode.OLDEST -> {
+                // Per-row recency witness via [recencyComparator]; direction follows the mode.
                 // `nowSec` captured once per sort invocation.
                 val nowSec = System.currentTimeMillis() / 1000
-                songs.sortedByDescending { recencyWitness(it, nowSec, FallbackPolicy.DateAddedOnZero) }
+                songs.sortedWith(recencyComparator(mode, nowSec))
             }
             SortMode.FILENAME -> songs.sortedWith(
                 compareBy<Song, String>(collator) { it.fileName }
