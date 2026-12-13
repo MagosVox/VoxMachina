@@ -5851,6 +5851,7 @@ private fun CrossfeedContent(viewModel: PlaybackViewModel) {
         onApplyNow = { viewModel.applyCrossfeedNow() },
         onSetEnabled = { viewModel.setCrossfeedEnabled(it) },
         onSetPreset = { viewModel.setCrossfeedPreset(it) },
+        onSetCustomVoicing = { viewModel.setCrossfeedCustomVoicing(it) },
         dspMutationEnabled = dspMutationEnabled,
     )
 }

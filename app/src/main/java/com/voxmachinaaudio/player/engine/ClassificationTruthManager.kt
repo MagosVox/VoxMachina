@@ -99,6 +99,7 @@ internal class ClassificationTruthManager(
             val result = dspChainManager.recomputeLiveFidelity(
                 cachedChain = cached.structural.dspChain,
                 cachedCrossfeedPreset = cached.structural.crossfeedPreset,
+                cachedCrossfeedVoicing = cached.structural.crossfeedVoicing,
                 cachedAuditoryCompRefLevel = cached.structural.auditoryCompReferenceLevelDb,
                 pipelineDomain = cached.structural.pipelineDomain,
                 fidelityPolicy = cached.structural.fidelityPolicy,
@@ -106,11 +107,12 @@ internal class ClassificationTruthManager(
                 channelStages = channelTransforms?.let(::channelTransformStages),
                 dsdDecimated = dsdDecimated,
             ) ?: return
-            val recomputed = if (!result.chainChanged && !result.crossfeedPresetChanged &&
+            val recomputed = if (!result.chainChanged && !result.crossfeedPresetChanged && !result.crossfeedVoicingChanged &&
                 !result.auditoryCompRefChanged) cached.structural
                 else cached.structural.copy(
                     dspChain = result.newChain,
                     crossfeedPreset = result.newCrossfeedPreset,
+                    crossfeedVoicing = result.newCrossfeedVoicing,
                     auditoryCompReferenceLevelDb = result.newAuditoryCompRefLevel,
                 )
             val newStructural = recomputed.copy(

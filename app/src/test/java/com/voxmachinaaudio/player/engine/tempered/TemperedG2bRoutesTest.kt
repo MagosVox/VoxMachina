@@ -221,14 +221,14 @@ class TemperedG2bRoutesTest {
                 com.voxmachinaaudio.player.audio.diagnostics.EngineDiagnosticsPublisher(), fake, com.voxmachinaaudio.player.engine.dsp.FakeIrPeakGainMeasurer())
             val cached = listOf(DspStage.SOURCE_DECODE, DspStage.HEADROOM_APPLIER, DspStage.PCM_PACKER_DITHERED)
             m.temperedStageActive = true
-            val on = m.recomputeLiveFidelity(cached, null, null, PipelineDomain.FLOAT32, FidelityPolicy.WIDE)!!.newChain
+            val on = m.recomputeLiveFidelity(cached, null, null, null, PipelineDomain.FLOAT32, FidelityPolicy.WIDE)!!.newChain
             assertEquals(listOf(DspStage.SOURCE_DECODE, DspStage.TEMPERED, DspStage.HEADROOM_APPLIER, DspStage.PCM_PACKER_DITHERED), on)
-            val again = m.recomputeLiveFidelity(on, null, null, PipelineDomain.FLOAT32, FidelityPolicy.WIDE)!!.newChain
+            val again = m.recomputeLiveFidelity(on, null, null, null, PipelineDomain.FLOAT32, FidelityPolicy.WIDE)!!.newChain
             assertEquals("idempotent: the stage is stripped and re-added", on, again)
             m.temperedStageActive = false
-            assertFalse(DspStage.TEMPERED in m.recomputeLiveFidelity(on, null, null, PipelineDomain.FLOAT32, FidelityPolicy.WIDE)!!.newChain)
+            assertFalse(DspStage.TEMPERED in m.recomputeLiveFidelity(on, null, null, null, PipelineDomain.FLOAT32, FidelityPolicy.WIDE)!!.newChain)
             m.temperedStageActive = true
-            assertFalse(DspStage.TEMPERED in m.recomputeLiveFidelity(on, null, null, PipelineDomain.FLOAT32, FidelityPolicy.BIT_PERFECT)!!.newChain)
+            assertFalse(DspStage.TEMPERED in m.recomputeLiveFidelity(on, null, null, null, PipelineDomain.FLOAT32, FidelityPolicy.BIT_PERFECT)!!.newChain)
         } finally {
             scope.cancel()
         }

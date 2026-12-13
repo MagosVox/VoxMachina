@@ -28,12 +28,15 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import com.voxmachinaaudio.player.heretical.dsp.CrossfeedPreset as HereticalPreset
 import com.voxmachinaaudio.player.heretical.dsp.CrossfeedProcessor as HereticalProcessor
+import com.voxmachinaaudio.player.heretical.dsp.CrossfeedVoicing as HereticalVoicing
+import kotlin.math.roundToInt
 
 /**
  * Holds both lanes' crossfeed processors (engine and heretical) to the independent libbs2b derivation
- * in [Bs2bReference], over two plain numbers (cut Hz, feed dB), at the three presets and at
- * 44.1, 96 and 192 kHz. The expected values come only from [Bs2bReference] and from the numbers
- * written in [settings]; no production constant or production arithmetic computes an expectation.
+ * in [Bs2bReference], over two plain numbers (cut Hz, feed dB), at the three presets, at Custom
+ * voicings (the range's four corners and an interior point) and at 44.1, 96 and 192 kHz. The expected values come only from [Bs2bReference] and from the numbers
+ * written in [settings] and [customSettings]; no production constant or production arithmetic computes an expectation.
+ * Named presets are built beside an unrelated carried custom voicing (1700 Hz, 12.5 dB) that they must ignore.
  *
  * Every test below carries its own TA1/TA2/TA3 block.
  */
@@ -45,6 +48,8 @@ class Bs2bReferenceTest {
         val feedDb: Double,
         val engine: CrossfeedPreset,
         val heretical: HereticalPreset,
+        /** True when the processor is built as Custom and runs this setting's numbers as its carried voicing. */
+        val custom: Boolean = false,
     )
 
     /** The three presets, by their two numbers as the reference defines them. Order: Subtle, Natural, Strong. */
@@ -54,14 +59,34 @@ class Bs2bReferenceTest {
         Setting("HIGH (Strong)", 700.0, 4.5, CrossfeedPreset.HIGH, HereticalPreset.HIGH),
     )
 
+    /**
+     * Custom voicings by their two plain numbers: the range's four corners (300 or 2000 Hz, 1.0 or 15.0 dB)
+     * and one interior point. The numbers are written here, not read from production.
+     */
+    private val customSettings = listOf(
+        Setting("CUSTOM 300 Hz 1.0 dB", 300.0, 1.0, CrossfeedPreset.CUSTOM, HereticalPreset.CUSTOM, custom = true),
+        Setting("CUSTOM 300 Hz 15.0 dB", 300.0, 15.0, CrossfeedPreset.CUSTOM, HereticalPreset.CUSTOM, custom = true),
+        Setting("CUSTOM 2000 Hz 1.0 dB", 2000.0, 1.0, CrossfeedPreset.CUSTOM, HereticalPreset.CUSTOM, custom = true),
+        Setting("CUSTOM 2000 Hz 15.0 dB", 2000.0, 15.0, CrossfeedPreset.CUSTOM, HereticalPreset.CUSTOM, custom = true),
+        Setting("CUSTOM 1250 Hz 7.5 dB", 1250.0, 7.5, CrossfeedPreset.CUSTOM, HereticalPreset.CUSTOM, custom = true),
+    )
+
     private val rates = intArrayOf(44_100, 96_000, 192_000)
+
+    /** A named preset is handed an unrelated carried voicing, which it must ignore; Custom is handed its own numbers. */
+    private fun Setting.carriedCut(): Int = if (custom) cutHz.roundToInt() else 1700
+    private fun Setting.carriedTenths(): Int = if (custom) (feedDb * 10).roundToInt() else 125
 
     /** One lane: runs an interleaved stereo buffer in place through that lane's processor. */
     private class Lane(val name: String, val process: (Setting, Int, FloatArray) -> Unit)
 
     private val lanes = listOf(
-        Lane("engine") { s, rate, buf -> CrossfeedProcessor(rate, s.engine).process(buf, buf.size) },
-        Lane("heretical") { s, rate, buf -> HereticalProcessor(rate, s.heretical).process(buf, buf.size) },
+        Lane("engine") { s, rate, buf ->
+            CrossfeedProcessor(rate, s.engine, CrossfeedVoicing.of(s.carriedCut(), s.carriedTenths())).process(buf, buf.size)
+        },
+        Lane("heretical") { s, rate, buf ->
+            HereticalProcessor(rate, s.heretical, HereticalVoicing.of(s.carriedCut(), s.carriedTenths())).process(buf, buf.size)
+        },
     )
 
     // ---- sine measurement helpers ----
@@ -264,6 +289,94 @@ class Bs2bReferenceTest {
                     assertEquals(
                         "${lane.name} ${s.name} @$rate ${freq.toInt()} Hz $ch against the reference centre response",
                         Bs2bReference.db(ref.centre), gainDb, 0.05,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * TA1 (what tested): For both lanes, the four corners of the Custom range plus an interior voicing, at
+     *   44.1/96/192 kHz, feeds a left impulse, a right impulse and seeded noise through the processor built
+     *   as Custom and compares every output sample with the Bs2bReference recursion over the same two
+     *   plain numbers (tolerance 2e-6).
+     *
+     * TA2 (user-observable): Whatever cut and separation the listener dials into Custom, including the
+     *   extremes of both sliders, the sound is the crossfeed those two numbers define, at any session rate.
+     *
+     * TA3 (semantics): Preserves the processor's coefficients equalling the libbs2b init() derivation over the
+     *   whole Custom range, and the two lanes agreeing with the one reference.
+     */
+    @Test
+    fun `custom voicings equal the reference recursion at the range corners in both lanes`() {
+        val rng = java.util.Random(0x6252B3L)
+        val noise = FloatArray(4000) { (rng.nextDouble() * 1.6 - 0.8).toFloat() }
+        val impulseL = FloatArray(1024).also { it[0] = 1.0f }
+        val impulseR = FloatArray(1024).also { it[1] = 1.0f }
+        val inputs = listOf("left impulse" to impulseL, "right impulse" to impulseR, "noise" to noise)
+        for (lane in lanes) for (s in customSettings) for (rate in rates) for ((label, input) in inputs) {
+            val actual = input.copyOf()
+            lane.process(s, rate, actual)
+            val expected = Bs2bReference.Filter(s.cutHz, s.feedDb, rate).run(input)
+            var worst = 0.0
+            for (i in actual.indices) worst = max(worst, abs(actual[i] - expected[i]))
+            assertTrue(
+                "${lane.name} ${s.name} @$rate $label: worst sample error $worst exceeds 2e-6",
+                worst < 2e-6,
+            )
+        }
+    }
+
+    /**
+     * TA1 (what tested): For both lanes, the Custom corners and interior voicing at 44.1/96/192 kHz, feeds DC
+     *   hard-panned left and asserts the far output is positive and near divided by far equals the feed
+     *   figure in dB (within 0.01 dB); then a 40 Hz hard-left sine's near and far amplitudes are held to the
+     *   reference's closed-form magnitudes (within 2e-3).
+     *
+     * TA2 (user-observable): The separation slider means what it says: a bass note panned to one side is
+     *   heard in the other ear exactly that many dB quieter, from 1.0 dB to 15.0 dB, and in phase.
+     *
+     * TA3 (semantics): Preserves the libbs2b definition of the feed level as the near-minus-far bass level
+     *   over the whole range the Custom sliders can reach.
+     */
+    @Test
+    fun `custom near minus far bass level equals the chosen figure at the corners`() {
+        for (lane in lanes) for (s in customSettings) for (rate in rates) {
+            val (near, far) = dc(lane, s, rate, 1.0f, 0.0f)
+            assertTrue("${lane.name} ${s.name} @$rate far-ear DC must be positive, got $far", far > 0.0)
+            assertEquals(
+                "${lane.name} ${s.name} @$rate DC near-minus-far dB",
+                s.feedDb, Bs2bReference.db(near / far), 0.01,
+            )
+            val sine = runSine(lane, s, rate, 40.0, 0.5, 0.0)
+            val ref = Bs2bReference.magnitudes(s.cutHz, s.feedDb, rate, 40.0)
+            assertEquals("${lane.name} ${s.name} @$rate 40 Hz near", 0.5 * ref.near, sine.ampL, 2e-3)
+            assertEquals("${lane.name} ${s.name} @$rate 40 Hz far", 0.5 * ref.far, sine.ampR, 2e-3)
+        }
+    }
+
+    /**
+     * TA1 (what tested): For both lanes, the Custom corners and interior voicing at 44.1/96/192 kHz, feeds
+     *   identical left and right sines (100 Hz, 1 kHz, 5 kHz) and asserts each output channel's level equals
+     *   the reference's closed-form centre response (within 0.05 dB).
+     *
+     * TA2 (user-observable): Centre content keeps exactly the level the reference gives it under the
+     *   listener's own numbers; the declared exception (a high-frequency drop beyond 2 dB at the weakest
+     *   separations) is the reference's own and no larger.
+     *
+     * TA3 (semantics): Preserves the libbs2b output normalisation over the whole Custom range; the 2 dB
+     *   centre bound is claimed for the three presets only (see the preset test above), not asserted here.
+     */
+    @Test
+    fun `custom centre response equals the reference at the corners`() {
+        for (lane in lanes) for (s in customSettings) for (rate in rates) {
+            for (freq in doubleArrayOf(100.0, 1000.0, 5000.0)) {
+                val r = runSine(lane, s, rate, freq, 0.5, 0.5)
+                val ref = Bs2bReference.magnitudes(s.cutHz, s.feedDb, rate, freq)
+                for ((ch, amp) in listOf("L" to r.ampL, "R" to r.ampR)) {
+                    assertEquals(
+                        "${lane.name} ${s.name} @$rate ${freq.toInt()} Hz $ch against the reference centre response",
+                        Bs2bReference.db(ref.centre), Bs2bReference.db(amp / 0.5), 0.05,
                     )
                 }
             }

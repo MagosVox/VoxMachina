@@ -273,7 +273,7 @@ class SessionCreationDispatcherEqRateTest {
         // These reads only compile if the getter is public. The test value is arbitrary;
         // the compilation itself is the assertion.
         val eq = EqProcessor(sampleRateHz = 48_000)
-        val crossfeed = CrossfeedProcessor(sampleRateHz = 48_000, preset = CrossfeedPreset.MEDIUM)
+        val crossfeed = CrossfeedProcessor(sampleRateHz = 48_000, preset = CrossfeedPreset.MEDIUM, custom = CrossfeedVoicing.of(700, 60))
         val auditory = AuditoryCompProcessor(sampleRateHz = 48_000, referenceLevelDb = 70f)
 
         @Suppress("UnusedVariable")

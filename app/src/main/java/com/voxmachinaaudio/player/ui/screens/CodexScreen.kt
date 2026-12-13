@@ -1516,11 +1516,14 @@ private fun LazyListScope.codexEntryItems(
                 "Crossfeed addresses this by introducing a controlled amount of the opposite channel " +
                 "into each ear \u2014 attenuated, lowpass-filtered, simulating the frequency-dependent " +
                 "shadowing of the head. The direct path receives a complementary highboost to preserve " +
-                "directional cues at higher frequencies. Three presets govern the degree: Low for those " +
-                "who prefer width with subtle correction, Medium for speaker-like imaging, High for " +
-                "relaxed extended listening. The math follows the BS2B reference algorithm \u2014 " +
-                "two single-pole IIR filters per channel, coefficients derived from each preset\u2019s " +
-                "feed level and cutoff frequency. Mono sources pass through unmodified. The fidelity " +
+                "directional cues at higher frequencies. Three presets govern the degree: Subtle for those " +
+                "who prefer width with light correction, Natural for speaker-like imaging, Strong for " +
+                "relaxed extended listening. A fourth choice, Custom, leaves the degree to the listener, " +
+                "who sets two values: the cut frequency, from 300 to 2000 Hz, and the separation between " +
+                "the near and the far ear in the bass, from 1 to 15 dB. The math follows the BS2B reference algorithm \u2014 " +
+                "two single-pole IIR filters per channel, coefficients derived from those two values, " +
+                "whether a preset\u2019s or the listener\u2019s own. " +
+                "Mono sources pass through unmodified. The fidelity " +
                 "badge reads DSP Active: the signal that reaches the driver is not the signal on the wire.\n\n" +
                 "The second instrument in this entry is different in kind. Human hearing is not flat. " +
                 "The equal-loudness contours established by Fletcher and Munson, and later codified in " +
@@ -1771,7 +1774,7 @@ private fun LazyListScope.codexEntryItems(
                 "Interpretive content shaping; user deliberately alters frequency response.")
             CodexTableRow("AutoEQ profile applied via EQ", "DSP",
                 "Even corrective profiles are user-engaged content shaping; a transform in courtly dress.")
-            CodexTableRow("Crossfeed (Bauer-style biquad)", "DSP",
+            CodexTableRow("Crossfeed (Bauer-style single-pole filters)", "DSP",
                 "Modifies stereo imaging perceptibly.")
             CodexTableRow("BassPrint (low-band lift and synthesis)", "DSP",
                 "Lifts each measured track's low bass toward a chosen depth and synthesizes sub-bass the file does not hold; user-elected, interpretive, and it adds signal (Entry XVIII).")

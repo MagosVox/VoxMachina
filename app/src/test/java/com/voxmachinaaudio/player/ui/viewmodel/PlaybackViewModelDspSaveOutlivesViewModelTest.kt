@@ -355,8 +355,21 @@ class PlaybackViewModelDspSaveOutlivesViewModelTest {
         return src.substring(a, b)
     }
 
+    /**
+     * TA1 (what tested): Reads PlaybackViewModel.kt's source; slices the bodies of the EQ saves and of
+     *   setCrossfeedEnabled, setCrossfeedPreset, setCrossfeedCustomVoicing, setAuditoryCompEnabled and
+     *   setAuditoryCompReferenceLevel; asserts each launches its store save on dspSaveScope with the updated
+     *   value and none on viewModelScope; and asserts setCrossfeedCustomVoicing also pushes the update to
+     *   the engine and marks the crossfeed stage dirty.
+     *
+     * TA2 (user-observable): A Custom cut or separation the listener sets, then leaves the screen, is still
+     *   there after a restart; a slider move is never lost to the screen closing, and it reaches Apply Now.
+     *
+     * TA3 (semantics): Preserves the saves-outlive-the-ViewModel rule for the store writes and the setter's
+     *   parity with setCrossfeedPreset (the same five-line shape).
+     */
     @Test
-    fun `the six store saves launch on dspSaveScope and none on viewModelScope`() {
+    fun `the seven store saves launch on dspSaveScope and none on viewModelScope`() {
         val src = source()
         val eq = slice(src, "val store = eqConfigStore", "\n    }\n")
         assertEquals("both EQ saves (debounced and immediate)", 2, Regex("dspSaveScope\\.launch").findAll(eq).count())
@@ -364,6 +377,7 @@ class PlaybackViewModelDspSaveOutlivesViewModelTest {
         for ((fn, field) in listOf(
             "fun setCrossfeedEnabled" to "crossfeedConfigStore",
             "fun setCrossfeedPreset" to "crossfeedConfigStore",
+            "fun setCrossfeedCustomVoicing" to "crossfeedConfigStore",
             "fun setAuditoryCompEnabled" to "auditoryCompConfigStore",
             "fun setAuditoryCompReferenceLevel" to "auditoryCompConfigStore",
         )) {
@@ -371,6 +385,9 @@ class PlaybackViewModelDspSaveOutlivesViewModelTest {
             assertTrue("$fn saves on dspSaveScope", body.contains("dspSaveScope.launch { $field?.save(updated) }"))
             assertFalse("$fn must not save on viewModelScope", body.contains("viewModelScope"))
         }
+        val voicingSetter = slice(src, "fun setCrossfeedCustomVoicing", "\n    }\n")
+        assertTrue("the voicing setter pushes the update to the engine", voicingSetter.contains("engine?.updateCrossfeedConfiguration(updated)"))
+        assertTrue("the voicing setter marks the crossfeed stage dirty", voicingSetter.contains("dspApplyOrchestrator.markDirty(DspApplyStage.CROSSFEED)"))
         assertFalse(
             "no save of the three stores is launched on viewModelScope anywhere",
             Regex("viewModelScope\\.launch\\s*\\{[^}]*(eqConfigStore|crossfeedConfigStore|auditoryCompConfigStore)\\??\\.save").containsMatchIn(src),

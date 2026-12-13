@@ -1027,7 +1027,7 @@ internal class HereticalPipeline(
      * ## When to call
      *
      * Call this when any of the built-once DSP processor configs changes mid-track:
-     * EQ bands/enabled, crossfeed enabled/preset, auditory-comp enabled/level, or
+     * EQ bands/enabled, crossfeed enabled/preset/custom voicing, auditory-comp enabled/level, or
      * convolver enabled/IR.
      *
      * **Other rebuild callers:** policy changes inside the heretical owner use this same

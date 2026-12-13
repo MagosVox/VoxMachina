@@ -24,6 +24,7 @@ import com.voxmachinaaudio.player.engine.dsp.ConvolverConfiguration
 import com.voxmachinaaudio.player.engine.dsp.ConvolverIr
 import com.voxmachinaaudio.player.engine.dsp.ConvolverIrLoader
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedConfiguration
+import com.voxmachinaaudio.player.engine.dsp.CrossfeedVoicing
 import com.voxmachinaaudio.player.engine.dsp.AuditoryCompConfiguration
 import com.voxmachinaaudio.player.engine.dsp.DspChainManager
 import com.voxmachinaaudio.player.engine.dsp.EqConfiguration
@@ -297,7 +298,7 @@ class PlaybackViewModelHeldRoomSeedTest {
     fun `app open over a seeded engine applies nothing`() = runTest(dispatcher) {
         val published = AtomicInteger(0)
         val eng = engine(published)
-        eng.seedDspSettings(EqConfiguration(mode = EqMode.GRAPHIC, bands = emptyList(), enabled = false), CrossfeedConfiguration(true), AuditoryCompConfiguration(true), cfg(true))
+        eng.seedDspSettings(EqConfiguration(mode = EqMode.GRAPHIC, bands = emptyList(), enabled = false), CrossfeedConfiguration(true, custom = CrossfeedVoicing.of(700, 60)), AuditoryCompConfiguration(true), cfg(true))
         assertTrue(eng.armRoomRestore())
         val restored = irNamed(STORED_NAME)
         assertTrue(eng.dspChainManagerForTest().restoreRoom(restored))

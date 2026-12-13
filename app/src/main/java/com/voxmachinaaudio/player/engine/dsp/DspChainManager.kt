@@ -307,7 +307,7 @@ internal class DspChainManager(
     // ---- Crossfeed configuration ----
 
     /**
-     * Live crossfeed configuration (master enable, preset). Seeded from the store by [seedDspSettings] when the service
+     * Live crossfeed configuration (master enable, preset, custom voicing). Seeded from the store by [seedDspSettings] when the service
      * starts; then every user toggle is pushed by the ViewModel. On or off; no mid-session bypass.
      */
     @Volatile var crossfeedConfiguration: CrossfeedConfiguration? = null
@@ -1592,7 +1592,7 @@ internal class DspChainManager(
     /**
      * Hot-swap the crossfeed processor to reflect the current crossfeed configuration.
      * Mirrors [applyConvolverHotSwap] but simpler: no IR loading, no rate-matching —
-     * just destroy old, construct new from the current config's preset.
+     * just destroy old, construct new from the current config's preset and custom voicing.
      *
      * Body serialized on [crossfeedHotSwapLock]. [onDspStateChanged] MUST be called
      * by the caller AFTER this method returns (reentrancy ban).
@@ -1637,12 +1637,13 @@ internal class DspChainManager(
             val newProcessor = CrossfeedProcessor(
                 sampleRateHz = sampleRate!!,
                 preset = config!!.preset,
+                custom = config.custom,
                 channelCount = channelCount,
             )
             activeCrossfeedProcessor = newProcessor
             session.activeCrossfeedProcessor = newProcessor
             Log.i(TAG, "Crossfeed hot-swap: processor created mid-session " +
-                "(preset=${config.preset.name}, rate=$sampleRate)")
+                "(preset=${config.preset.name}, voicing=${newProcessor.voicing}, rate=$sampleRate)")
         } catch (t: Throwable) {
             VoxLog.e(TAG, "Crossfeed hot-swap failed", t)
             activeCrossfeedProcessor = null
@@ -1753,6 +1754,7 @@ internal class DspChainManager(
     fun recomputeLiveFidelity(
         cachedChain: List<DspStage>,
         cachedCrossfeedPreset: com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset?,
+        cachedCrossfeedVoicing: CrossfeedVoicing?,
         cachedAuditoryCompRefLevel: Float?,
         pipelineDomain: PipelineDomain,
         fidelityPolicy: FidelityPolicy,
@@ -1841,15 +1843,19 @@ internal class DspChainManager(
                 add(headroomAnchor, DspStage.HEADROOM_APPLIER)
             }
         }
-        val newCrossfeedPreset = activeCrossfeedProcessor?.preset
+        val crossfeedSnapshot = activeCrossfeedProcessor
+        val newCrossfeedPreset = crossfeedSnapshot?.preset
+        val newCrossfeedVoicing = crossfeedSnapshot?.voicing
         val newAuditoryCompRefLevel = activeAuditoryCompProcessor?.referenceLevelDb
 
         return RecomputeResult(
             newChain = newChain,
             newCrossfeedPreset = newCrossfeedPreset,
+            newCrossfeedVoicing = newCrossfeedVoicing,
             newAuditoryCompRefLevel = newAuditoryCompRefLevel,
             chainChanged = newChain != cachedChain,
             crossfeedPresetChanged = newCrossfeedPreset != cachedCrossfeedPreset,
+            crossfeedVoicingChanged = newCrossfeedVoicing != cachedCrossfeedVoicing,
             auditoryCompRefChanged = newAuditoryCompRefLevel != cachedAuditoryCompRefLevel,
             newConvolverDynamic = buildLiveConvolverDynamicState(),
             newEqDynamic = buildLiveEqDynamicState(),
@@ -1863,9 +1869,11 @@ internal class DspChainManager(
     data class RecomputeResult(
         val newChain: List<DspStage>,
         val newCrossfeedPreset: CrossfeedPreset?,
+        val newCrossfeedVoicing: CrossfeedVoicing?,
         val newAuditoryCompRefLevel: Float?,
         val chainChanged: Boolean,
         val crossfeedPresetChanged: Boolean,
+        val crossfeedVoicingChanged: Boolean,
         val auditoryCompRefChanged: Boolean,
         val newConvolverDynamic: ConvolverDynamicState,
         val newEqDynamic: EqDynamicState,

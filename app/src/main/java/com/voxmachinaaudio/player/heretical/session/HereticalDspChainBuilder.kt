@@ -26,6 +26,7 @@ import com.voxmachinaaudio.player.heretical.dsp.ConvolverIr
 import com.voxmachinaaudio.player.heretical.dsp.ConvolverProcessor
 import com.voxmachinaaudio.player.heretical.dsp.CrossfeedConfiguration
 import com.voxmachinaaudio.player.heretical.dsp.CrossfeedProcessor
+import com.voxmachinaaudio.player.heretical.dsp.crossfeedLabel
 import com.voxmachinaaudio.player.heretical.dsp.EqConfiguration
 import com.voxmachinaaudio.player.heretical.dsp.EqProcessor
 import com.voxmachinaaudio.player.heretical.dsp.HereticalTemperedResolution
@@ -342,6 +343,7 @@ internal object HereticalDspChainBuilder {
                 CrossfeedProcessor(
                     sampleRateHz = sourceSampleRateHz,
                     preset = crossfeedConfig.preset,
+                    custom = crossfeedConfig.custom,
                     channelCount = 2,
                 )
             } catch (e: Exception) {
@@ -383,7 +385,7 @@ internal object HereticalDspChainBuilder {
             eqBandCount = if (eqProc != null) (eqConfig?.bands?.count { it.enabled } ?: 0) else 0,
             eqPreampDb = if (eqProc != null) (eqConfig?.preampDb ?: 0f) else 0f,
             crossfeedActive = crossfeedProc != null,
-            crossfeedPreset = if (crossfeedProc != null) crossfeedConfig?.preset?.name else null,
+            crossfeedPreset = crossfeedProc?.let { crossfeedLabel(it.preset, it.voicing) },
             auditoryCompActive = auditoryCompProc != null,
             auditoryCompReferenceLevelDb =
                 if (auditoryCompProc != null) auditoryCompConfig?.referenceLevelDb else null,

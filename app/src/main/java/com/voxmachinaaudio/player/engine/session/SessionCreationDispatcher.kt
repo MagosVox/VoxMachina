@@ -4078,6 +4078,7 @@ internal class SessionCreationDispatcher(
                 com.voxmachinaaudio.player.engine.dsp.CrossfeedProcessor(
                     sampleRateHz = ctx.spec.sampleRateHz,
                     preset = crossfeedConfig.preset,
+                    custom = crossfeedConfig.custom,
                     channelCount = ctx.spec.channelCount,
                 )
             } catch (t: Throwable) {

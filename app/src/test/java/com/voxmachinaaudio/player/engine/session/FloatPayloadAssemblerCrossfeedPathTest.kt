@@ -27,6 +27,7 @@ import com.voxmachinaaudio.player.audio.source.PcmFloatBuffer
 import com.voxmachinaaudio.player.audio.source.SourceFormat
 import com.voxmachinaaudio.player.engine.dsp.Bs2bReference
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset
+import com.voxmachinaaudio.player.engine.dsp.CrossfeedVoicing
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -85,6 +86,7 @@ class FloatPayloadAssemblerCrossfeedPathTest {
         bitPerfect: Boolean,
         input: FloatArray,
         withCrossfeed: Boolean = true,
+        custom: CrossfeedVoicing = CrossfeedVoicing.of(1700, 125),
     ): IntArray {
         val spec = specAt(rate)
         val frames = input.size / 2
@@ -94,7 +96,7 @@ class FloatPayloadAssemblerCrossfeedPathTest {
             buffer = buffer,
         )
         buffer.write(input, 0, frames)
-        val processor = CrossfeedProcessor(rate, preset)
+        val processor = CrossfeedProcessor(rate, preset, custom)
         val assembler = FloatPayloadAssembler(
             source = source,
             spec = spec,
@@ -122,9 +124,10 @@ class FloatPayloadAssemblerCrossfeedPathTest {
 
     private fun assertMatchesReference(
         label: String, rate: Int, cutHz: Double, feedDb: Double, preset: CrossfeedPreset, bitPerfect: Boolean,
+        custom: CrossfeedVoicing = CrossfeedVoicing.of(1700, 125),
     ) {
         val input = program(rate)
-        val actual = driveAssembler(rate, preset, bitPerfect, input)
+        val actual = driveAssembler(rate, preset, bitPerfect, input, custom = custom)
         // What the chain is handed: the non-bit-perfect path with no equalizer attenuates ahead of it.
         val chainInput = if (bitPerfect) input else FloatArray(input.size) { input[it] * HeadroomApplier.STABLE_HEADROOM_LINEAR }
         val expected = Bs2bReference.Filter(cutHz, feedDb, rate).run(chainInput)
@@ -161,6 +164,31 @@ class FloatPayloadAssemblerCrossfeedPathTest {
         for ((name, preset, nums) in presets) for (rate in intArrayOf(44_100, 96_000, 192_000)) {
             for (bitPerfect in listOf(true, false)) {
                 assertMatchesReference(name, rate, nums.first, nums.second, preset, bitPerfect)
+            }
+        }
+    }
+
+    /**
+     * TA1 (what tested): Builds the same assembler with a production CrossfeedProcessor under CUSTOM at 300 Hz
+     *   with 15.0 dB, 2000 Hz with 1.0 dB and 1250 Hz with 7.5 dB, at 44.1, 96 and 192 kHz, bit-perfect-flagged
+     *   and not, and asserts the packed output is within 2 LSB of the Bs2bReference recursion over the same two
+     *   plain numbers.
+     *
+     * TA2 (user-observable): With Custom chosen, the bytes that reach the DAC carry exactly the crossfeed of
+     *   the cut and separation the listener set, including near the ends of both sliders.
+     *
+     * TA3 (semantics): Preserves, end to end, the processor running the carried custom voicing under CUSTOM,
+     *   and the chain order (after the pre-chain headroom, before the packer).
+     */
+    @Test
+    fun `packed output of the assembler equals the reference crossfeed under custom voicings`() {
+        val voicings = listOf(300 to 150, 2000 to 10, 1250 to 75)
+        for ((cut, tenths) in voicings) for (rate in intArrayOf(44_100, 96_000, 192_000)) {
+            for (bitPerfect in listOf(true, false)) {
+                assertMatchesReference(
+                    "CUSTOM $cut Hz $tenths/10 dB", rate, cut.toDouble(), tenths / 10.0, CrossfeedPreset.CUSTOM, bitPerfect,
+                    custom = CrossfeedVoicing.of(cut, tenths),
+                )
             }
         }
     }

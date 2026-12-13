@@ -32,6 +32,7 @@ import com.voxmachinaaudio.player.engine.dsp.ConvolverConfiguration
 import com.voxmachinaaudio.player.engine.dsp.ConvolverIr
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedConfiguration
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset
+import com.voxmachinaaudio.player.engine.dsp.CrossfeedVoicing
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.VoxMachinaSecundusTheme
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
@@ -235,13 +236,14 @@ private fun ConvolverPreGate5Empty() {
 private fun CrossfeedPreGate5Enabled() {
     DspSubTabDiagnosticFrame(REG_W, 844) {
         CrossfeedSubSection(
-            configuration = CrossfeedConfiguration(enabled = true, preset = CrossfeedPreset.MEDIUM),
+            configuration = CrossfeedConfiguration(enabled = true, preset = CrossfeedPreset.MEDIUM, custom = CrossfeedVoicing.of(700, 60)),
             isBitPerfect = false,
             canApply = true,
             applyBlockedReason = null,
             onApplyNow = {},
             onSetEnabled = {},
             onSetPreset = {},
+            onSetCustomVoicing = {},
         )
     }
 }
@@ -330,13 +332,14 @@ private fun ConvolverGate5LandscapeNoIr() {
 private fun CrossfeedGate5LandscapeSingleColumn() {
     DspSubTabLandscapeFrame(TAB_L_W, 800) {
         CrossfeedSubSection(
-            configuration = CrossfeedConfiguration(enabled = true, preset = CrossfeedPreset.MEDIUM),
+            configuration = CrossfeedConfiguration(enabled = true, preset = CrossfeedPreset.MEDIUM, custom = CrossfeedVoicing.of(700, 60)),
             isBitPerfect = false,
             canApply = true,
             applyBlockedReason = null,
             onApplyNow = {},
             onSetEnabled = {},
             onSetPreset = {},
+            onSetCustomVoicing = {},
         )
     }
 }

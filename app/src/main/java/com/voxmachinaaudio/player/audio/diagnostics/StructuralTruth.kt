@@ -24,6 +24,7 @@ import com.voxmachinaaudio.player.audio.transform.ResamplerFilterMode
 import com.voxmachinaaudio.player.engine.policy.TransformationRequirement
 import com.voxmachinaaudio.player.audio.device.DsdTransportOverride
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset
+import com.voxmachinaaudio.player.engine.dsp.CrossfeedVoicing
 import com.voxmachinaaudio.player.common.FidelityPolicy
 
 /**
@@ -111,6 +112,8 @@ data class StructuralTruth(
     val dsdIntermediateRateHz: Int? = null,
 
     val crossfeedPreset: CrossfeedPreset? = null,
+    /** The voicing the crossfeed processor runs (the preset's own, or the custom one); null when crossfeed is off. */
+    val crossfeedVoicing: CrossfeedVoicing? = null,
 
     // ---- Auditory Compensation structural metadata (when AUDITORY_COMPENSATION is in dspChain) ----
     val auditoryCompReferenceLevelDb: Float? = null,

@@ -413,6 +413,7 @@ object SessionFactory {
             dsdOutputRateHz = if (dsdDecimated) spec.sampleRateHz else null,
             dsdIntermediateRateHz = if (dsdDecimated && resampled) sourceSampleRateHz else null,
             crossfeedPreset = crossfeedProcessor?.preset,
+            crossfeedVoicing = crossfeedProcessor?.voicing,
             auditoryCompReferenceLevelDb = auditoryCompProcessor?.referenceLevelDb,
             convolverIrName = irFacts?.displayName,
             convolverIrTaps = irFacts?.taps,

@@ -92,7 +92,7 @@ enum class DspApplyStage {
      * other stages from the user's seat.
      */
     CONVOLVER,
-    /** Crossfeed. 100 ms rewind, grey-with-reason. */
+    /** Crossfeed. 100 ms rewind, hide-when-blocked. */
     CROSSFEED,
     /** Auditory compensation. 100 ms rewind, hide-when-blocked. */
     AUDITORY_COMP,
@@ -321,6 +321,10 @@ sealed class ApplyResult {
  *   [StagePolicy.enforcedReasons] kdoc above for the full upstream mechanism).
  * - **RESAMPLER:** 500 ms rewind, GREY_WITH_REASON, 30 s visibility timeout,
  *   full enforced-reasons set (5 rows from the live MainActivity table).
+ * - **CROSSFEED:** 100 ms rewind, HIDE_WHEN_BLOCKED, 30 s visibility timeout
+ *   (same display mode and timer as EQ: the button vanishes when nothing can be
+ *   applied, no reason text). Unlike EQ, crossfeed also hides under Bit Perfect:
+ *   its set enforces BIT_PERFECT_MODE, which EQ enforces at its screen instead.
  * - **CONVOLVER:** 500 ms rewind, GREY_WITH_REASON, 30 s visibility timeout.
  *   Enforced-reasons set: `{NO_ACTIVE_SESSION, BIT_PERFECT_MODE, NON_RESERVOIR_TRANSPORT}` —
  *   deliberately omits [BlockedReason.STAGE_NOT_IN_CHAIN] AND
@@ -387,18 +391,19 @@ val DefaultStagePolicies: Map<DspApplyStage, StagePolicy> = mapOf(
     ),
     DspApplyStage.CROSSFEED to StagePolicy(
         rewindMs = 100L,
-        displayMode = DisplayMode.GREY_WITH_REASON,
+        displayMode = DisplayMode.HIDE_WHEN_BLOCKED,
         visibilityTimeoutMs = 30_000L,
         enforcedReasons = setOf(
             // STAGE_NOT_IN_CHAIN intentionally absent — mirrors CONVOLVER's
             // charter.D5 doctrine. `crossfeedInChain` is session-truth derived
             // from StructuralTruth.crossfeedActive (baked at session assembly,
             // doesn't update on hot-creates). Under DSD render it is
-            // unconditionally false via PlaybackViewModel.kt:1641
+            // unconditionally false via PlaybackViewModel.kt:1646
             // `staticDiag.render as? PcmRender ?: return@combine false`.
             // Using STAGE_NOT_IN_CHAIN here would silently block the
-            // DSD branch: Crossfeed Apply Now under DSD Wide would show "Not active in current
-            // session" because crossfeedInChain=false on DSD render.
+            // DSD branch: Crossfeed Apply Now under DSD Wide would hide the
+            // button (this stage hides when blocked) because crossfeedInChain=false
+            // on DSD render.
             // DSD_TRANSPORT intentionally absent —
             // PlaybackViewModel.applyCrossfeedNow branches above the
             // orchestrator and dispatches requestRegimeRebuild.

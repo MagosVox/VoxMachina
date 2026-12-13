@@ -36,20 +36,25 @@ import kotlin.math.pow
  *
  * Pure Kotlin, no native code. Single-pole IIR is trivial at this filter order
  * and does not benefit from NEON/SIMD. Processes in-place on the producer
- * thread. Immutable after construction — preset changes are handled via
+ * thread. Immutable after construction — preset or voicing changes are handled via
  * hot-swap (destroy old, create new) at the engine level, matching the
  * Convolver pattern.
  *
  * @param sampleRateHz Session sample rate. Coefficients depend on this.
- * @param preset The BS2B crossfeed preset (LOW / MEDIUM / HIGH).
+ * @param preset The crossfeed choice: a named preset, or [CrossfeedPreset.CUSTOM].
+ * @param custom The listener's voicing, run only when [preset] is [CrossfeedPreset.CUSTOM].
  * @param channelCount Channel count. Crossfeed requires stereo (2). Mono
  *   input is passed through unmodified.
  */
 class CrossfeedProcessor(
     val sampleRateHz: Int,
     val preset: CrossfeedPreset,
+    custom: CrossfeedVoicing,
     private val channelCount: Int = 2,
 ) {
+
+    /** The voicing this processor runs: the preset's own, or [custom] under [CrossfeedPreset.CUSTOM]. */
+    val voicing: CrossfeedVoicing = preset.voicing ?: custom
 
     // Lowpass filter (applied to the OPPOSITE channel's signal):
     //   y[n] = a0_lo * x[n] + b1_lo * y[n-1]
@@ -67,8 +72,8 @@ class CrossfeedProcessor(
     private val outputGain: Double
 
     init {
-        val cutHz = preset.frequencyHz.toDouble()
-        val feedDb = preset.feedLevelDb.toDouble()
+        val cutHz = voicing.cutHz.toDouble()
+        val feedDb = voicing.levelTenthsDb / 10.0
         val levelLoDb = -5.0 * feedDb / 6.0 - 3.0
         val levelHiDb = feedDb / 6.0 - 3.0
         val gainLo = 10.0.pow(levelLoDb / 20.0)

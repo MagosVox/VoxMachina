@@ -21,6 +21,7 @@ import com.voxmachinaaudio.player.heretical.dsp.AuditoryCompProcessor as Heretic
 import com.voxmachinaaudio.player.heretical.dsp.BiquadBand as HereticalBiquadBand
 import com.voxmachinaaudio.player.heretical.dsp.BiquadCoefficients as HereticalBiquadCoefficients
 import com.voxmachinaaudio.player.heretical.dsp.CrossfeedPreset as HereticalCrossfeedPreset
+import com.voxmachinaaudio.player.heretical.dsp.CrossfeedVoicing as HereticalCrossfeedVoicing
 import com.voxmachinaaudio.player.heretical.dsp.CrossfeedProcessor as HereticalCrossfeedProcessor
 import com.voxmachinaaudio.player.heretical.dsp.FilterType as HereticalFilterType
 import com.voxmachinaaudio.player.heretical.session.HereticalSessionFactory
@@ -29,6 +30,7 @@ import com.voxmachinaaudio.player.engine.dsp.AuditoryCompProcessor as EngineAudi
 import com.voxmachinaaudio.player.engine.dsp.BiquadBand as EngineBiquadBand
 import com.voxmachinaaudio.player.engine.dsp.BiquadCoefficients as EngineBiquadCoefficients
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset as EngineCrossfeedPreset
+import com.voxmachinaaudio.player.engine.dsp.CrossfeedVoicing as EngineCrossfeedVoicing
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedProcessor as EngineCrossfeedProcessor
 import com.voxmachinaaudio.player.engine.dsp.FilterType as EngineFilterType
 import com.voxmachinaaudio.player.engine.regime.RegimeClassifier
@@ -317,11 +319,15 @@ class DspParityTest {
     // ══════════════════════════════════════════════════════════════════════════════════════
 
     /**
-     * CrossfeedProcessor sample output must be bit-exact between engine and heretical copies
-     * for all 3 presets (LOW / MEDIUM / HIGH) at the standard session sample rate.
+     * TA1 (what tested): Runs one 512-frame stereo sine buffer through the engine and the heretical
+     *   crossfeed processor, built at each of the four presets (Custom with a voicing that is the
+     *   range's low-cut/low-level corner), and asserts the two outputs are equal sample for sample.
      *
-     * Both implementations are pure Kotlin (no native code) — full golden-vector parity
-     * is achievable without the native library.
+     * TA2 (user-observable): A listener hears the same crossfeed whichever playback lane carries the
+     *   session, at every named preset and under Custom.
+     *
+     * TA3 (semantics): Preserves the mirror discipline (the heretical DSP is a byte-faithful copy of the
+     *   engine's) for the preset path and the custom-voicing path.
      */
     @Test
     fun crossfeedProcessorParity_allPresets() {
@@ -329,14 +335,19 @@ class DspParityTest {
             HereticalCrossfeedPreset.LOW to EngineCrossfeedPreset.LOW,
             HereticalCrossfeedPreset.MEDIUM to EngineCrossfeedPreset.MEDIUM,
             HereticalCrossfeedPreset.HIGH to EngineCrossfeedPreset.HIGH,
+            HereticalCrossfeedPreset.CUSTOM to EngineCrossfeedPreset.CUSTOM,
         )
 
         val frames = 512
         val inputBuf = makeSineBuffer(frames)
 
         for ((hereticalPreset, enginePreset) in presetPairs) {
-            val hereticalProc = HereticalCrossfeedProcessor(SAMPLE_RATE, hereticalPreset, CHANNEL_COUNT)
-            val engineProc = EngineCrossfeedProcessor(SAMPLE_RATE, enginePreset, CHANNEL_COUNT)
+            val hereticalProc = HereticalCrossfeedProcessor(
+                SAMPLE_RATE, hereticalPreset, HereticalCrossfeedVoicing.of(300, 10), CHANNEL_COUNT,
+            )
+            val engineProc = EngineCrossfeedProcessor(
+                SAMPLE_RATE, enginePreset, EngineCrossfeedVoicing.of(300, 10), CHANNEL_COUNT,
+            )
 
             val hereticalBuf = inputBuf.copyOf()
             val engineBuf = inputBuf.copyOf()
@@ -353,16 +364,78 @@ class DspParityTest {
     }
 
     /**
-     * CrossfeedProcessor state reset (resetState) must produce identical clean-slate
-     * output in both copies when fed the same post-reset input.
+     * TA1 (what tested): Builds the engine and heretical crossfeed processors under Custom at one corner of
+     *   the range (2000 Hz / 15.0 dB) at 96 kHz, runs a 1 kHz stereo sine through each and asserts the two
+     *   outputs are equal sample for sample. The four corners at three rates are held to the reference by
+     *   Bs2bReferenceTest for both lanes; this test only proves the two lanes take the carried voicing alike.
+     *
+     * TA2 (user-observable): A listener who sets their own cut and separation hears the same crossfeed on
+     *   either playback lane.
+     *
+     * TA3 (semantics): Preserves the mirror discipline for the custom-voicing path.
+     */
+    @Test
+    fun crossfeedProcessorParity_customVoicing() {
+        val rate = 96_000
+        val input = makeSineBuffer(512, freqHz = 1000f)
+        val hereticalProc = HereticalCrossfeedProcessor(
+            rate, HereticalCrossfeedPreset.CUSTOM, HereticalCrossfeedVoicing.of(2000, 150), CHANNEL_COUNT,
+        )
+        val engineProc = EngineCrossfeedProcessor(
+            rate, EngineCrossfeedPreset.CUSTOM, EngineCrossfeedVoicing.of(2000, 150), CHANNEL_COUNT,
+        )
+        val hereticalBuf = input.copyOf()
+        val engineBuf = input.copyOf()
+        hereticalProc.process(hereticalBuf, hereticalBuf.size)
+        engineProc.process(engineBuf, engineBuf.size)
+        assertSampleArrayEqual(
+            engineOut = engineBuf,
+            hereticalOut = hereticalBuf,
+            context = "CrossfeedProcessor/CUSTOM 2000 Hz 15.0 dB @$rate 1000 Hz",
+        )
+    }
+
+    /**
+     * TA1 (what tested): Builds each lane's processor under a named preset while passing a Custom voicing
+     *   that differs from every preset (1700 Hz, 12.5 dB), and asserts the processor's resolved voicing is
+     *   the preset's own numbers, not the custom ones; under CUSTOM asserts it is the custom ones.
+     *
+     * TA2 (user-observable): Choosing Subtle, Natural or Strong gives that preset's sound whatever the
+     *   listener last dialled into Custom; the Custom numbers are kept for later and do not leak.
+     *
+     * TA3 (semantics): Preserves the resolution rule (a preset runs its own voicing; only CUSTOM runs the
+     *   carried one) identically in both lanes, so the card's label and the running filter agree.
+     */
+    @Test
+    fun crossfeedProcessorParity_resolvedVoicingFollowsPresetNotCarriedCustom() {
+        val expected = mapOf("LOW" to (650 to 95), "MEDIUM" to (700 to 60), "HIGH" to (700 to 45), "CUSTOM" to (1700 to 125))
+        for ((name, numbers) in expected) {
+            val eng = EngineCrossfeedProcessor(SAMPLE_RATE, EngineCrossfeedPreset.valueOf(name), EngineCrossfeedVoicing.of(1700, 125), CHANNEL_COUNT)
+            val her = HereticalCrossfeedProcessor(SAMPLE_RATE, HereticalCrossfeedPreset.valueOf(name), HereticalCrossfeedVoicing.of(1700, 125), CHANNEL_COUNT)
+            assertEquals("engine $name cut", numbers.first, eng.voicing.cutHz)
+            assertEquals("engine $name level", numbers.second, eng.voicing.levelTenthsDb)
+            assertEquals("heretical $name cut", numbers.first, her.voicing.cutHz)
+            assertEquals("heretical $name level", numbers.second, her.voicing.levelTenthsDb)
+        }
+    }
+
+    /**
+     * TA1 (what tested): Primes both lanes' Natural crossfeed processors (built with an unrelated carried
+     *   custom voicing) with a 200 Hz buffer, calls resetState() on both, then runs one 1 kHz buffer through
+     *   each and asserts equal output sample for sample.
+     *
+     * TA2 (user-observable): After a seek or track change that resets the filter, both lanes start from the
+     *   same clean crossfeed, so no lane carries a tail the other does not.
+     *
+     * TA3 (semantics): Preserves the mirror discipline for resetState().
      */
     @Test
     fun crossfeedProcessorParity_afterReset() {
         val frames = 256
         val inputBuf = makeSineBuffer(frames, freqHz = 1000f)
 
-        val hereticalProc = HereticalCrossfeedProcessor(SAMPLE_RATE, HereticalCrossfeedPreset.MEDIUM, CHANNEL_COUNT)
-        val engineProc = EngineCrossfeedProcessor(SAMPLE_RATE, EngineCrossfeedPreset.MEDIUM, CHANNEL_COUNT)
+        val hereticalProc = HereticalCrossfeedProcessor(SAMPLE_RATE, HereticalCrossfeedPreset.MEDIUM, HereticalCrossfeedVoicing.of(1700, 125), CHANNEL_COUNT)
+        val engineProc = EngineCrossfeedProcessor(SAMPLE_RATE, EngineCrossfeedPreset.MEDIUM, EngineCrossfeedVoicing.of(1700, 125), CHANNEL_COUNT)
 
         // Prime with some data to build up filter state.
         val primeFrames = 128

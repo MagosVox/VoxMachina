@@ -32,6 +32,7 @@ import com.voxmachinaaudio.player.engine.dsp.AuditoryCompConfiguration
 import com.voxmachinaaudio.player.engine.dsp.ConvolverConfiguration
 import com.voxmachinaaudio.player.engine.dsp.ConvolverIr
 import com.voxmachinaaudio.player.engine.dsp.CrossfeedConfiguration
+import com.voxmachinaaudio.player.engine.dsp.CrossfeedVoicing
 import com.voxmachinaaudio.player.engine.dsp.DspChainManager
 import com.voxmachinaaudio.player.engine.dsp.EqConfiguration
 import com.voxmachinaaudio.player.engine.dsp.EqMode
@@ -138,7 +139,7 @@ class ModulatedDsdDspEnablerTest {
         )
         dspField("convolverConfiguration").set(dsp, ConvolverConfiguration(enabled = true))
         dspField("loadedConvolverIr").set(dsp, fakeIr)
-        dspField("crossfeedConfiguration").set(dsp, CrossfeedConfiguration(enabled = true))
+        dspField("crossfeedConfiguration").set(dsp, CrossfeedConfiguration(enabled = true, custom = CrossfeedVoicing.of(700, 60)))
         dspField("auditoryCompConfiguration").set(dsp, AuditoryCompConfiguration(enabled = true))
         scdField("dspChainManager").set(dispatcher, dsp)
 

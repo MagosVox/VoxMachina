@@ -1711,7 +1711,7 @@ fun RenderPipelineCard(
 
         // CROSSFEED — shown only when active.
         // Truthful position in the float chain: AFTER EQ, BEFORE CONVOLVER.
-        // Crossfeed is a stereo image relaxation filter (Bauer BS2B biquads);
+        // Crossfeed is a stereo image relaxation filter (Bauer BS2B single-pole filters);
         // on or off, no mid-session bypass (same doctrine as Convolver).
         //
         // Visibility sourced from PipelineCardRowsState.crossfeedActive —

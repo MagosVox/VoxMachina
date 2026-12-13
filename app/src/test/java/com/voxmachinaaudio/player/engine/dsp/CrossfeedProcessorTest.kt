@@ -34,12 +34,15 @@ import kotlin.math.sqrt
  */
 class CrossfeedProcessorTest {
 
+    /** A custom voicing carried beside every named preset; the preset must ignore it. */
+    private val carried = CrossfeedVoicing.of(1700, 125)
+
     // ---- Coefficient sanity ----
 
     @Test
     fun `LOW preset at 44100 Hz produces valid coefficients`() {
         // Construct and process a single frame to verify no crash
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.LOW)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.LOW, carried)
         val buf = floatArrayOf(1.0f, 0.0f)
         proc.process(buf, 2)
         // After one sample of L=1 R=0:
@@ -51,7 +54,7 @@ class CrossfeedProcessorTest {
 
     @Test
     fun `MEDIUM preset at 44100 Hz produces valid coefficients`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val buf = floatArrayOf(1.0f, 0.0f)
         proc.process(buf, 2)
         assertTrue("Left output positive", buf[0] > 0.0f)
@@ -60,7 +63,7 @@ class CrossfeedProcessorTest {
 
     @Test
     fun `HIGH preset at 44100 Hz produces valid coefficients`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.HIGH)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.HIGH, carried)
         val buf = floatArrayOf(1.0f, 0.0f)
         proc.process(buf, 2)
         assertTrue("Left output positive", buf[0] > 0.0f)
@@ -71,8 +74,8 @@ class CrossfeedProcessorTest {
     fun `coefficients scale with sample rate`() {
         // Higher sample rate → the lowpass filter has a higher x (slower decay)
         // → less crossfeed per sample at higher rates, but same steady-state
-        val proc44 = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
-        val proc96 = CrossfeedProcessor(96000, CrossfeedPreset.MEDIUM)
+        val proc44 = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
+        val proc96 = CrossfeedProcessor(96000, CrossfeedPreset.MEDIUM, carried)
 
         // Process same impulse (L=1, R=0) for both
         val buf44 = floatArrayOf(1.0f, 0.0f)
@@ -92,7 +95,7 @@ class CrossfeedProcessorTest {
 
     @Test
     fun `silence in silence out`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val buf = FloatArray(200) // 100 frames of silence
         proc.process(buf, 200)
         for (s in buf) {
@@ -102,7 +105,7 @@ class CrossfeedProcessorTest {
 
     @Test
     fun `left impulse bleeds into right channel`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         // Single frame: L=1.0, R=0.0
         val buf = floatArrayOf(1.0f, 0.0f)
         proc.process(buf, 2)
@@ -112,7 +115,7 @@ class CrossfeedProcessorTest {
 
     @Test
     fun `right impulse bleeds into left channel`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val buf = floatArrayOf(0.0f, 1.0f)
         proc.process(buf, 2)
         assertTrue("Left channel should receive crossfeed", buf[0] > 0.001f)
@@ -135,8 +138,8 @@ class CrossfeedProcessorTest {
         // At DC for L=1, R=0 the direct channel settles at the near-ear level and the opposite
         // channel at the far-ear level; the near-minus-far difference equals the feed figure in dB.
         // Strong (smaller figure) shifts more energy to the far ear, so its near-ear level is lower.
-        val procLow = CrossfeedProcessor(44100, CrossfeedPreset.LOW)
-        val procHigh = CrossfeedProcessor(44100, CrossfeedPreset.HIGH)
+        val procLow = CrossfeedProcessor(44100, CrossfeedPreset.LOW, carried)
+        val procHigh = CrossfeedProcessor(44100, CrossfeedPreset.HIGH, carried)
 
         val frames = 10000
         val bufLow = FloatArray(frames * 2)
@@ -167,7 +170,7 @@ class CrossfeedProcessorTest {
     fun `mono signal passes through equal L and R after convergence`() {
         // Mono signal (L == R) should remain balanced after crossfeed
         // because the crossfeed is symmetric
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val frames = 1000
         val buf = FloatArray(frames * 2)
         for (f in 0 until frames) {
@@ -188,7 +191,7 @@ class CrossfeedProcessorTest {
     @Test
     fun `stereo signal preserves energy approximately`() {
         // Crossfeed should not dramatically change the overall energy
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val frames = 4096
         val buf = FloatArray(frames * 2)
         // Generate a simple stereo test signal: sine on L, different sine on R
@@ -216,7 +219,7 @@ class CrossfeedProcessorTest {
 
     @Test
     fun `mono channel count skips processing`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, channelCount = 1)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried, channelCount = 1)
         val original = floatArrayOf(0.5f, 0.3f, -0.2f, 0.8f)
         val buf = original.copyOf()
         proc.process(buf, 4)
@@ -227,7 +230,7 @@ class CrossfeedProcessorTest {
 
     @Test
     fun `resetState clears filter memory`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
 
         // Process some audio to build up filter state
         val warmup = FloatArray(200)
@@ -238,7 +241,7 @@ class CrossfeedProcessorTest {
         proc.resetState()
 
         // Process the same impulse as a fresh processor
-        val fresh = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val fresh = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val bufReset = floatArrayOf(1.0f, 0.0f)
         val bufFresh = floatArrayOf(1.0f, 0.0f)
         proc.process(bufReset, 2)
@@ -265,7 +268,7 @@ class CrossfeedProcessorTest {
      */
     @Test
     fun `steady state DC levels match the reference near and far ear for MEDIUM preset`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val frames = 10000
         val buf = FloatArray(frames * 2)
         for (f in 0 until frames) {
@@ -290,14 +293,14 @@ class CrossfeedProcessorTest {
 
     @Test
     fun `empty buffer is no-op`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val buf = FloatArray(0)
         proc.process(buf, 0) // should not crash
     }
 
     @Test
     fun `single sample count of 1 is no-op for stereo`() {
-        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM)
+        val proc = CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried)
         val buf = floatArrayOf(1.0f)
         proc.process(buf, 1) // sampleCount < 2 → early return
         assertEquals("Single sample should be untouched", 1.0f, buf[0], 0.0f)
@@ -309,5 +312,32 @@ class CrossfeedProcessorTest {
         var sum = 0.0
         for (s in buf) sum += s.toDouble() * s.toDouble()
         return sqrt(sum / buf.size)
+    }
+
+    // ---- Custom voicing ----
+
+    /**
+     * TA1 (what tested): Builds a CUSTOM processor at 700 Hz / 6.0 dB and a MEDIUM processor beside an
+     *   unrelated carried voicing, runs the same noise through both and asserts equal output; then runs a
+     *   CUSTOM processor at 300 Hz / 15.0 dB and asserts its output differs from MEDIUM's.
+     *
+     * TA2 (user-observable): Dialling Custom to a preset's own numbers sounds exactly like that preset, and
+     *   moving the numbers changes the sound.
+     *
+     * TA3 (semantics): Preserves that the processor runs the resolved voicing only: preset identity adds
+     *   nothing to the arithmetic beyond selecting the numbers.
+     */
+    @Test
+    fun `custom at a preset's numbers sounds as the preset and other numbers differ`() {
+        val rng = java.util.Random(7)
+        val noise = FloatArray(2000) { (rng.nextDouble() * 1.6 - 0.8).toFloat() }
+        val medium = noise.copyOf()
+        CrossfeedProcessor(44100, CrossfeedPreset.MEDIUM, carried).process(medium, medium.size)
+        val sameNumbers = noise.copyOf()
+        CrossfeedProcessor(44100, CrossfeedPreset.CUSTOM, CrossfeedVoicing.of(700, 60)).process(sameNumbers, sameNumbers.size)
+        assertArrayEquals(medium, sameNumbers, 0f)
+        val other = noise.copyOf()
+        CrossfeedProcessor(44100, CrossfeedPreset.CUSTOM, CrossfeedVoicing.of(300, 150)).process(other, other.size)
+        assertTrue("different numbers must change the output", !medium.contentEquals(other))
     }
 }

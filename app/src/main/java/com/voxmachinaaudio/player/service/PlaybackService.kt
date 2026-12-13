@@ -7025,7 +7025,13 @@ private fun mapEngineCrossfeedConfig(
                 com.voxmachinaaudio.player.heretical.dsp.CrossfeedPreset.MEDIUM
             com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset.HIGH ->
                 com.voxmachinaaudio.player.heretical.dsp.CrossfeedPreset.HIGH
+            com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset.CUSTOM ->
+                com.voxmachinaaudio.player.heretical.dsp.CrossfeedPreset.CUSTOM
         },
+        custom = com.voxmachinaaudio.player.heretical.dsp.CrossfeedVoicing.of(
+            src.custom.cutHz,
+            src.custom.levelTenthsDb,
+        ),
     )
 }
 

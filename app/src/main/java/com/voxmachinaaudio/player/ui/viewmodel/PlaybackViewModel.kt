@@ -1520,7 +1520,9 @@ class PlaybackViewModel : ViewModel() {
 
 
     private val _crossfeedConfiguration = MutableStateFlow(
-        com.voxmachinaaudio.player.engine.dsp.CrossfeedConfiguration()
+        com.voxmachinaaudio.player.engine.dsp.CrossfeedConfiguration(
+            custom = com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset.DEFAULT_CUSTOM,
+        )
     )
     val crossfeedConfiguration: StateFlow<com.voxmachinaaudio.player.engine.dsp.CrossfeedConfiguration> =
         _crossfeedConfiguration.asStateFlow()
@@ -1650,7 +1652,8 @@ class PlaybackViewModel : ViewModel() {
     /**
      * Crossfeed Apply Now button state. Derived from the orchestrator's
      * dirty flag, the visibility timer, the session conditions, and the
-     * crossfeed in-chain predicate. Mirrors [convolverButtonState] shape exactly.
+     * crossfeed in-chain predicate. Mirrors [convolverButtonState] shape exactly,
+     * except the display mode: crossfeed hides when blocked, convolver greys with a reason.
      */
     val crossfeedButtonState: StateFlow<DspApplyDecisions.ButtonState> = combine(
         dspApplyOrchestrator.dirtyFlow(DspApplyStage.CROSSFEED),
@@ -1670,8 +1673,9 @@ class PlaybackViewModel : ViewModel() {
     )
 
     /**
-     * Crossfeed blocked reason display text for the grey-with-reason rendering
-     * path. Mirrors [convolverBlockedReason] shape exactly — only the stage differs.
+     * Crossfeed blocked reason display text. The crossfeed stage is hide-when-blocked,
+     * so the screen never shows it (the button is hidden instead); the flow keeps the
+     * shape of [convolverBlockedReason] — only the stage differs.
      */
     val crossfeedBlockedReason: StateFlow<String?> = combine(
         dspApplyOrchestrator.dirtyFlow(DspApplyStage.CROSSFEED),
@@ -5750,7 +5754,11 @@ class PlaybackViewModel : ViewModel() {
                         headroomApplierActive = com.voxmachinaaudio.player.audio.diagnostics.DspStage.HEADROOM_APPLIER in snap.structural.dspChain,
                         // Live CROSSFEED chain membership + preset label.
                         crossfeedActive = com.voxmachinaaudio.player.audio.diagnostics.DspStage.CROSSFEED in snap.structural.dspChain,
-                        crossfeedPresetLabel = snap.structural.crossfeedPreset?.label,
+                        crossfeedPresetLabel = snap.structural.crossfeedPreset?.let { preset ->
+                            snap.structural.crossfeedVoicing?.let { voicing ->
+                                com.voxmachinaaudio.player.engine.dsp.crossfeedLabel(preset, voicing)
+                            }
+                        },
                         // Live TEMPERED chain membership.
                         temperedActive = com.voxmachinaaudio.player.audio.diagnostics.DspStage.TEMPERED in snap.structural.dspChain,
                         // Live AUDITORY_COMPENSATION chain membership + reference level.
@@ -8203,8 +8211,8 @@ class PlaybackViewModel : ViewModel() {
     }
 
     /**
-     * Change the crossfeed preset (LOW / MEDIUM / HIGH). The engine hot-swaps
-     * the biquad coefficients; the orchestrator dirty flag fires for Apply Now.
+     * Change the crossfeed preset (LOW / MEDIUM / HIGH / CUSTOM). The engine builds a new
+     * crossfeed processor for the new preset; the orchestrator dirty flag fires for Apply Now.
      */
     fun setCrossfeedPreset(preset: com.voxmachinaaudio.player.engine.dsp.CrossfeedPreset) {
         val current = _crossfeedConfiguration.value
@@ -8213,6 +8221,23 @@ class PlaybackViewModel : ViewModel() {
         _crossfeedConfiguration.value = updated
         engine?.updateCrossfeedConfiguration(updated)
         notifyHereticalDspConfigChanged() // Rebuild heretical session on crossfeed preset change
+        dspApplyOrchestrator.markDirty(DspApplyStage.CROSSFEED)
+        dspSaveScope.launch { crossfeedConfigStore?.save(updated) } // the engine already holds it; outlives the ViewModel
+    }
+
+    /**
+     * Change the custom crossfeed voicing (cut frequency and level). It is run only
+     * while the preset is CUSTOM; the engine and the orchestrator dirty flag are
+     * handled as for the preset. The engine lane's running filter changes at once and
+     * the non-USB lane rebuilds shortly after; Apply Now drains the audio already buffered.
+     */
+    fun setCrossfeedCustomVoicing(voicing: com.voxmachinaaudio.player.engine.dsp.CrossfeedVoicing) {
+        val current = _crossfeedConfiguration.value
+        if (current.custom == voicing) return
+        val updated = current.copy(custom = voicing)
+        _crossfeedConfiguration.value = updated
+        engine?.updateCrossfeedConfiguration(updated)
+        notifyHereticalDspConfigChanged() // Rebuild heretical session on crossfeed voicing change
         dspApplyOrchestrator.markDirty(DspApplyStage.CROSSFEED)
         dspSaveScope.launch { crossfeedConfigStore?.save(updated) } // the engine already holds it; outlives the ViewModel
     }
@@ -9511,9 +9536,9 @@ data class PipelineCardRowsState(
     // crossfeed hot-swap transitions. Used by RenderPipelineCard's CROSSFEED
     // row visibility guard.
     val crossfeedActive: Boolean = false,
-    // Preset label for the active crossfeed preset (e.g. "Natural", "Subtle",
-    // "Strong"). Sourced from StructuralTruth.crossfeedPreset?.label. Null
-    // when crossfeed is inactive.
+    // Label for the active crossfeed choice: a preset's name ("Natural", "Subtle",
+    // "Strong") or "Custom, 500 Hz, 3.0 dB". Built by crossfeedLabel from
+    // StructuralTruth.crossfeedPreset and crossfeedVoicing. Null when crossfeed is inactive.
     val crossfeedPresetLabel: String? = null,
     // Live AUDITORY_COMPENSATION presence in dspChain.
     // Sourced from ClassificationInputSnapshot.structural.dspChain so it tracks

@@ -52,11 +52,11 @@ import kotlin.math.roundToInt
  * [max] is the slider's last whole second; `steps = max - 1` yields one detent per whole second from 0 to [max].
  * Zero is "Seamless", the default and today's behaviour; any other value reads "N s".
  *
- * The sliders are offered only while Wide is the selected policy (Settings renders them in the Wide sub-block's
- * `afterPickers` slot, keyed as the pickers are) and are absent, not greyed, on every other policy; the stored
- * lengths are kept. Both call sites therefore pass [enabled] true. [enabled] false would grey the row's own label
- * colours and the slider (the ChannelBalance idiom in `SettingsOutputSection.kt`) and is reached by neither call site
- * (retained because `PassageSlidersSurfacePinTest` counts the argument); no reason
+ * The crossfade sliders are offered only while Wide is the selected policy (Settings renders them in the Wide
+ * sub-block's `afterPickers` slot, keyed as the pickers are) and are absent, not greyed, on every other policy; the
+ * stored lengths are kept. Both pass [enabled] true. The custom crossfeed sliders are always shown and pass
+ * [enabled] false while Custom is not the chosen preset (or the preset rows are gated). [enabled] false greys the
+ * row's own label colours and the slider (the ChannelBalance idiom in `SettingsOutputSection.kt`); no reason
  * line is drawn. [description] is a plain line under the title (normal
  * secondary contrast) saying what the row governs.
  *

@@ -340,7 +340,7 @@ class RoomStartupRestoreBodyTest {
     // ---- seedSavedDspSettings ----
 
     private val eqOn = EqConfiguration(mode = EqMode.GRAPHIC, bands = emptyList(), enabled = false)
-    private val crossfeedOn = CrossfeedConfiguration(enabled = true)
+    private val crossfeedOn = CrossfeedConfiguration(enabled = true, custom = CrossfeedVoicing.of(700, 60))
     private val audOn = AuditoryCompConfiguration(enabled = true, referenceLevelDb = 80f)
     private val roomOn = ConvolverConfiguration(true, URI, NAME)
 
