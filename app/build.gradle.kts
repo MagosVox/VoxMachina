@@ -68,8 +68,8 @@ android {
         applicationId = "com.voxmachinaaudio.player"
         minSdk = 29
         targetSdk = 36
-        versionCode = 89
-        versionName = "2.6.2"
+        versionCode = 90
+        versionName = "2.6.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
