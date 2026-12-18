@@ -19,6 +19,7 @@ package com.voxmachinaaudio.player.ui.screens
 
 import com.voxmachinaaudio.player.data.LibraryViewMode
 import com.voxmachinaaudio.player.network.library.ViewOffer
+import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
 
 /** The view a server browse opened under, with the root container its listing starts from. */
 internal data class ResolvedNetworkView(val view: LibraryViewMode, val rootContainerId: String)
@@ -51,3 +52,16 @@ internal fun resolveNetworkEntryView(
     }
     return null
 }
+
+/**
+ * The held children a browse restores under the view it resolved. Children are held under
+ * the root of the view the browse was [held] in; when that view no longer resolves (it is
+ * no longer live) the browse opens under another root, so the held children are dropped
+ * rather than seeded beneath the wrong one. A browse that holds no view keeps its children.
+ */
+internal fun restoredChildren(
+    held: LibraryViewMode?,
+    resolved: ResolvedNetworkView?,
+    children: List<NetworkContainerCrumb>,
+): List<NetworkContainerCrumb> =
+    if (held != null && resolved?.view != held) emptyList() else children

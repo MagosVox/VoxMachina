@@ -308,27 +308,73 @@ class SubsonicApiClientTest {
         assertTrue(recorded.path!!.contains("songCount=5"))
     }
 
-    @Test
-    fun `probeEmptyQuerySearchCapability sends query= and songCount=1`() = runBlocking {
-        server.enqueue(
-            MockResponse().setBody(
-                """{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"song":[{"id":"s1","title":"Any"}]}}}""",
-            ),
+    private fun songsBody(vararg ids: String) =
+        MockResponse().setBody(
+            """{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"song":[${ids.joinToString(",") { """{"id":"$it","title":"T$it"}""" }}]}}}""",
         )
-        val capable = client.probeEmptyQuerySearchCapability(tokenSaltCredential)
 
-        assertTrue(capable)
-        val recorded = server.takeRequest()
-        assertTrue(recorded.path!!.contains("query="))
-        assertTrue(recorded.path!!.contains("songCount=1"))
+    @Test
+    fun `probePagedSearchCapability asks two songs from offset 0 then one song from offset 1 with the quoted empty query`() = runBlocking {
+        server.enqueue(songsBody("a", "b"))
+        server.enqueue(songsBody("b"))
+
+        val capable = client.probePagedSearchCapability(tokenSaltCredential).capable
+
+        assertEquals(true, capable)
+        assertEquals(2, server.requestCount)
+        val first = server.takeRequest().requestUrl!!
+        val second = server.takeRequest().requestUrl!!
+        assertEquals("\"\"", first.queryParameter("query"))
+        assertEquals("2", first.queryParameter("songCount"))
+        assertEquals("0", first.queryParameter("songOffset"))
+        assertEquals("0", first.queryParameter("artistCount"))
+        assertEquals("0", first.queryParameter("albumCount"))
+        assertEquals("\"\"", second.queryParameter("query"))
+        assertEquals("1", second.queryParameter("songCount"))
+        assertEquals("1", second.queryParameter("songOffset"))
     }
 
     @Test
-    fun `probeEmptyQuerySearchCapability with wholly empty ok response is not capable`() = runBlocking {
-        server.enqueue(
-            MockResponse().setBody("""{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{}}}"""),
-        )
-        assertFalse(client.probeEmptyQuerySearchCapability(tokenSaltCredential))
+    fun `probePagedSearchCapability is not capable when offset 1 answers a different song`() = runBlocking {
+        server.enqueue(songsBody("a", "b"))
+        server.enqueue(songsBody("a"))
+        assertEquals(false, client.probePagedSearchCapability(tokenSaltCredential).capable)
+    }
+
+    @Test
+    fun `probePagedSearchCapability is not capable when offset 1 answers nothing`() = runBlocking {
+        server.enqueue(songsBody("a", "b"))
+        server.enqueue(songsBody())
+        assertEquals(false, client.probePagedSearchCapability(tokenSaltCredential).capable)
+    }
+
+    @Test
+    fun `probePagedSearchCapability with fewer than two songs is undecided after one request`() = runBlocking {
+        server.enqueue(songsBody("only"))
+        assertEquals(null, client.probePagedSearchCapability(tokenSaltCredential).capable)
+        assertEquals(1, server.requestCount)
+
+        server.enqueue(songsBody())
+        assertEquals(null, client.probePagedSearchCapability(tokenSaltCredential).capable)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `probePagedSearchCapability hands back the songs of the first answer`() = runBlocking {
+        server.enqueue(songsBody("only"))
+        assertEquals(listOf("only"), client.probePagedSearchCapability(tokenSaltCredential).firstSongs.map { it.id })
+
+        server.enqueue(songsBody("a", "b"))
+        server.enqueue(songsBody("b"))
+        assertEquals(listOf("a", "b"), client.probePagedSearchCapability(tokenSaltCredential).firstSongs.map { it.id })
+    }
+
+    @Test
+    fun `probePagedSearchCapability lets a transport fault propagate rather than answering false`() = runBlocking {
+        server.enqueue(songsBody("a", "b"))
+        server.enqueue(MockResponse().setResponseCode(500))
+        val thrown = runCatching { client.probePagedSearchCapability(tokenSaltCredential) }.exceptionOrNull()
+        assertTrue("expected a thrown fault, got $thrown", thrown != null)
     }
 
     // ---- scrobble ------------------------------------------------------------

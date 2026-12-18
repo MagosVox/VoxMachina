@@ -57,7 +57,7 @@ class LibrarySourceViewOffersDormancyTest {
             assertEquals("header for '$id'", ContainersHeader.FOLDERS, source.containersHeader(id))
         }
         for (id in containerIds + "tracks") {
-            assertEquals("search-only for '$id'", false, source.isSearchOnlyContainer(id))
+            assertEquals("gathered sort for '$id'", null, source.gatheredSort(id))
         }
         for (q in queries) {
             for (view in LibraryViewMode.entries) {

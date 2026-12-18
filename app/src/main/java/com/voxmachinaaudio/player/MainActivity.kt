@@ -1532,6 +1532,17 @@ class MainActivity : ComponentActivity() {
                                                 acoustIdSubmissionVm = acoustIdSubmissionVm,
                                                 veilWeldingActiveState = veilWeldingActiveState,
                                                 veilWeldingFacadeState = veilWeldingFacadeState,
+                                                // A login edit for a server ends the Library tab's open browse of it.
+                                                onServerLoginEdited = { serverId ->
+                                                    val browsing = libraryNavController.currentBackStack.value.any {
+                                                        it.destination.route == Screen.ContentDirectoryBrowse.route &&
+                                                            it.arguments?.getString("serverId") == serverId
+                                                    }
+                                                    if (browsing) {
+                                                        libraryNavController.popBackStack(Screen.ContentDirectoryBrowse.route, inclusive = true)
+                                                        playbackVm.clearNetworkNavigation()
+                                                    }
+                                                },
                                             )
                                             NavTab.Playlists -> PlaylistsTabContent(
                                                 playbackVm = playbackVm,
@@ -1688,6 +1699,7 @@ class MainActivity : ComponentActivity() {
         acoustIdSubmissionVm: com.voxmachinaaudio.player.ui.viewmodel.AcoustIdSubmissionViewModel,
         veilWeldingActiveState: androidx.compose.runtime.MutableState<Boolean>,
         veilWeldingFacadeState: androidx.compose.runtime.MutableState<androidx.compose.ui.graphics.ImageBitmap?>,
+        onServerLoginEdited: (String) -> Unit,
     ) {
         var veilWeldingActive by veilWeldingActiveState
         var veilWeldingFacade by veilWeldingFacadeState
@@ -1701,6 +1713,7 @@ class MainActivity : ComponentActivity() {
                     witnessVm = witnessVm,
                     settingsVm = settingsVm,
                     navController = settingsNavController,
+                    onServerLoginEdited = onServerLoginEdited,
                     onTriggerVeilWelding = { facade ->
                         veilWeldingFacade = facade
                         veilWeldingActive = true
@@ -2960,6 +2973,7 @@ private fun SettingsRoute(
     witnessVm: com.voxmachinaaudio.player.ui.viewmodel.WitnessViewModel,
     settingsVm: com.voxmachinaaudio.player.ui.viewmodel.SettingsViewModel,
     navController: NavController,
+    onServerLoginEdited: (String) -> Unit = {},
     onTriggerVeilWelding: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit = {},
 ) {
     val fidelityPolicy by viewModel.fidelityPolicy.collectAsStateWithLifecycle()
@@ -3055,6 +3069,16 @@ private fun SettingsRoute(
                 )
             }
         }
+    // A successful Subsonic login edit tells the shell, which ends any open browse of that server
+    // (only that lane's browse is shaped by the edit). The edit callbacks run on the main thread.
+    fun com.voxmachinaaudio.player.network.enrollment.ServerEnrollmentFacade.EnrollOutcome?.afterEdit(
+        serverId: String,
+    ): com.voxmachinaaudio.player.network.enrollment.ServerEnrollmentFacade.EnrollOutcome? {
+        if (this is com.voxmachinaaudio.player.network.enrollment.ServerEnrollmentFacade.EnrollOutcome.Success) {
+            onServerLoginEdited(serverId)
+        }
+        return this
+    }
     val onEditServerCredentials: suspend (
         String, String, String,
         com.voxmachinaaudio.player.network.subsonic.SubsonicAuthScheme?, String?,
@@ -3072,7 +3096,7 @@ private fun SettingsRoute(
                     authSchemeOverride = scheme,
                     orchestrator = orchestrator,
                     confirmedSpkiSha256 = confirmedSpkiSha256,
-                )
+                ).afterEdit(serverId)
             }
         }
     // Cure Clave W-2 — Edit-dialog defaults
@@ -6477,6 +6501,23 @@ private fun LibraryNarrowNav(
             // same disposal reason as the sort mode and the container stack.
             val networkViewMode by playbackVm.networkBrowseViewMode.collectAsStateWithLifecycle()
             val heldNetworkView by playbackVm.heldNetworkView.collectAsStateWithLifecycle()
+            // A browse restored after process death waits for the saved view choice to be read
+            // (the store is reachable only once the service has bound); it shows its header meanwhile.
+            val networkViewRestored by playbackVm.networkBrowseViewModeRestored.collectAsStateWithLifecycle()
+            // Only a lane that offers views reads the saved choice; every other lane composes at once.
+            val waitsForView = !networkViewRestored &&
+                networkSources.firstOrNull { it.serverId == serverId }?.browseViews()?.value?.isNotEmpty() == true
+            if (waitsForView) {
+                com.voxmachinaaudio.player.ui.screens.ContentDirectoryBrowseWaiting(
+                    onBack = {
+                        playbackVm.clearNetworkNavigation()
+                        if (libraryNavController.currentBackStackEntry?.destination?.route ==
+                            Screen.ContentDirectoryBrowse.route
+                        ) libraryNavController.popBackStack()
+                    },
+                )
+                return@composable
+            }
             // The same live now-playing URI the
             // local LibraryScreen compares song.uri against, threaded to the network
             // browse row so its playing-indicator parity (3dp accent border + accent
@@ -6530,8 +6571,9 @@ private fun LibraryNarrowNav(
                     // tap now advances to Now Playing to match the local canon
                     // (play, then navigate). Transcoded streams are still
                     // refused at stream-open with a typed reason.
-                    playbackVm.onNetworkTrackTap(track, allTracks)
-                    onShowNowPlaying()
+                    // Now Playing opens once the new queue start has been requested, so it
+                    // never opens onto the previous track.
+                    playbackVm.onNetworkTrackTap(track, allTracks) { onShowNowPlaying() }
                 },
                 initialContainerStack = containerStack,
                 onPushContainer = { cid, name ->

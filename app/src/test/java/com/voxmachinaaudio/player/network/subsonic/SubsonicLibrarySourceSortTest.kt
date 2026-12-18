@@ -202,7 +202,7 @@ class SubsonicLibrarySourceSortTest {
      *   every Subsonic server — `search3.view` is baseline-universal, not a
      *   probed/optional capability.
      * TA3 (semantics): Preserves the Gate 5 ruling that [SubsonicLibrarySource.supportsSearch]
-     *   is NOT gated on [SubsonicApiClient.probeEmptyQuerySearchCapability]
+     *   is NOT gated on [SubsonicApiClient.probePagedSearchCapability]
      *   (a different, suspend, DB-backed question — see that method's own
      *   KDoc).
      */

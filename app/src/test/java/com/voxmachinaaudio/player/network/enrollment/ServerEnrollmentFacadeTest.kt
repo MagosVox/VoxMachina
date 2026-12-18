@@ -160,13 +160,12 @@ class ServerEnrollmentFacadeTest {
     )
     private val nonAttestedFingerprint = MockResponse().setResponseCode(404)
 
-    /** Enqueues the THREE responses a successful [ServerEnrollmentFacade.enroll]/
+    /** Enqueues the TWO responses a successful [ServerEnrollmentFacade.enroll]/
      *  [ServerEnrollmentFacade.editCredentials] call consumes on a
      *  non-attested server: fingerprint (404, non-attested) -> ping (ok, the
-     *  sole TokenSalt rung) -> search3 empty-query probe (ok). */
+     *  sole TokenSalt rung). Enrolment makes no search3 call. */
     private fun enqueueLadderSuccess() {
         server.enqueue(nonAttestedFingerprint)
-        server.enqueue(ok)
         server.enqueue(ok)
     }
 
@@ -286,6 +285,62 @@ class ServerEnrollmentFacadeTest {
         assertEquals(ServerLane.SUBSONIC, row!!.lane)
         assertFalse(row.needsCredentials)
         assertFalse(row.credentialRejected)
+    }
+
+    // =========================================================================
+    // the paged-search verdict is the lane's own, never enrolment's
+    // =========================================================================
+
+    private fun dossier() = AppDatabase.getInstance(context).serverEndpointDossierDao()
+
+    @Test
+    fun `enrolling makes no search3 call and writes neither the paged row nor the retired one`() = runBlocking {
+        enqueueLadderSuccess()
+        val serverId = enrollSuccessfully()
+
+        val paths = generateSequence { server.takeRequest(10, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            .map { it.path.orEmpty() }.toList()
+        assertTrue("requests: $paths", paths.none { it.contains("search3") })
+        assertNull(dossier().byKey(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_SEARCH3_PAGED))
+        assertNull(dossier().byKey(serverId, "subsonic-search3-empty-query"))
+    }
+
+    @Test
+    fun `a successful editCredentials clears the paged-search verdict so the next Tracks entry asks again`() = runBlocking {
+        enqueueLadderSuccess()
+        val serverId = enrollSuccessfully()
+        dossier().recordWitness(
+            serverId = serverId, lane = ServerLane.SUBSONIC, endpointClass = SubsonicLibrarySource.ENDPOINT_CLASS_SEARCH3_PAGED,
+            serverVersionOrBuild = null, rangeSupported = false, attestationSource = AttestationSource.LIVE_PROBE, attestedAtMs = 1L,
+        )
+
+        enqueueLadderSuccess()
+        val outcome = ServerEnrollmentFacade.editCredentials(
+            context = context, serverId = serverId, username = "archmagos", password = "corrected-secret",
+            authSchemeOverride = null, orchestrator = orchestrator, httpClient = httpClient, credentialStore = credentialStore,
+        )
+
+        assertTrue(outcome is ServerEnrollmentFacade.EnrollOutcome.Success)
+        assertNull(dossier().byKey(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_SEARCH3_PAGED))
+    }
+
+    @Test
+    fun `a rejected editCredentials leaves the paged-search verdict untouched`() = runBlocking {
+        enqueueLadderSuccess()
+        val serverId = enrollSuccessfully()
+        dossier().recordWitness(
+            serverId = serverId, lane = ServerLane.SUBSONIC, endpointClass = SubsonicLibrarySource.ENDPOINT_CLASS_SEARCH3_PAGED,
+            serverVersionOrBuild = null, rangeSupported = true, attestationSource = AttestationSource.LIVE_PROBE, attestedAtMs = 1L,
+        )
+
+        enqueueAttestedRejection()
+        val outcome = ServerEnrollmentFacade.editCredentials(
+            context = context, serverId = serverId, username = "archmagos", password = "wrong",
+            authSchemeOverride = null, orchestrator = orchestrator, httpClient = httpClient, credentialStore = credentialStore,
+        )
+
+        assertTrue(outcome !is ServerEnrollmentFacade.EnrollOutcome.Success)
+        assertEquals(true, dossier().byKey(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_SEARCH3_PAGED)!!.rangeSupported)
     }
 
     // =========================================================================

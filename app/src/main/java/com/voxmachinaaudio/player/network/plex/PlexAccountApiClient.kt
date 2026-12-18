@@ -355,8 +355,7 @@ class PlexAccountApiClient(
      * call every time it is invoked. The ONE-CALL-PER-ENROLL-FLOW discipline
      * is the CALLER's responsibility (the enroll facade calling this
      * once and holding the result for the duration of one enroll attempt) —
-     * mirrors [com.voxmachinaaudio.player.network.subsonic.SubsonicApiClient.probeEmptyQuerySearchCapability]'s
-     * own "per-server, run once at enrollment; the caller persists the
+     * mirrors the Subsonic lane's own "per-server, run once; the caller persists the
      * verdict" split (this method makes no dossier write of its own either).
      *
      * **Backoff.**

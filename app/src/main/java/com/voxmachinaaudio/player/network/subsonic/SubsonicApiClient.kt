@@ -102,6 +102,9 @@ class SubsonicApiClient(
         private set
 
     companion object {
+        /** The quoted empty query (the two characters `""`) that asks a server for every song. */
+        internal const val EMPTY_QUERY = "\"\""
+
         /** Subsonic REST API protocol version this client speaks. */
         internal const val API_VERSION = "1.16.1"
 
@@ -300,8 +303,8 @@ class SubsonicApiClient(
     }
 
     /** `search3.view` — the dual-strategy search endpoint (artist+album+song
-     *  in one call). [probeEmptyQuerySearchCapability] is the
-     *  capability-probe caller for the `query=""` shape; this general method
+     *  in one call). [probePagedSearchCapability] is the
+     *  capability-probe caller for the [EMPTY_QUERY] shape; this general method
      *  is unrestricted on [query] so a lane consumer can also use it
      *  for ordinary non-empty searches. [artistOffset], [albumOffset] and
      *  [songOffset] skip that many results of their kind, so a caller can page
@@ -340,21 +343,21 @@ class SubsonicApiClient(
     }
 
     /**
-     * Capability probe: `search3.view?query=&songCount=1` (per-server,
-     * run once at enrollment; the caller persists the verdict to the
-     * endpoint dossier — this method itself makes no dossier write,
-     * mirroring [SubsonicAuthNegotiator]'s own single-responsibility split).
-     * "Capable" = the call did not throw AND at least one result list is
-     * non-empty — an `ok`-but-wholly-empty response is NOT proof the server
-     * honours empty-query "return everything" (indistinguishable from a
-     * query that legitimately matched nothing); [artistCount]/[albumCount]
-     * are minimized to `0` since only [SubsonicSearch3Result.songs] is
-     * examined by the `songCount=1` shape, keeping the probe
-     * response minimal.
+     * Capability probe for paging the song list of the quoted empty query
+     * ([EMPTY_QUERY]): asks `search3.view` for two songs from offset 0, then one
+     * song from offset 1. [SubsonicPagedProbe.capable] is `true` when the first answer
+     * holds at least two songs AND the offset-1 song is the second song of that answer;
+     * `false` when it holds at least two and the offset-1 answer differs or is empty;
+     * `null` (undecided) when it holds fewer than two songs. A server that reads `""`
+     * literally (LMS) answers nothing, and an empty or still-scanning library does too,
+     * so nothing can be concluded from it. Writes nothing; any transport fault or failed
+     * call propagates, so the caller records no verdict for it.
      */
-    suspend fun probeEmptyQuerySearchCapability(credential: SubsonicCredentialProvider): Boolean {
-        val result = search3(credential, query = "", artistCount = 0, albumCount = 0, songCount = 1)
-        return result.artists.isNotEmpty() || result.albums.isNotEmpty() || result.songs.isNotEmpty()
+    suspend fun probePagedSearchCapability(credential: SubsonicCredentialProvider): SubsonicPagedProbe {
+        val first = search3(credential, query = EMPTY_QUERY, artistCount = 0, albumCount = 0, songCount = 2)
+        val second = first.songs.getOrNull(1) ?: return SubsonicPagedProbe(null, first.songs)
+        val offset = search3(credential, query = EMPTY_QUERY, artistCount = 0, albumCount = 0, songCount = 1, songOffset = 1)
+        return SubsonicPagedProbe(offset.songs.firstOrNull()?.id == second.id, first.songs)
     }
 
     /** `scrobble.view?id=&time=&submission=` — `nowPlaying` (submission=false)

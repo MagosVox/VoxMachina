@@ -57,6 +57,7 @@ class PlaybackViewModelNetworkViewTest {
         val vm = PlaybackViewModel()
         assertNull(vm.heldNetworkView.value)
         assertEquals(LibraryViewMode.ALBUMS, vm.networkBrowseViewMode.value)
+        assertEquals("the saved view is not read until a store is attached", false, vm.networkBrowseViewModeRestored.value)
     }
 
     @Test
@@ -110,5 +111,39 @@ class PlaybackViewModelNetworkViewTest {
         assertEquals(emptyList<NetworkContainerCrumb>(), vm.currentNetworkContainerStack.value)
         assertNull(vm.currentNetworkServerId.value)
         assertEquals(LibraryViewMode.ALBUM_ARTISTS, vm.networkBrowseViewMode.value)
+    }
+
+    @Test
+    fun `holding a different view than the held one drops the held children and keeps the standing view`() {
+        val vm = PlaybackViewModel()
+        vm.holdNetworkView(LibraryViewMode.TRACKS)
+        vm.withTwoCrumbs()
+
+        vm.holdNetworkView(LibraryViewMode.ALBUMS)
+
+        assertEquals(emptyList<NetworkContainerCrumb>(), vm.currentNetworkContainerStack.value)
+        assertEquals(LibraryViewMode.ALBUMS, vm.heldNetworkView.value)
+        assertEquals(LibraryViewMode.ALBUMS, vm.networkBrowseViewMode.value)
+    }
+
+    @Test
+    fun `holding the same view again keeps the held children`() {
+        val vm = PlaybackViewModel()
+        vm.holdNetworkView(LibraryViewMode.ALBUM_ARTISTS)
+        vm.withTwoCrumbs()
+
+        vm.holdNetworkView(LibraryViewMode.ALBUM_ARTISTS)
+
+        assertEquals(2, vm.currentNetworkContainerStack.value.size)
+    }
+
+    @Test
+    fun `the first hold on a browse that held no view keeps the children`() {
+        val vm = PlaybackViewModel()
+        vm.withTwoCrumbs()
+
+        vm.holdNetworkView(LibraryViewMode.ALBUMS)
+
+        assertEquals(2, vm.currentNetworkContainerStack.value.size)
     }
 }

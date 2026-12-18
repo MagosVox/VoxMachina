@@ -130,8 +130,7 @@ public interface LibrarySource {
      * answers a DIFFERENT question — see
      * [com.voxmachinaaudio.player.network.subsonic.SubsonicLibrarySource]'s
      * own KDoc on why `search3.view` support and
-     * `probeEmptyQuerySearchCapability`'s empty-query semantic are not the
-     * same fact). `false` means the UI renders no search field at all for
+     * the paged empty-query capability are not the same fact). `false` means the UI renders no search field at all for
      * this lane (hide-when-unsupported default:
      * DLNA/UPnP ContentDirectory:1 exposes no client-facing `Search()` action
      * this class negotiates).
@@ -237,10 +236,14 @@ public interface LibrarySource {
     public fun containersHeader(containerId: String): ContainersHeader = ContainersHeader.FOLDERS
 
     /**
-     * True when [containerId] is a root that lists no tracks itself; the screen
-     * states that search finds songs there. The default is false.
+     * The order a complete listing of [containerId] opens in when the user has chosen
+     * no client sort; non-null means the listing is gathered whole before it is shown
+     * (the screen counts the tracks gathered meanwhile) and then ordered by this key.
+     * Such a root lists no tracks of its own unless its sweep gathers some, so once it
+     * completes with none the screen states that search finds songs there.
+     * The default is null: rows show as they arrive.
      */
-    public fun isSearchOnlyContainer(containerId: String): Boolean = false
+    public fun gatheredSort(containerId: String): BrowseSort? = null
 
     public companion object {
         /** Shared default page size — mirrors [NetworkLibrarySource]'s own default. */

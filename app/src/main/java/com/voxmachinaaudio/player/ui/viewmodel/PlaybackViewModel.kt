@@ -455,8 +455,14 @@ class PlaybackViewModel : ViewModel() {
     private val _heldNetworkView = MutableStateFlow<LibraryViewMode?>(null)
     val heldNetworkView: StateFlow<LibraryViewMode?> = _heldNetworkView.asStateFlow()
 
-    /** Record the view the current browse resolved on entry; the held container stack is untouched. */
+    /**
+     * Record the view the current browse resolved on entry. The held children belong to the
+     * view they were held under, so holding a different view than the one already held
+     * (the held one is no longer live) drops them; the standing choice is not rewritten.
+     */
     fun holdNetworkView(mode: LibraryViewMode) {
+        val held = _heldNetworkView.value
+        if (held != null && held != mode) _currentNetworkContainerStack.value = emptyList()
         _heldNetworkView.value = mode
     }
 
@@ -477,6 +483,15 @@ class PlaybackViewModel : ViewModel() {
      */
     private val _networkBrowseViewMode = MutableStateFlow(LibraryViewMode.ALBUMS)
     val networkBrowseViewMode: StateFlow<LibraryViewMode> = _networkBrowseViewMode.asStateFlow()
+
+    private val _networkBrowseViewModeRestored = MutableStateFlow(false)
+
+    /**
+     * True once the persisted [networkBrowseViewMode] has been read into this ViewModel. A
+     * server browse is composed only after that, so a browse restored after process death
+     * never resolves its view from the default instead of the saved choice.
+     */
+    val networkBrowseViewModeRestored: StateFlow<Boolean> = _networkBrowseViewModeRestored.asStateFlow()
 
     /** Set the standing network-browse view; the store write follows the flow. */
     fun setNetworkBrowseViewMode(mode: LibraryViewMode) {
@@ -5933,6 +5948,7 @@ class PlaybackViewModel : ViewModel() {
         viewModelScope.launch {
             val persisted = store.networkBrowseViewMode.first()
             try { _networkBrowseViewMode.value = LibraryViewMode.valueOf(persisted) } catch (_: IllegalArgumentException) {}
+            _networkBrowseViewModeRestored.value = true
             _networkBrowseViewMode.collect { store.setNetworkBrowseViewMode(it.name) }
         }
     }
@@ -6971,6 +6987,7 @@ class PlaybackViewModel : ViewModel() {
         tracks: List<com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest>,
         startIndex: Int = 0,
     ) {
+        cancelPendingNetworkTap()
         viewModelScope.launch { startBitPerfectPlaybackResolved(tracks, startIndex) }
     }
 
@@ -6992,8 +7009,8 @@ class PlaybackViewModel : ViewModel() {
     // (requestPlay / requestPause) so the HERETICAL path never reaches engine.requestPlay /
     // engine.requestPause, which chain into PlaybackCoordinator.computeIsStartLawful and
     // require DEVICE_ATTACHED_PERMITTED. The service already owns the outputOwner branch.
-    fun play() { playbackService?.requestPlay() ?: engine?.requestPlay() }
-    fun pause() { playbackService?.requestPause() ?: engine?.requestPause() }
+    fun play() { cancelPendingNetworkTap(); playbackService?.requestPlay() ?: engine?.requestPlay() }
+    fun pause() { cancelPendingNetworkTap(); playbackService?.requestPause() ?: engine?.requestPause() }
     fun togglePlayPause() {
         if (_isSessionActive.value && !_isPaused.value) pause() else play()
     }
@@ -7428,9 +7445,11 @@ class PlaybackViewModel : ViewModel() {
     // session — never touching PlaybackCoordinator. Fall back to engine-direct only when the
     // service is not yet bound (startup window before bindService completes).
     fun skipNext() {
+        cancelPendingNetworkTap()
         playbackService?.requestSkipNext() ?: engine?.skipNext()
     }
     fun skipPrevious() {
+        cancelPendingNetworkTap()
         playbackService?.requestSkipPrevious() ?: engine?.skipPrevious()
     }
 
@@ -7462,6 +7481,7 @@ class PlaybackViewModel : ViewModel() {
      * cards via the standard `_errors` pipeline.
      */
     fun startQueuePlayback(tracks: List<OneFilePlaybackRequest>, startIndex: Int = 0) {
+        cancelPendingNetworkTap()
         viewModelScope.launch { startQueuePlaybackResolved(tracks, startIndex) }
     }
 
@@ -7498,6 +7518,7 @@ class PlaybackViewModel : ViewModel() {
     }
 
     fun stopPlayback() {
+        cancelPendingNetworkTap()
         // Route through service so HERETICAL stops the heretical
         // pipeline rather than calling engine.stopPlayback (which is USB-only).
         playbackService?.requestStopPlayback() ?: engine?.stopPlayback()
@@ -7551,6 +7572,7 @@ class PlaybackViewModel : ViewModel() {
      * which guards on queueMode == true (false under HERETICAL) — silent drop without the fork.
      */
     fun jumpToQueueIndex(rawIndex: Int) {
+        cancelPendingNetworkTap()
         playbackService?.requestJumpToQueueIndex(rawIndex) ?: engine?.jumpToQueueIndex(rawIndex)
     }
 
@@ -8208,6 +8230,15 @@ class PlaybackViewModel : ViewModel() {
         }
     }
 
+    /** The tap still being mapped (see [onNetworkTrackTap]); at most one is ever pending. */
+    private var networkTapJob: kotlinx.coroutines.Job? = null
+
+    /** Ends a network tap still being mapped, so it can never start playback after a later start. */
+    private fun cancelPendingNetworkTap() {
+        networkTapJob?.cancel()
+        networkTapJob = null
+    }
+
     /**
      * Handles a tap on a network track row.
      *
@@ -8224,17 +8255,31 @@ class PlaybackViewModel : ViewModel() {
      * A failing session build surfaces at the engine layer with an honest
      * error. No fake placeholder UI.
      *
+     * Called from a tap on the main thread: the list is copied here (it can be a live view of
+     * a listing still paging), then mapped and searched off the main thread (it can be
+     * large). Only the latest tap starts: an earlier tap still mapping is cancelled first, and
+     * every other start or transport entry in this ViewModel cancels it too, so a slower
+     * mapping can never start last.
+     *
      * @param track The tapped [NetworkTrack] (determines startIndex).
      * @param allTracks All tracks in the current container. Production callers MUST pass the
      *   full container track list; this parameter is required and has no default.
+     * @param onStarted Called on the main dispatcher once the queue start has been requested;
+     *   never called for a tap that was cancelled.
      */
-    fun onNetworkTrackTap(track: NetworkTrack, allTracks: List<NetworkTrack>) {
+    fun onNetworkTrackTap(track: NetworkTrack, allTracks: List<NetworkTrack>, onStarted: () -> Unit = {}) {
         val source = _networkSources.value.firstOrNull { it.serverId == track.serverId }
-        val requests = allTracks.map { t ->
-            if (source != null) t.toPlaybackRequest(source) else t.toPlaybackRequest(t.serverId)
+        val snapshot = ArrayList(allTracks)
+        cancelPendingNetworkTap()
+        networkTapJob = viewModelScope.launch {
+            val (requests, startIndex) = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                snapshot.map { t ->
+                    if (source != null) t.toPlaybackRequest(source) else t.toPlaybackRequest(t.serverId)
+                } to snapshot.indexOf(track).coerceAtLeast(0)
+            }
+            startQueuePlaybackResolved(requests, startIndex)
+            onStarted()
         }
-        val startIndex = allTracks.indexOf(track).coerceAtLeast(0)
-        startQueuePlayback(requests, startIndex = startIndex)
     }
 
 

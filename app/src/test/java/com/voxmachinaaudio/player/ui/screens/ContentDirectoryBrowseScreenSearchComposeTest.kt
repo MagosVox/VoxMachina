@@ -89,7 +89,7 @@ class ContentDirectoryBrowseScreenSearchComposeTest {
         override fun searchContainerId(query: String, view: LibraryViewMode): String = "view:${view.name}:$query"
         override fun isSearchContainer(containerId: String): Boolean =
             containerId.startsWith("plain:") || containerId.startsWith("view:")
-        override fun isSearchOnlyContainer(containerId: String): Boolean = containerId == "tracks"
+        override fun gatheredSort(containerId: String): BrowseSort? = if (containerId == "tracks") BrowseSort.TITLE else null
         override fun containersHeader(containerId: String): ContainersHeader = ContainersHeader.FOLDERS
     }
 

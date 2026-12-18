@@ -201,15 +201,6 @@ object ServerEnrollmentFacade {
             PlexDeviceKeyStore.storedServerIds(context)
     }
 
-    /** `endpointClass` vocabulary constant for the search3
-     *  empty-query capability probe's dossier row — reuses
-     *  [com.voxmachinaaudio.player.data.db.ServerEndpointDossierEntity.rangeSupported]'s
-     *  generic Boolean-or-unknown verdict slot as "capable"/"not capable"
-     *  (the dossier's own KDoc names `endpointClass` an "open String, not a
-     *  closed enum" precisely so a non-Range-support verdict can reuse the
-     *  same shape without a schema change). */
-    const val ENDPOINT_CLASS_SEARCH3_EMPTY_QUERY: String = "subsonic-search3-empty-query"
-
     /** Typed enroll/edit outcome — the caller-facing verdict, never a bare
      *  [SubsonicAuthNegotiator.Result] (this facade's own persistence
      *  side-effects, or lack thereof, are load-bearing information a raw
@@ -299,12 +290,8 @@ object ServerEnrollmentFacade {
      * obligation every Subsonic request URL this lane builds relies on
      * ([SubsonicApiClient]'s own KDoc). The [SubsonicAuthNegotiator] ladder
      *  runs BEFORE anything is persisted; only ladder success reaches
-     * [persistAndWire]. The search3 capability probe runs immediately
-     * after ladder success, using the negotiated scheme, and its verdict is
-     * recorded in the dossier alongside enrollment — a probe failure
-     * (thrown exception) records `capable = false` rather than aborting
-     * enrollment (the ladder already proved the credential and host are
-     * live; a search3 probe hiccup is not a credential/host verdict).
+     * [persistAndWire]. No search3 capability probe runs here: the
+     * tracks root reads or runs the paged-search check when its dossier row is absent.
      *
      * **Overload, not a sealed-lane dispatch.** [enroll] shares its name with
      * the Jellyfin-shaped overload below; Kotlin's compile-time overload
@@ -374,10 +361,9 @@ object ServerEnrollmentFacade {
 
         // The lawful enrollment-window exception (EgressPolicy's own
         // KDoc): a host being enrolled for the first time is by definition
-        // not yet an EgressPolicy.isEnrolled hit, so both the ladder call AND
-        // the search3 capability probe below would otherwise be refused by
-        // SsrfGuardInterceptor before either can prove the host reachable.
-        // The window is scoped to exactly this ladder+probe sequence
+        // not yet an EgressPolicy.isEnrolled hit, so the ladder call would
+        // otherwise be refused by SsrfGuardInterceptor before it can prove
+        // the host reachable. The window is scoped to exactly this ladder
         // (try/finally inside withProvisionalEnrollmentAdmission) — nothing
         // is persisted until AFTER the window closes.
         val result = EgressPolicy.withProvisionalEnrollmentAdmission(hostAuthority) {
@@ -398,9 +384,6 @@ object ServerEnrollmentFacade {
                     attestedAtMs = nowMs(),
                     negotiatedScheme = negotiatedAuth.scheme.name,
                 )
-            }
-            if (negotiated is SubsonicAuthNegotiator.Result.Success) {
-                probeSearch3Capability(dossierDao, client, serverId, username, password, negotiated.scheme, hostAuthority, nowMs)
             }
             negotiated
         }
@@ -521,6 +504,9 @@ object ServerEnrollmentFacade {
                 // re-key this row. Verdict re-learns on the next browse
                 // (invisibly, with the eager probe).
                 dossierDao.deleteForEndpoint(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_DOWNLOAD)
+                // A re-saved server may have been upgraded: drop the paged-search
+                // verdict too, so the next Tracks entry asks the server again.
+                dossierDao.deleteForEndpoint(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_SEARCH3_PAGED)
                 EnrollOutcome.Success(serverId)
             }
             SubsonicAuthNegotiator.Result.CredentialRejected -> EnrollOutcome.CredentialRejected
@@ -2157,29 +2143,6 @@ object ServerEnrollmentFacade {
         if (orchestrator != null) {
             SubsonicScrobbleTargetFactory.destroy(serverId, orchestrator)
         }
-    }
-
-    private suspend fun probeSearch3Capability(
-        dossierDao: ServerEndpointDossierDao,
-        client: SubsonicApiClient,
-        serverId: String,
-        username: String,
-        secret: String,
-        scheme: SubsonicAuthScheme,
-        hostAuthority: String,
-        nowMs: () -> Long,
-    ) {
-        val provider = SubsonicCredentialProvider(username, secret, scheme, hostAuthority)
-        val capable = runCatching { client.probeEmptyQuerySearchCapability(provider) }.getOrDefault(false)
-        dossierDao.recordWitness(
-            serverId = serverId,
-            lane = ServerLane.SUBSONIC,
-            endpointClass = ENDPOINT_CLASS_SEARCH3_EMPTY_QUERY,
-            serverVersionOrBuild = null,
-            rangeSupported = capable,
-            attestationSource = AttestationSource.LIVE_PROBE,
-            attestedAtMs = nowMs(),
-        )
     }
 
     private suspend fun negotiatedSchemeFor(dossierDao: ServerEndpointDossierDao, serverId: String): SubsonicAuthScheme {

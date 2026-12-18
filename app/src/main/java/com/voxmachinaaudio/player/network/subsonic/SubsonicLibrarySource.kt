@@ -118,10 +118,12 @@ import java.io.IOException
  *   [browseAlbumTracks] does.
  * - `"$SEARCH_PREFIX<tag><query>"`: a `search3.view` search for ONE kind of result,
  *   chosen by the tag (`t:` songs, `ar:` artists, `aa:` album artists, `al:` albums),
- *   paged to completion (see [browseSearch]). Songs yield [NetworkTrack]s; the other
+ *   paged to completion (see [browseSearch], [sweepSearch3]). Songs yield [NetworkTrack]s; the other
  *   kinds yield artist or album [NetworkContainer]s.
- * - [TRACKS_CONTAINER_ID] (`"tracks"`): the tracks root. It lists no tracks itself
- *   (only the Server Playlists folder); search finds songs.
+ * - [TRACKS_CONTAINER_ID] (`"tracks"`): the tracks root (see [browseTracksRoot]). On a
+ *   server that pages the quoted empty query it lists every song, gathered by the same
+ *   paged sweep as a song search; otherwise it lists only the Server Playlists folder
+ *   and search finds songs.
  *
  * This two-entry-point shape (flat "Albums" via [ROOT_CONTAINER_ID], grouped
  * "Artists" via [ARTISTS_CONTAINER_ID]) mirrors how Subsonic clients
@@ -306,7 +308,7 @@ public class SubsonicLibrarySource(
                 browseAlbumTracks(credential, containerId.removePrefix(ALBUM_PREFIX))
             containerId.startsWith(SEARCH_PREFIX) ->
                 browseSearch(credential, containerId.removePrefix(SEARCH_PREFIX))
-            containerId == TRACKS_CONTAINER_ID -> with(withPlaylistsFolder()) { browseTracksRoot() }
+            containerId == TRACKS_CONTAINER_ID -> with(withPlaylistsFolder()) { browseTracksRoot(credential) }
             containerId == PLAYLISTS_CONTAINER_ID -> browsePlaylistIndex(credential)
             containerId.startsWith(PLAYLIST_PREFIX) ->
                 browsePlaylistTracks(credential, containerId.removePrefix(PLAYLIST_PREFIX))
@@ -472,7 +474,7 @@ public class SubsonicLibrarySource(
 
     /**
      * Fresh per-collection read of the downloads-capability dossier fork shared by
-     * [browseAlbumTracks], [browseSearch] and [browsePlaylistTracks]. [firstSongId] is the caller's own
+     * [browseAlbumTracks], [sweepSearch3] and [browsePlaylistTracks]. [firstSongId] is the caller's own
      * "arbitrary first track of whatever list is in hand" — the probe has
      * zero album/search/playlist-structure dependency,
      * so each of the three call sites passes
@@ -529,14 +531,122 @@ public class SubsonicLibrarySource(
     }
 
     /**
-     * The tracks root. It lists nothing itself: an empty page and completion
-     * (the Server Playlists folder is added by [withPlaylistsFolder]); the screen
-     * states that songs are found by search.
+     * The tracks root. It first emits an empty page, so the Server Playlists folder
+     * ([withPlaylistsFolder]) shows at once, then reads whether this server pages the
+     * quoted empty query ([pagedSweepVerdict]):
+     * - capable: gathers every song with [sweepSearch3] under the empty query;
+     * - not capable: completes with no songs, and the screen states that songs are found by search;
+     * - undecided (the probe's first answer held fewer than two songs): lists that answer's
+     *   songs (none, or the single song that is the whole library) and completes;
+     * - unanswered (the check got no answer): ends with a [BrowsePageResult.PartialWithError]
+     *   that says so, holding no rows, so the Playlists row stays and the banner shows;
+     * - a credential rejection during the check ends the root with the typed auth error,
+     *   as any other browse call would.
      */
-    private suspend fun FlowCollector<BrowsePageResult>.browseTracksRoot() {
+    private suspend fun FlowCollector<BrowsePageResult>.browseTracksRoot(credential: SubsonicCredentialProvider) {
         emit(BrowsePageResult.Page(tracks = emptyList(), containers = emptyList()))
-        emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = 0))
+        val verdict = try {
+            pagedSweepVerdict(credential)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A credential rejection or a trust fault is a browse failure like any other.
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        when (verdict) {
+            PagedVerdict.Capable -> sweepSearch3(credential, SearchKind.SONGS, SubsonicApiClient.EMPTY_QUERY, TRACKS_FAULT_CAUSE)
+            PagedVerdict.NotCapable -> emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = 0))
+            is PagedVerdict.Undecided -> emitWholeSongList(verdict.songs)
+            PagedVerdict.Unanswered -> emit(
+                BrowsePageResult.PartialWithError(
+                    tracks = emptyList(),
+                    containers = emptyList(),
+                    cause = PAGED_CHECK_UNANSWERED_CAUSE,
+                ),
+            )
+        }
     }
+
+    /**
+     * Completes the tracks root with [songs], the whole song list of a server whose check
+     * could not conclude: none leaves the root empty (the screen states that songs are found by
+     * search); a single song is the whole library and is listed, so it is never hidden.
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.emitWholeSongList(songs: List<SubsonicSong>) {
+        if (songs.isEmpty()) {
+            emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = 0))
+            return
+        }
+        val downloadsDisabled = resolveDownloadsDisabled(songs.first().id)
+        val tracks = songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
+        emit(BrowsePageResult.Page(tracks = tracks, containers = emptyList()))
+        emit(BrowsePageResult.Completed(totalTracks = tracks.size, totalContainers = 0))
+        stampWitnesses(songs)
+    }
+
+    /** What [pagedSweepVerdict] concluded about paging the quoted empty query. */
+    private sealed interface PagedVerdict {
+        /** The server pages: the tracks root sweeps. */
+        data object Capable : PagedVerdict
+
+        /** The server does not page: the tracks root lists no songs. */
+        data object NotCapable : PagedVerdict
+
+        /**
+         * The check could not conclude (its first answer held fewer than two songs); nothing is
+         * recorded. [songs] is that first answer, the server's whole song list.
+         */
+        class Undecided(val songs: List<SubsonicSong>) : PagedVerdict
+
+        /** The check got no answer (no dossier, or a plain transport or server fault); nothing is recorded. */
+        data object Unanswered : PagedVerdict
+    }
+
+    /**
+     * Whether this server pages the quoted empty query: the stored verdict of the
+     * [ENDPOINT_CLASS_SEARCH3_PAGED] row or, when the row is absent, the verdict of one
+     * [SubsonicApiClient.probePagedSearchCapability] run, recorded as `true` or `false`.
+     * An undecided probe (fewer than two songs: a server that reads `""` literally, or an
+     * empty or still-scanning library) records nothing, so the next entry asks again.
+     * Only a plain transport or server fault (or a missing dossier) is
+     * [PagedVerdict.Unanswered]. A credential rejection ([AUTH_ERROR_CODES]) and a trust fault
+     * (a pin mismatch, or a certificate or TLS refusal) are not faults of the check and
+     * propagate to [mapFailureToBrowsePageResult], as for every other browse call.
+     */
+    private suspend fun pagedSweepVerdict(credential: SubsonicCredentialProvider): PagedVerdict {
+        val dao = dossierDao ?: return PagedVerdict.Unanswered
+        return try {
+            dao.byKey(serverId, ENDPOINT_CLASS_SEARCH3_PAGED)?.rangeSupported?.let {
+                return if (it) PagedVerdict.Capable else PagedVerdict.NotCapable
+            }
+            val probe = withTransferWork { client.probePagedSearchCapability(credential) }
+            val capable = probe.capable ?: return PagedVerdict.Undecided(probe.firstSongs)
+            dao.recordWitness(
+                serverId = serverId,
+                lane = ServerLane.SUBSONIC,
+                endpointClass = ENDPOINT_CLASS_SEARCH3_PAGED,
+                serverVersionOrBuild = null,
+                rangeSupported = capable,
+                attestationSource = AttestationSource.LIVE_PROBE,
+                attestedAtMs = System.currentTimeMillis(),
+            )
+            if (capable) PagedVerdict.Capable else PagedVerdict.NotCapable
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if ((e is SubsonicApiException && e.code in AUTH_ERROR_CODES) || isTrustFault(e)) throw e
+            Log.w(TAG, "paged-search check fault for server=$serverId, verdict left absent", e)
+            PagedVerdict.Unanswered
+        }
+    }
+
+    /** Whether [e] (or a cause) is a pin mismatch or a certificate or TLS refusal. */
+    private fun isTrustFault(e: Throwable): Boolean =
+        TlsRefusalClassifier.pinMismatch(e) != null ||
+            generateSequence(e) { it.cause }.take(TRUST_CAUSE_DEPTH).any {
+                it is java.security.cert.CertificateException || it is javax.net.ssl.SSLException
+            }
 
     /** The kind of result a search containerId asks for. */
     private enum class SearchKind { SONGS, ARTISTS, ALBUM_ARTISTS, ALBUMS }
@@ -553,21 +663,36 @@ public class SubsonicLibrarySource(
 
     /**
      * Server-native search via `search3.view`, for the one kind the containerId
-     * asks for (see [searchContainerId]). Pages to completion: each request asks
-     * [SEARCH_PAGE_SIZE] results of that kind (the other counts are 0) and the
+     * asks for (see [searchContainerId]); the paged gathering is [sweepSearch3].
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browseSearch(
+        credential: SubsonicCredentialProvider,
+        remainder: String,
+    ) {
+        val (kind, query) = parseSearchRemainder(remainder)
+        sweepSearch3(credential, kind, query)
+    }
+
+    /**
+     * The one paged `search3.view` sweep, for a song search, an artist, album artist
+     * or album search, and the tracks root's empty query. Pages to completion: each
+     * request asks [SEARCH_PAGE_SIZE] results of [kind] (the other counts are 0) and the
      * offset advances by the RAW page size; only an empty raw page ends the
-     * search, because a server may return fewer results than asked without
+     * sweep, because a server may return fewer results than asked without
      * being finished. Results are de-duplicated by id across pages, and each
      * page is emitted as it arrives. A page whose ids were all seen already
-     * means the server is not honouring the offset: the search ends with a
-     * [BrowsePageResult.PartialWithError] that says so. There is no iteration cap.
+     * means the server is not honouring the offset: the sweep ends with a
+     * [BrowsePageResult.PartialWithError] saying [SEARCH_REPEAT_CAUSE]. A fault after some
+     * results were gathered ends it in a [BrowsePageResult.PartialWithError] with the lane's
+     * fault cause, or [faultCause] when given. There is no iteration cap.
      *
      * When the FIRST raw page is empty, the server declares itself Navidrome
      * ([SubsonicApiClient.declaredServerType], always set by then because the
      * search response itself carries it) and the query, minus trailing `*` and
-     * surrounding spaces, is under two UTF-8 bytes, the search ends with a
+     * surrounding spaces, is under two UTF-8 bytes, the sweep ends with a
      * [BrowsePageResult.PartialWithError] holding no results and only the
-     * message [SEARCH_TOO_SHORT_CAUSE]: that server refuses shorter queries.
+     * message [SEARCH_TOO_SHORT_CAUSE]: that server refuses shorter queries. The
+     * quoted empty query is two bytes, so a tracks sweep never meets this arm.
      *
      * Artist rows are filtered by their OpenSubsonic `roles` (see
      * [SubsonicArtistRef.roles]; an empty list reads as absent). An ARTISTS
@@ -575,15 +700,16 @@ public class SubsonicLibrarySource(
      * is dropped. An ALBUM_ARTISTS search keeps rows whose roles contain
      * `albumartist`, and keeps every row when roles are absent.
      *
-     * **`downloadsDisabled`.** Song results are probed once per search, keyed off
+     * **`downloadsDisabled`.** Song results are probed once per sweep, keyed off
      * the first song, through [resolveDownloadsDisabled] before any track URI is
-     * built; a search with no songs skips the probe.
+     * built; a sweep with no songs skips the probe.
      */
-    private suspend fun FlowCollector<BrowsePageResult>.browseSearch(
+    private suspend fun FlowCollector<BrowsePageResult>.sweepSearch3(
         credential: SubsonicCredentialProvider,
-        remainder: String,
+        kind: SearchKind,
+        query: String,
+        faultCause: String? = null,
     ) {
-        val (kind, query) = parseSearchRemainder(remainder)
         val seenIds = HashSet<String>()
         val accumulatedTracks = mutableListOf<NetworkTrack>()
         val accumulatedContainers = mutableListOf<NetworkContainer>()
@@ -606,7 +732,16 @@ public class SubsonicLibrarySource(
                 }
             } catch (e: Exception) {
                 if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
-                emit(mapFailureToBrowsePageResult(e, accumulatedTracks.toList(), accumulatedContainers.toList()))
+                val failure = mapFailureToBrowsePageResult(e, accumulatedTracks.toList(), accumulatedContainers.toList())
+                emit(
+                    if (faultCause != null && failure is BrowsePageResult.PartialWithError &&
+                        !(e is SubsonicApiException && e.code in AUTH_ERROR_CODES) && !isTrustFault(e)
+                    ) {
+                        failure.copy(cause = faultCause)
+                    } else {
+                        failure
+                    },
+                )
                 return
             }
 
@@ -635,12 +770,12 @@ public class SubsonicLibrarySource(
                 return
             }
             if (rawIds.all { it in seenIds }) {
-                Log.w(TAG, "browseSearch: server repeated results at offset=$offset (server=$serverId)")
+                Log.w(TAG, "sweepSearch3: server repeated results at offset=$offset (server=$serverId)")
                 emit(
                     BrowsePageResult.PartialWithError(
                         tracks = accumulatedTracks.toList(),
                         containers = accumulatedContainers.toList(),
-                        cause = "The server sent the same results twice; the results gathered so far are shown.",
+                        cause = SEARCH_REPEAT_CAUSE,
                     ),
                 )
                 return
@@ -674,7 +809,7 @@ public class SubsonicLibrarySource(
         }
     }
 
-    /** Whether this artist row belongs in a search of [kind]; see [browseSearch]. */
+    /** Whether this artist row belongs in a search of [kind]; see [sweepSearch3]. */
     private fun SubsonicArtistRef.matchesSearchKind(kind: SearchKind): Boolean {
         val declared = roles?.takeIf { it.isNotEmpty() }
         return when (kind) {
@@ -743,8 +878,7 @@ public class SubsonicLibrarySource(
     /**
      * The eager per-server downloads-
      * capability probe. Dedicated `private suspend fun`, mirroring
-     * [com.voxmachinaaudio.player.network.enrollment.ServerEnrollmentFacade.probeSearch3Capability]'s
-     * own shape exactly: best-effort
+     * [pagedSweepVerdict]'s own shape: best-effort
      * (explicit `try`/`catch` — see the function body, not [runCatching])
      * — a probe hiccup is NOT a verdict, it leaves the row
      * ABSENT so the sealed reactive floor at the 7 playback-open doors stays
@@ -769,7 +903,7 @@ public class SubsonicLibrarySource(
      * [NetworkInputStream.open]
      * is a plain blocking `fun` driving `call.execute()`. The production
      * callers of this probe — transitively, via both [browseAlbumTracks] AND
-     * [browseSearch] — are
+     * [sweepSearch3] — are
      * [com.voxmachinaaudio.player.ui.viewmodel.ContentDirectoryBrowseViewModel.startBrowse],
      * which collects this class's [browseTracks] `Flow` on
      * `viewModelScope.launch` — `Dispatchers.Main.immediate`. Running a
@@ -1063,7 +1197,10 @@ public class SubsonicLibrarySource(
      * server's relevance order, which is their meaning, and a search lists only the
      * one kind it asked for; a client re-sort would erase that order. Search is
      * paged to completion, but the withholding does not depend on completeness.
-     * [TRACKS_CONTAINER_ID] lists nothing to sort and is withheld as well.
+     * [TRACKS_CONTAINER_ID] is offered the full candidate set: its swept songs arrive in
+     * the server's scan order, which carries no meaning, and the screen shows them in
+     * the order [gatheredSort] names once the sweep is whole. On a server that does
+     * not page, the tracks root lists no tracks and the screen shows no sort control.
      *
      * **[PLAYLISTS_CONTAINER_ID]
      * offers only [BrowseSort.TITLE]: playlist rows carry no artist/album/
@@ -1084,10 +1221,11 @@ public class SubsonicLibrarySource(
      * completeness, not this.**
      */
     public override fun clientSortCapabilities(containerId: String): Set<BrowseSort> = when {
-        containerId == ROOT_CONTAINER_ID || containerId == TRACKS_CONTAINER_ID || isSearchContainer(containerId) -> emptySet()
+        containerId == ROOT_CONTAINER_ID || isSearchContainer(containerId) -> emptySet()
         containerId == PLAYLISTS_CONTAINER_ID -> PLAYLISTS_INDEX_SORTABLE_KEYS
         containerId.startsWith(PLAYLIST_PREFIX) -> emptySet()
         containerId == ARTISTS_CONTAINER_ID ||
+            containerId == TRACKS_CONTAINER_ID ||
             containerId.startsWith(ARTIST_PREFIX) ||
             containerId.startsWith(ALBUM_PREFIX) -> CLIENT_SORTABLE_KEYS
         else -> emptySet()
@@ -1097,9 +1235,8 @@ public class SubsonicLibrarySource(
      * `search3.view` is baseline-universal across every Subsonic/OpenSubsonic
      * server this class targets.
      * Unconditionally `true`, deliberately NOT gated on
-     * [SubsonicApiClient.probeEmptyQuerySearchCapability]: that probe answers
-     * a DIFFERENT question (does this server honor the `query=""`
-     * "return-everything" shape?), a suspend DB-backed read
+     * [SubsonicApiClient.probePagedSearchCapability]: that probe answers
+     * a DIFFERENT question (does this server page the quoted empty query?), a suspend DB-backed read
      * incompatible with this method's synchronous-pure contract, and orthogonal
      * to whether `search3.view` itself exists (it always does).
      */
@@ -1111,7 +1248,7 @@ public class SubsonicLibrarySource(
      * Subsonic/OpenSubsonic REST API surface this class targets, mirroring
      * [supportsSearch]'s own unconditional-`true` posture. Never gated on a
      * live capability probe -- this class holds no such probe for the
-     * playlist endpoints (unlike [SubsonicApiClient.probeEmptyQuerySearchCapability]'s
+     * playlist endpoints (unlike [SubsonicApiClient.probePagedSearchCapability]'s
      * search-specific concern), and none is needed: `getPlaylists.view` is a
      * base-spec Subsonic REST endpoint, not an OpenSubsonic extension.
      */
@@ -1130,7 +1267,8 @@ public class SubsonicLibrarySource(
     /**
      * Albums (the flat album sweep at [ROOT_CONTAINER_ID]) and Album Artists
      * (the artist index at [ARTISTS_CONTAINER_ID]) and Tracks (the tracks root at
-     * [TRACKS_CONTAINER_ID]) are live; Artists and Folders are greyed with [GreyedReason.NOT_YET].
+     * [TRACKS_CONTAINER_ID], always live: its sweep is decided by the paged-search check
+     * when it loads) are live; Artists and Folders are greyed with [GreyedReason.NOT_YET].
      */
     public override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = browseViewOffers
 
@@ -1163,8 +1301,13 @@ public class SubsonicLibrarySource(
         return "$SEARCH_PREFIX$tag$query"
     }
 
-    /** The tracks root lists no tracks itself; search finds songs. */
-    public override fun isSearchOnlyContainer(containerId: String): Boolean = containerId == TRACKS_CONTAINER_ID
+    /**
+     * The tracks root is gathered whole, then shown in title order. The screen also reads
+     * this as "this root lists no songs of its own unless its sweep gathers some": a
+     * completed gathered root with no tracks states that songs are found by search.
+     */
+    public override fun gatheredSort(containerId: String): BrowseSort? =
+        if (containerId == TRACKS_CONTAINER_ID) BrowseSort.TITLE else null
 
     /** The 1-arg form is the songs form, so every id this lane builds is tagged. */
     public override fun searchContainerId(query: String): String = "$SEARCH_PREFIX$SEARCH_TAG_SONGS$query"
@@ -1229,6 +1372,18 @@ public class SubsonicLibrarySource(
         /** The message a search ends with when Navidrome refuses a too-short query. */
         private const val SEARCH_TOO_SHORT_CAUSE: String = "This server needs at least two characters to search."
 
+        /** The message a tracks sweep that gathered songs ends with when the server stops answering. */
+        private const val TRACKS_FAULT_CAUSE: String = "The server stopped answering; only part of the library is shown."
+
+        private const val TRUST_CAUSE_DEPTH: Int = 12
+
+        /** The message the tracks root ends with when the paged-search check got no answer. */
+        private const val PAGED_CHECK_UNANSWERED_CAUSE: String =
+            "This server did not answer; songs are found by search for now."
+
+        /** The message a search sweep ends with when the server repeats results. */
+        private const val SEARCH_REPEAT_CAUSE: String = "The server sent the same results twice; the results gathered so far are shown."
+
         /** Results requested per `search3.view` call. */
         private const val SEARCH_PAGE_SIZE: Int = 500
 
@@ -1246,6 +1401,15 @@ public class SubsonicLibrarySource(
          * [browseAlbumTracks] via [dossierDao].
          */
         public const val ENDPOINT_CLASS_DOWNLOAD: String = "subsonic-download"
+
+        /**
+         * `endpointClass` of the dossier row that records whether this server pages the
+         * quoted empty query ([SubsonicApiClient.probePagedSearchCapability]); `rangeSupported`
+         * carries capable / not capable, and an absent row is unknown. Written by
+         * [pagedSweepVerdict]; read there for [browseTracksRoot]. The row
+         * `subsonic-search3-empty-query` that preceded it is not read by anything.
+         */
+        public const val ENDPOINT_CLASS_SEARCH3_PAGED: String = "subsonic-search3-paged"
 
         private val AUTH_ERROR_CODES: Set<Int> = setOf(
             SubsonicErrorCode.WRONG_CREDENTIALS,

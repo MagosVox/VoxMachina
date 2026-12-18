@@ -45,6 +45,21 @@ data class BrowseState(
     val authRealm: String? = null,
     val hasPartialResults: Boolean = false,
     val partialError: String? = null,
+    /** A gathered container's [tracks] in the order the screen computed, or null before it has. */
+    val ordering: GatheredOrdering? = null,
+)
+
+/**
+ * A gathered container's tracks ([source], by identity) in [order] as [sorted]. The screen
+ * computes it and hands it to [ContentDirectoryBrowseViewModel.holdOrdering]; the ViewModel
+ * only holds it.
+ */
+class GatheredOrdering(
+    val source: List<NetworkTrack>,
+    val order: BrowseSort,
+    val sorted: List<NetworkTrack>,
+    /** First index of each letter in [sorted] (empty unless the order is alphabetical by title). */
+    val letterIndex: Map<Char, Int> = emptyMap(),
 )
 
 /**
@@ -62,7 +77,15 @@ data class BrowseState(
  *
  * **Scope contract:** [startBrowse] must be called from the composable side whenever the
  * browse source or container changes. [viewModelScope] scopes the collection. The ViewModel
- * is short-lived (screen-scoped via `viewModel()` at the call site).
+ * is owned by the navigation back-stack entry of the screen (via `viewModel()` at the call
+ * site): it outlives the composable (a track tap, a tab switch) and ends when the entry is popped.
+ *
+ * **Held results.** For a lane that offers views, a call for the same (source, container, sort)
+ * as the complete result already published republishes it with no reset and no collect (a
+ * return from Now Playing or a tab switch is no refetch). One extra slot holds the complete
+ * result of a gathered root (see [LibrarySource.gatheredSort]), so leaving it for a search or
+ * another view and coming back shows it at once. Every other call browses afresh. Incomplete
+ * and partial results are never held, and every hold ends with the ViewModel.
  */
 class ContentDirectoryBrowseViewModel : ViewModel() {
 
@@ -74,6 +97,26 @@ class ContentDirectoryBrowseViewModel : ViewModel() {
     val browseState: StateFlow<BrowseState> = _browseState.asStateFlow()
 
     private var browseJob: Job? = null
+
+    private data class HeldKey(val source: LibrarySource, val containerId: String, val sort: BrowseSort)
+
+    /** The key of the state now published. */
+    private var currentKey: HeldKey? = null
+
+    /** The complete, non-partial result of the last gathered root browsed, with its key. */
+    private var gatheredHold: Pair<HeldKey, BrowseState>? = null
+
+    /**
+     * Holds [ordering] (computed by the screen) on the current state when it belongs to the
+     * state's own tracks, and on the gathered hold when that is the held result.
+     */
+    fun holdOrdering(ordering: GatheredOrdering) {
+        val state = _browseState.value
+        if (state.tracks !== ordering.source) return
+        val next = state.copy(ordering = ordering)
+        _browseState.value = next
+        gatheredHold?.takeIf { it.second.tracks === ordering.source }?.let { gatheredHold = it.first to next }
+    }
 
     /**
      * Start collecting [BrowsePageResult] from [source] for [containerId].
@@ -100,16 +143,34 @@ class ContentDirectoryBrowseViewModel : ViewModel() {
      *   itself — its `displayTracks`/`displayContainers` derivation reorders
      *   this ViewModel's already-published [browseState] IN MEMORY, once it
      *   is complete — and NEVER calls [startBrowse] to do so. This ViewModel
-     *   remains entirely unaware of the client tier: it neither computes nor
-     *   is called for a client-side reorder, on any container, ever. See
+     *   computes no client-side reorder, on any container, ever; for a gathered
+     *   container it only holds the ordering the screen hands it ([holdOrdering]). See
      *   that screen's own KDoc for the client-tier read.
      */
     fun startBrowse(source: LibrarySource, containerId: String, sort: BrowseSort = BrowseSort.ServerDefault) {
+        val key = HeldKey(source, containerId, sort)
+        val published = _browseState.value
+        if (key == currentKey && source.browseViews().value.isNotEmpty()) {
+            // The same browse: a complete result stands, and one still gathering keeps running
+            // (a return from a tab or Now Playing mid-gather).
+            if (published.isComplete && !published.hasPartialResults) return
+            if (browseJob?.isActive == true) return
+        }
         browseJob?.cancel()
+        currentKey = key
+        gatheredHold?.takeIf { it.first == key }?.let { held ->
+            browseJob = null
+            _browseState.value = held.second
+            return
+        }
         _browseState.value = BrowseState(isLoading = true)
         browseJob = viewModelScope.launch {
-            val accTracks = mutableListOf<NetworkTrack>()
-            val accContainers = mutableListOf<NetworkContainer>()
+            // Append-only accumulation: each page appends to one backing list and the
+            // published state holds a view bounded to the size at that moment, so a
+            // sweep's total copying is linear in its length. A PartialWithError starts
+            // a fresh backing list; views already published keep reading the old one.
+            var accTracks = ArrayList<NetworkTrack>()
+            var accContainers = ArrayList<NetworkContainer>()
 
             source.browseTracks(containerId, sort = sort).collect { result ->
                 when (result) {
@@ -117,27 +178,31 @@ class ContentDirectoryBrowseViewModel : ViewModel() {
                         accTracks.addAll(result.tracks)
                         accContainers.addAll(result.containers)
                         _browseState.value = _browseState.value.copy(
-                            tracks = accTracks.toList(),
-                            containers = accContainers.toList(),
+                            tracks = AppendOnlyView(accTracks),
+                            containers = AppendOnlyView(accContainers),
                             isLoading = true,
                         )
                     }
                     is BrowsePageResult.Completed -> {
                         _browseState.value = _browseState.value.copy(
-                            tracks = accTracks.toList(),
-                            containers = accContainers.toList(),
+                            tracks = AppendOnlyView(accTracks),
+                            containers = AppendOnlyView(accContainers),
                             isLoading = false,
                             isComplete = true,
                         )
+                        val completed = _browseState.value
+                        if (source.gatheredSort(containerId) != null && !completed.hasPartialResults &&
+                            completed.tracks.isNotEmpty()
+                        ) {
+                            gatheredHold = key to completed
+                        }
                     }
                     is BrowsePageResult.PartialWithError -> {
-                        accTracks.clear()
-                        accContainers.clear()
-                        accTracks.addAll(result.tracks)
-                        accContainers.addAll(result.containers)
+                        accTracks = ArrayList(result.tracks)
+                        accContainers = ArrayList(result.containers)
                         _browseState.value = _browseState.value.copy(
-                            tracks = accTracks.toList(),
-                            containers = accContainers.toList(),
+                            tracks = AppendOnlyView(accTracks),
+                            containers = AppendOnlyView(accContainers),
                             isLoading = false,
                             hasPartialResults = true,
                             partialError = result.cause,
@@ -154,5 +219,20 @@ class ContentDirectoryBrowseViewModel : ViewModel() {
                 }
             }
         }
+    }
+}
+
+/**
+ * A read-only view of the first [size] elements of [backing] as it stands when the view is
+ * made. The owner only ever appends to [backing] (a replacement starts a new list), so the
+ * view stays valid and unchanged while the owner keeps appending, and publishing it costs no copy.
+ */
+private class AppendOnlyView<T>(
+    private val backing: ArrayList<T>,
+    override val size: Int = backing.size,
+) : AbstractList<T>(), RandomAccess {
+    override fun get(index: Int): T {
+        if (index < 0 || index >= size) throw IndexOutOfBoundsException("index=$index, size=$size")
+        return backing[index]
     }
 }

@@ -179,9 +179,16 @@ data class SubsonicPlaylistDetail(
     val entries: List<SubsonicSong>,
 )
 
+/**
+ * The outcome of [SubsonicApiClient.probePagedSearchCapability]: [capable] is `true`, `false`,
+ * or `null` when the first answer held fewer than two songs; [firstSongs] is that first answer's
+ * songs (a single song is then the server's whole song list).
+ */
+data class SubsonicPagedProbe(val capable: Boolean?, val firstSongs: List<SubsonicSong>)
+
 /** `search3` result — the dual-strategy consumer reads
- *  all three lists; [SubsonicApiClient.probeEmptyQuerySearchCapability]
- *  reads them to decide the capability verdict. */
+ *  all three lists; [SubsonicApiClient.probePagedSearchCapability]
+ *  reads the songs to decide the capability verdict. */
 data class SubsonicSearch3Result(
     val artists: List<SubsonicArtistRef>,
     val albums: List<SubsonicAlbumRef>,

@@ -32,6 +32,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,12 @@ fun ViewModeSelector(
     val isArtistsFacetActive = viewMode == LibraryViewMode.ARTISTS || viewMode == LibraryViewMode.ALBUM_ARTISTS
     val artistsChipReason =
         if (LibraryViewMode.ALBUM_ARTISTS in gatedReasons) gatedReasons[LibraryViewMode.ARTISTS] else null
+    // A popup is open only while its chip still has a reason; when the reason clears the popup
+    // closes, so a later re-grey does not reopen it.
+    reasonPopupFor?.let { open ->
+        val openReason = if (open == LibraryViewMode.ARTISTS) artistsChipReason else gatedReasons[open]
+        LaunchedEffect(open, openReason) { if (openReason == null) reasonPopupFor = null }
+    }
 
     Row(
         modifier = Modifier

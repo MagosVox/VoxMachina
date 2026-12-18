@@ -318,12 +318,79 @@ class SubsonicDownloadWitnessSourceGrepTest {
             homeOpenCount,
         )
         assertEquals(
-            "$eagerProbeFileRelativePath must carry exactly one recordWitness(...) call -- the eager " +
-                "probe's own synchronous both-verdicts persist (UF-A4 -- NOT the sealed " +
-                "witnessSubsonicDownloadCapability sink, which this file never calls)",
-            1,
+            "$eagerProbeFileRelativePath must carry exactly two recordWitness(...) calls -- the eager " +
+                "download probe's own synchronous both-verdicts persist (NOT the sealed " +
+                "witnessSubsonicDownloadCapability sink, which this file never calls), and the " +
+                "paged-search check's own verdict persist (pagedSweepVerdict)",
+            2,
             homeRecordWitnessCount,
         )
+        val downloadRecord = Regex("""recordWitness\([^)]*?ENDPOINT_CLASS_DOWNLOAD""", RegexOption.DOT_MATCHES_ALL).findAll(homeSrc).count()
+        val pagedRecord = Regex("""recordWitness\([^)]*?ENDPOINT_CLASS_SEARCH3_PAGED""", RegexOption.DOT_MATCHES_ALL).findAll(homeSrc).count()
+        assertEquals("exactly one recordWitness( names the download row", 1, downloadRecord)
+        assertEquals("exactly one recordWitness( names the paged-search row", 1, pagedRecord)
+    }
+
+    /**
+     * TA1 (what tested): in the comment-stripped `SubsonicLibrarySource.kt`, the one paged sweep
+     *   (`sweepSearch3`) resolves the downloads capability through a memo held across pages
+     *   (`downloadsDisabled ?: resolveDownloadsDisabled(`), so it is asked once per sweep and
+     *   never per page, and stamps witnesses on each page's songs (`stampWitnesses(songs)`); the
+     *   Tracks root (`browseTracksRoot`) runs its songs through that sweep and maps none itself.
+     * TA2 (user-observable): a 100,000-song Tracks sweep costs one download probe, not two
+     *   hundred, and every gathered song is witnessed exactly as a searched song is.
+     * TA3 (semantics): a second song-yielding loop added beside the sweep would have to carry
+     *   both calls; this pin fails when the memo or the per-page stamp leaves the sweep.
+     */
+    @Test
+    fun `the paged sweep resolves downloads once per sweep and stamps witnesses per page, and the tracks root only delegates`() {
+        val file = File(findMainJavaRoot(), eagerProbeFileRelativePath)
+        assertTrue("$eagerProbeFileRelativePath not found", file.exists())
+        val src = stripCommentLines(file.readText())
+
+        val sweep = functionBody(src, "sweepSearch3")
+        assertTrue("sweepSearch3 not found by signature -- pin's anchor moved", sweep != null)
+        assertEquals(
+            "sweepSearch3 must hold the downloads verdict in a memo consulted before every resolve",
+            1,
+            Regex("""downloadsDisabled\s*\?:\s*resolveDownloadsDisabled\(""").findAll(sweep!!).count(),
+        )
+        assertEquals("sweepSearch3 must stamp each page's songs", 1, Regex("""stampWitnesses\(songs\)""").findAll(sweep).count())
+
+        val root = functionBody(src, "browseTracksRoot")
+        assertTrue("browseTracksRoot not found by signature -- pin's anchor moved", root != null)
+        assertTrue("browseTracksRoot must run its songs through sweepSearch3", root!!.contains("sweepSearch3("))
+        assertTrue("browseTracksRoot must not map tracks itself", !root.contains("toNetworkTrack("))
+        assertTrue("browseTracksRoot must not probe downloads itself", !root.contains("resolveDownloadsDisabled("))
+    }
+
+    private fun functionBody(src: String, functionName: String): String? {
+        val declaration = src.indexOf("fun FlowCollector<BrowsePageResult>.$functionName(")
+            .takeIf { it >= 0 } ?: src.indexOf("fun $functionName(")
+        if (declaration < 0) return null
+        val open = src.indexOf('{', src.indexOf(')', declaration).let { close ->
+            // skip the parameter list's own parentheses by scanning to the matching close
+            var depth = 0
+            var i = src.indexOf('(', declaration)
+            var end = close
+            while (i < src.length) {
+                if (src[i] == '(') depth++
+                if (src[i] == ')') { depth--; if (depth == 0) { end = i; break } }
+                i++
+            }
+            end
+        })
+        if (open < 0) return null
+        var depth = 0
+        var i = open
+        while (i < src.length) {
+            when (src[i]) {
+                '{' -> depth++
+                '}' -> { depth--; if (depth == 0) return src.substring(open, i + 1) }
+            }
+            i++
+        }
+        return null
     }
 
     private fun findMainJavaRoot(): File {

@@ -21,6 +21,7 @@ import com.voxmachinaaudio.player.data.LibraryViewMode
 import com.voxmachinaaudio.player.network.library.GreyedReason
 import com.voxmachinaaudio.player.network.library.ViewOffer
 import org.junit.Assert.assertEquals
+import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -106,5 +107,24 @@ class NetworkBrowseViewsTest {
             LibraryViewMode.FOLDERS to greyed,
         )
         for (mode in LibraryViewMode.entries) assertNull(resolveNetworkEntryView(mode, offers))
+    }
+
+    private val children = listOf(NetworkContainerCrumb("artist:1", "Mechanicum"))
+
+    @Test
+    fun `held children are kept when the held view still resolves to itself`() {
+        assertEquals(children, restoredChildren(LibraryViewMode.ALBUM_ARTISTS, resolved(LibraryViewMode.ALBUM_ARTISTS, "artists"), children))
+    }
+
+    @Test
+    fun `held children are dropped when the held view no longer resolves to itself`() {
+        assertEquals(emptyList<NetworkContainerCrumb>(), restoredChildren(LibraryViewMode.TRACKS, resolved(LibraryViewMode.ALBUMS, "0"), children))
+        assertEquals(emptyList<NetworkContainerCrumb>(), restoredChildren(LibraryViewMode.TRACKS, null, children))
+    }
+
+    @Test
+    fun `a browse holding no view keeps its children`() {
+        assertEquals(children, restoredChildren(null, resolved(LibraryViewMode.ALBUMS, "0"), children))
+        assertEquals(children, restoredChildren(null, null, children))
     }
 }

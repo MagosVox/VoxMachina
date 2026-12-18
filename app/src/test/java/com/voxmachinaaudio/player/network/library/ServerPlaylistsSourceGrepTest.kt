@@ -116,7 +116,9 @@ class ServerPlaylistsSourceGrepTest {
      *   comment-stripped, carries the literal fork-entry line `val existingDossierRow =
      *   dossierDao?.byKey(serverId, ENDPOINT_CLASS_DOWNLOAD)` EXACTLY ONCE (inside
      *   `resolveDownloadsDisabled`, located by signature), and `resolveDownloadsDisabled(`
-     *   is called at EXACTLY THREE sites -- one each in `browseAlbumTracks`, `browseSearch`,
+     *   is called at EXACTLY FOUR sites -- one each in `browseAlbumTracks`, `sweepSearch3`
+     *   (the one paged sweep both a song search and the Tracks root run through), `emitWholeSongList`
+     *   (the Tracks root's single-song library),
      *   `browsePlaylistTracks` -- each call IMMEDIATELY preceding that same method's own
      *   `toNetworkTrack(serverId, client,` mapping call.
      * TA2 (user-observable): a listener on a Navidrome server with `EnableDownloads=false`
@@ -150,13 +152,13 @@ class ServerPlaylistsSourceGrepTest {
         val helperCallRegex = Regex("""resolveDownloadsDisabled\(""")
         val helperCallCount = helperCallRegex.findAll(src).count()
         assertEquals(
-            "resolveDownloadsDisabled( must appear exactly FOUR times total -- the ONE declaration " +
-                "site plus THREE call sites (browseAlbumTracks, browseSearch, browsePlaylistTracks) -- found $helperCallCount",
-            4,
+            "resolveDownloadsDisabled( must appear exactly FIVE times total -- the ONE declaration " +
+                "site plus FOUR call sites (browseAlbumTracks, sweepSearch3, emitWholeSongList, browsePlaylistTracks) -- found $helperCallCount",
+            5,
             helperCallCount,
         )
 
-        for (functionName in listOf("browseAlbumTracks", "browseSearch", "browsePlaylistTracks")) {
+        for (functionName in listOf("browseAlbumTracks", "sweepSearch3", "emitWholeSongList", "browsePlaylistTracks")) {
             val body = braceBalancedFunctionBody(src, functionName)
             assertTrue("$functionName not found by signature -- pin's anchor moved", body != null)
             val resolveIndex = body!!.indexOf("resolveDownloadsDisabled(")

@@ -328,7 +328,7 @@ class SubsonicLibrarySourcePerViewSearchTest {
     }
 
     @Test
-    fun `tracks is a live view and the tracks container lists only the playlists folder`() = runTest {
+    fun `tracks is a live view and a root with no dossier lists only the playlists folder and says its check did not answer`() = runTest {
         assertEquals("tracks", SubsonicLibrarySource.TRACKS_CONTAINER_ID)
         assertEquals(ViewOffer.Live("tracks"), source.browseViews().value[LibraryViewMode.TRACKS])
 
@@ -336,15 +336,9 @@ class SubsonicLibrarySourcePerViewSearchTest {
 
         assertEquals(listOf("playlists"), results.containers().map { it.id })
         assertEquals(0, results.tracks().size)
-        assertEquals(BrowsePageResult.Completed(0, 1), results.last())
-    }
-
-    @Test
-    fun `only the tracks container is search-only`() {
-        assertTrue(source.isSearchOnlyContainer("tracks"))
-        for (id in listOf("0", "artists", "artist:1", "album:1", "playlists", "search:t:x", "")) {
-            assertEquals(id, false, source.isSearchOnlyContainer(id))
-        }
+        val partial = results.last() as BrowsePageResult.PartialWithError
+        assertEquals("This server did not answer; songs are found by search for now.", partial.cause)
+        assertEquals(0, partial.tracks.size)
     }
 
     @Test
@@ -357,8 +351,8 @@ class SubsonicLibrarySourcePerViewSearchTest {
     }
 
     @Test
-    fun `search containers and the tracks container offer no client sort and existing ids are unchanged`() {
-        for (id in listOf("search:t:x", "search:ar:x", "search:aa:x", "search:al:x", "search:x", "tracks")) {
+    fun `search containers offer no client sort, the tracks container offers the full set, and existing ids are unchanged`() {
+        for (id in listOf("search:t:x", "search:ar:x", "search:aa:x", "search:al:x", "search:x")) {
             assertEquals(id, emptySet<BrowseSort>(), source.clientSortCapabilities(id))
         }
         val full = setOf(BrowseSort.TITLE, BrowseSort.ARTIST, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
@@ -366,6 +360,15 @@ class SubsonicLibrarySourcePerViewSearchTest {
         assertEquals(full, source.clientSortCapabilities("artists"))
         assertEquals(full, source.clientSortCapabilities("artist:1"))
         assertEquals(full, source.clientSortCapabilities("album:1"))
+        assertEquals(full, source.clientSortCapabilities("tracks"))
+    }
+
+    @Test
+    fun `only the tracks container is gathered whole and opens in title order`() {
+        assertEquals(BrowseSort.TITLE, source.gatheredSort("tracks"))
+        for (id in listOf("0", "artists", "artist:1", "album:1", "playlists", "search:t:x", "")) {
+            assertEquals(id, null, source.gatheredSort(id))
+        }
     }
 
     private val tooShort = "This server needs at least two characters to search."

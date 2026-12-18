@@ -34,9 +34,9 @@ import kotlinx.coroutines.flow.FlowCollector
  * that result's own `containers` field rather than appending to it. Undecorated,
  * a mid-sweep fault occurring AFTER a successfully-decorated first page would
  * erase the already-shown folder the moment the partial-error state lands.
- * [BrowsePageResult.Error] is left untouched: it is reachable only when NO page
- * has yet succeeded, i.e. always before [folderEmitted] could be `true`, so no
- * folder was ever shown and none needs preserving.
+ * [BrowsePageResult.Error] is left untouched, even when it follows the folder: a total
+ * failure (an auth rejection included) takes the screen's error state, as on any
+ * other root, so the folder is not carried into it.
  */
 internal class FirstPageFolderDecorator(
     private val downstream: FlowCollector<BrowsePageResult>,
