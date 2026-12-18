@@ -18,6 +18,7 @@
 package com.voxmachinaaudio.player.network.subsonic
 
 import android.util.Log
+import com.voxmachinaaudio.player.data.LibraryViewMode
 import com.voxmachinaaudio.player.data.db.AttestationSource
 import com.voxmachinaaudio.player.data.db.NetworkTrackWitnessDao
 import com.voxmachinaaudio.player.data.db.ServerEndpointDossierDao
@@ -27,9 +28,12 @@ import com.voxmachinaaudio.player.network.credential.CredentialProviderRegistry
 import com.voxmachinaaudio.player.network.library.Advertised
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
+import com.voxmachinaaudio.player.network.library.ContainersHeader
 import com.voxmachinaaudio.player.network.library.LibrarySource
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
+import com.voxmachinaaudio.player.network.library.GreyedReason
+import com.voxmachinaaudio.player.network.library.ViewOffer
 import com.voxmachinaaudio.player.network.library.parseIso8601ToEpochMs
 import com.voxmachinaaudio.player.network.library.stampNetworkTrack
 import com.voxmachinaaudio.player.network.lifecycle.NetworkBrowseSession
@@ -43,6 +47,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,7 +94,9 @@ import java.io.IOException
  * - [ARTISTS_CONTAINER_ID] (`"artists"`): the artist index, single-shot via
  *   [SubsonicApiClient.getArtists] (spec-unpaged — the whole index in one
  *   call), emitted as one [BrowsePageResult.Page] of artist containers
- *   (`"$ARTIST_PREFIX<id>"`) followed by [BrowsePageResult.Completed].
+ *   (`"$ARTIST_PREFIX<id>"`) followed by [BrowsePageResult.Completed]. The
+ *   synthetic "Server Playlists" folder leads that page, as on the album
+ *   sweep's first page.
  * - `"$ARTIST_PREFIX<id>"`: that artist's albums, single-shot via
  *   [SubsonicApiClient.getArtist] (spec-unpaged), emitted the same way as
  *   album containers.
@@ -436,7 +444,10 @@ public class SubsonicLibrarySource(
             emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
             return
         }
-        val containers = artists.map { it.toContainer() }
+        // "Server Playlists" leads this root as it leads the album sweep's first
+        // page, so playlists stay reachable from either root.
+        val artistContainers = artists.map { it.toContainer() }
+        val containers = if (supportsPlaylists()) listOf(PLAYLISTS_FOLDER) + artistContainers else artistContainers
         emit(BrowsePageResult.Page(tracks = emptyList(), containers = containers))
         emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = containers.size))
     }
@@ -989,6 +1000,34 @@ public class SubsonicLibrarySource(
      * base-spec Subsonic REST endpoint, not an OpenSubsonic extension.
      */
     public override fun supportsPlaylists(): Boolean = true
+
+    private val browseViewOffers: StateFlow<Map<LibraryViewMode, ViewOffer>> = MutableStateFlow(
+        mapOf(
+            LibraryViewMode.ALBUMS to ViewOffer.Live(ROOT_CONTAINER_ID),
+            LibraryViewMode.ALBUM_ARTISTS to ViewOffer.Live(ARTISTS_CONTAINER_ID),
+            LibraryViewMode.ARTISTS to ViewOffer.Greyed(GreyedReason.NOT_YET),
+            LibraryViewMode.TRACKS to ViewOffer.Greyed(GreyedReason.NOT_YET),
+            LibraryViewMode.FOLDERS to ViewOffer.Greyed(GreyedReason.NOT_YET),
+        ),
+    )
+
+    /**
+     * Albums (the flat album sweep at [ROOT_CONTAINER_ID]) and Album Artists
+     * (the artist index at [ARTISTS_CONTAINER_ID]) are live; Artists, Tracks
+     * and Folders are greyed with [GreyedReason.NOT_YET].
+     */
+    public override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = browseViewOffers
+
+    /**
+     * The artist index lists artists, the album sweep and an artist's own
+     * listing list albums; every other container is [ContainersHeader.FOLDERS].
+     */
+    public override fun containersHeader(containerId: String): ContainersHeader = when {
+        containerId == ROOT_CONTAINER_ID -> ContainersHeader.ALBUMS
+        containerId == ARTISTS_CONTAINER_ID -> ContainersHeader.ARTISTS
+        containerId.startsWith(ARTIST_PREFIX) -> ContainersHeader.ALBUMS
+        else -> ContainersHeader.FOLDERS
+    }
 
     /** See [LibrarySource.searchContainerId] — this lane's own [SEARCH_PREFIX]. */
     public override fun searchContainerId(query: String): String = "$SEARCH_PREFIX$query"

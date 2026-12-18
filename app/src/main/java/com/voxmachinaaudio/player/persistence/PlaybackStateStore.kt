@@ -80,6 +80,7 @@ class PlaybackStateStore(private val context: Context) {
         // The playlist sort chip the listener last tapped, absent until the first tap.
         private val KEY_PLAYLIST_DETAIL_SORT = stringPreferencesKey("playlist_detail_sort_mode")
         private val KEY_LIBRARY_VIEW = stringPreferencesKey("library_view_mode")
+        private val KEY_NETWORK_BROWSE_VIEW = stringPreferencesKey("network_browse_view_mode")
         private val KEY_LAST_KNOWN_OUTPUT_RATE = intPreferencesKey("last_known_output_rate")
         private val KEY_POST_SET_CUR_DELAY_MS = intPreferencesKey("post_set_cur_delay_ms")
         private val KEY_POST_SET_INTERFACE_DELAY_MS = intPreferencesKey("post_set_interface_delay_ms")
@@ -418,6 +419,18 @@ class PlaybackStateStore(private val context: Context) {
             context.dataStore.edit { it[KEY_LIBRARY_VIEW] = mode }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save library view mode: ${e.message}")
+        }
+    }
+
+    /** The view the listener last chose in a server browse (a [com.voxmachinaaudio.player.data.LibraryViewMode] name). */
+    val networkBrowseViewMode: kotlinx.coroutines.flow.Flow<String> =
+        context.dataStore.data.map { it[KEY_NETWORK_BROWSE_VIEW] ?: "ALBUMS" }
+
+    suspend fun setNetworkBrowseViewMode(mode: String) {
+        try {
+            context.dataStore.edit { it[KEY_NETWORK_BROWSE_VIEW] = mode }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save network browse view mode: ${e.message}")
         }
     }
 

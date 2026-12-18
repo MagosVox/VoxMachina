@@ -48,6 +48,7 @@ import com.voxmachinaaudio.player.ui.util.QUEUE_OPEN_ART_SCALE_FLOOR
 import com.voxmachinaaudio.player.ui.util.queueOpenArtScale
 import com.voxmachinaaudio.player.ui.util.queueOpenRailHeightDp
 import com.voxmachinaaudio.player.ui.util.tabletLandscapeQueueOpenArtScaleFloor
+import com.voxmachinaaudio.player.ui.components.GatedMenuItem
 import com.voxmachinaaudio.player.ui.components.BarcodeSymbologyDispatch
 import com.voxmachinaaudio.player.ui.components.PressingBarcodeGlyph
 import com.voxmachinaaudio.player.ui.components.dispatchBarcodeSymbology
@@ -7378,53 +7379,22 @@ private fun AmbientStyleMenuItem(
     onDismiss: () -> Unit,
 ) {
     val voxDims = LocalVoxDimensions.current
-    val isSelected = style == currentStyle
     val isArcheotechGated = style.minSdk > android.os.Build.VERSION.SDK_INT
-    // Tooltip state: true while the archeotech hint is displayed in-line at the entry.
-    var showArcheotechHint by remember { mutableStateOf(false) }
-
-    // Auto-revert: after a brief hold the hint fades back to the entry label so the
-    // picker doesn't carry a sticky "Requires Android 13+" until collapsed.
-    LaunchedEffect(showArcheotechHint) {
-        if (showArcheotechHint) {
-            kotlinx.coroutines.delay(1800L)
-            showArcheotechHint = false
-        }
-    }
-
     val labelText = if (indent) "$MENU_INDENT${style.label}" else style.label
     val hintText = if (indent) "$MENU_INDENT$ARCHEOTECH_HINT" else ARCHEOTECH_HINT
-    val textColor = when {
-        isArcheotechGated -> unselectedColor.copy(alpha = 0.38f)  // M3 disabled-content alpha
-        isSelected -> WarmWhiteAccent
-        else -> unselectedColor
-    }
-    DropdownMenuItem(
-        text = {
-            Crossfade(
-                targetState = isArcheotechGated && showArcheotechHint,
-                animationSpec = tween(300, easing = FastOutSlowInEasing),
-                label = "archeotechHintCrossfade",
-            ) { showingHint ->
-                Text(
-                    text = if (showingHint) hintText else labelText,
-                    color = textColor,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    style = textStyle ?: LocalTextStyle.current,
-                    fontStyle = if (showingHint) FontStyle.Italic else null,
-                )
-            }
+    // Convention #12: a tap on an archeotech-gated entry surfaces the hint in-line and
+    // does NOT dismiss the picker (user may still browse other entries); GatedMenuItem
+    // holds that behaviour.
+    GatedMenuItem(
+        label = labelText,
+        gatedReason = if (isArcheotechGated) hintText else null,
+        selected = style == currentStyle,
+        onSelect = {
+            onSelected(style)
+            onDismiss()
         },
-        onClick = {
-            if (isArcheotechGated) {
-                // Convention #12: tap on archeotech-gated entry surfaces the hint in-line.
-                // Does NOT dismiss the picker (user may still browse other entries).
-                showArcheotechHint = true
-            } else {
-                onSelected(style)
-                onDismiss()
-            }
-        },
+        textStyle = textStyle,
+        unselectedColor = unselectedColor,
         contentPadding = PaddingValues(horizontal = voxDims.horizontalPadding, vertical = MENU_ITEM_VERTICAL_PADDING),
     )
 }

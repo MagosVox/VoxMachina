@@ -114,6 +114,7 @@ import com.voxmachinaaudio.player.ui.components.SongItem
 import com.voxmachinaaudio.player.ui.components.TrackContextMenu
 import com.voxmachinaaudio.player.ui.components.resolveContextMenuAlbumSongs
 import com.voxmachinaaudio.player.ui.components.VinylGroovePlaceholder
+import com.voxmachinaaudio.player.ui.components.ViewModeSelector
 import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.theme.DimWhite
@@ -325,7 +326,7 @@ fun LibraryScreen(
         //
         // registry.L2 mode-selector tab strip zone: fixed small peer-option set
         // (2 entries) → Row + weight(1f) equal-width VoxChips, matching the
-        // ViewModeSelector idiom below in this file (the canonical instance of the
+        // ViewModeSelector idiom (ui/components/ViewModeSelector.kt, the canonical instance of the
         // zone). A Material3 PrimaryTabRow is not used: it would be an
         // un-registered second tab idiom on the same screen as
         // the canonical strip.
@@ -2215,139 +2216,6 @@ private fun SectionHeaderRow(
         // rowTint = false: SectionHeaderRow's outer Box owns the background; the component
         // must not double-apply a tint. VoxScreenHeader is the canonical rendering delegate.
         VoxScreenHeader(title = text, rowTint = false, lockAtFloor = true)
-    }
-}
-
-// ---- View Mode Selector ----
-
-@Composable
-private fun ViewModeSelector(
-    viewMode: LibraryViewMode,
-    onViewModeChanged: (LibraryViewMode) -> Unit,
-) {
-    val voxDims = LocalVoxDimensions.current
-    // registry.L2 mode-selector tab strip zone: Row + weight(1f) per VoxChip so the
-    // four peer options (Tracks / Artists / Albums / Folders) fill screen width at equal
-    // 25% each. Label enforces maxLines=1 + Ellipsis as the canonical fallback for the
-    // narrowest Compact bucket — equal-width coherence takes priority over natural-width
-    // preservation. Compare filter-chip zone (LazyRow, natural widths, scrollable) which
-    // governs unbounded dynamic chip sets.
-    //
-    // The strip does not iterate
-    // LibraryViewMode.entries (that set now also contains ALBUM_ARTISTS, which is
-    // presented under the Artists chevron rather than as its own top-level chip).
-    // A curated top-level list of four peer chips;
-    // the Artists chip is a dropdown trigger over {ARTISTS, ALBUM_ARTISTS}, mirroring
-    // the Tracks-sort dropdown-trigger idiom (see the sort VoxChip + DropdownMenu
-    // above in this file). Label stays the stable literal "Artists": a variable "Album Artists"
-    // label cannot fit the equal-width chip at any bucket without marquee, which is a
-    // registry.L2 canon violation. Active variant is denoted inside the dropdown by
-    // WarmWhiteAccent + SemiBold (sort-menu precedent), not by mutating the chip label.
-    val topLevelModes = remember { listOf(LibraryViewMode.TRACKS, LibraryViewMode.ARTISTS, LibraryViewMode.ALBUMS, LibraryViewMode.FOLDERS) }
-    var showArtistsDropdown by remember { mutableStateOf(false) }
-    val isArtistsFacetActive = viewMode == LibraryViewMode.ARTISTS || viewMode == LibraryViewMode.ALBUM_ARTISTS
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            // The sub-tab strip and this strip are both registry.L2 mode-strips stacked back to back, each
-            // carrying a full spacerSm of vertical padding; a doubled gap reads as dead space between them.
-            // This strip therefore carries NO top inset, so the inter-strip gap is a single spacerSm,
-            // governed entirely by the sub-tab Row's own bottom padding (the header gap above the sub-tab strip
-            // and the Streaming-path gap are both preserved).
-            .padding(bottom = voxDims.spacerSm)
-            .padding(horizontal = voxDims.horizontalPadding),
-        horizontalArrangement = Arrangement.spacedBy(voxDims.spacerXs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        topLevelModes.forEach { mode ->
-            if (mode == LibraryViewMode.ARTISTS) {
-                Box(modifier = Modifier.weight(1f)) {
-                    VoxChip(
-                        modifier = Modifier.fillMaxWidth(),
-                        selected = isArtistsFacetActive,
-                        onClick = { showArtistsDropdown = true },
-                        // Chevron OVERLAID at the chip's right edge (Box + CenterEnd), NOT the M3
-                        // trailingIcon slot — the slot's fixed ~26dp overhead was truncating "Artists".
-                        // The label reserves only a slim 12dp on the right so the word fits, and the
-                        // chevron is pinned to the edge and nudged outward to the chip's rim.
-                        label = {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = "Artists",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(end = 12.dp),
-                                )
-                                Icon(
-                                    imageVector = Icons.Filled.ArrowDropDown,
-                                    contentDescription = "Artist grouping options",
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .offset(x = 6.dp)
-                                        .size(16.dp),
-                                )
-                            }
-                        },
-                    )
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = showArtistsDropdown,
-                        onDismissRequest = { showArtistsDropdown = false },
-                        containerColor = MatteBlack,
-                        modifier = Modifier.auramiteBorderSmall(),
-                    ) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Artists",
-                                    color = if (viewMode == LibraryViewMode.ARTISTS) WarmWhiteAccent else SoftWhite,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (viewMode == LibraryViewMode.ARTISTS) FontWeight.SemiBold else FontWeight.Normal,
-                                )
-                            },
-                            onClick = {
-                                onViewModeChanged(LibraryViewMode.ARTISTS)
-                                showArtistsDropdown = false
-                            },
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Album Artists",
-                                    color = if (viewMode == LibraryViewMode.ALBUM_ARTISTS) WarmWhiteAccent else SoftWhite,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (viewMode == LibraryViewMode.ALBUM_ARTISTS) FontWeight.SemiBold else FontWeight.Normal,
-                                )
-                            },
-                            onClick = {
-                                onViewModeChanged(LibraryViewMode.ALBUM_ARTISTS)
-                                showArtistsDropdown = false
-                            },
-                        )
-                    }
-                }
-            } else {
-                VoxChip(
-                    modifier = Modifier.weight(1f),
-                    selected = viewMode == mode,
-                    onClick = { onViewModeChanged(mode) },
-                    label = {
-                        Text(
-                            text = mode.name.lowercase().replaceFirstChar { it.uppercase() },
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    },
-                )
-            }
-        }
     }
 }
 

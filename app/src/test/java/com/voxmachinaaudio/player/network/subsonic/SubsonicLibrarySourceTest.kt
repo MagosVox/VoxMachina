@@ -371,9 +371,11 @@ class SubsonicLibrarySourceTest {
         val results = source.browseTracks(containerId = SubsonicLibrarySource.ARTISTS_CONTAINER_ID).toList()
 
         val page = results.filterIsInstance<BrowsePageResult.Page>().single()
-        assertEquals(1, page.containers.size)
-        assertEquals("artist:1", page.containers[0].id)
-        assertEquals("Mechanicum", page.containers[0].title)
+        // The synthetic "Server Playlists" folder leads the artist index, ahead of the artists.
+        assertEquals(2, page.containers.size)
+        assertEquals("playlists", page.containers[0].id)
+        assertEquals("artist:1", page.containers[1].id)
+        assertEquals("Mechanicum", page.containers[1].title)
         assertTrue(results.last() is BrowsePageResult.Completed)
     }
 

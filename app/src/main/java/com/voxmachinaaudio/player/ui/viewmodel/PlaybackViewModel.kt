@@ -443,6 +443,44 @@ class PlaybackViewModel : ViewModel() {
     fun clearNetworkNavigation() {
         _currentNetworkServerId.value = null
         _currentNetworkContainerStack.value = emptyList()
+        _heldNetworkView.value = null
+    }
+
+    /**
+     * The view the current server browse opened under, held beside
+     * [currentNetworkContainerStack] so a restore after a tab switch rebuilds
+     * its breadcrumb under the same root. `null` before a browse has resolved
+     * its view, and again after [clearNetworkNavigation].
+     */
+    private val _heldNetworkView = MutableStateFlow<LibraryViewMode?>(null)
+    val heldNetworkView: StateFlow<LibraryViewMode?> = _heldNetworkView.asStateFlow()
+
+    /** Record the view the current browse resolved on entry; the held container stack is untouched. */
+    fun holdNetworkView(mode: LibraryViewMode) {
+        _heldNetworkView.value = mode
+    }
+
+    /**
+     * The user picked [mode] in the current server browse: persist it as the
+     * standing choice, hold it, and drop the held children (they belong to the
+     * previous view's root).
+     */
+    fun chooseNetworkView(mode: LibraryViewMode) {
+        setNetworkBrowseViewMode(mode)
+        _heldNetworkView.value = mode
+        _currentNetworkContainerStack.value = emptyList()
+    }
+
+    /**
+     * The one app-wide view a server browse opens on, persisted beside the
+     * local [libraryViewMode]. Defaults to [LibraryViewMode.ALBUMS].
+     */
+    private val _networkBrowseViewMode = MutableStateFlow(LibraryViewMode.ALBUMS)
+    val networkBrowseViewMode: StateFlow<LibraryViewMode> = _networkBrowseViewMode.asStateFlow()
+
+    /** Set the standing network-browse view; the store write follows the flow. */
+    fun setNetworkBrowseViewMode(mode: LibraryViewMode) {
+        _networkBrowseViewMode.value = mode
     }
 
     /**
@@ -5890,6 +5928,12 @@ class PlaybackViewModel : ViewModel() {
             val persisted = store.libraryViewMode.first()
             try { libraryViewMode.value = LibraryViewMode.valueOf(persisted) } catch (_: IllegalArgumentException) {}
             libraryViewMode.collect { store.setLibraryViewMode(it.name) }
+        }
+        // Restore the persisted network browse view, then persist future changes
+        viewModelScope.launch {
+            val persisted = store.networkBrowseViewMode.first()
+            try { _networkBrowseViewMode.value = LibraryViewMode.valueOf(persisted) } catch (_: IllegalArgumentException) {}
+            _networkBrowseViewMode.collect { store.setNetworkBrowseViewMode(it.name) }
         }
     }
 

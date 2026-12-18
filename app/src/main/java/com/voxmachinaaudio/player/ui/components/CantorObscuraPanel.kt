@@ -553,7 +553,7 @@ fun CantorObscuraPanel(
             // intrinsic interactive size is the entire vertical budget
             // (Compact-Short LazyColumn cannot absorb extra padding).
             // Regular + Large: two VoxChips with weight(1f) per chip, matching the
-            // ViewModeSelector precedent at LibraryScreen.kt:2261.
+            // ViewModeSelector precedent (ui/components/ViewModeSelector.kt).
             if (onModeSwap != null) {
                 CantorModeToggle(
                     mode = mode,
@@ -647,7 +647,7 @@ fun CantorObscuraPanel(
  *   is the entire vertical budget (budget protection for Compact-Short).
  * - **Regular + Large** (`VoxScreenClass.Regular`, `VoxScreenClass.Large`): two `VoxChip`s
  *   ("Artist" / "Album") with `weight(1f)` per chip, mirroring `ViewModeSelector` at
- *   `LibraryScreen.kt:2261`. Tab tap inverts the mode.
+ *   `ui/components/ViewModeSelector.kt`. Tab tap inverts the mode.
  *
  * Both implementations invoke [onSwap] with the target [CantorMode] (the opposite of [mode]).
  * The caller (`CantorObscuraPanel`) wires [onSwap] to the `onModeSwap` callback, which in
@@ -704,10 +704,10 @@ private fun CantorModeToggle(
         VoxScreenClass.XLarge,
         VoxScreenClass.XXLarge -> {
             // Regular + Large: tab strip — two VoxChips with weight(1f) per chip.
-            // Mirrors ViewModeSelector at LibraryScreen.kt:2261. Horizontal padding
+            // Mirrors ViewModeSelector (ui/components/ViewModeSelector.kt). Horizontal padding
             // matches header inset for visual alignment; no vertical padding so the
             // chip-to-lux gap collapses to the single spacerXs Spacer above (canonical
-            // precedent: ViewModeSelector at LibraryScreen.kt:2261).
+            // precedent: ViewModeSelector in ui/components/ViewModeSelector.kt).
             //
             // Touch-halo suppression: Material3 inflates each chip's touch zone to
             // 48dp via internal minimumInteractiveComponentSize(), adding ~8dp invisible

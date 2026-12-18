@@ -54,6 +54,10 @@
     <string name="network_browse_root_label">Browse</string>
     <string name="network_browse_back">Back</string>
     <string name="network_browse_containers_header">FOLDERS</string>
+    <string name="network_browse_albums_header">ALBUMS</string>
+    <string name="network_browse_artists_header">ARTISTS</string>
+    <string name="network_browse_view_checking">Checking this server</string>
+    <string name="network_browse_view_not_yet">Not available yet</string>
     <string name="network_browse_tracks_header">TRACKS</string>
     <string name="network_browse_empty">This folder holds no audio.</string>
     <string name="network_browse_search_empty">Nothing answers this search.</string>

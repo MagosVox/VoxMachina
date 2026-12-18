@@ -17,7 +17,10 @@
 
 package com.voxmachinaaudio.player.network.library
 
+import com.voxmachinaaudio.player.data.LibraryViewMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Protocol-agnostic browse contract for a single server.
@@ -212,8 +215,31 @@ public interface LibrarySource {
      */
     public fun isPlaylistsContainer(containerId: String): Boolean = containerId == "playlists"
 
+    /**
+     * The browse views this lane offers, keyed by [LibraryViewMode], each as a
+     * [ViewOffer]. A [StateFlow] so a lane gives its initial offers
+     * synchronously (the view selector exists from the first frame) and may
+     * later replace them. The default is a single shared empty map: the lane
+     * offers no views and the screen renders no selector.
+     */
+    public fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = NO_VIEWS
+
+    /**
+     * The search containerId for [query] issued from [view]. The default
+     * ignores [view] and returns [searchContainerId]`(query)`.
+     */
+    public fun searchContainerId(query: String, view: LibraryViewMode): String = searchContainerId(query)
+
+    /**
+     * The header the screen puts over the container rows of [containerId].
+     * The default is [ContainersHeader.FOLDERS].
+     */
+    public fun containersHeader(containerId: String): ContainersHeader = ContainersHeader.FOLDERS
+
     public companion object {
         /** Shared default page size — mirrors [NetworkLibrarySource]'s own default. */
         public const val DEFAULT_PAGE_SIZE: Int = 200
+
+        private val NO_VIEWS: StateFlow<Map<LibraryViewMode, ViewOffer>> = MutableStateFlow(emptyMap())
     }
 }

@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,12 +60,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.voxmachinaaudio.player.R
+import com.voxmachinaaudio.player.data.LibraryViewMode
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
+import com.voxmachinaaudio.player.network.library.ContainersHeader
 import com.voxmachinaaudio.player.network.library.LibrarySource
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
+import com.voxmachinaaudio.player.network.library.GreyedReason
+import com.voxmachinaaudio.player.network.library.ViewOffer
 import com.voxmachinaaudio.player.ui.theme.DimWhite
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.SoftWhite
@@ -75,6 +81,7 @@ import com.voxmachinaaudio.player.ui.components.CogitatingSigil
 import com.voxmachinaaudio.player.ui.components.FolderBreadcrumb
 import com.voxmachinaaudio.player.ui.components.SearchBar
 import com.voxmachinaaudio.player.ui.components.TrackRow
+import com.voxmachinaaudio.player.ui.components.ViewModeSelector
 import com.voxmachinaaudio.player.ui.components.VoxChip
 import com.voxmachinaaudio.player.ui.components.VoxScreenHeader
 import com.voxmachinaaudio.player.ui.components.auramiteBorderSmall
@@ -88,8 +95,8 @@ import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
 /**
  * UPnP ContentDirectory browse screen.
  *
- * Renders containers and tracks from a [LibrarySource] for the given
- * [rootContainerId]. Internal container navigation maintains a stack so the user
+ * Renders containers and tracks from a [LibrarySource], starting at the root of the
+ * lane's resolved view when the lane offers views, else at [rootContainerId]. Internal container navigation maintains a stack so the user
  * can drill down (container → children) and back-navigate via [BackHandler] or
  * the on-screen back button.
  *
@@ -105,7 +112,8 @@ import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
  * Empty state is explicit when [BrowsePageResult.Completed] with 0 items (charter.§I.1).
  *
  * @param source [LibrarySource] for the target server.
- * @param rootContainerId The initial ContentDirectory container ID to browse.
+ * @param rootContainerId The initial ContentDirectory container ID to browse. Used only when
+ *   the lane offers no views; otherwise the root comes from the lane's resolved view.
  * @param onBack Called when the user navigates back past the root container.
  * @param onNetworkTrackTap Called when the user taps a track row. Receives the tapped
  *   [NetworkTrack] and the full list of tracks in the current container so that the
@@ -133,6 +141,13 @@ import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
  * @param onSortModeChange Called when the user picks a sort option from the dropdown,
  *   so the ViewModel can persist the standing preference — mirrors [onPushContainer]'s
  *   VM-persistence idiom.
+ * @param initialViewMode The standing network-browse view the user last chose.
+ * @param heldViewMode The view the ViewModel holds for this browse, or `null` on a fresh
+ *   entry. Takes precedence over [initialViewMode] so a restore rebuilds under the root it
+ *   left.
+ * @param onViewHeld Called once on entry with the view this visit opened under.
+ * @param onViewChosen Called when the user picks a live view in the selector, so the
+ *   ViewModel can persist it, hold it, and drop the held children.
  */
 @Composable
 fun ContentDirectoryBrowseScreen(
@@ -147,13 +162,39 @@ fun ContentDirectoryBrowseScreen(
     currentPlayingUri: String? = null,
     initialSortMode: BrowseSort = BrowseSort.ServerDefault,
     onSortModeChange: (BrowseSort) -> Unit = {},
+    initialViewMode: LibraryViewMode = LibraryViewMode.ALBUMS,
+    heldViewMode: LibraryViewMode? = null,
+    onViewHeld: (LibraryViewMode) -> Unit = {},
+    onViewChosen: (LibraryViewMode) -> Unit = {},
 ) {
     val voxDims = LocalVoxDimensions.current
+    // The views this lane offers (empty for a lane with no view selector). Collected live
+    // for the selector's gated states; the entry view below is resolved once from the
+    // offers as they stand on entry, so a later offer change never moves the user.
+    val viewOffersFlow = remember(source) { source.browseViews() }
+    val viewOffers by viewOffersFlow.collectAsStateWithLifecycle()
+    val entryView = remember {
+        resolveNetworkEntryView(heldViewMode ?: initialViewMode, viewOffersFlow.value)
+    }
+    var currentView by remember { mutableStateOf(entryView?.view) }
+    LaunchedEffect(Unit) { entryView?.let { onViewHeld(it.view) } }
+    val gatedReasons = viewOffers.mapNotNull { (mode, offer) ->
+        when (offer) {
+            is ViewOffer.Live -> null
+            ViewOffer.Checking -> mode to stringResource(R.string.network_browse_view_checking)
+            is ViewOffer.Greyed -> mode to stringResource(
+                when (offer.reason) {
+                    GreyedReason.NOT_YET -> R.string.network_browse_view_not_yet
+                },
+            )
+        }
+    }.toMap()
     // Container navigation stack: list of (containerId, containerTitle) pairs.
     // Index 0 = root. Current container = last entry.
     //
     // Invariant: containerStack == [root] + persistedChildren, ALWAYS — the root
-    // is a local-only synthetic entry (rootContainerId/rootLabel) that is never
+    // is a local-only synthetic entry (the resolved view's root when the lane offers
+    // views, else rootContainerId; paired with rootLabel) that is never
     // itself pushed to the VM's currentNetworkContainerStack (see
     // PlaybackViewModel.pushNetworkContainer, only ever called on drill-into-child
     // at this screen's ContainerRow onClick, never at the root). [buildBreadcrumbSeed]
@@ -164,7 +205,11 @@ fun ContentDirectoryBrowseScreen(
     val rootLabel = stringResource(R.string.network_browse_root_label)
     val containerStack = remember {
         mutableStateListOf(
-            *buildBreadcrumbSeed(initialContainerStack, rootContainerId, rootLabel).toTypedArray(),
+            *buildBreadcrumbSeed(
+                initialContainerStack,
+                entryView?.rootContainerId ?: rootContainerId,
+                rootLabel,
+            ).toTypedArray(),
         )
     }
     val currentContainerId = containerStack.last().first
@@ -350,6 +395,7 @@ fun ContentDirectoryBrowseScreen(
     }
 
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     // Suspend per-row title marquees while the results list is in motion; restore them a
     // short settle window AFTER it stops. Mirrors LibraryScreen's Tracks tab (the local
@@ -400,6 +446,30 @@ fun ContentDirectoryBrowseScreen(
             },
         )
 
+        // The view selector, at the server root only: a lane that offers views
+        // shows the local library's selector, with unavailable views greyed in
+        // place. A pick replaces the root crumb; the one load effect above then
+        // browses the new root.
+        val selectedView = currentView
+        val showViewSelector = viewOffers.isNotEmpty() && selectedView != null && containerStack.size == 1
+        if (showViewSelector && selectedView != null) {
+            // The shared strip carries no top inset; this call site supplies the gap.
+            Spacer(Modifier.height(voxDims.spacerSm))
+            ViewModeSelector(
+                viewMode = selectedView,
+                onViewModeChanged = { mode ->
+                    val offer = viewOffers[mode]
+                    if (offer is ViewOffer.Live && mode != selectedView) {
+                        currentView = mode
+                        onViewChosen(mode)
+                        containerStack[0] = Pair(offer.rootContainerId, rootLabel)
+                        scope.launch { listState.scrollToItem(0) }
+                    }
+                },
+                gatedReasons = gatedReasons,
+            )
+        }
+
         // Search field: hidden per lane
         // rendered ONLY when [LibrarySource.supportsSearch]
         // is true for this [source] -- DLNA offers no client-facing `Search()`
@@ -415,7 +485,12 @@ fun ContentDirectoryBrowseScreen(
                 placeholder = stringResource(R.string.network_browse_search_placeholder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
+                    .padding(
+                        start = voxDims.horizontalPadding,
+                        end = voxDims.horizontalPadding,
+                        top = if (showViewSelector) 0.dp else voxDims.spacerSm,
+                        bottom = voxDims.spacerSm,
+                    ),
                 imeAction = ImeAction.Search,
                 onSubmit = {
                     val trimmed = searchQuery.trim()
@@ -712,9 +787,33 @@ fun ContentDirectoryBrowseScreen(
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     // Container rows
                     if (browseState.containers.isNotEmpty()) {
-                        item {
+                        val containersHeader = source.containersHeader(currentContainerId)
+                        // Under a non-folder header the pinned playlists row sits above the
+                        // header, which then heads only the remaining containers.
+                        val (pinnedRows, headedRows) =
+                            if (containersHeader == ContainersHeader.FOLDERS) {
+                                Pair(emptyList(), displayContainers)
+                            } else {
+                                displayContainers.partition { source.supportsPlaylists() && source.isPlaylistsContainer(it.id) }
+                            }
+                        items(pinnedRows, key = { it.id }) { container ->
+                            ContainerRow(
+                                container = container,
+                                onClick = {
+                                    containerStack.add(Pair(container.id, container.title))
+                                    onPushContainer(container.id, container.title)
+                                },
+                            )
+                        }
+                        if (headedRows.isNotEmpty()) item {
                             Text(
-                                text = stringResource(R.string.network_browse_containers_header),
+                                text = stringResource(
+                                    when (containersHeader) {
+                                        ContainersHeader.FOLDERS -> R.string.network_browse_containers_header
+                                        ContainersHeader.ALBUMS -> R.string.network_browse_albums_header
+                                        ContainersHeader.ARTISTS -> R.string.network_browse_artists_header
+                                    },
+                                ),
                                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
                                 color = DimWhite,
                                 modifier = Modifier.padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
@@ -728,7 +827,7 @@ fun ContentDirectoryBrowseScreen(
                         // list), not `browseState.containers` directly; both
                         // are the same set of items, only [displayContainers]
                         // may hold them in a different order.
-                        items(displayContainers, key = { it.id }) { container ->
+                        items(headedRows, key = { it.id }) { container ->
                             ContainerRow(
                                 container = container,
                                 onClick = {
@@ -972,6 +1071,10 @@ private fun ContainerRow(
  *   KDoc.
  * @param onSortModeChange Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its
  *   KDoc.
+ * @param initialViewMode Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its KDoc.
+ * @param heldViewMode Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its KDoc.
+ * @param onViewHeld Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its KDoc.
+ * @param onViewChosen Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its KDoc.
  */
 @Composable
 fun ContentDirectoryBrowseRoute(
@@ -987,6 +1090,10 @@ fun ContentDirectoryBrowseRoute(
     currentPlayingUri: String? = null,
     initialSortMode: BrowseSort = BrowseSort.ServerDefault,
     onSortModeChange: (BrowseSort) -> Unit = {},
+    initialViewMode: LibraryViewMode = LibraryViewMode.ALBUMS,
+    heldViewMode: LibraryViewMode? = null,
+    onViewHeld: (LibraryViewMode) -> Unit = {},
+    onViewChosen: (LibraryViewMode) -> Unit = {},
 ) {
     val voxDims = LocalVoxDimensions.current
     val source = networkSources.find { it.serverId == serverId }
@@ -1042,6 +1149,10 @@ fun ContentDirectoryBrowseRoute(
         currentPlayingUri = currentPlayingUri,
         initialSortMode = initialSortMode,
         onSortModeChange = onSortModeChange,
+        initialViewMode = initialViewMode,
+        heldViewMode = heldViewMode,
+        onViewHeld = onViewHeld,
+        onViewChosen = onViewChosen,
     )
 }
 
