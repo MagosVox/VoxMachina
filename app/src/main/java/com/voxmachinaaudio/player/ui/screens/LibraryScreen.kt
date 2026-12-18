@@ -100,6 +100,7 @@ import com.voxmachinaaudio.player.ui.components.FastScrollSidebar
 import com.voxmachinaaudio.player.ui.components.FidelityStamp
 import com.voxmachinaaudio.player.ui.components.LazyVerticalScrollbarOverlay
 import com.voxmachinaaudio.player.ui.components.lazyVerticalScrollbar
+import com.voxmachinaaudio.player.ui.components.searchPlaceholderFor
 import com.voxmachinaaudio.player.ui.components.DateAddedBucket
 import com.voxmachinaaudio.player.ui.components.DurationBucket
 import com.voxmachinaaudio.player.ui.components.FilterState
@@ -408,19 +409,7 @@ fun LibraryScreen(
             viewMode != LibraryViewMode.TRACKS &&
             viewMode != LibraryViewMode.FOLDERS
         ) {
-            // Enumerate all values
-            // explicitly (no `else`) so the compiler enforces exhaustiveness — a new
-            // LibraryViewMode value that reaches this `when` without an explicit branch
-            // is a build error, not a silently-wrong placeholder string. TRACKS and
-            // FOLDERS are unreachable here (excluded by the guard above) but required
-            // for exhaustiveness; their strings are placeholders.
-            val searchPlaceholder = when (viewMode) {
-                LibraryViewMode.ARTISTS -> "Search for artist name"
-                LibraryViewMode.ALBUM_ARTISTS -> "Search for album artist name"
-                LibraryViewMode.ALBUMS -> "Search for album name"
-                LibraryViewMode.TRACKS -> "Search for track name"
-                LibraryViewMode.FOLDERS -> "Search for track name"
-            }
+            val searchPlaceholder = searchPlaceholderFor(viewMode)
             SearchBar(query = searchQuery, onQueryChanged = onSearchQueryChanged,
                 placeholder = searchPlaceholder)
         }

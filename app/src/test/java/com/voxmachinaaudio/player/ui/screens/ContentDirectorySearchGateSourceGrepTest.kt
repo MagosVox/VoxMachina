@@ -60,7 +60,7 @@ class ContentDirectorySearchGateSourceGrepTest {
 
     /**
      * TA1 (what tested): Asserts the stripped `ContentDirectoryBrowseScreen.kt`
-     *   source contains an `if (source.supportsSearch()) {` guard whose
+     *   source contains an `if (source.supportsSearch() && searchView != LibraryViewMode.FOLDERS) {` guard (the lane's capability plus no bar in Folders) whose
      *   brace-balanced body contains a `SearchBar(` call.
      * TA2 (user-observable): the network browse search field is never shown
      *   for a lane whose [com.voxmachinaaudio.player.network.library.LibrarySource.supportsSearch]
@@ -77,7 +77,7 @@ class ContentDirectorySearchGateSourceGrepTest {
     @Test
     fun `SearchBar renders only when source supportsSearch is true`() {
         val src = stripLineComments(readScreenSource())
-        val guardWindow = braceBalancedWindow(src, "if (source.supportsSearch()) {")
+        val guardWindow = braceBalancedWindow(src, "if (source.supportsSearch() && searchView != LibraryViewMode.FOLDERS) {")
         assertTrue(
             "expected a `SearchBar(` call inside the `if (source.supportsSearch())` guard of " +
                 "ContentDirectoryBrowseScreen.kt -- if this fails, the search field is no longer gated " +

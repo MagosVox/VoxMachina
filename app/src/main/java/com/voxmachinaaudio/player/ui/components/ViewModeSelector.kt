@@ -206,3 +206,18 @@ fun ViewModeSelector(
 
 /** The label colour of a gated chip: the disabled-content alpha over [DimWhite]. */
 private val GatedLabelColor = DimWhite.copy(alpha = 0.38f)
+
+/**
+ * The search field placeholder for [mode]. Every [LibraryViewMode] is listed
+ * explicitly so a new mode is a build error here, not a wrong placeholder.
+ * Tracks and Folders read "Search", the placeholder of the local Tracks header
+ * search; the local library shows this function only for Artists, Album Artists
+ * and Albums.
+ */
+fun searchPlaceholderFor(mode: LibraryViewMode): String = when (mode) {
+    LibraryViewMode.ARTISTS -> "Search for artist name"
+    LibraryViewMode.ALBUM_ARTISTS -> "Search for album artist name"
+    LibraryViewMode.ALBUMS -> "Search for album name"
+    LibraryViewMode.TRACKS -> "Search"
+    LibraryViewMode.FOLDERS -> "Search"
+}

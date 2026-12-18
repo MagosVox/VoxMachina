@@ -48,6 +48,8 @@ data class SubsonicArtistRef(
     val name: String,
     val coverArt: String?,
     val albumCount: Int,
+    /** OpenSubsonic `roles` (e.g. "artist", "albumartist"); null when the server sends none. */
+    val roles: List<String>? = null,
 )
 
 /** `getArtist` detail — the artist row plus its full unpaged album list. */

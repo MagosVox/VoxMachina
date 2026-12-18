@@ -29,6 +29,7 @@ import com.voxmachinaaudio.player.network.library.Advertised
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.ContainersHeader
+import com.voxmachinaaudio.player.network.library.FirstPageFolderDecorator
 import com.voxmachinaaudio.player.network.library.LibrarySource
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
@@ -112,9 +113,15 @@ import java.io.IOException
  *   page (see [browseAlbumSweep]'s own KDoc).
  * - `"$PLAYLIST_PREFIX<id>"`: that playlist's tracks, single-shot via
  *   [SubsonicApiClient.getPlaylist] (spec-unpaged), in SERVER ENTRY ORDER —
- *   the second containerId shape (besides [ALBUM_PREFIX]) that yields
+ *   a containerId shape (besides [ALBUM_PREFIX] and a song search) that yields
  *   [NetworkTrack]s, carrying the SAME downloads-capability dossier fork
  *   [browseAlbumTracks] does.
+ * - `"$SEARCH_PREFIX<tag><query>"`: a `search3.view` search for ONE kind of result,
+ *   chosen by the tag (`t:` songs, `ar:` artists, `aa:` album artists, `al:` albums),
+ *   paged to completion (see [browseSearch]). Songs yield [NetworkTrack]s; the other
+ *   kinds yield artist or album [NetworkContainer]s.
+ * - [TRACKS_CONTAINER_ID] (`"tracks"`): the tracks root. It lists no tracks itself
+ *   (only the Server Playlists folder); search finds songs.
  *
  * This two-entry-point shape (flat "Albums" via [ROOT_CONTAINER_ID], grouped
  * "Artists" via [ARTISTS_CONTAINER_ID]) mirrors how Subsonic clients
@@ -291,14 +298,15 @@ public class SubsonicLibrarySource(
         }
 
         when {
-            containerId == ROOT_CONTAINER_ID -> browseAlbumSweep(credential, requestedPageSize, sort)
-            containerId == ARTISTS_CONTAINER_ID -> browseArtistIndex(credential)
+            containerId == ROOT_CONTAINER_ID -> with(withPlaylistsFolder()) { browseAlbumSweep(credential, requestedPageSize, sort) }
+            containerId == ARTISTS_CONTAINER_ID -> with(withPlaylistsFolder()) { browseArtistIndex(credential) }
             containerId.startsWith(ARTIST_PREFIX) ->
                 browseArtistAlbums(credential, containerId.removePrefix(ARTIST_PREFIX))
             containerId.startsWith(ALBUM_PREFIX) ->
                 browseAlbumTracks(credential, containerId.removePrefix(ALBUM_PREFIX))
             containerId.startsWith(SEARCH_PREFIX) ->
-                browseSearch(credential, containerId.removePrefix(SEARCH_PREFIX), requestedPageSize)
+                browseSearch(credential, containerId.removePrefix(SEARCH_PREFIX))
+            containerId == TRACKS_CONTAINER_ID -> with(withPlaylistsFolder()) { browseTracksRoot() }
             containerId == PLAYLISTS_CONTAINER_ID -> browsePlaylistIndex(credential)
             containerId.startsWith(PLAYLIST_PREFIX) ->
                 browsePlaylistTracks(credential, containerId.removePrefix(PLAYLIST_PREFIX))
@@ -314,6 +322,15 @@ public class SubsonicLibrarySource(
             }
         }
     }
+
+    /**
+     * This collector, decorated so the "Server Playlists" folder leads the first
+     * page of a root listing when this lane supports playlists (see
+     * [FirstPageFolderDecorator]); the receiver itself when it does not. The
+     * root emitters below never build or count the folder.
+     */
+    private fun FlowCollector<BrowsePageResult>.withPlaylistsFolder(): FlowCollector<BrowsePageResult> =
+        if (supportsPlaylists()) FirstPageFolderDecorator(this, PLAYLISTS_FOLDER) else this
 
     /**
      * Root-level flat album sweep — pages [SubsonicApiClient.getAlbumList2]
@@ -394,20 +411,7 @@ public class SubsonicLibrarySource(
             }
             previousPageIds = pageIds
 
-            // The synthetic "Server Playlists"
-            // folder is prepended ONLY ahead of this sweep's very FIRST emitted
-            // page (iterations == 0), never on a subsequent page of a paged
-            // root: it is one folder, not a per-page repeat, and it must lead
-            // the root listing regardless of which BrowseSort ordered the
-            // native rows behind it. The
-            // least-invasive insertion point is this loop's own first-page
-            // emission, ahead of the native album containers it already
-            // builds — no second pass over accumulatedContainers is needed.
-            val pageContainers = if (iterations == 0 && supportsPlaylists()) {
-                listOf(PLAYLISTS_FOLDER) + albums.map { it.toContainer() }
-            } else {
-                albums.map { it.toContainer() }
-            }
+            val pageContainers = albums.map { it.toContainer() }
             emit(BrowsePageResult.Page(tracks = emptyList(), containers = pageContainers))
             accumulatedContainers.addAll(pageContainers)
 
@@ -444,10 +448,7 @@ public class SubsonicLibrarySource(
             emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
             return
         }
-        // "Server Playlists" leads this root as it leads the album sweep's first
-        // page, so playlists stay reachable from either root.
-        val artistContainers = artists.map { it.toContainer() }
-        val containers = if (supportsPlaylists()) listOf(PLAYLISTS_FOLDER) + artistContainers else artistContainers
+        val containers = artists.map { it.toContainer() }
         emit(BrowsePageResult.Page(tracks = emptyList(), containers = containers))
         emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = containers.size))
     }
@@ -528,49 +529,165 @@ public class SubsonicLibrarySource(
     }
 
     /**
-     * Server-native search via
-     * `search3.view`. Tracks-only (artists/albums are
-     * discarded, never emitted as [NetworkContainer]s): [BrowsePageResult]
-     * carries `containers`, but a search result is a flat track list, not a
-     * folder to descend further into. Single-shot, no offset paging — mirrors
-     * [browseAlbumTracks]'s own single-shot shape; `songCount =
-     * requestedPageSize` is the sole page-size lever `search3.view` exposes.
+     * The tracks root. It lists nothing itself: an empty page and completion
+     * (the Server Playlists folder is added by [withPlaylistsFolder]); the screen
+     * states that songs are found by search.
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browseTracksRoot() {
+        emit(BrowsePageResult.Page(tracks = emptyList(), containers = emptyList()))
+        emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = 0))
+    }
+
+    /** The kind of result a search containerId asks for. */
+    private enum class SearchKind { SONGS, ARTISTS, ALBUM_ARTISTS, ALBUMS }
+
+    /** Splits the text after [SEARCH_PREFIX] into its kind and query; every id this lane builds carries a kind tag. */
+    private fun parseSearchRemainder(remainder: String): Pair<SearchKind, String> = when {
+        remainder.startsWith(SEARCH_TAG_SONGS) -> SearchKind.SONGS to remainder.removePrefix(SEARCH_TAG_SONGS)
+        remainder.startsWith(SEARCH_TAG_ARTISTS) -> SearchKind.ARTISTS to remainder.removePrefix(SEARCH_TAG_ARTISTS)
+        remainder.startsWith(SEARCH_TAG_ALBUM_ARTISTS) ->
+            SearchKind.ALBUM_ARTISTS to remainder.removePrefix(SEARCH_TAG_ALBUM_ARTISTS)
+        remainder.startsWith(SEARCH_TAG_ALBUMS) -> SearchKind.ALBUMS to remainder.removePrefix(SEARCH_TAG_ALBUMS)
+        else -> error("search id without a kind tag: $remainder")
+    }
+
+    /**
+     * Server-native search via `search3.view`, for the one kind the containerId
+     * asks for (see [searchContainerId]). Pages to completion: each request asks
+     * [SEARCH_PAGE_SIZE] results of that kind (the other counts are 0) and the
+     * offset advances by the RAW page size; only an empty raw page ends the
+     * search, because a server may return fewer results than asked without
+     * being finished. Results are de-duplicated by id across pages, and each
+     * page is emitted as it arrives. A page whose ids were all seen already
+     * means the server is not honouring the offset: the search ends with a
+     * [BrowsePageResult.PartialWithError] that says so. There is no iteration cap.
      *
-     * **`downloadsDisabled`.** A search result is probed like an album:
-     * [probeDownloadCapability] is keyed
-     * on a single arbitrary track id and has zero album-structure dependency
-     * — [browseAlbumTracks] itself targets it off `detail.songs.firstOrNull()
-     * ?.id`, an arbitrary "first track of whatever list is in hand," not
-     * anything album-shaped. This method performs the SAME eager probe,
-     * off `result.songs.firstOrNull()?.id`, BEFORE reading the dossier
-     * verdict and building track URIs — the identical probe→verdict→URL
-     * ordering [browseAlbumTracks] uses, so a search-FIRST user on a
-     * downloads-disabled Subsonic server (e.g.
-     * Navidrome `EnableDownloads=false`) gets the same bit-perfect
-     * first-play shielding an album-browse-first user already
-     * had. A search with zero results skips the probe entirely (null-safe
-     * `firstOrNull()`), exactly mirroring an album with no songs.
+     * When the FIRST raw page is empty, the server declares itself Navidrome
+     * ([SubsonicApiClient.declaredServerType], always set by then because the
+     * search response itself carries it) and the query, minus trailing `*` and
+     * surrounding spaces, is under two UTF-8 bytes, the search ends with a
+     * [BrowsePageResult.PartialWithError] holding no results and only the
+     * message [SEARCH_TOO_SHORT_CAUSE]: that server refuses shorter queries.
+     *
+     * Artist rows are filtered by their OpenSubsonic `roles` (see
+     * [SubsonicArtistRef.roles]; an empty list reads as absent). An ARTISTS
+     * search keeps only rows whose roles contain `artist`, so a row with no roles
+     * is dropped. An ALBUM_ARTISTS search keeps rows whose roles contain
+     * `albumartist`, and keeps every row when roles are absent.
+     *
+     * **`downloadsDisabled`.** Song results are probed once per search, keyed off
+     * the first song, through [resolveDownloadsDisabled] before any track URI is
+     * built; a search with no songs skips the probe.
      */
     private suspend fun FlowCollector<BrowsePageResult>.browseSearch(
         credential: SubsonicCredentialProvider,
-        query: String,
-        requestedPageSize: Int,
+        remainder: String,
     ) {
-        val result = try {
-            withTransferWork { client.search3(credential, query, artistCount = 0, albumCount = 0, songCount = requestedPageSize) }
-        } catch (e: Exception) {
-            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
-            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
-            return
+        val (kind, query) = parseSearchRemainder(remainder)
+        val seenIds = HashSet<String>()
+        val accumulatedTracks = mutableListOf<NetworkTrack>()
+        val accumulatedContainers = mutableListOf<NetworkContainer>()
+        var offset = 0
+        var downloadsDisabled: Boolean? = null
+
+        while (true) {
+            val result = try {
+                withTransferWork {
+                    client.search3(
+                        credential,
+                        query,
+                        artistCount = if (kind == SearchKind.ARTISTS || kind == SearchKind.ALBUM_ARTISTS) SEARCH_PAGE_SIZE else 0,
+                        albumCount = if (kind == SearchKind.ALBUMS) SEARCH_PAGE_SIZE else 0,
+                        songCount = if (kind == SearchKind.SONGS) SEARCH_PAGE_SIZE else 0,
+                        artistOffset = if (kind == SearchKind.ARTISTS || kind == SearchKind.ALBUM_ARTISTS) offset else 0,
+                        albumOffset = if (kind == SearchKind.ALBUMS) offset else 0,
+                        songOffset = if (kind == SearchKind.SONGS) offset else 0,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+                emit(mapFailureToBrowsePageResult(e, accumulatedTracks.toList(), accumulatedContainers.toList()))
+                return
+            }
+
+            val rawIds = when (kind) {
+                SearchKind.SONGS -> result.songs.map { it.id }
+                SearchKind.ARTISTS, SearchKind.ALBUM_ARTISTS -> result.artists.map { it.id }
+                SearchKind.ALBUMS -> result.albums.map { it.id }
+            }
+            if (rawIds.isEmpty()) {
+                if (offset == 0 && isBelowNavidromeMinimum(query)) {
+                    emit(
+                        BrowsePageResult.PartialWithError(
+                            tracks = emptyList(),
+                            containers = emptyList(),
+                            cause = SEARCH_TOO_SHORT_CAUSE,
+                        ),
+                    )
+                    return
+                }
+                emit(
+                    BrowsePageResult.Completed(
+                        totalTracks = accumulatedTracks.size,
+                        totalContainers = accumulatedContainers.size,
+                    ),
+                )
+                return
+            }
+            if (rawIds.all { it in seenIds }) {
+                Log.w(TAG, "browseSearch: server repeated results at offset=$offset (server=$serverId)")
+                emit(
+                    BrowsePageResult.PartialWithError(
+                        tracks = accumulatedTracks.toList(),
+                        containers = accumulatedContainers.toList(),
+                        cause = "The server sent the same results twice; the results gathered so far are shown.",
+                    ),
+                )
+                return
+            }
+
+            when (kind) {
+                SearchKind.SONGS -> {
+                    val songs = result.songs.filter { seenIds.add(it.id) }
+                    val disabled = downloadsDisabled
+                        ?: resolveDownloadsDisabled(songs.firstOrNull()?.id).also { downloadsDisabled = it }
+                    val tracks = songs.map { it.toNetworkTrack(serverId, client, disabled) }
+                    accumulatedTracks.addAll(tracks)
+                    emit(BrowsePageResult.Page(tracks = tracks, containers = emptyList()))
+                    stampWitnesses(songs)
+                }
+                SearchKind.ARTISTS, SearchKind.ALBUM_ARTISTS -> {
+                    val containers = result.artists
+                        .filter { seenIds.add(it.id) }
+                        .filter { it.matchesSearchKind(kind) }
+                        .map { it.toContainer() }
+                    accumulatedContainers.addAll(containers)
+                    emit(BrowsePageResult.Page(tracks = emptyList(), containers = containers))
+                }
+                SearchKind.ALBUMS -> {
+                    val containers = result.albums.filter { seenIds.add(it.id) }.map { it.toContainer() }
+                    accumulatedContainers.addAll(containers)
+                    emit(BrowsePageResult.Page(tracks = emptyList(), containers = containers))
+                }
+            }
+            offset += rawIds.size
         }
-        // Same three-state read as browseAlbumTracks, kept in resolveDownloadsDisabled (see its own KDoc),
-        // keyed off this result's own first song.
-        val downloadsDisabled = resolveDownloadsDisabled(result.songs.firstOrNull()?.id)
-        val tracks = result.songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
-        emit(BrowsePageResult.Page(tracks = tracks, containers = emptyList()))
-        emit(BrowsePageResult.Completed(totalTracks = tracks.size, totalContainers = 0))
-        stampWitnesses(result.songs)
     }
+
+    /** Whether this artist row belongs in a search of [kind]; see [browseSearch]. */
+    private fun SubsonicArtistRef.matchesSearchKind(kind: SearchKind): Boolean {
+        val declared = roles?.takeIf { it.isNotEmpty() }
+        return when (kind) {
+            SearchKind.ARTISTS -> declared?.any { it.equals(ROLE_ARTIST, ignoreCase = true) } == true
+            SearchKind.ALBUM_ARTISTS -> declared?.any { it.equals(ROLE_ALBUM_ARTIST, ignoreCase = true) } ?: true
+            else -> true
+        }
+    }
+
+    /** Whether the server is Navidrome and [query] (less trailing `*` and spaces) is under two UTF-8 bytes. */
+    private fun isBelowNavidromeMinimum(query: String): Boolean =
+        client.declaredServerType.equals("navidrome", ignoreCase = true) &&
+            query.trimEnd('*').trim().toByteArray(Charsets.UTF_8).size < 2
 
     /**
      * Playlist index (`"playlists"`).
@@ -942,15 +1059,11 @@ public class SubsonicLibrarySource(
      * instances genuinely carry every field). [ROOT_CONTAINER_ID] stays
      * [emptySet] here — it is ALREADY server-tier above, never both.
      *
-     * **A [SEARCH_PREFIX] container is WITHHELD too.** `search3.view` returns a relevance-BOUNDED
-     * top-N window (`songCount=`) with NO total-match count in its envelope
-     * — unlike [ROOT_CONTAINER_ID]'s `getAlbumList2` sweep, there is no
-     * signal telling this class whether the window it received is the whole
-     * match set or a truncated slice of a larger one. Client-sorting that
-     * window by title would silently reorder a truncated slice and could
-     * hide a top-sorting match ranked below the window entirely — a FALSE
-     * order, the exact failure [isSearchContainer] callers withhold client
-     * sort to prevent. Fidelity truth outranks "offer sort everywhere."
+     * **A [SEARCH_PREFIX] container is WITHHELD too.** Search results arrive in the
+     * server's relevance order, which is their meaning, and a search lists only the
+     * one kind it asked for; a client re-sort would erase that order. Search is
+     * paged to completion, but the withholding does not depend on completeness.
+     * [TRACKS_CONTAINER_ID] lists nothing to sort and is withheld as well.
      *
      * **[PLAYLISTS_CONTAINER_ID]
      * offers only [BrowseSort.TITLE]: playlist rows carry no artist/album/
@@ -971,10 +1084,13 @@ public class SubsonicLibrarySource(
      * completeness, not this.**
      */
     public override fun clientSortCapabilities(containerId: String): Set<BrowseSort> = when {
-        containerId == ROOT_CONTAINER_ID || isSearchContainer(containerId) -> emptySet()
+        containerId == ROOT_CONTAINER_ID || containerId == TRACKS_CONTAINER_ID || isSearchContainer(containerId) -> emptySet()
         containerId == PLAYLISTS_CONTAINER_ID -> PLAYLISTS_INDEX_SORTABLE_KEYS
         containerId.startsWith(PLAYLIST_PREFIX) -> emptySet()
-        else -> CLIENT_SORTABLE_KEYS
+        containerId == ARTISTS_CONTAINER_ID ||
+            containerId.startsWith(ARTIST_PREFIX) ||
+            containerId.startsWith(ALBUM_PREFIX) -> CLIENT_SORTABLE_KEYS
+        else -> emptySet()
     }
 
     /**
@@ -1006,15 +1122,15 @@ public class SubsonicLibrarySource(
             LibraryViewMode.ALBUMS to ViewOffer.Live(ROOT_CONTAINER_ID),
             LibraryViewMode.ALBUM_ARTISTS to ViewOffer.Live(ARTISTS_CONTAINER_ID),
             LibraryViewMode.ARTISTS to ViewOffer.Greyed(GreyedReason.NOT_YET),
-            LibraryViewMode.TRACKS to ViewOffer.Greyed(GreyedReason.NOT_YET),
+            LibraryViewMode.TRACKS to ViewOffer.Live(TRACKS_CONTAINER_ID),
             LibraryViewMode.FOLDERS to ViewOffer.Greyed(GreyedReason.NOT_YET),
         ),
     )
 
     /**
      * Albums (the flat album sweep at [ROOT_CONTAINER_ID]) and Album Artists
-     * (the artist index at [ARTISTS_CONTAINER_ID]) are live; Artists, Tracks
-     * and Folders are greyed with [GreyedReason.NOT_YET].
+     * (the artist index at [ARTISTS_CONTAINER_ID]) and Tracks (the tracks root at
+     * [TRACKS_CONTAINER_ID]) are live; Artists and Folders are greyed with [GreyedReason.NOT_YET].
      */
     public override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = browseViewOffers
 
@@ -1025,12 +1141,33 @@ public class SubsonicLibrarySource(
     public override fun containersHeader(containerId: String): ContainersHeader = when {
         containerId == ROOT_CONTAINER_ID -> ContainersHeader.ALBUMS
         containerId == ARTISTS_CONTAINER_ID -> ContainersHeader.ARTISTS
+        containerId.startsWith("$SEARCH_PREFIX$SEARCH_TAG_ARTISTS") ||
+            containerId.startsWith("$SEARCH_PREFIX$SEARCH_TAG_ALBUM_ARTISTS") -> ContainersHeader.ARTISTS
+        containerId.startsWith("$SEARCH_PREFIX$SEARCH_TAG_ALBUMS") -> ContainersHeader.ALBUMS
         containerId.startsWith(ARTIST_PREFIX) -> ContainersHeader.ALBUMS
         else -> ContainersHeader.FOLDERS
     }
 
-    /** See [LibrarySource.searchContainerId] — this lane's own [SEARCH_PREFIX]. */
-    public override fun searchContainerId(query: String): String = "$SEARCH_PREFIX$query"
+    /**
+     * The search id for [query] issued from [view]: the [SEARCH_PREFIX] followed
+     * by a kind tag (`t:` songs, `ar:` artists, `aa:` album artists, `al:`
+     * albums) and the query. Folders has no search of its own and uses the song form.
+     */
+    public override fun searchContainerId(query: String, view: LibraryViewMode): String {
+        val tag = when (view) {
+            LibraryViewMode.TRACKS, LibraryViewMode.FOLDERS -> SEARCH_TAG_SONGS
+            LibraryViewMode.ARTISTS -> SEARCH_TAG_ARTISTS
+            LibraryViewMode.ALBUM_ARTISTS -> SEARCH_TAG_ALBUM_ARTISTS
+            LibraryViewMode.ALBUMS -> SEARCH_TAG_ALBUMS
+        }
+        return "$SEARCH_PREFIX$tag$query"
+    }
+
+    /** The tracks root lists no tracks itself; search finds songs. */
+    public override fun isSearchOnlyContainer(containerId: String): Boolean = containerId == TRACKS_CONTAINER_ID
+
+    /** The 1-arg form is the songs form, so every id this lane builds is tagged. */
+    public override fun searchContainerId(query: String): String = "$SEARCH_PREFIX$SEARCH_TAG_SONGS$query"
 
     /** See [LibrarySource.isSearchContainer] — this lane's own [SEARCH_PREFIX]. */
     public override fun isSearchContainer(containerId: String): Boolean = containerId.startsWith(SEARCH_PREFIX)
@@ -1042,6 +1179,9 @@ public class SubsonicLibrarySource(
     public companion object {
         /** Root containerId — the flat album sweep. Mirrors DLNA's `"0"` root convention. */
         public const val ROOT_CONTAINER_ID: String = "0"
+
+        /** Sentinel containerId for the tracks root (lists no tracks itself; search finds songs). */
+        public const val TRACKS_CONTAINER_ID: String = "tracks"
 
         /** Sentinel containerId for the artist-index entry point. */
         public const val ARTISTS_CONTAINER_ID: String = "artists"
@@ -1078,6 +1218,19 @@ public class SubsonicLibrarySource(
          *  round-tripped exactly as [ARTIST_PREFIX]/[ALBUM_PREFIX] round-trip
          *  their ids. */
         public const val SEARCH_PREFIX: String = "search:"
+
+        private const val SEARCH_TAG_SONGS: String = "t:"
+        private const val SEARCH_TAG_ARTISTS: String = "ar:"
+        private const val SEARCH_TAG_ALBUM_ARTISTS: String = "aa:"
+        private const val SEARCH_TAG_ALBUMS: String = "al:"
+        private const val ROLE_ARTIST: String = "artist"
+        private const val ROLE_ALBUM_ARTIST: String = "albumartist"
+
+        /** The message a search ends with when Navidrome refuses a too-short query. */
+        private const val SEARCH_TOO_SHORT_CAUSE: String = "This server needs at least two characters to search."
+
+        /** Results requested per `search3.view` call. */
+        private const val SEARCH_PAGE_SIZE: Int = 500
 
         /** Pagination safety cap for [browseAlbumSweep] — mirrors
          *  [com.voxmachinaaudio.player.network.content.ContentDirectoryClient.MAX_BROWSE_ITERATIONS]. */
@@ -1135,8 +1288,8 @@ public class SubsonicLibrarySource(
          * actual-data prune for [BrowseSort.ALBUM_ARTIST]/[BrowseSort.RECENT]
          * — see [LibrarySource.clientSortCapabilities]'s own KDoc on the
          * OpenSubsonic-extension caveat). A [SEARCH_PREFIX] container is
-         * NOT among them — it is withheld to [emptySet] (relevance-bounded,
-         * no total-match signal). [PLAYLISTS_CONTAINER_ID] and
+         * NOT among them — it is withheld to [emptySet] (results keep the
+         * server's relevance order). [PLAYLISTS_CONTAINER_ID] and
          * [PLAYLIST_PREFIX] narrow and withhold this set further still —
          * see [clientSortCapabilities]'s own KDoc for the per-shape
          * reasoning.

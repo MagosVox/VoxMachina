@@ -25,6 +25,7 @@ import com.voxmachinaaudio.player.network.library.Advertised
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.LibrarySource
+import com.voxmachinaaudio.player.network.library.FirstPageFolderDecorator
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
 import com.voxmachinaaudio.player.network.library.parseIso8601ToEpochMs
@@ -860,61 +861,6 @@ public class JellyfinLibrarySource(
          *  Playlist-typed rows via the same `Fields=` opt-in every other
          *  branch already uses -- see [clientSortCapabilities]'s own KDoc). */
         private val PLAYLISTS_INDEX_SORTABLE_KEYS: Set<BrowseSort> = setOf(BrowseSort.TITLE, BrowseSort.RECENT)
-    }
-}
-
-/**
- * Decorates the [BrowsePageResult] emissions passing through it, prepending
- * [folder] to the FIRST [BrowsePageResult.Page] it sees (never a later one:
- * one folder, not a per-page repeat) and folding +1 onto
- * [BrowsePageResult.Completed.totalContainers] once that has happened.
- * [pageItems] itself is never modified to know about this folder — see that
- * method's own KDoc "this method carries no knowledge of the synthetic...
- * folder" — this class is [JellyfinLibrarySource.browseArtistIndex]'s own
- * sole way to decorate emissions from OUTSIDE the shared paging core, by
- * collecting `pageItems` through this instance as its [FlowCollector]
- * receiver rather than the ambient one.
- *
- * **[BrowsePageResult.PartialWithError] is ALSO decorated.**
- * creep.** [com.voxmachinaaudio.player.ui.viewmodel.ContentDirectoryBrowseViewModel]'s
- * own `PartialWithError` arm REPLACES the accumulated container list with
- * that result's own `containers` field rather than appending to it (see that
- * class's `collect` loop) — undecorated, a mid-sweep pagination-cap or
- * shape-drift fault occurring AFTER a successfully-decorated first page
- * would silently erase the already-shown "Server Playlists" folder from the
- * UI the moment the partial-error state lands. [BrowsePageResult.Error] is
- * left untouched: it is reachable only when NO page has yet succeeded (see
- * [pageItems]'s own accumulated-vs-empty fork), i.e. always before
- * [folderEmitted] could ever be `true` — no folder was ever shown, so none
- * needs preserving.
- */
-private class FirstPageFolderDecorator(
-    private val downstream: FlowCollector<BrowsePageResult>,
-    private val folder: NetworkContainer,
-) : FlowCollector<BrowsePageResult> {
-    private var folderEmitted = false
-
-    override suspend fun emit(value: BrowsePageResult) {
-        val decorated = when (value) {
-            is BrowsePageResult.Page -> if (!folderEmitted) {
-                folderEmitted = true
-                value.copy(containers = listOf(folder) + value.containers)
-            } else {
-                value
-            }
-            is BrowsePageResult.Completed -> if (folderEmitted) {
-                value.copy(totalContainers = value.totalContainers + 1)
-            } else {
-                value
-            }
-            is BrowsePageResult.PartialWithError -> if (folderEmitted) {
-                value.copy(containers = listOf(folder) + value.containers)
-            } else {
-                value
-            }
-            is BrowsePageResult.Error -> value
-        }
-        downstream.emit(decorated)
     }
 }
 

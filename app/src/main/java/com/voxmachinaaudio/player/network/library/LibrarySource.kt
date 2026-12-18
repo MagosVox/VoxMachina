@@ -236,6 +236,12 @@ public interface LibrarySource {
      */
     public fun containersHeader(containerId: String): ContainersHeader = ContainersHeader.FOLDERS
 
+    /**
+     * True when [containerId] is a root that lists no tracks itself; the screen
+     * states that search finds songs there. The default is false.
+     */
+    public fun isSearchOnlyContainer(containerId: String): Boolean = false
+
     public companion object {
         /** Shared default page size — mirrors [NetworkLibrarySource]'s own default. */
         public const val DEFAULT_PAGE_SIZE: Int = 200

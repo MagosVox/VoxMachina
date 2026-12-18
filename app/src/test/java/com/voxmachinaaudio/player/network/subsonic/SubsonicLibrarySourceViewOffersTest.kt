@@ -63,19 +63,20 @@ class SubsonicLibrarySourceViewOffersTest {
     }
 
     @Test
-    fun `offers map Albums and Album Artists live and the rest greyed as not yet available`() {
+    fun `offers map Albums, Album Artists and Tracks live and the rest greyed as not yet available`() {
         val greyed = ViewOffer.Greyed(GreyedReason.NOT_YET)
         val expected = mapOf(
             LibraryViewMode.ALBUMS to ViewOffer.Live(SubsonicLibrarySource.ROOT_CONTAINER_ID),
             LibraryViewMode.ALBUM_ARTISTS to ViewOffer.Live(SubsonicLibrarySource.ARTISTS_CONTAINER_ID),
             LibraryViewMode.ARTISTS to greyed,
-            LibraryViewMode.TRACKS to greyed,
+            LibraryViewMode.TRACKS to ViewOffer.Live(SubsonicLibrarySource.TRACKS_CONTAINER_ID),
             LibraryViewMode.FOLDERS to greyed,
         )
         val held: LibrarySource = source
         assertEquals(expected, held.browseViews().value)
         assertEquals("0", SubsonicLibrarySource.ROOT_CONTAINER_ID)
         assertEquals("artists", SubsonicLibrarySource.ARTISTS_CONTAINER_ID)
+        assertEquals("tracks", SubsonicLibrarySource.TRACKS_CONTAINER_ID)
     }
 
     @Test
@@ -89,10 +90,13 @@ class SubsonicLibrarySourceViewOffersTest {
     }
 
     @Test
-    fun `search container id does not depend on the view`() {
-        for (view in LibraryViewMode.entries) {
-            assertEquals(source.searchContainerId("psalms"), source.searchContainerId("psalms", view))
-        }
+    fun `search container id of a view names the view and the one-argument form is the Tracks form`() {
+        assertEquals("search:t:psalms", source.searchContainerId("psalms"))
+        assertEquals("search:t:psalms", source.searchContainerId("psalms", LibraryViewMode.TRACKS))
+        assertEquals("search:t:psalms", source.searchContainerId("psalms", LibraryViewMode.FOLDERS))
+        assertEquals("search:ar:psalms", source.searchContainerId("psalms", LibraryViewMode.ARTISTS))
+        assertEquals("search:aa:psalms", source.searchContainerId("psalms", LibraryViewMode.ALBUM_ARTISTS))
+        assertEquals("search:al:psalms", source.searchContainerId("psalms", LibraryViewMode.ALBUMS))
     }
 
     @Test

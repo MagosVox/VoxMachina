@@ -35,7 +35,7 @@ import org.junit.Test
 /**
  * Checks that the view-offer contract is inert on the DLNA, Jellyfin and Plex sources: no
  * offers, the Folders header for every container, and a search container id that does not
- * depend on the view.
+ * depend on the view, no search-only container, and a one-byte minimum search length.
  */
 class LibrarySourceViewOffersDormancyTest {
 
@@ -55,6 +55,9 @@ class LibrarySourceViewOffersDormancyTest {
         assertTrue("offers empty", source.browseViews().value.isEmpty())
         for (id in containerIds) {
             assertEquals("header for '$id'", ContainersHeader.FOLDERS, source.containersHeader(id))
+        }
+        for (id in containerIds + "tracks") {
+            assertEquals("search-only for '$id'", false, source.isSearchOnlyContainer(id))
         }
         for (q in queries) {
             for (view in LibraryViewMode.entries) {

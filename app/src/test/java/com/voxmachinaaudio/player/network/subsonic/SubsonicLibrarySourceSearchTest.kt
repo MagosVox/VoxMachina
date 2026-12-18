@@ -55,6 +55,9 @@ class SubsonicLibrarySourceSearchTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = search3For(request)
+        }
         val hostAuthority = server.url("/").toString().removeSuffix("/")
         apiClient = SubsonicApiClient(hostAuthority, OkHttpClient())
         source = SubsonicLibrarySource(apiClient, serverId, "Test Subsonic Server")
@@ -70,6 +73,17 @@ class SubsonicLibrarySourceSearchTest {
         server.shutdown()
     }
 
+    /** Serves the one-page result at offset 0 and an empty page for any later offset, as a real server pages. */
+    private fun search3For(request: RecordedRequest): MockResponse {
+        val url = request.requestUrl!!
+        val later = listOf("artistOffset", "albumOffset", "songOffset").any { (url.queryParameter(it)?.toIntOrNull() ?: 0) > 0 }
+        return if (later) {
+            MockResponse().setBody("""{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{}}}""")
+        } else {
+            search3Response()
+        }
+    }
+
     private fun search3Response(): MockResponse =
         MockResponse().setBody(
             """{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{
@@ -80,38 +94,28 @@ class SubsonicLibrarySourceSearchTest {
         )
 
     /**
-     * TA1 (what tested): Collects `browseTracks("search:agnus")` against a
-     *   `search3.view` stub response carrying one artist, one album, and one
-     *   song; asserts the emitted [BrowsePageResult.Page] carries exactly the
-     *   one mapped [com.voxmachinaaudio.player.network.library.NetworkTrack]
-     *   (the song) and an EMPTY `containers` list (the artist/album results
-     *   are discarded, never surfaced as [com.voxmachinaaudio.player.network.library.NetworkContainer]s),
-     *   and that [BrowsePageResult.Completed] reports `totalTracks = 1,
-     *   totalContainers = 0`.
-     * TA2 (user-observable): submitting a search on a Subsonic server shows a
-     *   flat track list — never a mix of drillable artist/album folders and
-     *   tracks, which would imply the search result is navigable the way a
-     *   normal container is (it is not; ratified Gate 5 tension (c),
-     *   tracks-only).
-     * TA3 (semantics): Preserves the ratified tracks-only search-result shape
-     *   and this class's own `containerId`-prefix dispatch — `"search:"`
-     *   routes to `search3.view`, mirroring [SubsonicLibrarySource.ALBUM_PREFIX]'s
-     *   own routing idiom.
+     * TA1 (what tested): Collects `browseTracks("search:agnus")` (the one-argument,
+     *   songs-only id) against a `search3.view` stub carrying one artist, one album,
+     *   and one song; asserts the emitted pages carry exactly the one mapped
+     *   [com.voxmachinaaudio.player.network.library.NetworkTrack] and NO containers, and
+     *   that [BrowsePageResult.Completed] reports `totalTracks = 1, totalContainers = 0`.
+     *   Rewritten from the earlier "tracks-only for every search" pin: a search is now
+     *   shaped per view (see SubsonicLibrarySourcePerViewSearchTest), and this one-argument
+     *   id is the songs form.
+     * TA2 (user-observable): the songs search shows a flat track list, never drillable
+     *   artist or album rows.
+     * TA3 (semantics): `"search:"` still routes to `search3.view` and yields songs.
      *
-     * Mutation trip: projecting `result.artists`/`result.albums` into the
-     * emitted `containers` list, or dropping the `containers = emptyList()`
-     * projection, changes the asserted container count.
+     * Mutation trip: projecting artists or albums into the songs search's containers
+     * changes the asserted container count.
      */
     @Test
-    fun `search containerId yields a tracks-only Page, discarding artist and album results`() = runTest {
-        server.enqueue(search3Response())
+    fun `one-argument search id yields songs only, discarding artist and album results`() = runTest {
+        val results = source.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}t:agnus").toList()
 
-        val results = source.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}agnus").toList()
-
-        val page = results.filterIsInstance<BrowsePageResult.Page>().single()
-        assertEquals(1, page.tracks.size)
-        assertEquals(0, page.containers.size)
-        assertEquals("Binary Psalm", page.tracks.single().title)
+        val pages = results.filterIsInstance<BrowsePageResult.Page>()
+        assertEquals(listOf("Binary Psalm"), pages.flatMap { it.tracks }.map { it.title })
+        assertEquals(0, pages.sumOf { it.containers.size })
 
         val completed = results.filterIsInstance<BrowsePageResult.Completed>().single()
         assertEquals(1, completed.totalTracks)
@@ -119,31 +123,25 @@ class SubsonicLibrarySourceSearchTest {
     }
 
     /**
-     * TA1 (what tested): Collects `browseTracks("search:agnus dei")`; asserts
-     *   the recorded `search3.view` request's query string carries
-     *   `query=agnus` (URL-encoded space) and `songCount=` equal to the
-     *   `requestedPageSize` argument, with `artistCount=0`/`albumCount=0`.
-     * TA2 (user-observable): the literal query text the user typed and
-     *   submitted is what reaches the server, unmodified beyond the
-     *   `"search:"` containerId prefix this class itself strips.
-     * TA3 (semantics): Preserves [SubsonicLibrarySource.browseSearch]'s own
-     *   `client.search3(credential, query, artistCount = 0, albumCount = 0,
-     *   songCount = requestedPageSize)` call shape — the minimized
-     *   artist/album counts are load-bearing (this branch never uses those
-     *   result lists) and `songCount` is the sole page-size lever this
-     *   endpoint offers.
+     * TA1 (what tested): Collects `browseTracks("search:agnus dei")` and reads the first
+     *   recorded `search3.view` request; asserts `query=agnus+dei`, `songCount=500`,
+     *   `artistCount=0`, `albumCount=0` and `songOffset=0`. Rewritten from the earlier
+     *   pin that echoed the caller's requested page size: a search now pages at a fixed
+     *   500 per page for the one kind asked.
+     * TA2 (user-observable): the text the user typed is what reaches the server, and
+     *   only the asked kind is requested.
+     * TA3 (semantics): the other kinds' counts stay 0 on the wire.
      */
     @Test
-    fun `search containerId forwards the query verbatim and minimizes artist and album counts`() = runTest {
-        server.enqueue(search3Response())
-
-        source.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}agnus dei", requestedPageSize = 42).toList()
+    fun `search id forwards the query verbatim and asks only for songs at 500 per page`() = runTest {
+        source.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}t:agnus dei", requestedPageSize = 42).toList()
 
         val recorded = server.takeRequest()
         assertTrue(recorded.path!!.contains("query=agnus+dei"))
         assertTrue(recorded.path!!.contains("artistCount=0"))
         assertTrue(recorded.path!!.contains("albumCount=0"))
-        assertTrue(recorded.path!!.contains("songCount=42"))
+        assertTrue(recorded.path!!.contains("songCount=500"))
+        assertTrue(recorded.path!!.contains("songOffset=0"))
     }
 
     /**
@@ -167,10 +165,9 @@ class SubsonicLibrarySourceSearchTest {
      */
     @Test
     fun `search results build download-view uris when dossierDao is not wired at all (dormant-by-construction)`() = runTest {
-        server.enqueue(search3Response())
 
-        val track = source.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}agnus").toList()
-            .filterIsInstance<BrowsePageResult.Page>().single().tracks.single()
+        val track = source.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}t:agnus").toList()
+            .filterIsInstance<BrowsePageResult.Page>().flatMap { it.tracks }.single()
 
         assertTrue("search track uri must use download.view when no dossierDao is wired", track.uri.contains("download.view"))
         assertFalse("search track uri must not fall back to stream.view when no dossierDao is wired", track.uri.contains("stream.view"))
@@ -211,12 +208,12 @@ class SubsonicLibrarySourceSearchTest {
                         downloadViewRequestCount++
                         MockResponse().setResponseCode(200).setHeader("Content-Type", "audio/flac").setBody("bytes")
                     }
-                    else -> search3Response()
+                    else -> search3For(request)
                 }
         }
 
-        val track = probedSource.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}agnus").toList()
-            .filterIsInstance<BrowsePageResult.Page>().single().tracks.single()
+        val track = probedSource.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}t:agnus").toList()
+            .filterIsInstance<BrowsePageResult.Page>().flatMap { it.tracks }.single()
 
         assertEquals("the eager probe must fire exactly once", 1, downloadViewRequestCount)
         assertTrue("an ENABLED server's search track uri must use download.view", track.uri.contains("download.view"))
@@ -260,12 +257,12 @@ class SubsonicLibrarySourceSearchTest {
                         downloadViewRequestCount++
                         disabledEnvelopeResponse
                     }
-                    else -> search3Response()
+                    else -> search3For(request)
                 }
         }
 
-        val track = probedSource.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}agnus").toList()
-            .filterIsInstance<BrowsePageResult.Page>().single().tracks.single()
+        val track = probedSource.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}t:agnus").toList()
+            .filterIsInstance<BrowsePageResult.Page>().flatMap { it.tracks }.single()
 
         assertEquals("the eager probe must fire exactly once", 1, downloadViewRequestCount)
         assertTrue(
@@ -321,12 +318,12 @@ class SubsonicLibrarySourceSearchTest {
                         downloadViewRequestCount++
                         MockResponse().setResponseCode(200).setHeader("Content-Type", "audio/flac").setBody("bytes")
                     }
-                    else -> search3Response()
+                    else -> search3For(request)
                 }
         }
 
-        val track = probedSource.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}agnus").toList()
-            .filterIsInstance<BrowsePageResult.Page>().single().tracks.single()
+        val track = probedSource.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}t:agnus").toList()
+            .filterIsInstance<BrowsePageResult.Page>().flatMap { it.tracks }.single()
 
         assertEquals("an existing verdict must not trigger a redundant probe", 0, downloadViewRequestCount)
         assertTrue(
@@ -376,10 +373,9 @@ class SubsonicLibrarySourceSearchTest {
                 }
         }
 
-        val results = probedSource.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}agnus").toList()
+        val results = probedSource.browseTracks(containerId = "${SubsonicLibrarySource.SEARCH_PREFIX}t:agnus").toList()
 
-        val page = results.filterIsInstance<BrowsePageResult.Page>().single()
-        assertEquals(0, page.tracks.size)
+        assertEquals(0, results.filterIsInstance<BrowsePageResult.Page>().sumOf { it.tracks.size })
         val completed = results.filterIsInstance<BrowsePageResult.Completed>().single()
         assertEquals(0, completed.totalTracks)
         assertEquals(0, completed.totalContainers)

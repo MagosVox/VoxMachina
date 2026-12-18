@@ -81,12 +81,25 @@ import java.net.URLEncoder
  * [com.voxmachinaaudio.player.network.plex.PlexApiClient]) so a future
  * caller that omits the argument inherits the guarded client from birth
  * rather than a fresh unguarded one.
+ *
+ * **One mutable field: [declaredServerType].** The client is otherwise
+ * immutable; this `@Volatile` field is set from the response envelope's
+ * OpenSubsonic `type` on every response that carries one, and is read by
+ * [SubsonicLibrarySource] to decide how to word a search that returned nothing.
  */
 class SubsonicApiClient(
     private val hostAuthority: String,
     private val client: OkHttpClient = VoxNetworkModule.httpClient,
     internal val apiVersion: String = API_VERSION,
 ) {
+
+    /**
+     * The OpenSubsonic `type` (server product name) from the most recent response
+     * envelope that carried one; null until a response declares it.
+     */
+    @Volatile
+    var declaredServerType: String? = null
+        private set
 
     companion object {
         /** Subsonic REST API protocol version this client speaks. */
@@ -290,19 +303,27 @@ class SubsonicApiClient(
      *  in one call). [probeEmptyQuerySearchCapability] is the
      *  capability-probe caller for the `query=""` shape; this general method
      *  is unrestricted on [query] so a lane consumer can also use it
-     *  for ordinary non-empty searches. */
+     *  for ordinary non-empty searches. [artistOffset], [albumOffset] and
+     *  [songOffset] skip that many results of their kind, so a caller can page
+     *  one kind of result. */
     suspend fun search3(
         credential: SubsonicCredentialProvider,
         query: String,
         artistCount: Int = 20,
         albumCount: Int = 20,
         songCount: Int = 20,
+        artistOffset: Int = 0,
+        albumOffset: Int = 0,
+        songOffset: Int = 0,
     ): SubsonicSearch3Result {
         val params = commonParams() + mapOf(
             "query" to query,
             "artistCount" to artistCount.toString(),
             "albumCount" to albumCount.toString(),
             "songCount" to songCount.toString(),
+            "artistOffset" to artistOffset.toString(),
+            "albumOffset" to albumOffset.toString(),
+            "songOffset" to songOffset.toString(),
         )
         val envelope = executeJson(decorate(endpoint("search3.view", params), credential))
         val obj = envelope.optJSONObject("searchResult3") ?: JSONObject()
@@ -461,6 +482,7 @@ class SubsonicApiClient(
             val bodyString = response.body.string()
             val root = JSONObject(bodyString)
             val envelope = root.getJSONObject("subsonic-response")
+            envelope.optString("type").takeIf { it.isNotEmpty() }?.let { declaredServerType = it }
             val status = envelope.optString("status")
             if (status != "ok") {
                 val error = envelope.optJSONObject("error")
@@ -477,6 +499,9 @@ class SubsonicApiClient(
         name = obj.optString("name"),
         coverArt = obj.optString("coverArt").takeIf { it.isNotEmpty() },
         albumCount = obj.optInt("albumCount", 0),
+        roles = obj.optJSONArray("roles")?.let { arr ->
+            (0 until arr.length()).map { arr.optString(it) }
+        },
     )
 
     private fun parseAlbumRef(obj: JSONObject): SubsonicAlbumRef = SubsonicAlbumRef(

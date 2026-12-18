@@ -80,6 +80,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.voxmachinaaudio.player.ui.components.CogitatingSigil
 import com.voxmachinaaudio.player.ui.components.FolderBreadcrumb
 import com.voxmachinaaudio.player.ui.components.SearchBar
+import com.voxmachinaaudio.player.ui.components.searchPlaceholderFor
 import com.voxmachinaaudio.player.ui.components.TrackRow
 import com.voxmachinaaudio.player.ui.components.ViewModeSelector
 import com.voxmachinaaudio.player.ui.components.VoxChip
@@ -472,17 +473,25 @@ fun ContentDirectoryBrowseScreen(
 
         // Search field: hidden per lane
         // rendered ONLY when [LibrarySource.supportsSearch]
-        // is true for this [source] -- DLNA offers no client-facing `Search()`
+        // is true for this [source] and, on a lane that offers views, the held
+        // view is not Folders -- DLNA offers no client-facing `Search()`
         // action to negotiate, so it never renders this field at all, rather
         // than a greyed/disabled affordance for an action that does not exist.
         // Explicit-submit via `ImeAction.Search` -- NO
         // debounce, NO per-keystroke re-query; the wire round-trip fires only
         // on submit, via the handler below.
-        if (source.supportsSearch()) {
+        // A lane that offers views searches within the held view and shows no bar on Folders
+        // (as the local library); a lane without views is unchanged.
+        val searchView = if (viewOffers.isNotEmpty()) selectedView else null
+        if (source.supportsSearch() && searchView != LibraryViewMode.FOLDERS) {
             SearchBar(
                 query = searchQuery,
                 onQueryChanged = { searchQuery = it },
-                placeholder = stringResource(R.string.network_browse_search_placeholder),
+                placeholder = if (searchView != null) {
+                    searchPlaceholderFor(searchView)
+                } else {
+                    stringResource(R.string.network_browse_search_placeholder)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
@@ -495,7 +504,12 @@ fun ContentDirectoryBrowseScreen(
                 onSubmit = {
                     val trimmed = searchQuery.trim()
                     if (trimmed.isNotEmpty()) {
-                        val crumb = searchCrumb(source.searchContainerId(trimmed), trimmed)
+                        val searchId = if (searchView != null) {
+                            source.searchContainerId(trimmed, searchView)
+                        } else {
+                            source.searchContainerId(trimmed)
+                        }
+                        val crumb = searchCrumb(searchId, trimmed)
                         // Truncate to the lone root crumb first (same idiom
                         // FolderBreadcrumb's own onRootTap already uses below),
                         // then push the search container as the new leaf (same
@@ -672,7 +686,12 @@ fun ContentDirectoryBrowseScreen(
         // Partial-results warning banner. Copy rendered directly
         // (no "Incomplete results:" prefix) per charter honest-copy requirement.
         val partialErrorCause = browseState.partialError
-        if (browseState.hasPartialResults && partialErrorCause != null) {
+        // A search the lane ended with a cause and no results shows that cause once, as the
+        // centred line below, so the banner skips it.
+        val searchEndedWithCauseOnly = browseState.hasPartialResults &&
+            browseState.tracks.isEmpty() && browseState.containers.isEmpty() &&
+            source.isSearchContainer(currentContainerId)
+        if (browseState.hasPartialResults && partialErrorCause != null && !searchEndedWithCauseOnly) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -754,6 +773,18 @@ fun ContentDirectoryBrowseScreen(
                 }
             }
 
+            // A search the lane ended with a cause and no results: the cause stands alone,
+            // without the empty-search line (the search never completed).
+            searchEndedWithCauseOnly -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = browseState.partialError ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DimWhite,
+                    )
+                }
+            }
+
             // Completed with 0 items — explicit empty state (charter.§I.1).
             // A zero-hit SEARCH result gets
             // its own truthful copy, distinct from the ordinary folder-empty
@@ -791,7 +822,9 @@ fun ContentDirectoryBrowseScreen(
                         // Under a non-folder header the pinned playlists row sits above the
                         // header, which then heads only the remaining containers.
                         val (pinnedRows, headedRows) =
-                            if (containersHeader == ContainersHeader.FOLDERS) {
+                            if (containersHeader == ContainersHeader.FOLDERS &&
+                                !source.isSearchOnlyContainer(currentContainerId)
+                            ) {
                                 Pair(emptyList(), displayContainers)
                             } else {
                                 displayContainers.partition { source.supportsPlaylists() && source.isPlaylistsContainer(it.id) }
@@ -834,6 +867,20 @@ fun ContentDirectoryBrowseScreen(
                                     containerStack.add(Pair(container.id, container.title))
                                     onPushContainer(container.id, container.title)
                                 },
+                            )
+                        }
+                    }
+
+                    // A root that lists no tracks itself says so under its pinned rows.
+                    if (browseState.isComplete && browseState.tracks.isEmpty() &&
+                        source.isSearchOnlyContainer(currentContainerId)
+                    ) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.network_browse_tracks_search_only),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DimWhite,
+                                modifier = Modifier.padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
                             )
                         }
                     }
