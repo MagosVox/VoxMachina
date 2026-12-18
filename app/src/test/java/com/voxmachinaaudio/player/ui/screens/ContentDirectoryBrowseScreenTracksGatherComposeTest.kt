@@ -145,6 +145,43 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
 
     private fun top(text: String) = rule.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
 
+    /** A source whose root lists three folder rows with counts 1, 2 and 0. */
+    private class CountSource : LibrarySource {
+        override val serverId = "fake"
+        override val friendlyName = "Fake"
+        override fun browseTracks(containerId: String, requestedPageSize: Int, sort: BrowseSort): Flow<BrowsePageResult> =
+            kotlinx.coroutines.flow.flowOf(
+                BrowsePageResult.Page(
+                    emptyList(),
+                    listOf(NetworkContainer("c1", "One Row", 1), NetworkContainer("c2", "Two Rows", 2), NetworkContainer("c0", "No Rows", 0)),
+                ),
+                BrowsePageResult.Completed(0, 3),
+            )
+
+        override fun sortCapabilities(containerId: String): Set<BrowseSort> = emptySet()
+        override fun clientSortCapabilities(containerId: String): Set<BrowseSort> = emptySet()
+        override fun supportsSearch(): Boolean = false
+        override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> =
+            MutableStateFlow(mapOf(LibraryViewMode.ALBUMS to ViewOffer.Live("0")))
+        override fun containersHeader(containerId: String): ContainersHeader = ContainersHeader.FOLDERS
+    }
+
+    @Test
+    fun `a container row reads its count as 1 item, 2 items and 0 items`() {
+        val source = CountSource()
+        rule.setContent {
+            ContentDirectoryBrowseScreen(
+                source = source, rootContainerId = "0", onBack = {}, onNetworkTrackTap = { _, _ -> },
+                initialViewMode = LibraryViewMode.ALBUMS, heldViewMode = null, onViewHeld = {}, onViewChosen = {},
+            )
+        }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("One Row", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("1 item", substring = true).assertIsDisplayed()
+        rule.onAllNodesWithText("1 items", substring = true).assertCountEquals(0)
+        rule.onNodeWithText("2 items", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("0 items", substring = true).assertIsDisplayed()
+    }
+
     @Test
     fun `while songs are gathered the screen shows a running count and no rows`() {
         val source = GatherSource(offers)

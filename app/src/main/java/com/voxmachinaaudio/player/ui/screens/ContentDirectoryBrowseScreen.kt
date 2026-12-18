@@ -1542,7 +1542,7 @@ private fun ContainerRow(
             )
             container.childCount?.let { count ->
                 Text(
-                    text = "$count items",
+                    text = "$count ${if (count == 1) "item" else "items"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = DimWhite,
                 )
