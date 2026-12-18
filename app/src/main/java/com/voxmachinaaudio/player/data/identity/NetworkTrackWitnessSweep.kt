@@ -62,7 +62,7 @@ import java.util.concurrent.ConcurrentHashMap
  * nor [com.voxmachinaaudio.player.network.jellyfin.JellyfinLibrarySource]
  * currently exposes a "this browse pass completed and here is the FULL set of
  * ids the server returned" signal upward — each browse page only ever adds
- * evidence (via `stampNetworkTrack`'s live-clears-the-clock upsert), it never
+ * evidence (via `stampNetworkTracks`'s live-clears-the-clock upsert), it never
  * reports what was ABSENT from a page relative to the store's full row set
  * for that server. Building that signal would require a new cross-cutting
  * `LibrarySource` browse-completion contract (no speculative abstractions).

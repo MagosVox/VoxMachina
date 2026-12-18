@@ -91,10 +91,34 @@ class FakeNetworkTrackWitnessDao : NetworkTrackWitnessDao {
         return 1
     }
 
+    private fun recordWrite(e: NetworkTrackWitnessEntity) {
+        touchCalls.add(
+            TouchCall(
+                e.serverId, e.nativeId, e.lane, e.artist, e.album, e.title, e.trackNumber,
+                e.durationSec, e.mbid, e.locatorPath, e.locatorBasename, e.witnessTier, e.lastWitnessedAtMs,
+            ),
+        )
+    }
+
     override suspend fun insertIfAbsent(entity: NetworkTrackWitnessEntity) {
         val key = entity.serverId to entity.nativeId
         if (rows.containsKey(key)) return
+        recordWrite(entity)
         rows[key] = entity.copy(rowId = nextRowId++)
+    }
+
+    override suspend fun byServerAndNativeIds(serverId: String, nativeIds: List<String>): List<NetworkTrackWitnessEntity> =
+        nativeIds.mapNotNull { rows[serverId to it] }
+
+    override suspend fun insertAll(entities: List<NetworkTrackWitnessEntity>) = entities.forEach { insertIfAbsent(it) }
+
+    override suspend fun updateAll(entities: List<NetworkTrackWitnessEntity>) {
+        for (e in entities) {
+            val key = e.serverId to e.nativeId
+            if (key !in rows) continue
+            recordWrite(e)
+            rows[key] = e
+        }
     }
 
     override suspend fun candidatesByMbid(serverId: String, mbid: String): List<NetworkTrackWitnessEntity> =

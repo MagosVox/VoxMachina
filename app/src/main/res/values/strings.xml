@@ -81,7 +81,10 @@
     <string name="network_browse_sort_artist">Artist</string>
     <string name="network_browse_sort_album">Album</string>
     <string name="network_browse_sort_album_artist">Album Artist</string>
+    <string name="network_browse_sort_filename">Filename</string>
+    <string name="network_browse_sort_track">Track</string>
     <string name="network_browse_sort_recent">Recent</string>
+    <string name="network_browse_sort_oldest">Oldest</string>
     <string name="network_browse_search_placeholder">Search this server</string>
 
 </resources>

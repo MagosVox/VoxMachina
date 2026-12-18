@@ -22,6 +22,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import com.voxmachinaaudio.player.data.identity.NetworkTrackWitnessResolver
 import kotlinx.coroutines.flow.Flow
 
@@ -86,14 +87,15 @@ interface NetworkTrackWitnessDao {
      * performed by this DAO.
      *
      * **Idempotent-write elision.**
-     * Because this method is the sole write funnel every browse-time stamp
-     * site calls (directly, or via [com.voxmachinaaudio.player.network.library.stampNetworkTrack]),
-     * eliding a byte-identical no-op write HERE cures all three lanes at once
+     * Because [decideWitnessWrite] is the one stamp rule shared by this method and by
+     * [upsertWitnesses] (which every browse-time stamp site reaches via
+     * [com.voxmachinaaudio.player.network.library.stampNetworkTracks]),
+     * eliding a byte-identical no-op write THERE cures all three lanes at once
      * without touching [NetworkTrackWitnessResolver]'s distinct healing path.
-     * After the merge above, if [existing] is non-null AND already
+     * After the merge above, if the existing row is non-null AND already
      * `ghost = false` AND already `orphanedSinceMs = null` AND every merged
      * evidence column ([lane]/artist/album/title/trackNumber/durationSec/mbid/
-     * locatorPath/locatorBasename/[WitnessTier]) is unchanged from [existing],
+     * locatorPath/locatorBasename/[WitnessTier]) is unchanged from that row,
      * the write is skipped entirely — [NetworkTrackWitnessEntity.lastWitnessedAtMs]
      * is NOT bumped. This is deliberate: a table-level `UPDATE`/`INSERT` on
      * this row would otherwise fire Room's `InvalidationTracker` and re-emit
@@ -123,84 +125,100 @@ interface NetworkTrackWitnessDao {
         locatorBasename: String?,
         atMs: Long,
     ) {
-        val existing = byServerAndNativeId(serverId, nativeId)
-        val mergedArtist = artist ?: existing?.artist
-        val mergedAlbum = album ?: existing?.album
-        val mergedTitle = title ?: existing?.title
-        val mergedTrackNumber = trackNumber ?: existing?.trackNumber
-        val mergedDurationSec = durationSec ?: existing?.durationSec
-        val mergedMbid = mbid ?: existing?.mbid
-        val mergedLocatorPath = locatorPath ?: existing?.locatorPath
-        val mergedLocatorBasename = locatorBasename ?: existing?.locatorBasename
-        val tier = NetworkTrackWitnessResolver.tierFor(
-            mbid = mergedMbid,
-            shadow = NetworkTrackWitnessResolver.ShadowTuple(
-                artist = mergedArtist,
-                album = mergedAlbum,
-                title = mergedTitle,
-                trackNumber = mergedTrackNumber,
-                durationSec = mergedDurationSec,
-            ),
-        )
-        if (existing != null &&
-            !existing.ghost &&
-            existing.orphanedSinceMs == null &&
-            existing.lane == lane &&
-            existing.artist == mergedArtist &&
-            existing.album == mergedAlbum &&
-            existing.title == mergedTitle &&
-            existing.trackNumber == mergedTrackNumber &&
-            existing.durationSec == mergedDurationSec &&
-            existing.mbid == mergedMbid &&
-            existing.locatorPath == mergedLocatorPath &&
-            existing.locatorBasename == mergedLocatorBasename &&
-            existing.witnessTier == tier
-        ) {
-            // Byte-identical no-op on a live, non-ghosted row — elide the
-            // write. See this method's own KDoc "Idempotent-write
-            // elision" paragraph.
-            return
-        }
-        val rowsTouched = touchExisting(
-            serverId = serverId,
+        val evidence = NetworkTrackWitnessEvidence(
             nativeId = nativeId,
-            lane = lane,
-            artist = mergedArtist,
-            album = mergedAlbum,
-            title = mergedTitle,
-            trackNumber = mergedTrackNumber,
-            durationSec = mergedDurationSec,
-            mbid = mergedMbid,
-            locatorPath = mergedLocatorPath,
-            locatorBasename = mergedLocatorBasename,
-            witnessTier = tier,
-            atMs = atMs,
+            artist = artist,
+            album = album,
+            title = title,
+            trackNumber = trackNumber,
+            durationSec = durationSec,
+            mbid = mbid,
+            locatorPath = locatorPath,
+            locatorBasename = locatorBasename,
         )
-        if (rowsTouched == 0) {
-            insertIfAbsent(
-                NetworkTrackWitnessEntity(
-                    serverId = serverId,
-                    lane = lane,
-                    nativeId = nativeId,
-                    artist = mergedArtist,
-                    album = mergedAlbum,
-                    title = mergedTitle,
-                    trackNumber = mergedTrackNumber,
-                    durationSec = mergedDurationSec,
-                    mbid = mergedMbid,
-                    locatorPath = mergedLocatorPath,
-                    locatorBasename = mergedLocatorBasename,
-                    witnessTier = tier,
-                    lastWitnessedAtMs = atMs,
-                ),
-            )
+        when (val write = decideWitnessWrite(byServerAndNativeId(serverId, nativeId), serverId, lane, evidence, atMs)) {
+            WitnessWrite.Skip -> Unit
+            is WitnessWrite.Insert -> insertIfAbsent(write.entity)
+            is WitnessWrite.Update -> {
+                // Every field comes from the merged entity, never from this function's raw parameters.
+                val merged = write.entity
+                touchExisting(
+                    serverId = merged.serverId,
+                    nativeId = merged.nativeId,
+                    lane = merged.lane,
+                    artist = merged.artist,
+                    album = merged.album,
+                    title = merged.title,
+                    trackNumber = merged.trackNumber,
+                    durationSec = merged.durationSec,
+                    mbid = merged.mbid,
+                    locatorPath = merged.locatorPath,
+                    locatorBasename = merged.locatorBasename,
+                    witnessTier = merged.witnessTier,
+                    atMs = merged.lastWitnessedAtMs,
+                )
+            }
         }
     }
 
-    /** [upsertWitness]'s update half. Returns the number of rows updated (0
-     *  or 1) so [upsertWitness] can tell "existing row refreshed" from "no
-     *  row yet, must insert". Not a public entry point on its own — same
-     *  discipline as [TlsPinDao.touchExisting]. */
+    /**
+     * Stamps a page of tracks in ONE transaction at a constant number of statements: the page's
+     * existing rows are read with one query, each stamp is decided in memory by the same
+     * [decideWitnessWrite] rule [upsertWitness] applies (merge, tier recomputation, idempotent-write
+     * elision, live-clears-the-clock), and the resulting inserts and updates are written as two
+     * list statements. The outcome equals one [upsertWitness] call per stamp, in order: a nativeId
+     * repeated within the page is decided against the row its earlier stamp left, and a stamp that
+     * leaves its row byte-identical writes nothing. Keep [stamps] to [WITNESS_STAMP_CHUNK] rows or
+     * fewer so the id list stays inside SQLite's bound-variable limit.
+     */
+    @Transaction
+    suspend fun upsertWitnesses(
+        serverId: String,
+        lane: ServerLane,
+        stamps: List<NetworkTrackWitnessEvidence>,
+        atMs: Long,
+    ) {
+        if (stamps.isEmpty()) return
+        val current = HashMap<String, NetworkTrackWitnessEntity>()
+        byServerAndNativeIds(serverId, stamps.map { it.nativeId }.distinct()).forEach { current[it.nativeId] = it }
+        val inserts = LinkedHashMap<String, NetworkTrackWitnessEntity>()
+        val updates = LinkedHashMap<String, NetworkTrackWitnessEntity>()
+        for (stamp in stamps) {
+            when (val write = decideWitnessWrite(current[stamp.nativeId], serverId, lane, stamp, atMs)) {
+                WitnessWrite.Skip -> Unit
+                is WitnessWrite.Insert -> {
+                    inserts[stamp.nativeId] = write.entity
+                    current[stamp.nativeId] = write.entity
+                }
+                is WitnessWrite.Update -> {
+                    // A row this page inserted has no rowId yet; its later stamp refines the insert.
+                    if (stamp.nativeId in inserts) inserts[stamp.nativeId] = write.entity else updates[stamp.nativeId] = write.entity
+                    current[stamp.nativeId] = write.entity
+                }
+            }
+        }
+        if (updates.isNotEmpty()) updateAll(updates.values.toList())
+        if (inserts.isNotEmpty()) insertAll(inserts.values.toList())
+    }
+
+    /** [upsertWitnesses]'s read: the rows of [serverId] whose nativeId is in [nativeIds]. */
+    @Query("SELECT * FROM network_track_witness WHERE serverId = :serverId AND nativeId IN (:nativeIds)")
+    suspend fun byServerAndNativeIds(serverId: String, nativeIds: List<String>): List<NetworkTrackWitnessEntity>
+
+    /** [upsertWitnesses]'s insert half: first-witness rows. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(entities: List<NetworkTrackWitnessEntity>)
+
+    /** [upsertWitnesses]'s update half: whole rows, by their `rowId`. */
+    @Update
+    suspend fun updateAll(entities: List<NetworkTrackWitnessEntity>)
+
+    /** [upsertWitness]'s update half of its per-row write (the insert half is
+     *  the [OnConflictStrategy.IGNORE] insert). Returns the number of rows
+     *  updated (0 or 1); [upsertWitness] does not use the count, since
+     *  [decideWitnessWrite] has already chosen update or insert from the row it
+     *  read. Not a public entry point on its own — same discipline as
+     *  [TlsPinDao.touchExisting]. */
     @Query(
         "UPDATE network_track_witness SET lane = :lane, artist = :artist, album = :album, " +
             "title = :title, trackNumber = :trackNumber, durationSec = :durationSec, mbid = :mbid, " +
@@ -226,8 +244,8 @@ interface NetworkTrackWitnessDao {
 
     /** [upsertWitness]'s insert half — first-witness row creation. `IGNORE`
      *  on conflict is defensive belt-and-suspenders only — under
-     *  [upsertWitness]'s own `@Transaction`, [touchExisting] having returned
-     *  `0` already proves no row exists to collide with. */
+     *  [upsertWitness]'s own `@Transaction`, [decideWitnessWrite] having found
+     *  no row already proves none exists to collide with. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(entity: NetworkTrackWitnessEntity)
 
@@ -390,3 +408,115 @@ interface NetworkTrackWitnessDao {
 /** [NetworkTrackWitnessDao.observeGhostCounts] row shape — Room-projected,
  *  not a full [NetworkTrackWitnessEntity]. */
 data class ServerGhostCount(val serverId: String, val count: Int)
+
+/** The most stamps one [NetworkTrackWitnessDao.upsertWitnesses] call takes (one transaction). */
+const val WITNESS_STAMP_CHUNK: Int = 500
+
+/** One track's observed evidence, as handed to [NetworkTrackWitnessDao.upsertWitnesses]. */
+data class NetworkTrackWitnessEvidence(
+    val nativeId: String,
+    val artist: String?,
+    val album: String?,
+    val title: String?,
+    val trackNumber: Int?,
+    val durationSec: Int?,
+    val mbid: String?,
+    val locatorPath: String?,
+    val locatorBasename: String?,
+)
+
+/** What one stamp writes: nothing, a new row, or a refresh of the row already held. */
+internal sealed interface WitnessWrite {
+    /** The row is live, un-orphaned and byte-identical to the merged evidence: no write, no bump. */
+    data object Skip : WitnessWrite
+
+    /** No row yet: [entity] is created from the evidence as-is. */
+    data class Insert(val entity: NetworkTrackWitnessEntity) : WitnessWrite
+
+    /** A row exists: [entity] is it, merged, re-tiered, un-ghosted, un-orphaned and bumped. */
+    data class Update(val entity: NetworkTrackWitnessEntity) : WitnessWrite
+}
+
+/**
+ * The one stamp rule, shared by [NetworkTrackWitnessDao.upsertWitness] and
+ * [NetworkTrackWitnessDao.upsertWitnesses]: merge [evidence] over [existing] (a fresh non-null value
+ * wins, a null keeps what the row held), recompute the tier from the merged evidence, and decide the
+ * write. See [NetworkTrackWitnessDao.upsertWitness] for the merge, clearing and elision contract.
+ */
+internal fun decideWitnessWrite(
+    existing: NetworkTrackWitnessEntity?,
+    serverId: String,
+    lane: ServerLane,
+    evidence: NetworkTrackWitnessEvidence,
+    atMs: Long,
+): WitnessWrite {
+    val mergedArtist = evidence.artist ?: existing?.artist
+    val mergedAlbum = evidence.album ?: existing?.album
+    val mergedTitle = evidence.title ?: existing?.title
+    val mergedTrackNumber = evidence.trackNumber ?: existing?.trackNumber
+    val mergedDurationSec = evidence.durationSec ?: existing?.durationSec
+    val mergedMbid = evidence.mbid ?: existing?.mbid
+    val mergedLocatorPath = evidence.locatorPath ?: existing?.locatorPath
+    val mergedLocatorBasename = evidence.locatorBasename ?: existing?.locatorBasename
+    val tier = NetworkTrackWitnessResolver.tierFor(
+        mbid = mergedMbid,
+        shadow = NetworkTrackWitnessResolver.ShadowTuple(
+            artist = mergedArtist,
+            album = mergedAlbum,
+            title = mergedTitle,
+            trackNumber = mergedTrackNumber,
+            durationSec = mergedDurationSec,
+        ),
+    )
+    if (existing == null) {
+        return WitnessWrite.Insert(
+            NetworkTrackWitnessEntity(
+                serverId = serverId,
+                lane = lane,
+                nativeId = evidence.nativeId,
+                artist = mergedArtist,
+                album = mergedAlbum,
+                title = mergedTitle,
+                trackNumber = mergedTrackNumber,
+                durationSec = mergedDurationSec,
+                mbid = mergedMbid,
+                locatorPath = mergedLocatorPath,
+                locatorBasename = mergedLocatorBasename,
+                witnessTier = tier,
+                lastWitnessedAtMs = atMs,
+            ),
+        )
+    }
+    if (!existing.ghost &&
+        existing.orphanedSinceMs == null &&
+        existing.lane == lane &&
+        existing.artist == mergedArtist &&
+        existing.album == mergedAlbum &&
+        existing.title == mergedTitle &&
+        existing.trackNumber == mergedTrackNumber &&
+        existing.durationSec == mergedDurationSec &&
+        existing.mbid == mergedMbid &&
+        existing.locatorPath == mergedLocatorPath &&
+        existing.locatorBasename == mergedLocatorBasename &&
+        existing.witnessTier == tier
+    ) {
+        return WitnessWrite.Skip
+    }
+    return WitnessWrite.Update(
+        existing.copy(
+            lane = lane,
+            artist = mergedArtist,
+            album = mergedAlbum,
+            title = mergedTitle,
+            trackNumber = mergedTrackNumber,
+            durationSec = mergedDurationSec,
+            mbid = mergedMbid,
+            locatorPath = mergedLocatorPath,
+            locatorBasename = mergedLocatorBasename,
+            witnessTier = tier,
+            orphanedSinceMs = null,
+            ghost = false,
+            lastWitnessedAtMs = atMs,
+        ),
+    )
+}

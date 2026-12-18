@@ -264,7 +264,7 @@ private fun isEnvelopeShapedContentType(observed: String): Boolean {
  * [NetworkInputStream.open] itself already performed a moment earlier).
  *
  * **Exception isolation (mirrors
- * [com.voxmachinaaudio.player.network.library.NetworkTrackWitnessStamp.stampNetworkTrack]'s
+ * [com.voxmachinaaudio.player.network.library.NetworkTrackWitnessStamp.stampNetworkTracks]'s
  * own documented "Exception isolation" idiom).** This function is
  * called synchronously, inline, at every playback-open door — a fault in ANY
  * step here (a misbehaving [CredentialProviderRegistry] lookup, an

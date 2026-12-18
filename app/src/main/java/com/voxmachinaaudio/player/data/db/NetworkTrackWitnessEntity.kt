@@ -109,7 +109,8 @@ import androidx.room.PrimaryKey
  *
  * **Uniqueness.** `(serverId, nativeId)` is unique (this table's own
  * "session cache key" grain) — [NetworkTrackWitnessDao.upsertWitness] is an
- * update-else-insert keyed on that pair, same read-then-write `@Transaction`
+ * update-else-insert keyed on that pair ([NetworkTrackWitnessDao.upsertWitnesses]
+ * applies the same rule a page at a time), same read-then-write `@Transaction`
  * idiom as [TlsPinDao.recordOrConfirmPin]/[ServerEndpointDossierDao.recordWitness]
  * (composite-conflict-target `ON CONFLICT` parses on a real device but not
  * this project's Robolectric JVM test double — those DAOs' own KDoc

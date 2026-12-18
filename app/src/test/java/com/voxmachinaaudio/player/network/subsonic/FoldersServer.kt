@@ -38,7 +38,9 @@ internal class FoldersServer : Dispatcher() {
 
     data class MusicFolder(val id: String, val name: String)
 
-    data class Entry(val id: String, val name: String, val isDir: Boolean, val parent: String = "", val isVideo: Boolean = false)
+    data class Entry(val id: String, val name: String, val isDir: Boolean, val parent: String = "", val isVideo: Boolean = false,
+        val track: Int? = null, val discNumber: Int? = null, val path: String? = null, val created: String? = null,
+    )
 
     val server = MockWebServer()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -224,7 +226,13 @@ internal class FoldersServer : Dispatcher() {
         } else {
             val isDir = if (omitsIsDir) "" else ""","isDir":false"""
             val video = if (e.isVideo) ""","isVideo":true""" else ""
-            """{"id":${id(e.id)},"parent":${id(e.parent)}$isDir,"title":"${e.name}","album":"Album","artist":"Artist","duration":200,"suffix":"flac","contentType":"audio/flac"$video}"""
+            val extra = listOfNotNull(
+                e.track?.let { """"track":$it""" },
+                e.discNumber?.let { """"discNumber":$it""" },
+                e.path?.let { """"path":"$it"""" },
+                e.created?.let { """"created":"$it"""" },
+            ).joinToString("") { ",$it" }
+            """{"id":${id(e.id)},"parent":${id(e.parent)}$isDir,"title":"${e.name}","album":"Album","artist":"Artist","duration":200,"suffix":"flac","contentType":"audio/flac"$video$extra}"""
         }
 
     private fun ok(inner: String): MockResponse =

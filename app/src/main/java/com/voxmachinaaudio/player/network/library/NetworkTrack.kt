@@ -67,7 +67,7 @@ package com.voxmachinaaudio.player.network.library
  *   [com.voxmachinaaudio.player.network.library.scrobbleMetadataForTrack]
  *   to populate [com.voxmachinaaudio.player.audio.scrobble.ScrobbleMetadata.mbid]
  *   and by each lane's own browse-time witness stamp
- *   ([com.voxmachinaaudio.player.network.library.stampNetworkTrack]).
+ *   ([com.voxmachinaaudio.player.network.library.stampNetworkTracks]).
  * @property albumArtist Distinct album/library-credited artist, when the
  *   lane's wire response genuinely carries one at this granularity.
  *   SERVER-DEPENDENT per lane: populated for Jellyfin (`JellyfinItem.albumArtist`, already
@@ -88,6 +88,14 @@ package com.voxmachinaaudio.player.network.library
  *   standardized "date added" field; `dc:date` is release/recording date, a
  *   different and semantically wrong claim). A parse failure on any lane
  *   yields null, never a fabricated value.
+ * @property trackNumber The track's number on its disc, when the lane's wire response
+ *   carries one. Populated for Subsonic (`SubsonicSong.track`); null for every other lane.
+ * @property discNumber The track's disc number, same provenance as [trackNumber] (Subsonic
+ *   `discNumber`). Absent, zero and negative values order as disc 1 (see
+ *   [com.voxmachinaaudio.player.data.normalizedDiscNumber]).
+ * @property fileName The leaf of the server's own path for the track, when the lane's wire
+ *   response carries a path. Populated for Subsonic (`SubsonicSong.path`); null for every other
+ *   lane and when the server sends no path.
  */
 public data class NetworkTrack(
     val serverId: String,
@@ -102,4 +110,7 @@ public data class NetworkTrack(
     val mbid: String? = null,
     val albumArtist: String? = null,
     val dateAddedEpochMs: Long? = null,
+    val trackNumber: Int? = null,
+    val discNumber: Int? = null,
+    val fileName: String? = null,
 )

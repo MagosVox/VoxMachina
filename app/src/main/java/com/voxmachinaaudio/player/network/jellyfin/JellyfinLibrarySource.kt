@@ -29,7 +29,8 @@ import com.voxmachinaaudio.player.network.library.FirstPageFolderDecorator
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
 import com.voxmachinaaudio.player.network.library.parseIso8601ToEpochMs
-import com.voxmachinaaudio.player.network.library.stampNetworkTrack
+import com.voxmachinaaudio.player.network.library.stampNetworkTracks
+import com.voxmachinaaudio.player.network.library.witnessStampOf
 import com.voxmachinaaudio.player.network.lifecycle.NetworkBrowseSession
 import com.voxmachinaaudio.player.network.trust.TlsRefusalClassifier
 import kotlinx.coroutines.flow.Flow
@@ -553,25 +554,19 @@ public class JellyfinLibrarySource(
     private suspend fun stampWitnesses(items: List<JellyfinItem>) {
         val dao = witnessDao ?: return
         val nowMs = System.currentTimeMillis()
-        items.forEach { item ->
-            val mediaSource = item.primaryMediaSource
-            val durationSec = item.runTimeTicks?.let { (it / 10_000_000L).toInt() }
-            with(dao) {
-                stampNetworkTrack(
-                    serverId = serverId,
-                    lane = ServerLane.JELLYFIN,
-                    nativeId = item.id,
-                    artist = item.artists.firstOrNull() ?: item.albumArtist,
-                    album = item.album,
-                    title = item.name,
-                    trackNumber = item.indexNumber,
-                    durationSec = durationSec,
-                    mbid = item.musicBrainzTrackId,
-                    locatorPath = mediaSource?.path,
-                    nowMs = nowMs,
-                )
-            }
+        val stamps = items.map { item ->
+            witnessStampOf(
+                nativeId = item.id,
+                artist = item.artists.firstOrNull() ?: item.albumArtist,
+                album = item.album,
+                title = item.name,
+                trackNumber = item.indexNumber,
+                durationSec = item.runTimeTicks?.let { (it / 10_000_000L).toInt() },
+                mbid = item.musicBrainzTrackId,
+                locatorPath = item.primaryMediaSource?.path,
+            )
         }
+        dao.stampNetworkTracks(serverId, ServerLane.JELLYFIN, stamps, nowMs)
     }
 
     /** Shape-validation guard; see class KDoc. `null`-typed items (a
@@ -882,7 +877,8 @@ public class JellyfinLibrarySource(
  * own `ParentIndexNumber,IndexNumber` pin is untouched.
  */
 private fun BrowseSort.toJellyfinSort(): Pair<String?, String?> = when (this) {
-    BrowseSort.ServerDefault -> null to null
+    // TRACK and FILENAME are client-only orders; no server sort is offered them.
+    BrowseSort.ServerDefault, BrowseSort.TRACK, BrowseSort.FILENAME, BrowseSort.OLDEST -> null to null
     BrowseSort.TITLE -> "SortName" to null
     BrowseSort.ARTIST, BrowseSort.ALBUM_ARTIST -> "AlbumArtist,SortName" to null
     BrowseSort.ALBUM -> "Album,SortName" to null

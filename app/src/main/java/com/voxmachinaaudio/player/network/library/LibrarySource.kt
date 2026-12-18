@@ -263,15 +263,14 @@ public interface LibrarySource {
 
     /**
      * Every track under the folder listing [containerId]: its own tracks first, then each
-     * subfolder's, depth-first, with no cap. The first level of subfolders follows
-     * [orderedChildIds] (the container ids as the screen shows them, any not named last); deeper
-     * levels follow the server's order. [onProgress] is called with the
-     * count gathered so far. A fault midway is [FolderTreeResult.Failed] with no tracks, never a
-     * partial list. Null when this lane has no folder tree to gather (the default).
+     * subfolder's, depth-first, with no cap. Subfolders walk by name at every level, as the local
+     * folder tree. That walk order is the order of tracks the caller's own ordering leaves tied (the
+     * screen plays the tree by file name, or shuffled). [onProgress] is called with the count
+     * gathered so far. A fault midway is [FolderTreeResult.Failed] with no tracks, never a partial
+     * list. Null when this lane has no folder tree to gather (the default).
      */
     public suspend fun folderTreeTracks(
         containerId: String,
-        orderedChildIds: List<String>,
         onProgress: (Int) -> Unit,
     ): FolderTreeResult? = null
 

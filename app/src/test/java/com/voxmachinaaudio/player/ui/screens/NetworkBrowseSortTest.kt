@@ -46,6 +46,9 @@ class NetworkBrowseSortTest {
         album: String? = null,
         albumArtist: String? = null,
         dateAddedEpochMs: Long? = null,
+        trackNumber: Int? = null,
+        discNumber: Int? = null,
+        fileName: String? = null,
     ): NetworkTrack = NetworkTrack(
         serverId = "server-1",
         id = id,
@@ -58,6 +61,9 @@ class NetworkBrowseSortTest {
         advertised = Advertised.Didl(protocolInfo = "http-get:*:audio/flac:DLNA.ORG_CI=0", allResourcesTranscoded = false),
         albumArtist = albumArtist,
         dateAddedEpochMs = dateAddedEpochMs,
+        trackNumber = trackNumber,
+        discNumber = discNumber,
+        fileName = fileName,
     )
 
     private fun container(
@@ -579,5 +585,152 @@ class NetworkBrowseSortTest {
                 pinFirst(input, isPlaylistsFolder, mode),
             )
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Track number, file name, and the disc-aware album order
+    // -------------------------------------------------------------------------
+
+    private val allKeys = setOf(BrowseSort.TITLE, BrowseSort.TRACK, BrowseSort.FILENAME)
+
+    @Test
+    fun `Track and File name are offered when a loaded track carries the field, and only then`() {
+        val bare = listOf(track("1", "A"), track("2", "B"))
+        assertEquals(setOf(BrowseSort.TITLE), availableClientSortKeys(allKeys, bare, emptyList()))
+        assertEquals(setOf(BrowseSort.TITLE, BrowseSort.TRACK), availableClientSortKeys(allKeys, bare + track("3", "C", trackNumber = 1), emptyList()))
+        assertEquals(setOf(BrowseSort.TITLE, BrowseSort.FILENAME), availableClientSortKeys(allKeys, bare + track("3", "C", fileName = "c.flac"), emptyList()))
+        // A disc number alone is not a track order.
+        assertEquals(setOf(BrowseSort.TITLE), availableClientSortKeys(allKeys, bare + track("3", "C", discNumber = 2), emptyList()))
+    }
+
+    @Test
+    fun `the gate withholds Track and File name over a partial listing`() {
+        val tracks = listOf(track("1", "A", trackNumber = 1, fileName = "a.flac"))
+        assertEquals(emptySet<BrowseSort>(), gatedClientSortKeys(false, false, allKeys, tracks, emptyList()))
+        assertEquals(emptySet<BrowseSort>(), gatedClientSortKeys(true, true, allKeys, tracks, emptyList()))
+        assertEquals(allKeys, gatedClientSortKeys(true, false, allKeys, tracks, emptyList()))
+    }
+
+    private fun ids(tracks: List<NetworkTrack>) = tracks.map { it.id }
+
+    @Test
+    fun `Track orders disc then track then title across a multi-disc listing`() {
+        val tracks = listOf(
+            track("d2t2", "Z", trackNumber = 2, discNumber = 2),
+            track("d1t2", "Y", trackNumber = 2, discNumber = 1),
+            track("d2t1", "X", trackNumber = 1, discNumber = 2),
+            track("d1t1", "W", trackNumber = 1, discNumber = 1),
+        )
+        assertEquals(listOf("d1t1", "d1t2", "d2t1", "d2t2"), ids(sortNetworkTracks(tracks, BrowseSort.TRACK)))
+    }
+
+    @Test
+    fun `Track counts a null, zero or negative disc as disc one`() {
+        val tracks = listOf(
+            track("disc2", "A", trackNumber = 1, discNumber = 2),
+            track("null", "B", trackNumber = 2, discNumber = null),
+            track("zero", "C", trackNumber = 1, discNumber = 0),
+            track("neg", "D", trackNumber = 3, discNumber = -1),
+        )
+        assertEquals(listOf("zero", "null", "neg", "disc2"), ids(sortNetworkTracks(tracks, BrowseSort.TRACK)))
+    }
+
+    @Test
+    fun `Track puts a track with no number after the numbered ones, by title, and ties fall to title ignoring case`() {
+        val tracks = listOf(
+            track("zeta", "Zeta"),
+            track("two", "Two", trackNumber = 2),
+            track("alpha", "alpha"),
+            track("one-b", "beta", trackNumber = 1),
+            track("one-a", "Alpha", trackNumber = 1),
+        )
+        assertEquals(listOf("one-a", "one-b", "two", "alpha", "zeta"), ids(sortNetworkTracks(tracks, BrowseSort.TRACK)))
+    }
+
+    @Test
+    fun `File name orders case-insensitively, a track with no file name among the file names by its title`() {
+        // Behaviour change: a track with no file name used to sort after every named one; it now
+        // takes its title as its key, in the same order as the file names.
+        val tracks = listOf(
+            track("c", "T3", fileName = "charlie.flac"),
+            track("none-z", "Zulu"),
+            track("b", "T2", fileName = "Bravo.flac"),
+            track("none-b", "bravo-title"),
+            track("a", "T1", fileName = "alpha.flac"),
+            track("none-a", "Alpha"),
+        )
+        assertEquals(listOf("none-a", "a", "b", "none-b", "c", "none-z"), ids(sortNetworkTracks(tracks, BrowseSort.FILENAME)))
+    }
+
+    @Test
+    fun `File name ties keep the incoming order, the order a folder walk delivers them in`() {
+        val tracks = listOf(track("2", "Beta", fileName = "same.flac"), track("1", "Alpha", fileName = "SAME.flac"))
+        // Behaviour change: no title tiebreak any more; equal keys (case aside) stay as they came.
+        assertEquals(listOf("2", "1"), ids(sortNetworkTracks(tracks, BrowseSort.FILENAME)))
+    }
+
+    @Test
+    fun `Album orders album then disc then track then title when disc and track are present`() {
+        val tracks = listOf(
+            track("b-d1t1", "Q", album = "Beta", trackNumber = 1, discNumber = 1),
+            track("a-d2t1", "R", album = "Alpha", trackNumber = 1, discNumber = 2),
+            track("a-d1t2", "S", album = "Alpha", trackNumber = 2, discNumber = 1),
+            track("a-d1t1", "T", album = "Alpha", trackNumber = 1, discNumber = 1),
+            track("a-d1-none", "A", album = "Alpha", discNumber = 1),
+        )
+        assertEquals(
+            listOf("a-d1t1", "a-d1t2", "a-d1-none", "a-d2t1", "b-d1t1"),
+            ids(sortNetworkTracks(tracks, BrowseSort.ALBUM)),
+        )
+    }
+
+    @Test
+    fun `Album keeps album then title when no track carries a disc or track number`() {
+        val tracks = listOf(
+            track("b2", "Zed", album = "Beta"),
+            track("a2", "beta", album = "Alpha"),
+            track("b1", "Able", album = "Beta"),
+            track("a1", "Alpha", album = "Alpha"),
+            track("none", "Nothing"),
+        )
+        assertEquals(listOf("a1", "a2", "b1", "b2", "none"), ids(sortNetworkTracks(tracks, BrowseSort.ALBUM)))
+    }
+
+    @Test
+    fun `Track and File name leave containers in title order`() {
+        val containers = listOf(container("2", "Beta"), container("1", "alpha"))
+        for (mode in listOf(BrowseSort.TRACK, BrowseSort.FILENAME)) {
+            assertEquals(listOf("1", "2"), sortNetworkContainers(containers, mode).map { it.id })
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // OLDEST
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `sortNetworkTracks OLDEST orders oldest first, a track with no date reading as the oldest, ties keeping their order`() {
+        val tracks = listOf(
+            track("new", "Zed", dateAddedEpochMs = 3_000L),
+            track("tie-1", "Yak", dateAddedEpochMs = 2_000L),
+            track("none", "Xi", dateAddedEpochMs = null),
+            track("old", "Wu", dateAddedEpochMs = 1_000L),
+            track("tie-2", "Aye", dateAddedEpochMs = 2_000L),
+        )
+        assertEquals(listOf("none", "old", "tie-1", "tie-2", "new"), ids(sortNetworkTracks(tracks, BrowseSort.OLDEST)))
+    }
+
+    @Test
+    fun `sortNetworkContainers OLDEST orders by title like the other track-only orders`() {
+        val containers = listOf(container("1", "Zed", dateAddedEpochMs = 1L), container("2", "Alpha", dateAddedEpochMs = 9L))
+        assertEquals(listOf("2", "1"), sortNetworkContainers(containers, BrowseSort.OLDEST).map { it.id })
+    }
+
+    @Test
+    fun `availableClientSortKeys keeps OLDEST on the same presence test as RECENT`() {
+        val candidate = setOf(BrowseSort.TITLE, BrowseSort.RECENT, BrowseSort.OLDEST)
+        assertEquals(setOf(BrowseSort.TITLE), availableClientSortKeys(candidate, listOf(track("1", "T")), emptyList()))
+        assertEquals(candidate, availableClientSortKeys(candidate, listOf(track("1", "T", dateAddedEpochMs = 1L)), emptyList()))
+        assertEquals(candidate, availableClientSortKeys(candidate, emptyList(), listOf(container("1", "C", dateAddedEpochMs = 1L))))
     }
 }

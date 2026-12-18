@@ -18,8 +18,9 @@
 package com.voxmachinaaudio.player.network.library
 
 /**
- * Lane-neutral server-delegated sort option for [LibrarySource.browseTracks]
- * folder/list browsing.
+ * Lane-neutral sort option for [LibrarySource.browseTracks] folder/list browsing. Most values
+ * map onto a lane's own server sort; [FILENAME], [TRACK] and [OLDEST] are client-only orders that
+ * no lane sends to its server (each lane's mapper sends its default for them).
  *
  * **Deliberately a distinct type from [com.voxmachinaaudio.player.data.SortMode]
  * (the local-library sort enum)** — that type carries LOCAL sort semantics
@@ -38,8 +39,8 @@ package com.voxmachinaaudio.player.network.library
  * entire dormancy contract (mirrors [requestedPageSize]'s
  * own "the default reproduces current behaviour" discipline, `DEFAULT_PAGE_SIZE`).
  *
- * The remaining five members are the lane-neutral vocabulary every sortable
- * lane maps a SUBSET of (never all five, per [LibrarySource.sortCapabilities]'s
+ * The remaining members are the lane-neutral vocabulary every sortable
+ * lane maps a SUBSET of (never all of them, per [LibrarySource.sortCapabilities]'s
  * own honesty contract) — see each lane's own `browseTracks`/`sortCapabilities`
  * KDoc for its mapping table.
  */
@@ -59,6 +60,15 @@ public enum class BrowseSort {
     /** Alphabetical by the album-credited artist (groups compilations). */
     ALBUM_ARTIST,
 
+    /** Alphabetical by the file name in the server's path. Client-side only. */
+    FILENAME,
+
+    /** Disc, then track number, then title; a track with no number last. Client-side only. */
+    TRACK,
+
     /** Newest-added-to-library first. */
     RECENT,
+
+    /** Oldest-added-to-library first. Client-side only. */
+    OLDEST,
 }

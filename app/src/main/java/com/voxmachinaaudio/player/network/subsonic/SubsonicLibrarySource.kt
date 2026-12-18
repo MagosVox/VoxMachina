@@ -19,6 +19,8 @@ package com.voxmachinaaudio.player.network.subsonic
 
 import android.util.Log
 import com.voxmachinaaudio.player.data.LibraryViewMode
+import com.voxmachinaaudio.player.data.albumCollator
+import com.voxmachinaaudio.player.data.discTrackTitleComparator
 import com.voxmachinaaudio.player.data.db.AttestationSource
 import com.voxmachinaaudio.player.data.db.NetworkTrackWitnessDao
 import com.voxmachinaaudio.player.data.db.ServerEndpointDossierDao
@@ -37,7 +39,9 @@ import com.voxmachinaaudio.player.network.library.NetworkTrack
 import com.voxmachinaaudio.player.network.library.GreyedReason
 import com.voxmachinaaudio.player.network.library.ViewOffer
 import com.voxmachinaaudio.player.network.library.parseIso8601ToEpochMs
-import com.voxmachinaaudio.player.network.library.stampNetworkTrack
+import com.voxmachinaaudio.player.network.library.serverPathBasename
+import com.voxmachinaaudio.player.network.library.stampNetworkTracks
+import com.voxmachinaaudio.player.network.library.witnessStampOf
 import com.voxmachinaaudio.player.network.lifecycle.NetworkBrowseSession
 import com.voxmachinaaudio.player.network.stream.NetworkInputStream
 import com.voxmachinaaudio.player.network.stream.NetworkOpenGuard
@@ -584,13 +588,8 @@ public class SubsonicLibrarySource(
         // See resolveDownloadsDisabled's own KDoc.
         val downloadsDisabled = resolveDownloadsDisabled(detail.songs.firstOrNull()?.id)
         // An album lists in disc, then track number, then title order, as the local album page.
-        val collator = java.text.Collator.getInstance(java.util.Locale.getDefault()).apply {
-            strength = java.text.Collator.SECONDARY
-        }
         val songs = detail.songs.sortedWith(
-            compareBy<SubsonicSong> { it.discNumber?.takeIf { disc -> disc > 0 } ?: 1 }
-                .thenBy { it.track ?: Int.MAX_VALUE }
-                .thenBy(collator) { it.title },
+            discTrackTitleComparator(albumCollator(), { it.discNumber }, { it.track }, { it.title }),
         )
         val tracks = songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
         emit(BrowsePageResult.Page(tracks = tracks, containers = emptyList()))
@@ -1420,33 +1419,28 @@ public class SubsonicLibrarySource(
     /**
      * Stamp site — see [witnessDao]'s own
      * KDoc. No-op when [witnessDao] is null. Stamps
-     * from the raw [SubsonicSong] list (still in scope here), NOT the mapped
-     * [com.voxmachinaaudio.player.network.library.NetworkTrack] list —
-     * path/track# are DROPPED before that mapping.
-     * [com.voxmachinaaudio.player.network.library.stampNetworkTrack]'s
-     * own KDoc documents the duration-units contract; Subsonic's `duration`
-     * is already native seconds, no conversion needed here.
+     * from the raw [SubsonicSong] list (still in scope here): the witness evidence (path,
+     * track number) is read from the raw song, not from the mapped
+     * [com.voxmachinaaudio.player.network.library.NetworkTrack].
+     * The witness stores duration in seconds; Subsonic's `duration` is already
+     * seconds, so it is passed through unconverted.
      */
     private suspend fun stampWitnesses(songs: List<SubsonicSong>) {
         val dao = witnessDao ?: return
         val nowMs = System.currentTimeMillis()
-        songs.forEach { song ->
-            with(dao) {
-                stampNetworkTrack(
-                    serverId = serverId,
-                    lane = ServerLane.SUBSONIC,
-                    nativeId = song.id,
-                    artist = song.artist,
-                    album = song.album,
-                    title = song.title,
-                    trackNumber = song.track,
-                    durationSec = song.duration,
-                    mbid = song.musicBrainzId,
-                    locatorPath = song.path,
-                    nowMs = nowMs,
-                )
-            }
+        val stamps = songs.map { song ->
+            witnessStampOf(
+                nativeId = song.id,
+                artist = song.artist,
+                album = song.album,
+                title = song.title,
+                trackNumber = song.track,
+                durationSec = song.duration,
+                mbid = song.musicBrainzId,
+                locatorPath = song.path,
+            )
         }
+        dao.stampNetworkTracks(serverId, ServerLane.SUBSONIC, stamps, nowMs)
     }
 
     /** Acquisition wrapper — see class KDoc "Transfer-tier acquisition". */
@@ -1709,14 +1703,15 @@ public class SubsonicLibrarySource(
 
     /**
      * The whole tree under a music folder or a directory: its own songs, then each child
-     * directory's (depth-first, the first level in [orderedChildIds] order and deeper levels by name, as the local folder tree, one `getMusicDirectory` at a time, each directory and song taken
-     * once, no cap). Downloads resolve once for the tree and its songs are stamped. A fault
-     * midway (any exception) is [FolderTreeResult.Failed] and returns no song. Null for the Folders root and for
-     * any other container.
+     * directory's (depth-first, every level's subfolders by name as the local folder tree, one
+     * `getMusicDirectory` at a time, each directory and song taken once, no cap). That walk order is
+     * the order of songs the caller's own ordering leaves tied: the screen plays the tree by file
+     * name, or shuffled. Downloads resolve once for the tree and its songs are stamped. A fault
+     * midway (any exception) is [FolderTreeResult.Failed] and returns no song. Null for the Folders
+     * root and for any other container.
      */
     public override suspend fun folderTreeTracks(
         containerId: String,
-        orderedChildIds: List<String>,
         onProgress: (Int) -> Unit,
     ): FolderTreeResult? {
         if (containerId == FOLDERS_CONTAINER_ID || !isFolderListing(containerId)) return null
@@ -1726,16 +1721,11 @@ public class SubsonicLibrarySource(
         val seenSongs = HashSet<String>()
         val seenDirs = HashSet<String>()
         val pending = ArrayDeque<String>()
-        // Below the first level, subfolders walk by name, as the local folder tree orders every level.
-        val collator = java.text.Collator.getInstance(java.util.Locale.getDefault()).apply {
-            strength = java.text.Collator.SECONDARY
-        }
-        fun take(
-            listing: SubsonicDirectoryListing,
-            folderIds: List<String> = listing.folders.sortedWith(compareBy(collator) { it.name }).map { it.id },
-        ) {
+        // Subfolders walk by name at every level, as the local folder tree orders them.
+        val collator = albumCollator()
+        fun take(listing: SubsonicDirectoryListing) {
             listing.songs.filterTo(songs) { seenSongs.add(it.id) }
-            pending.addAll(0, folderIds.distinct())
+            pending.addAll(0, listing.folders.sortedWith(compareBy(collator) { it.name }).map { it.id }.distinct())
             onProgress(songs.size)
         }
         try {
@@ -1748,9 +1738,7 @@ public class SubsonicLibrarySource(
                     }
                 }
             }
-            // The first level walks in the order the screen shows it.
-            val rank = orderedChildIds.withIndex().associate { it.value.removePrefix(DIR_PREFIX) to it.index }
-            take(first, first.folders.map { it.id }.sortedBy { rank[it] ?: Int.MAX_VALUE })
+            take(first)
             while (pending.isNotEmpty()) {
                 val id = pending.removeFirst()
                 if (!seenDirs.add(id)) continue
@@ -1972,16 +1960,19 @@ public class SubsonicLibrarySource(
         )
 
         /**
-         * The folder sort's choices: local's folder sorts that a network track can be ordered by
-         * (title, artist, album, recently added). File name, track number and oldest-first are
-         * not offered: a network track carries no file name or track number, and [BrowseSort] has
-         * no oldest-first order.
+         * The folder sort's choices, the local folder sort's own (title, artist, album, file name,
+         * track number, recently added, oldest added). File name, track number and the two
+         * recency orders are pruned on a listing whose songs carry no such field (see
+         * `availableClientSortKeys`).
          */
         private val FOLDER_SORTABLE_KEYS: Set<BrowseSort> = setOf(
             BrowseSort.TITLE,
             BrowseSort.ARTIST,
             BrowseSort.ALBUM,
+            BrowseSort.FILENAME,
+            BrowseSort.TRACK,
             BrowseSort.RECENT,
+            BrowseSort.OLDEST,
         )
 
         /** [BrowseSort] candidate set [clientSortCapabilities] offers for
@@ -2006,7 +1997,9 @@ public class SubsonicLibrarySource(
  * ID3 discipline (class KDoc "containerId scheme").
  */
 private fun BrowseSort.toAlbumListType(): String = when (this) {
-    BrowseSort.ServerDefault, BrowseSort.TITLE, BrowseSort.ALBUM -> "alphabeticalByName"
+    // TRACK, FILENAME and OLDEST are client-only orders; no album-list sweep is offered them.
+    BrowseSort.ServerDefault, BrowseSort.TITLE, BrowseSort.ALBUM, BrowseSort.TRACK, BrowseSort.FILENAME, BrowseSort.OLDEST ->
+        "alphabeticalByName"
     BrowseSort.ARTIST, BrowseSort.ALBUM_ARTIST -> "alphabeticalByArtist"
     BrowseSort.RECENT -> "newest"
 }
@@ -2130,4 +2123,7 @@ private fun SubsonicSong.toNetworkTrack(
         // the shared ISO-8601 parser, null-tolerant on any malformed/absent value.
         albumArtist = albumArtist,
         dateAddedEpochMs = parseIso8601ToEpochMs(created),
+        trackNumber = track,
+        discNumber = discNumber,
+        fileName = serverPathBasename(path),
     )

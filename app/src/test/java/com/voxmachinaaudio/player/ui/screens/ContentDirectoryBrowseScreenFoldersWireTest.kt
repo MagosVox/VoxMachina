@@ -196,7 +196,8 @@ class ContentDirectoryBrowseScreenFoldersWireTest {
         waitFor("the folders root") { shown(waitForText) }
     }
 
-    private val rockTree = listOf("Rock Anthem", "Rock Ballad", "Deep Cut", "Encore")
+    /** The rock tree as Play folder queues it: the server sent no path, so every track orders by its title. */
+    private val rockTree = listOf("Deep Cut", "Encore", "Rock Anthem", "Rock Ballad")
 
     @Test
     fun `Play folder and Shuffle folder start the whole tree under a directory, enabled once it is whole, and never navigate`() {
@@ -218,7 +219,7 @@ class ContentDirectoryBrowseScreenFoldersWireTest {
 
         rule.onNodeWithContentDescription("Play folder").performClick()
         waitFor("Play folder to start") { played.size == 1 }
-        assertEquals("own tracks first, then the subtree in pre-order", rockTree, played[0])
+        assertEquals("the whole subtree in file-name order", rockTree, played[0])
         rule.onNodeWithContentDescription("Shuffle folder").performClick()
         waitFor("Shuffle folder to start") { played.size == 2 }
         assertEquals(rockTree.sorted(), played[1].sorted())
@@ -325,7 +326,7 @@ class ContentDirectoryBrowseScreenFoldersWireTest {
         rule.onNodeWithText("Rock").performClick()
         waitFor("the directory's tracks") { shown("Rock Anthem") }
         server.directories = server.directories - "rock/band"
-        val cause = (kotlinx.coroutines.runBlocking { source.folderTreeTracks("dir:rock", emptyList()) {} }
+        val cause = (kotlinx.coroutines.runBlocking { source.folderTreeTracks("dir:rock") {} }
             as com.voxmachinaaudio.player.network.library.FolderTreeResult.Failed).cause
 
         rule.onNodeWithContentDescription("Play folder").performClick()
@@ -361,29 +362,62 @@ class ContentDirectoryBrowseScreenFoldersWireTest {
     }
 
     @Test
-    fun `the Play folder tree follows the order the folder rows are shown in`() {
+    fun `Play folder queues the whole nested tree in file-name order, whatever the titles, depth or sort shown, and Shuffle queues the same set`() {
         server.realFolders()
-        server.directories = server.directories + ("rock" to listOf(
-            FoldersServer.Entry("rock/b", "Bravo", true, "rock"),
-            FoldersServer.Entry("rock/a", "Alpha", true, "rock"),
-        )) + ("rock/a" to listOf(FoldersServer.Entry("a1", "Alpha Song", false, "rock/a"))) +
-            ("rock/b" to listOf(FoldersServer.Entry("b1", "Bravo Song", false, "rock/b")))
+        server.directories = mapOf(
+            "rock" to listOf(
+                FoldersServer.Entry("rock/b", "Bravo", true, "rock"),
+                FoldersServer.Entry("rock/a", "Alpha", true, "rock"),
+                FoldersServer.Entry("r1", "Zulu Title", false, "rock", path = "rock/charlie.flac"),
+                FoldersServer.Entry("r2", "Alpha Title", false, "rock", path = "rock/Bravo.flac"),
+            ),
+            "rock/a" to listOf(
+                FoldersServer.Entry("a1", "Mike Title", false, "rock/a", path = "rock/a/alpha.flac"),
+                FoldersServer.Entry("a2", "Echo Title", false, "rock/a", path = "rock/a/echo.flac"),
+            ),
+            "rock/b" to listOf(FoldersServer.Entry("b1", "Yankee Title", false, "rock/b", path = "rock/b/Delta.flac")),
+        )
         val source = newSource()
         show(source)
         openFolders(source, "Rock")
         rule.onNodeWithText("Rock").performClick()
-        waitFor("the directory") { shown("Alpha") && shown("Bravo") }
+        waitFor("the directory") { shown("Alpha") && shown("Bravo") && shown("Alpha Title") }
 
         rule.onNodeWithContentDescription("Play folder").performClick()
-
         waitFor("Play folder to start") { played.size == 1 }
-        val shownTop = rule.onNodeWithText("Alpha").fetchSemanticsNode().boundsInRoot.top <
-            rule.onNodeWithText("Bravo").fetchSemanticsNode().boundsInRoot.top
+        // Leaf file names, case-insensitive and across directories: alpha, Bravo, charlie, Delta, echo.
         assertEquals(
-            "the subtree follows the shown order of the folder rows (Alpha above Bravo: $shownTop)",
-            if (shownTop) listOf("Alpha Song", "Bravo Song") else listOf("Bravo Song", "Alpha Song"),
+            listOf("Mike Title", "Alpha Title", "Zulu Title", "Yankee Title", "Echo Title"),
             played[0],
         )
+
+        rule.onNodeWithContentDescription("Shuffle folder").performClick()
+        waitFor("Shuffle folder to start") { played.size == 2 }
+        assertEquals(played[0].sorted(), played[1].sorted())
+        assertEquals("no track is dropped or doubled", 5, played[1].size)
+    }
+
+    @Test
+    fun `Play folder orders a track the server gave no path for by its title, among the file names`() {
+        server.realFolders()
+        server.directories = mapOf(
+            "rock" to listOf(
+                FoldersServer.Entry("r1", "Charlie", false, "rock", path = "rock/delta.flac"),
+                FoldersServer.Entry("r2", "Echo", false, "rock", path = "rock/bravo.flac"),
+                FoldersServer.Entry("r3", "Alpha", false, "rock"),
+            ),
+        )
+        val source = newSource()
+        show(source)
+        openFolders(source, "Rock")
+        rule.onNodeWithText("Rock").performClick()
+        waitFor("the directory") { shown("Charlie") }
+
+        rule.onNodeWithContentDescription("Play folder").performClick()
+        waitFor("Play folder to start") { played.size == 1 }
+
+        // Keys: Alpha (title), bravo.flac, delta.flac.
+        assertEquals(listOf("Alpha", "Echo", "Charlie"), played[0])
     }
 
     private val viewSortCalls = mutableListOf<BrowseSort>()
@@ -431,7 +465,28 @@ class ContentDirectoryBrowseScreenFoldersWireTest {
         assertTrue("Alpha above Mike above Zulu", top("Alpha") < top("Mike") && top("Mike") < top("Zulu"))
         rule.onNodeWithContentDescription("Play folder").performClick()
         waitFor("Play folder to start") { played.size == 1 }
-        assertEquals("Play folder follows the displayed order", listOf("Alpha", "Mike", "Zulu"), played[0])
+        assertEquals("Play folder orders by file name; with no path, by title", listOf("Alpha", "Mike", "Zulu"), played[0])
+    }
+
+    @Test
+    fun `a stored folder sort the songs cannot honor falls back to Title for order and chip, never Default`() {
+        server.realFolders()
+        // No song here carries a track number or a date, so Track and Oldest are pruned.
+        server.directories = server.directories + ("rock" to listOf(
+            FoldersServer.Entry("t-z", "Zulu", false, "rock"),
+            FoldersServer.Entry("t-a", "Alpha", false, "rock"),
+            FoldersServer.Entry("t-m", "Mike", false, "rock"),
+        ))
+        val source = newSource()
+        showSorted(source, viewSort = BrowseSort.ServerDefault, folderSort = BrowseSort.TRACK)
+        openFolders(source, "Rock")
+        rule.onNodeWithText("Rock").performClick()
+        waitFor("the directory's tracks") { shown("Zulu") }
+
+        assertTrue("the chip reads Title", shown("Title"))
+        rule.onAllNodesWithText("Default").assertCountEquals(0)
+        rule.onAllNodesWithText("Track").assertCountEquals(0)
+        assertTrue("Alpha above Mike above Zulu", top("Alpha") < top("Mike") && top("Mike") < top("Zulu"))
     }
 
     @Test

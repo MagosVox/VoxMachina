@@ -219,9 +219,9 @@ class PlexLibrarySourceWitnessStampTest {
         // toNetworkTrack's own part?.key == null refusal dropped this track
         // from the emitted page, but stampWitnesses' own laxer
         // media?.part == null guard did NOT -- it still called
-        // stampNetworkTrack with locatorPath = null, a witness row for a
+        // stampNetworkTracks with locatorPath = null, a witness row for a
         // track with no stream URI. This test pins BOTH halves: refused from
-        // the page, AND zero stamp calls.
+        // the page, AND zero stamp evidence.
         val source = PlexLibrarySource(apiClient, serverId, "Test Server", witnessDao = witnessDao)
         server.enqueue(
             MockResponse().setBody(
@@ -301,6 +301,15 @@ private class ThrowingNetworkTrackWitnessDao : NetworkTrackWitnessDao {
         witnessTier: WitnessTier,
         atMs: Long,
     ): Int = throw RuntimeException("W-B6 injected failure")
+
+    override suspend fun byServerAndNativeIds(serverId: String, nativeIds: List<String>): List<com.voxmachinaaudio.player.data.db.NetworkTrackWitnessEntity> =
+        throw RuntimeException("W-B3 injected failure")
+
+    override suspend fun insertAll(entities: List<com.voxmachinaaudio.player.data.db.NetworkTrackWitnessEntity>) =
+        throw RuntimeException("W-B3 injected failure")
+
+    override suspend fun updateAll(entities: List<com.voxmachinaaudio.player.data.db.NetworkTrackWitnessEntity>) =
+        throw RuntimeException("W-B3 injected failure")
 
     override suspend fun insertIfAbsent(entity: NetworkTrackWitnessEntity) =
         throw RuntimeException("W-B6 injected failure")

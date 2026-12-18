@@ -19,18 +19,21 @@ package com.voxmachinaaudio.player.network.library
 
 import android.util.Log
 import com.voxmachinaaudio.player.data.db.NetworkTrackWitnessDao
+import com.voxmachinaaudio.player.data.db.NetworkTrackWitnessEvidence
 import com.voxmachinaaudio.player.data.db.ServerLane
+import com.voxmachinaaudio.player.data.db.WITNESS_STAMP_CHUNK
 import kotlinx.coroutines.CancellationException
 
 /**
- * The single stamp primitive both native lanes' `toNetworkTrack` mapping
- * sites call.
+ * The single stamp primitive every lane's browse path calls, a page in
+ * transactions of at most [WITNESS_STAMP_CHUNK] stamps.
  *
  * **Why a shared extension, not per-lane duplication.** [com.voxmachinaaudio.player.network.subsonic.SubsonicLibrarySource]
  * and [com.voxmachinaaudio.player.network.jellyfin.JellyfinLibrarySource]
- * both need the IDENTICAL sequence — compute [locatorBasename] from
- * [locatorPath], upsert (tier recomputation itself now lives inside
- * [NetworkTrackWitnessDao.upsertWitness], see below) — and this is the one
+ * both need the IDENTICAL sequence — compute the locator basename from
+ * the locator path, upsert (tier recomputation itself lives in
+ * [decideWitnessWrite], shared by [NetworkTrackWitnessDao.upsertWitness] and
+ * [NetworkTrackWitnessDao.upsertWitnesses], see below) — and this is the one
  * site both lanes' own KDoc "sibling-parity audit" discipline expects to
  * find identical.
  *
@@ -38,18 +41,20 @@ import kotlinx.coroutines.CancellationException
  * inside their own `suspend` browse collection (the SAME coroutine context
  * already fetching the page over the network) — never from a playback/
  * prewarm/reconnect call site. This function itself performs no I/O beyond
- * the one [NetworkTrackWitnessDao] write.
+ * the [NetworkTrackWitnessDao] writes.
  *
- * **[locatorBasename] derivation.** The filename leaf of [locatorPath] —
+ * **Basename derivation ([witnessStampOf]).** The filename leaf of the locator path —
  * NAS-remount survivability prefers the basename over the full
  * path for matching, though both are stored. Splits on `/` only (server
  * catalog paths from both lanes are POSIX-shaped; a bare filename with no
  * separator round-trips unchanged via `substringAfterLast`).
  *
  * **[WitnessTier] is not computed here.** Tier
- * recomputation now happens INSIDE [NetworkTrackWitnessDao.upsertWitness]
- * itself, over evidence merged with whatever the row already held — see that
- * method's own "evidence never degrades on absence" KDoc paragraph. A
+ * recomputation happens in [decideWitnessWrite] (shared by
+ * [NetworkTrackWitnessDao.upsertWitness] and
+ * [NetworkTrackWitnessDao.upsertWitnesses]), over evidence merged with
+ * whatever the row already held — see [NetworkTrackWitnessDao.upsertWitness]'s
+ * own "evidence never degrades on absence" KDoc paragraph. A
  * caller-side [com.voxmachinaaudio.player.data.identity.NetworkTrackWitnessResolver.tierFor]
  * call at THIS site would duplicate that logic and, worse, would compute the
  * tier from fresh-observation-only evidence — exactly the silent-demotion
@@ -59,12 +64,38 @@ import kotlinx.coroutines.CancellationException
  * observation, never the browse's own user-facing contract — a write
  * failure here (a SQLite exception, say) is caught and logged, never
  * propagated, so a witness-store fault can never fail an otherwise-healthy
- * browse. [CancellationException] is rethrown unconditionally (structured
- * concurrency — a cancelled coroutine must stay cancelled).
+ * browse (a failed chunk rolls back alone and the rest still write).
+ * [CancellationException] is rethrown unconditionally (structured concurrency — a cancelled
+ * coroutine must stay cancelled).
  */
-internal suspend fun NetworkTrackWitnessDao.stampNetworkTrack(
+internal suspend fun NetworkTrackWitnessDao.stampNetworkTracks(
     serverId: String,
     lane: ServerLane,
+    stamps: List<NetworkTrackWitnessEvidence>,
+    nowMs: Long,
+) {
+    // One transaction per chunk keeps the bound-variable count safe and stops a very large
+    // listing from holding the writer for its whole length; a failed chunk rolls back alone.
+    for (chunk in stamps.chunked(WITNESS_STAMP_CHUNK)) {
+        try {
+            upsertWitnesses(serverId = serverId, lane = lane, stamps = chunk, atMs = nowMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "stampNetworkTracks: witness store write failed for server=$serverId, browse unaffected", e)
+        }
+    }
+}
+
+/** The leaf of a server catalog [path] (`/`-split); null for a null path or an empty leaf. */
+internal fun serverPathBasename(path: String?): String? =
+    path?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
+
+/**
+ * Builds one track's stamp evidence; its locator basename is the leaf of
+ * [locatorPath] (`/`-split, empty leaf becomes null).
+ */
+internal fun witnessStampOf(
     nativeId: String,
     artist: String?,
     album: String?,
@@ -73,29 +104,16 @@ internal suspend fun NetworkTrackWitnessDao.stampNetworkTrack(
     durationSec: Int?,
     mbid: String?,
     locatorPath: String?,
-    nowMs: Long,
-) {
-    val locatorBasename = locatorPath?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
-    try {
-        upsertWitness(
-            serverId = serverId,
-            lane = lane,
-            nativeId = nativeId,
-            artist = artist,
-            album = album,
-            title = title,
-            trackNumber = trackNumber,
-            durationSec = durationSec,
-            mbid = mbid,
-            locatorPath = locatorPath,
-            locatorBasename = locatorBasename,
-            atMs = nowMs,
-        )
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "stampNetworkTrack: witness store write failed for server=$serverId, browse unaffected", e)
-    }
-}
+): NetworkTrackWitnessEvidence = NetworkTrackWitnessEvidence(
+    nativeId = nativeId,
+    artist = artist,
+    album = album,
+    title = title,
+    trackNumber = trackNumber,
+    durationSec = durationSec,
+    mbid = mbid,
+    locatorPath = locatorPath,
+    locatorBasename = serverPathBasename(locatorPath),
+)
 
 private const val TAG = "NetworkTrackWitnessStamp"

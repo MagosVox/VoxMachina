@@ -222,6 +222,15 @@ private class ThrowingNetworkTrackWitnessDao : com.voxmachinaaudio.player.data.d
         atMs: Long,
     ): Int = throw RuntimeException("W-B3 injected failure")
 
+    override suspend fun byServerAndNativeIds(serverId: String, nativeIds: List<String>): List<com.voxmachinaaudio.player.data.db.NetworkTrackWitnessEntity> =
+        throw RuntimeException("W-B3 injected failure")
+
+    override suspend fun insertAll(entities: List<com.voxmachinaaudio.player.data.db.NetworkTrackWitnessEntity>) =
+        throw RuntimeException("W-B3 injected failure")
+
+    override suspend fun updateAll(entities: List<com.voxmachinaaudio.player.data.db.NetworkTrackWitnessEntity>) =
+        throw RuntimeException("W-B3 injected failure")
+
     override suspend fun insertIfAbsent(entity: com.voxmachinaaudio.player.data.db.NetworkTrackWitnessEntity) =
         throw RuntimeException("W-B3 injected failure")
 

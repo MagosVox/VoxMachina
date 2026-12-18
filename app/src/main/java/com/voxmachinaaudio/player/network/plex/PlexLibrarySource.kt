@@ -27,7 +27,8 @@ import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.LibrarySource
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
-import com.voxmachinaaudio.player.network.library.stampNetworkTrack
+import com.voxmachinaaudio.player.network.library.stampNetworkTracks
+import com.voxmachinaaudio.player.network.library.witnessStampOf
 import com.voxmachinaaudio.player.network.lifecycle.NetworkBrowseSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
@@ -125,7 +126,7 @@ import java.io.IOException
  * the ONLY source of [NetworkTrack.mbid]/the witness stamp's `mbid` argument
  * for this lane; [PlexTrack.locatorGuid] (the scalar `guid` field,
  * `plex://...`/`local://...`) is NEVER treated as MBID-anchoring evidence —
- * threaded only as [com.voxmachinaaudio.player.network.library.stampNetworkTrack]'s
+ * threaded only as [com.voxmachinaaudio.player.network.library.stampNetworkTracks]'s
  * `locatorPath` argument instead (via [PlexPart.key], preferred when
  * present, since a file path is a stronger locator witness than an opaque
  * Plex-internal guid string; [PlexTrack.locatorGuid] is not currently
@@ -530,27 +531,23 @@ public class PlexLibrarySource(
     private suspend fun stampWitnesses(survivors: List<PlexTrackSurvivor>) {
         val dao = witnessDao ?: return
         val nowMs = System.currentTimeMillis()
-        survivors.forEach { survivor ->
+        val stamps = survivors.map { survivor ->
             val track = survivor.track
             val locatorPath = requireNotNull(track.media?.part?.key) {
                 "toNetworkTrackSurvivors invariant violated: every survivor must carry a non-null Part.key"
             }
-            with(dao) {
-                stampNetworkTrack(
-                    serverId = serverId,
-                    lane = ServerLane.PLEX,
-                    nativeId = track.ratingKey,
-                    artist = track.artist,
-                    album = track.album,
-                    title = track.title,
-                    trackNumber = track.index,
-                    durationSec = track.durationMs?.let { (it / 1000L).toInt() },
-                    mbid = track.mbidGuid,
-                    locatorPath = locatorPath,
-                    nowMs = nowMs,
-                )
-            }
+            witnessStampOf(
+                nativeId = track.ratingKey,
+                artist = track.artist,
+                album = track.album,
+                title = track.title,
+                trackNumber = track.index,
+                durationSec = track.durationMs?.let { (it / 1000L).toInt() },
+                mbid = track.mbidGuid,
+                locatorPath = locatorPath,
+            )
         }
+        dao.stampNetworkTracks(serverId, ServerLane.PLEX, stamps, nowMs)
     }
 
     private suspend fun <T> withTransferWork(block: suspend () -> T): T =
@@ -758,7 +755,8 @@ public class PlexLibrarySource(
  * `"album.titleSort"`; [BrowseSort.RECENT] maps to `"addedAt:desc"`.
  */
 private fun BrowseSort.toPlexSort(): String? = when (this) {
-    BrowseSort.ServerDefault -> null
+    // TRACK and FILENAME are client-only orders; no server sort is offered them.
+    BrowseSort.ServerDefault, BrowseSort.TRACK, BrowseSort.FILENAME, BrowseSort.OLDEST -> null
     BrowseSort.TITLE -> "titleSort"
     BrowseSort.ARTIST, BrowseSort.ALBUM_ARTIST -> "artist.titleSort"
     BrowseSort.ALBUM -> "album.titleSort"

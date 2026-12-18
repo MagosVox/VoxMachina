@@ -74,6 +74,7 @@ import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import com.voxmachinaaudio.player.R
 import com.voxmachinaaudio.player.data.LibraryViewMode
+import com.voxmachinaaudio.player.data.albumCollator
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.ContainersHeader
@@ -423,7 +424,9 @@ fun ContentDirectoryBrowseScreen(
     // in-memory, mirroring [effectiveSort]'s own capability-gate shape for
     // the client tier: `null` means "no client key currently applies" (the
     // as-loaded/server order renders unchanged).
+    // A folder listing whose stored sort its songs cannot honor orders by Title, the folder default.
     val effectiveClientSort = sortMode.takeIf { it in clientSortKeys }
+        ?: BrowseSort.TITLE.takeIf { isFolderView && it in clientSortKeys }
 
     // The DISPLAYED container/track
     // lists every render site below reads, instead of `browseState.containers`/
@@ -452,12 +455,17 @@ fun ContentDirectoryBrowseScreen(
     } else {
         effectiveClientSort ?: if (isArtistPage) BrowseSort.TITLE else BrowseSort.ServerDefault
     }
-    val orderedContainers = remember(browseState.containers, containerOrder, source) {
-        pinFirst(
-            browseState.containers,
-            { source.supportsPlaylists() && source.isPlaylistsContainer(it.id) },
-            containerOrder,
-        )
+    // A gathered container's rows are ordered off the main thread below, so none is collated here.
+    val orderedContainers = remember(browseState.containers, containerOrder, source, gathersContainers) {
+        if (gathersContainers) {
+            emptyList()
+        } else {
+            pinFirst(
+                browseState.containers,
+                { source.supportsPlaylists() && source.isPlaylistsContainer(it.id) },
+                containerOrder,
+            )
+        }
     }
     // A gathered container is ordered below, once, off the main thread; only an ungathered
     // container is reordered here.
@@ -529,6 +537,8 @@ fun ContentDirectoryBrowseScreen(
     val shownSortMode = when {
         gatheredSort != null && sortMode == gatheredSort -> BrowseSort.ServerDefault
         sortMode in (sortCapabilities + clientSortKeys) -> sortMode
+        // A folder's menu has no Default entry; its fallback order is Title.
+        isFolderView -> BrowseSort.TITLE
         else -> BrowseSort.ServerDefault
     }
 
@@ -546,15 +556,16 @@ fun ContentDirectoryBrowseScreen(
         folderGatherCount = 0
         folderGatherError = null
         try {
-            // The folder's own tracks lead, as shown; the tree's remaining tracks follow.
-            val own = displayTracks
-            val shownChildIds = displayContainers.map { it.id }
-            when (val result = source.folderTreeTracks(currentContainerId, shownChildIds) { folderGatherCount = it }) {
+            when (val result = source.folderTreeTracks(currentContainerId) { folderGatherCount = it }) {
                 is FolderTreeResult.Tracks -> {
+                    // Play orders the whole tree by file name, as the local folder's Play; a track
+                    // the server gave no path for sorts by its title in the same key.
                     val queue = withContext(Dispatchers.Default) {
-                        val ownIds = own.mapTo(HashSet()) { it.id }
-                        val all = own + result.tracks.filter { it.id !in ownIds }
-                        if (shuffle) all.shuffled() else all
+                        if (shuffle) {
+                            result.tracks.shuffled()
+                        } else {
+                            result.tracks.sortedWith(networkFileNameOrder(albumCollator()))
+                        }
                     }
                     if (queue.isEmpty()) folderGatherError = folderNoTracksNotice else onPlayTracks(queue.first(), queue)
                 }
@@ -1452,7 +1463,10 @@ private fun browseSortLabel(mode: BrowseSort): String = stringResource(
         BrowseSort.ARTIST -> R.string.network_browse_sort_artist
         BrowseSort.ALBUM -> R.string.network_browse_sort_album
         BrowseSort.ALBUM_ARTIST -> R.string.network_browse_sort_album_artist
+        BrowseSort.FILENAME -> R.string.network_browse_sort_filename
+        BrowseSort.TRACK -> R.string.network_browse_sort_track
         BrowseSort.RECENT -> R.string.network_browse_sort_recent
+        BrowseSort.OLDEST -> R.string.network_browse_sort_oldest
     },
 )
 

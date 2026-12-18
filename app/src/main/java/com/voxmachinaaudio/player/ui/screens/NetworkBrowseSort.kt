@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.ui.screens
 
+import com.voxmachinaaudio.player.data.discTrackTitleComparator
 import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
@@ -75,6 +76,11 @@ import java.util.Locale
  *   carries a non-null [NetworkTrack.albumArtist]/[NetworkContainer.albumArtist].
  * - [BrowseSort.RECENT] — kept if any loaded track OR container carries a
  *   non-null [NetworkTrack.dateAddedEpochMs]/[NetworkContainer.dateAddedEpochMs].
+ * - [BrowseSort.OLDEST] — kept on the same presence test as [BrowseSort.RECENT].
+ * - [BrowseSort.TRACK] — kept only if any loaded track carries a non-null
+ *   [NetworkTrack.trackNumber].
+ * - [BrowseSort.FILENAME] — kept only if any loaded track carries a non-null
+ *   [NetworkTrack.fileName].
  *
  * [BrowseSort.ServerDefault] is never included — it is the dropdown's own
  * prepended default entry, not a client-offerable key. The returned set
@@ -95,7 +101,10 @@ internal fun availableClientSortKeys(
             BrowseSort.ARTIST -> tracks.any { it.artist != null }
             BrowseSort.ALBUM -> tracks.any { it.album != null }
             BrowseSort.ALBUM_ARTIST -> tracks.any { it.albumArtist != null } || containers.any { it.albumArtist != null }
-            BrowseSort.RECENT -> tracks.any { it.dateAddedEpochMs != null } || containers.any { it.dateAddedEpochMs != null }
+            BrowseSort.RECENT, BrowseSort.OLDEST ->
+                tracks.any { it.dateAddedEpochMs != null } || containers.any { it.dateAddedEpochMs != null }
+            BrowseSort.TRACK -> tracks.any { it.trackNumber != null }
+            BrowseSort.FILENAME -> tracks.any { it.fileName != null }
         }
         if (keep) result.add(key)
     }
@@ -146,7 +155,8 @@ internal fun shouldShowSortChip(serverCaps: Set<BrowseSort>, clientKeys: Set<Bro
  * as-loaded/server order); every other branch is a total, stable ordering
  * with a null-field row sorted LAST (a missing value never masquerades as
  * the alphabetically-first or most-recent entry) and a [NetworkTrack.title]
- * tiebreak.
+ * tiebreak. [BrowseSort.OLDEST] alone follows the local Oldest instead: a missing date
+ * reads as 0 and no title tiebreak applies.
  */
 internal fun sortNetworkTracks(tracks: List<NetworkTrack>, mode: BrowseSort): List<NetworkTrack> {
     if (mode == BrowseSort.ServerDefault) return tracks
@@ -160,11 +170,15 @@ internal fun sortNetworkTracks(tracks: List<NetworkTrack>, mode: BrowseSort): Li
                 compareBy<NetworkTrack, String?>(nullsLast(collator)) { it.artist }
                     .thenBy(collator) { it.title },
             )
+        // Album, then disc, track and title as the local album order; a track with no disc or
+        // track number falls through to its title.
         BrowseSort.ALBUM ->
             tracks.sortedWith(
                 compareBy<NetworkTrack, String?>(nullsLast(collator)) { it.album }
-                    .thenBy(collator) { it.title },
+                    .then(networkTrackOrder(collator)),
             )
+        BrowseSort.TRACK -> tracks.sortedWith(networkTrackOrder(collator))
+        BrowseSort.FILENAME -> tracks.sortedWith(networkFileNameOrder(collator))
         BrowseSort.ALBUM_ARTIST ->
             tracks.sortedWith(
                 compareBy<NetworkTrack, String?>(nullsLast(collator)) { it.albumArtist }
@@ -175,8 +189,22 @@ internal fun sortNetworkTracks(tracks: List<NetworkTrack>, mode: BrowseSort): Li
                 compareBy<NetworkTrack, Long?>(nullsLast(reverseOrder())) { it.dateAddedEpochMs }
                     .thenBy(collator) { it.title },
             )
+        // As the local Oldest: ascending on the date added, a track with none read as 0 (so it
+        // leads), ties keeping their incoming order.
+        BrowseSort.OLDEST -> tracks.sortedBy { it.dateAddedEpochMs ?: 0L }
     }
 }
+
+/**
+ * The file-name order: the collated file name, a track the server gave no path for keyed by its
+ * title. The File name sort and Play Folder both order by it.
+ */
+internal fun networkFileNameOrder(collator: Collator): Comparator<NetworkTrack> =
+    compareBy(collator) { it.fileName ?: it.title }
+
+/** Disc, then track number, then title: the local album order, over network tracks. */
+private fun networkTrackOrder(collator: Collator): Comparator<NetworkTrack> =
+    discTrackTitleComparator(collator, { it.discNumber }, { it.trackNumber }, { it.title })
 
 /**
  * Reorders [containers] via
@@ -231,7 +259,8 @@ internal fun sortNetworkContainers(containers: List<NetworkContainer>, mode: Bro
     val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.SECONDARY }
     return when (mode) {
         BrowseSort.ServerDefault -> containers
-        BrowseSort.TITLE, BrowseSort.ALBUM ->
+        // TRACK, FILENAME and OLDEST are track orders; a container has only its title to order by.
+        BrowseSort.TITLE, BrowseSort.ALBUM, BrowseSort.TRACK, BrowseSort.FILENAME, BrowseSort.OLDEST ->
             containers.sortedWith(compareBy(collator) { it.title })
         BrowseSort.ARTIST, BrowseSort.ALBUM_ARTIST ->
             containers.sortedWith(

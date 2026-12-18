@@ -44,9 +44,23 @@ import java.util.Locale
  * thread-safe, and a singleton would freeze [Locale.getDefault] at first access.
  */
 internal fun albumTrackComparator(collator: Collator): Comparator<Song> =
-    compareBy<Song> { normalizedDiscNumber(it.discNumber) }
-        .thenBy { it.trackNumber ?: Int.MAX_VALUE }
-        .thenBy(collator) { it.title }
+    discTrackTitleComparator(collator, { it.discNumber }, { it.trackNumber }, { it.title })
+
+/**
+ * The disc -> track number -> collated title ordering over any row type: the disc key is the
+ * shared [normalizedDiscNumber] fold, a missing track number sorts last, and [title] breaks ties
+ * through [collator]. [albumTrackComparator] and the network track sorts (Track, Album) share it; the local
+ * folder comparator and the local ALBUM sort keep their own copies of the same shape.
+ */
+internal fun <T> discTrackTitleComparator(
+    collator: Collator,
+    disc: (T) -> Int?,
+    track: (T) -> Int?,
+    title: (T) -> String,
+): Comparator<T> =
+    compareBy<T> { normalizedDiscNumber(disc(it)) }
+        .thenBy { track(it) ?: Int.MAX_VALUE }
+        .thenBy(collator) { title(it) }
 
 /**
  * A fresh, default-locale [Collator] configured for the within-album title tiebreak

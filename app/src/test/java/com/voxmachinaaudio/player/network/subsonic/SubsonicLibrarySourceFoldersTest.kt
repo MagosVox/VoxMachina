@@ -26,6 +26,8 @@ import com.voxmachinaaudio.player.data.db.ServerLane
 import com.voxmachinaaudio.player.network.credential.CredentialProviderRegistry
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
+import com.voxmachinaaudio.player.ui.screens.gatedClientSortKeys
+import com.voxmachinaaudio.player.ui.screens.sortNetworkTracks
 import com.voxmachinaaudio.player.network.library.ContainersHeader
 import com.voxmachinaaudio.player.network.library.GreyedReason
 import com.voxmachinaaudio.player.network.library.NetworkContainer
@@ -715,8 +717,8 @@ class SubsonicLibrarySourceFoldersTest {
 
     // ------------------------------------------------------------ the folder tree
 
-    private suspend fun SubsonicLibrarySource.tree(id: String, ordered: List<String> = emptyList(), progress: (Int) -> Unit = {}) =
-        folderTreeTracks(id, ordered, progress)
+    private suspend fun SubsonicLibrarySource.tree(id: String, progress: (Int) -> Unit = {}) =
+        folderTreeTracks(id, progress)
 
     private fun com.voxmachinaaudio.player.network.library.FolderTreeResult?.titles(): List<String> =
         (this as com.voxmachinaaudio.player.network.library.FolderTreeResult.Tracks).tracks.map { it.title }
@@ -734,19 +736,19 @@ class SubsonicLibrarySourceFoldersTest {
     }
 
     @Test
-    fun `a music folder's tree starts at its index and walks every top-level directory in order`() = runBlocking {
+    fun `a music folder's tree starts at its index and walks every top-level directory by name`() = runBlocking {
         server.realFolders()
         val source = source()
 
         assertEquals(
-            listOf("Loose Song", "Rock Anthem", "Rock Ballad", "Deep Cut", "Encore", "Blue Hour"),
+            listOf("Loose Song", "Blue Hour", "Rock Anthem", "Rock Ballad", "Deep Cut", "Encore"),
             source.tree("musicfolder:1").titles(),
         )
         assertEquals("1", server.listedFolderIds().last())
     }
 
     @Test
-    fun `siblings are walked depth first, the first level in the server's order when none is given`() = runBlocking {
+    fun `siblings are walked depth first, the first level by name`() = runBlocking {
         server.realFolders()
         server.directories = mapOf(
             "top" to listOf(
@@ -763,28 +765,27 @@ class SubsonicLibrarySourceFoldersTest {
     }
 
     @Test
-    fun `the first level follows the order the screen passes, and an unlisted folder comes last`() = runBlocking {
+    fun `the first level walks by name, ignoring case, whatever order the server gave`() = runBlocking {
         server.realFolders()
         server.directories = mapOf(
             "top" to listOf(
-                FoldersServer.Entry("a", "A", true, "top"),
-                FoldersServer.Entry("b", "B", true, "top"),
-                FoldersServer.Entry("c", "C", true, "top"),
+                FoldersServer.Entry("c", "charlie", true, "top"),
+                FoldersServer.Entry("a", "Alpha", true, "top"),
+                FoldersServer.Entry("b", "bravo", true, "top"),
             ),
             "a" to listOf(FoldersServer.Entry("a1", "A One", false, "a")),
             "b" to listOf(FoldersServer.Entry("b1", "B One", false, "b")),
             "c" to listOf(FoldersServer.Entry("c1", "C One", false, "c")),
         )
-        val source = source()
 
-        assertEquals(listOf("C One", "B One", "A One"), source.tree("dir:top", listOf("dir:c", "dir:b")).titles().let { it })
+        assertEquals(listOf("A One", "B One", "C One"), source().tree("dir:top").titles())
     }
 
     @Test
-    fun `a music folder's first level follows the screen's order too`() = runBlocking {
+    fun `a music folder's first level walks by name too`() = runBlocking {
         server.realFolders()
 
-        val titles = source().tree("musicfolder:1", listOf("dir:jazz", "dir:rock")).titles()
+        val titles = source().tree("musicfolder:1").titles()
 
         assertEquals(listOf("Loose Song", "Blue Hour", "Rock Anthem", "Rock Ballad", "Deep Cut", "Encore"), titles)
     }
@@ -921,5 +922,138 @@ class SubsonicLibrarySourceFoldersTest {
         val tracks = (source().tree("dir:rock") as com.voxmachinaaudio.player.network.library.FolderTreeResult.Tracks).tracks
 
         assertTrue(tracks.all { it.uri.contains("stream.view") })
+    }
+
+    // ------------------------------------------------------------ track number, disc and file name
+
+    private fun withNumberedTracks() {
+        server.realFolders()
+        server.directories = server.directories + ("rock" to listOf(
+            FoldersServer.Entry("n1", "Gamma", false, "rock", track = 2, discNumber = 2, path = "Rock/Disc 2/02 gamma.flac"),
+            FoldersServer.Entry("n2", "Alpha", false, "rock", track = 1, discNumber = 1, path = "Rock/Disc 1/01 Alpha.flac"),
+            FoldersServer.Entry("n3", "Delta", false, "rock", track = null, discNumber = 1, path = "Rock/Disc 1/zz Delta.flac"),
+            FoldersServer.Entry("n4", "Beta", false, "rock", track = 2, discNumber = 1, path = "Rock/Disc 1/02 beta.flac"),
+        ))
+    }
+
+    private fun folderTracks(sort: BrowseSort) = runBlocking {
+        val tracks = source().collect("dir:rock").tracks()
+        sortNetworkTracks(tracks, sort).map { it.title }
+    }
+
+    @Test
+    fun `a folder listing hands each song's track number, disc number and file name to its track`() = runBlocking {
+        withNumberedTracks()
+
+        val byTitle = source().collect("dir:rock").tracks().associateBy { it.title }
+
+        assertEquals(2, byTitle.getValue("Gamma").trackNumber)
+        assertEquals(2, byTitle.getValue("Gamma").discNumber)
+        assertEquals("02 gamma.flac", byTitle.getValue("Gamma").fileName)
+        assertNull(byTitle.getValue("Delta").trackNumber)
+        assertEquals(1, byTitle.getValue("Delta").discNumber)
+    }
+
+    @Test
+    fun `a folder listing offers Track and File name, and a listing whose songs carry neither does not`() = runBlocking {
+        withNumberedTracks()
+        val source = source()
+        for (id in listOf("musicfolder:1", "dir:rock", SubsonicLibrarySource.FOLDERS_CONTAINER_ID)) {
+            val keys = source.clientSortCapabilities(id)
+            assertTrue("$id offers Track", BrowseSort.TRACK in keys)
+            assertTrue("$id offers File name", BrowseSort.FILENAME in keys)
+        }
+
+        val numbered = source.collect("dir:rock").tracks()
+        assertEquals(
+            setOf(BrowseSort.TITLE, BrowseSort.TRACK, BrowseSort.FILENAME),
+            gatedClientSortKeys(true, false, source.clientSortCapabilities("dir:rock"), numbered, emptyList())
+                .filterTo(HashSet()) { it in setOf(BrowseSort.TITLE, BrowseSort.TRACK, BrowseSort.FILENAME) },
+        )
+
+        // A directory whose songs carry neither (the stock fixture sends no number, disc or path).
+        val bare = source.collect("dir:rock/band").tracks()
+        val offered = gatedClientSortKeys(true, false, source.clientSortCapabilities("dir:rock/band"), bare, emptyList())
+        assertTrue(BrowseSort.TRACK !in offered)
+        assertTrue(BrowseSort.FILENAME !in offered)
+        assertTrue(BrowseSort.TITLE in offered)
+    }
+
+    @Test
+    fun `Track orders a folder's songs by disc, then track, a missing number last`() {
+        withNumberedTracks()
+
+        assertEquals(listOf("Alpha", "Beta", "Delta", "Gamma"), folderTracks(BrowseSort.TRACK))
+    }
+
+    @Test
+    fun `File name orders a folder's songs by the leaf of their path, ignoring case`() {
+        withNumberedTracks()
+
+        // 01 Alpha, 02 beta, 02 gamma, zz Delta
+        assertEquals(listOf("Alpha", "Beta", "Gamma", "Delta"), folderTracks(BrowseSort.FILENAME))
+    }
+
+    @Test
+    fun `a song sent with no path has no file name, and a path with a trailing separator has none either`() = runBlocking {
+        server.realFolders()
+        server.directories = server.directories + ("rock" to listOf(
+            FoldersServer.Entry("p1", "NoPath", false, "rock"),
+            FoldersServer.Entry("p2", "Slash", false, "rock", path = "Rock/Dir/"),
+        ))
+
+        val byTitle = source().collect("dir:rock").tracks().associateBy { it.title }
+
+        assertNull(byTitle.getValue("NoPath").fileName)
+        assertNull(byTitle.getValue("Slash").fileName)
+    }
+
+    private fun withDatedTracks() {
+        server.realFolders()
+        server.directories = server.directories + ("rock" to listOf(
+            FoldersServer.Entry("d1", "Newest", false, "rock", created = "2024-03-01T00:00:00Z"),
+            FoldersServer.Entry("d2", "Oldest", false, "rock", created = "2020-01-01T00:00:00Z"),
+            FoldersServer.Entry("d3", "Middle", false, "rock", created = "2022-06-01T00:00:00Z"),
+            FoldersServer.Entry("d4", "Undated", false, "rock"),
+        ))
+    }
+
+    @Test
+    fun `Oldest is offered on every folder listing and orders a folder's songs oldest first, an undated song leading`() {
+        withDatedTracks()
+        val source = source()
+        for (id in listOf("musicfolder:1", "dir:rock", SubsonicLibrarySource.FOLDERS_CONTAINER_ID)) {
+            assertTrue("$id offers Oldest", BrowseSort.OLDEST in source.clientSortCapabilities(id))
+        }
+
+        assertEquals(listOf("Undated", "Oldest", "Middle", "Newest"), folderTracks(BrowseSort.OLDEST))
+    }
+
+    @Test
+    fun `Oldest is pruned from a listing whose songs carry no date, and kept when one does`() = runBlocking {
+        withDatedTracks()
+        val source = source()
+        val dated = source.collect("dir:rock").tracks()
+        assertTrue(BrowseSort.OLDEST in gatedClientSortKeys(true, false, source.clientSortCapabilities("dir:rock"), dated, emptyList()))
+
+        val bare = source.collect("dir:rock/band").tracks()
+        assertTrue(BrowseSort.OLDEST !in gatedClientSortKeys(true, false, source.clientSortCapabilities("dir:rock/band"), bare, emptyList()))
+    }
+
+    @Test
+    fun `the first level walks by name whatever the server's order, and equal names keep the server's order`() = runBlocking {
+        server.realFolders()
+        server.directories = mapOf(
+            "top" to listOf(
+                FoldersServer.Entry("z2", "same", true, "top"),
+                FoldersServer.Entry("a", "Alpha", true, "top"),
+                FoldersServer.Entry("z1", "SAME", true, "top"),
+            ),
+            "a" to listOf(FoldersServer.Entry("a1", "A One", false, "a")),
+            "z1" to listOf(FoldersServer.Entry("z1t", "Z1 One", false, "z1")),
+            "z2" to listOf(FoldersServer.Entry("z2t", "Z2 One", false, "z2")),
+        )
+
+        assertEquals(listOf("A One", "Z2 One", "Z1 One"), source().tree("dir:top").titles())
     }
 }

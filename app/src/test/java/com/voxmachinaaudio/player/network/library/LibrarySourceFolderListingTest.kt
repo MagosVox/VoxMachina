@@ -58,8 +58,8 @@ class LibrarySourceFolderListingTest {
         }
         kotlinx.coroutines.runBlocking {
             for (id in listOf("0", "folders", "dir:x", "musicfolder:1")) {
-                assertNull("jellyfin $id", jellyfin.folderTreeTracks(id, emptyList()) {})
-                assertNull("plex $id", plex.folderTreeTracks(id, emptyList()) {})
+                assertNull("jellyfin $id", jellyfin.folderTreeTracks(id) {})
+                assertNull("plex $id", plex.folderTreeTracks(id) {})
             }
         }
     }
