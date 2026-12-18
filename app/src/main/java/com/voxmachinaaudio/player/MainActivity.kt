@@ -6497,6 +6497,7 @@ private fun LibraryNarrowNav(
             // so a bare composition-scoped remember would silently reset to
             // ServerDefault on the screen's highest-traffic path.
             val networkSortMode by playbackVm.currentNetworkBrowseSortMode.collectAsStateWithLifecycle()
+            val networkFolderSortMode by playbackVm.currentNetworkFolderSortMode.collectAsStateWithLifecycle()
             // The standing view and the view this browse opened under: VM-hoisted for the
             // same disposal reason as the sort mode and the container stack.
             val networkViewMode by playbackVm.networkBrowseViewMode.collectAsStateWithLifecycle()
@@ -6590,6 +6591,8 @@ private fun LibraryNarrowNav(
                 currentPlayingUri = currentPlayingUri,
                 initialSortMode = networkSortMode,
                 onSortModeChange = { playbackVm.setNetworkBrowseSortMode(it) },
+                initialFolderSortMode = networkFolderSortMode,
+                onFolderSortModeChange = { playbackVm.setNetworkFolderSortMode(it) },
                 initialViewMode = networkViewMode,
                 heldViewMode = heldNetworkView,
                 onViewHeld = { playbackVm.holdNetworkView(it) },

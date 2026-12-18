@@ -509,6 +509,8 @@ object ServerEnrollmentFacade {
                 dossierDao.deleteForEndpoint(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_SEARCH3_PAGED)
                 // The same for the artist-roles verdict, so the next visit checks again.
                 dossierDao.deleteForEndpoint(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_ARTIST_ROLES)
+                // And the real-folders verdict, for the same reason.
+                dossierDao.deleteForEndpoint(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_REAL_FOLDERS)
                 EnrollOutcome.Success(serverId)
             }
             SubsonicAuthNegotiator.Result.CredentialRejected -> EnrollOutcome.CredentialRejected

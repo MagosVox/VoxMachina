@@ -30,6 +30,7 @@ import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.ContainersHeader
 import com.voxmachinaaudio.player.network.library.FirstPageFolderDecorator
+import com.voxmachinaaudio.player.network.library.FolderTreeResult
 import com.voxmachinaaudio.player.network.library.LibrarySource
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
@@ -133,6 +134,10 @@ import java.io.IOException
  *   server that pages the quoted empty query it lists every song, gathered by the same
  *   paged sweep as a song search; otherwise it lists only the Server Playlists folder
  *   and search finds songs.
+ * - [FOLDERS_CONTAINER_ID] (`"folders"`): the Folders root (see [browseFoldersRoot]): the top-level
+ *   directories of the one music folder, or one `"musicfolder:<id>"` row per music folder when
+ *   there are several. Each directory is a `"dir:<id>"` container whose listing mixes child
+ *   directories and tracks ([browseFolderListing]); none of these pages.
  *
  * This two-entry-point shape (flat "Albums" via [ROOT_CONTAINER_ID], grouped
  * "Artists" via [ARTISTS_CONTAINER_ID]) mirrors how Subsonic clients
@@ -289,8 +294,8 @@ public class SubsonicLibrarySource(
      */
     private val dossierDao: ServerEndpointDossierDao? = null,
     /**
-     * The scope the artist-roles check runs in (on [Dispatchers.IO]), so it never runs on the
-     * caller's thread and outlives no browse collector. The coordinator passes a child of its own
+     * The scope the view checks (artist roles, real folders) run in (on [Dispatchers.IO]), so none runs on the
+     * caller's thread or outlives a browse collector. The coordinator passes a child of its own
      * scope and cancels it when this source is replaced, removed or the coordinator stops, so a
      * departed server's check never writes. The default is a scope of its own, never cancelled.
      */
@@ -315,8 +320,8 @@ public class SubsonicLibrarySource(
             return@flow
         }
 
-        // A root opening is the start of a visit to a view: the artist-roles check settles then.
-        if (containerId in VIEW_ROOT_IDS) launchRolesCheck(credential)
+        // A root opening is the start of a visit to a view: the checks behind the view offers settle then.
+        if (containerId in VIEW_ROOT_IDS) launchViewChecks(credential)
 
         when {
             containerId == ROOT_CONTAINER_ID -> with(withPlaylistsFolder()) { browseAlbumSweep(credential, requestedPageSize, sort) }
@@ -333,6 +338,11 @@ public class SubsonicLibrarySource(
             containerId.startsWith(SEARCH_PREFIX) ->
                 browseSearch(credential, containerId.removePrefix(SEARCH_PREFIX))
             containerId == TRACKS_CONTAINER_ID -> with(withPlaylistsFolder()) { browseTracksRoot(credential) }
+            containerId == FOLDERS_CONTAINER_ID -> with(withPlaylistsFolder()) { browseFoldersRoot(credential) }
+            containerId.startsWith(MUSIC_FOLDER_PREFIX) ->
+                browseFolderListing(credential) { client.getIndexes(credential, containerId.removePrefix(MUSIC_FOLDER_PREFIX)) }
+            containerId.startsWith(DIR_PREFIX) ->
+                browseFolderListing(credential) { client.getMusicDirectory(credential, containerId.removePrefix(DIR_PREFIX)) }
             containerId == PLAYLISTS_CONTAINER_ID -> browsePlaylistIndex(credential)
             containerId.startsWith(PLAYLIST_PREFIX) ->
                 browsePlaylistTracks(credential, containerId.removePrefix(PLAYLIST_PREFIX))
@@ -573,10 +583,19 @@ public class SubsonicLibrarySource(
         }
         // See resolveDownloadsDisabled's own KDoc.
         val downloadsDisabled = resolveDownloadsDisabled(detail.songs.firstOrNull()?.id)
-        val tracks = detail.songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
+        // An album lists in disc, then track number, then title order, as the local album page.
+        val collator = java.text.Collator.getInstance(java.util.Locale.getDefault()).apply {
+            strength = java.text.Collator.SECONDARY
+        }
+        val songs = detail.songs.sortedWith(
+            compareBy<SubsonicSong> { it.discNumber?.takeIf { disc -> disc > 0 } ?: 1 }
+                .thenBy { it.track ?: Int.MAX_VALUE }
+                .thenBy(collator) { it.title },
+        )
+        val tracks = songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
         emit(BrowsePageResult.Page(tracks = tracks, containers = emptyList()))
         emit(BrowsePageResult.Completed(totalTracks = tracks.size, totalContainers = 0))
-        stampWitnesses(detail.songs)
+        stampWitnesses(songs)
     }
 
     /**
@@ -673,6 +692,59 @@ public class SubsonicLibrarySource(
         stampWitnesses(songs)
     }
 
+    /**
+     * The Folders root (`"folders"`). One music folder lists that folder's top-level entries (its
+     * `getIndexes` answer); several list one row per music folder (`"musicfolder:<id>"`), each
+     * opening that folder's entries. No music folder completes empty.
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browseFoldersRoot(credential: SubsonicCredentialProvider) {
+        val musicFolders = try {
+            withTransferWork { client.getMusicFolders(credential) }
+        } catch (e: Exception) {
+            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        if (musicFolders.size == 1) {
+            val only = musicFolders.first().id
+            browseFolderListing(credential) { client.getIndexes(credential, only) }
+            return
+        }
+        val containers = musicFolders.distinctBy { it.id }.map {
+            NetworkContainer(id = "$MUSIC_FOLDER_PREFIX${it.id}", title = it.name, childCount = null)
+        }
+        emit(BrowsePageResult.Page(tracks = emptyList(), containers = containers))
+        emit(BrowsePageResult.Completed(totalTracks = 0, totalContainers = containers.size))
+    }
+
+    /**
+     * One folder listing, single-shot: [fetch]'s directories as `"dir:<id>"` containers and its
+     * songs as tracks (the mixed container-and-track walk), each deduplicated by id. The
+     * downloads capability resolves once for the listing ([resolveDownloadsDisabled]) and the
+     * songs are stamped ([stampWitnesses]). A listing with nothing in it completes empty.
+     */
+    private suspend fun FlowCollector<BrowsePageResult>.browseFolderListing(
+        credential: SubsonicCredentialProvider,
+        fetch: suspend () -> SubsonicDirectoryListing,
+    ) {
+        val listing = try {
+            withTransferWork { fetch() }
+        } catch (e: Exception) {
+            if (e !is SubsonicApiException && e !is IOException && e !is JSONException) throw e
+            emit(mapFailureToBrowsePageResult(e, emptyList(), emptyList()))
+            return
+        }
+        val containers = listing.folders.distinctBy { it.id }.map {
+            NetworkContainer(id = "$DIR_PREFIX${it.id}", title = it.name, childCount = null)
+        }
+        val songs = listing.songs.distinctBy { it.id }
+        val downloadsDisabled = resolveDownloadsDisabled(songs.firstOrNull()?.id)
+        val tracks = songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
+        emit(BrowsePageResult.Page(tracks = tracks, containers = containers))
+        emit(BrowsePageResult.Completed(totalTracks = tracks.size, totalContainers = containers.size))
+        stampWitnesses(songs)
+    }
+
     /** What [readOrProbe] concluded about one capability of the server; [P] is the probe's own answer. */
     private sealed interface Verdict<out P> {
         /** The server has the capability. */
@@ -743,43 +815,86 @@ public class SubsonicLibrarySource(
         }
     }
 
-    private val rolesCheckLock = Any()
-    private var rolesCheck: Job? = null
+    /**
+     * One view whose offer waits on a capability row: [view] turns [ViewOffer.Live] at [liveRootId]
+     * when the row [endpointClass] says capable, and is greyed with [notCapableReason] when it
+     * says not, or with [undecidedReason] when [probe] could not conclude; a `null` [undecidedReason]
+     * leaves the view live then. [probe] returns capable, not capable, or `null` (undecided).
+     */
+    private class ViewCheck(
+        val view: LibraryViewMode,
+        val endpointClass: String,
+        val liveRootId: String,
+        val notCapableReason: GreyedReason,
+        val undecidedReason: GreyedReason?,
+        val probe: suspend (SubsonicCredentialProvider) -> Boolean?,
+    ) {
+        val lock = Any()
+        var job: Job? = null
+    }
 
-    private fun setArtistsOffer(offer: ViewOffer) {
-        browseViewOffers.update { it + (LibraryViewMode.ARTISTS to offer) }
+    private val viewChecks = listOf(
+        ViewCheck(
+            view = LibraryViewMode.ARTISTS,
+            endpointClass = ENDPOINT_CLASS_ARTIST_ROLES,
+            liveRootId = PERFORMERS_CONTAINER_ID,
+            notCapableReason = GreyedReason.NO_PERFORMER_ROLES,
+            undecidedReason = GreyedReason.NO_ARTISTS_LISTED,
+            probe = { client.probeArtistRoles(it).capable },
+        ),
+        ViewCheck(
+            view = LibraryViewMode.FOLDERS,
+            endpointClass = ENDPOINT_CLASS_REAL_FOLDERS,
+            liveRootId = FOLDERS_CONTAINER_ID,
+            notCapableReason = GreyedReason.FOLDERS_REPEAT_ARTISTS,
+            undecidedReason = null,
+            probe = { client.probeRealFolders(it).capable },
+        ),
+    )
+
+    private fun setOffer(view: LibraryViewMode, offer: ViewOffer) {
+        browseViewOffers.update { it + (view to offer) }
+    }
+
+    private fun ViewCheck.offerFor(capable: Boolean): ViewOffer =
+        if (capable) ViewOffer.Live(liveRootId) else ViewOffer.Greyed(notCapableReason)
+
+    /** Starts the check of every probe-dependent view (see [launchViewCheck]). */
+    private fun launchViewChecks(credential: SubsonicCredentialProvider) {
+        viewChecks.forEach { launchViewCheck(it, credential) }
     }
 
     /**
-     * Settles the Artists offer from the roles row ([ENDPOINT_CLASS_ARTIST_ROLES]) in [probeScope],
-     * off the caller's thread, one check at a time. A recorded row decides the offer at once;
-     * with the row absent the offer shows [ViewOffer.Checking] while [SubsonicApiClient.probeArtistRoles]
-     * runs and then turns [ViewOffer.Live] or [ViewOffer.Greyed]. An undecided or unanswered check
-     * records nothing; an undecided one greys the view with [GreyedReason.NO_ARTISTS_LISTED] and an unanswered one with [GreyedReason.UNANSWERED], unless it was already live, which it stays; the next root opening asks
-     * again. A credential rejection or a trust fault goes through [mapFailureToBrowsePageResult]
-     * for its triggers, as in any browse, and leaves the offer as it was; the root collection of the
-     * same visit shows the failure.
-     * Never started without a dossier: the offer then stays greyed unanswered.
+     * Settles [check]'s view offer from its row in [probeScope], off the caller's thread, one
+     * check of the view at a time. A recorded row decides the offer at once; with the row absent
+     * the offer shows [ViewOffer.Checking] while the probe runs and then turns [ViewOffer.Live] or
+     * [ViewOffer.Greyed]. An undecided or unanswered check records nothing; an undecided one greys
+     * the view with its undecided reason (or leaves it live, where that is null) and an unanswered
+     * one with [GreyedReason.UNANSWERED], unless it was already live, which it stays; the next root
+     * opening asks again. A credential rejection or a trust fault goes through
+     * [mapFailureToBrowsePageResult] for its triggers, as in any browse; it restores a live or
+     * greyed offer, and on a first check (still checking) greys the view [GreyedReason.UNANSWERED];
+     * the root collection of the same visit shows the failure. Never started without a dossier: the offer then stays greyed unanswered.
      */
-    private fun launchRolesCheck(credential: SubsonicCredentialProvider) {
+    private fun launchViewCheck(check: ViewCheck, credential: SubsonicCredentialProvider) {
         if (dossierDao == null) return
-        synchronized(rolesCheckLock) {
-            if (rolesCheck?.isActive == true) return
-            rolesCheck = probeScope.launch(Dispatchers.IO) { settleArtistsOffer(credential) }
+        synchronized(check.lock) {
+            if (check.job?.isActive == true) return
+            check.job = probeScope.launch(Dispatchers.IO) { settleOffer(check, credential) }
         }
     }
 
-    private suspend fun settleArtistsOffer(credential: SubsonicCredentialProvider) {
-        val before = browseViewOffers.value[LibraryViewMode.ARTISTS] ?: ViewOffer.Checking
+    private suspend fun settleOffer(check: ViewCheck, credential: SubsonicCredentialProvider) {
+        val before = browseViewOffers.value[check.view] ?: ViewOffer.Checking
         val verdict = try {
             readOrProbe(
-                endpointClass = ENDPOINT_CLASS_ARTIST_ROLES,
+                endpointClass = check.endpointClass,
                 probe = {
                     // A view already live stays live while it is asked again.
-                    if (before !is ViewOffer.Live) setArtistsOffer(ViewOffer.Checking)
-                    client.probeArtistRoles(credential)
+                    if (before !is ViewOffer.Live) setOffer(check.view, ViewOffer.Checking)
+                    check.probe(credential)
                 },
-                capableOf = { it.capable },
+                capableOf = { it },
             )
         } catch (e: CancellationException) {
             throw e
@@ -787,18 +902,20 @@ public class SubsonicLibrarySource(
             // A credential rejection or trust fault: its triggers fire. A live or greyed offer is
             // as it was; a first check (still checking) is greyed unanswered, never left checking.
             mapFailureToBrowsePageResult(e, emptyList(), emptyList())
-            setArtistsOffer(if (before is ViewOffer.Checking) ViewOffer.Greyed(GreyedReason.UNANSWERED) else before)
+            setOffer(check.view, if (before is ViewOffer.Checking) ViewOffer.Greyed(GreyedReason.UNANSWERED) else before)
             return
         }
         // Once live in this instance, an undecided or unanswered check leaves it live; only a
         // recorded not-capable verdict greys it.
         val wasLive = before is ViewOffer.Live
-        setArtistsOffer(
+        setOffer(
+            check.view,
             when (verdict) {
-                Verdict.Capable -> ViewOffer.Live(PERFORMERS_CONTAINER_ID)
-                Verdict.NotCapable -> ViewOffer.Greyed(GreyedReason.NO_PERFORMER_ROLES)
+                Verdict.Capable -> check.offerFor(true)
+                Verdict.NotCapable -> check.offerFor(false)
                 // Nothing is recorded for either; the next root opening asks again.
-                is Verdict.Undecided -> if (wasLive) before else ViewOffer.Greyed(GreyedReason.NO_ARTISTS_LISTED)
+                is Verdict.Undecided ->
+                    if (wasLive) before else check.undecidedReason?.let { ViewOffer.Greyed(it) } ?: ViewOffer.Live(check.liveRootId)
                 Verdict.Unanswered -> if (wasLive) before else ViewOffer.Greyed(GreyedReason.UNANSWERED)
             },
         )
@@ -1417,8 +1534,8 @@ public class SubsonicLibrarySource(
      * `getAlbumList2`'s own `type=` parameter cannot reach it) is
      * single-shot/unpaged and fully accumulated by the time a client re-sort
      * would run, so a client-side reorder is honest there. Offered for the
-     * artist index ([ARTISTS_CONTAINER_ID]), one artist's albums
-     * ([ARTIST_PREFIX]), and one album's tracks ([ALBUM_PREFIX]) — the full
+     * artist index ([ARTISTS_CONTAINER_ID]) and one artist's albums
+     * ([ARTIST_PREFIX]) — the full
      * native candidate set (this lane's [NetworkTrack]/[NetworkContainer]
      * instances genuinely carry every field). [ROOT_CONTAINER_ID] stays
      * [emptySet] here — it is ALREADY server-tier above, never both.
@@ -1431,6 +1548,11 @@ public class SubsonicLibrarySource(
      * the server's scan order, which carries no meaning, and the screen shows them in
      * the order [gatheredSort] names once the sweep is whole. On a server that does
      * not page, the tracks root lists no tracks and the screen shows no sort control.
+     *
+     * **The folder listings ([FOLDERS_CONTAINER_ID], [MUSIC_FOLDER_PREFIX], [DIR_PREFIX])** are
+     * offered [FOLDER_SORTABLE_KEYS], the folder sort's own choices. **One album's tracks
+     * ([ALBUM_PREFIX]) are WITHHELD**: the album lists in disc, track number and title order, as the
+     * local album page, whatever order the views hold.
      *
      * **[PLAYLISTS_CONTAINER_ID]
      * offers only [BrowseSort.TITLE]: playlist rows carry no artist/album/
@@ -1458,8 +1580,11 @@ public class SubsonicLibrarySource(
             containerId == PERFORMERS_CONTAINER_ID ||
             containerId == TRACKS_CONTAINER_ID ||
             containerId.startsWith(ARTIST_PREFIX) ||
-            containerId.startsWith(PERFORMER_PREFIX) ||
-            containerId.startsWith(ALBUM_PREFIX) -> CLIENT_SORTABLE_KEYS
+            containerId.startsWith(PERFORMER_PREFIX) -> CLIENT_SORTABLE_KEYS
+        // A folder listing: the folder sort's own choices (see [FOLDER_SORTABLE_KEYS]).
+        isFolderListing(containerId) -> FOLDER_SORTABLE_KEYS
+        // An album lists in disc, track and title order (see [browseAlbumTracks]); no sort applies.
+        containerId.startsWith(ALBUM_PREFIX) -> emptySet()
         else -> emptySet()
     }
 
@@ -1490,33 +1615,30 @@ public class SubsonicLibrarySource(
         mapOf(
             LibraryViewMode.ALBUMS to ViewOffer.Live(ROOT_CONTAINER_ID),
             LibraryViewMode.ALBUM_ARTISTS to ViewOffer.Live(ARTISTS_CONTAINER_ID),
-            // Without a dossier the roles check can never run or be recorded.
+            // Without a dossier a check can never run or be recorded.
             LibraryViewMode.ARTISTS to
                 if (dossierDao == null) ViewOffer.Greyed(GreyedReason.UNANSWERED) else ViewOffer.Checking,
             LibraryViewMode.TRACKS to ViewOffer.Live(TRACKS_CONTAINER_ID),
-            LibraryViewMode.FOLDERS to ViewOffer.Greyed(GreyedReason.NOT_YET),
+            LibraryViewMode.FOLDERS to
+                if (dossierDao == null) ViewOffer.Greyed(GreyedReason.UNANSWERED) else ViewOffer.Checking,
         ),
     )
 
     init {
-        // A recorded roles row decides the Artists offer before any visit opens; an absent row
-        // leaves it checking until a visit's check settles it.
+        // A recorded row decides its view's offer before any visit opens; an absent row leaves it
+        // checking until a visit's check settles it.
         dossierDao?.let { dao ->
             probeScope.launch(Dispatchers.IO) {
-                try {
-                    dao.byKey(serverId, ENDPOINT_CLASS_ARTIST_ROLES)?.rangeSupported?.let { capable ->
-                        setArtistsOffer(
-                            if (capable) {
-                                ViewOffer.Live(PERFORMERS_CONTAINER_ID)
-                            } else {
-                                ViewOffer.Greyed(GreyedReason.NO_PERFORMER_ROLES)
-                            },
-                        )
+                viewChecks.forEach { check ->
+                    try {
+                        dao.byKey(serverId, check.endpointClass)?.rangeSupported?.let { capable ->
+                            setOffer(check.view, check.offerFor(capable))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "row read fault for server=$serverId endpoint=${check.endpointClass}, offer left checking", e)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "roles row read fault for server=$serverId, offer left checking", e)
                 }
             }
         }
@@ -1528,7 +1650,8 @@ public class SubsonicLibrarySource(
      * sweep is decided by the paged-search check when it loads) are live. Artists (the performers
      * root at [PERFORMERS_CONTAINER_ID]) follows the artist-roles row: [ViewOffer.Checking] while
      * the row is unknown, then live or greyed once it, or a visit's check, settles (see
-     * [launchRolesCheck]). Folders is greyed with [GreyedReason.NOT_YET].
+     * [launchViewCheck]). Folders (the folders root at [FOLDERS_CONTAINER_ID]) follows the real-folders
+     * row the same way.
      */
     public override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = browseViewOffers
 
@@ -1578,6 +1701,73 @@ public class SubsonicLibrarySource(
     public override fun isArtistPage(containerId: String): Boolean =
         containerId.startsWith(ARTIST_PREFIX) || containerId.startsWith(PERFORMER_PREFIX)
 
+    /** A folder listing: the Folders root, a music folder, or a directory. */
+    public override fun isFolderListing(containerId: String): Boolean =
+        containerId == FOLDERS_CONTAINER_ID ||
+            containerId.startsWith(MUSIC_FOLDER_PREFIX) ||
+            containerId.startsWith(DIR_PREFIX)
+
+    /**
+     * The whole tree under a music folder or a directory: its own songs, then each child
+     * directory's (depth-first, the first level in [orderedChildIds] order and deeper levels by name, as the local folder tree, one `getMusicDirectory` at a time, each directory and song taken
+     * once, no cap). Downloads resolve once for the tree and its songs are stamped. A fault
+     * midway (any exception) is [FolderTreeResult.Failed] and returns no song. Null for the Folders root and for
+     * any other container.
+     */
+    public override suspend fun folderTreeTracks(
+        containerId: String,
+        orderedChildIds: List<String>,
+        onProgress: (Int) -> Unit,
+    ): FolderTreeResult? {
+        if (containerId == FOLDERS_CONTAINER_ID || !isFolderListing(containerId)) return null
+        val credential = CredentialProviderRegistry.lookup(serverId) as? SubsonicCredentialProvider
+            ?: return FolderTreeResult.Failed("This server's credentials are not available.")
+        val songs = ArrayList<SubsonicSong>()
+        val seenSongs = HashSet<String>()
+        val seenDirs = HashSet<String>()
+        val pending = ArrayDeque<String>()
+        // Below the first level, subfolders walk by name, as the local folder tree orders every level.
+        val collator = java.text.Collator.getInstance(java.util.Locale.getDefault()).apply {
+            strength = java.text.Collator.SECONDARY
+        }
+        fun take(
+            listing: SubsonicDirectoryListing,
+            folderIds: List<String> = listing.folders.sortedWith(compareBy(collator) { it.name }).map { it.id },
+        ) {
+            listing.songs.filterTo(songs) { seenSongs.add(it.id) }
+            pending.addAll(0, folderIds.distinct())
+            onProgress(songs.size)
+        }
+        try {
+            val first = withTransferWork {
+                if (containerId.startsWith(MUSIC_FOLDER_PREFIX)) {
+                    client.getIndexes(credential, containerId.removePrefix(MUSIC_FOLDER_PREFIX))
+                } else {
+                    client.getMusicDirectory(credential, containerId.removePrefix(DIR_PREFIX)).also {
+                        seenDirs.add(containerId.removePrefix(DIR_PREFIX))
+                    }
+                }
+            }
+            // The first level walks in the order the screen shows it.
+            val rank = orderedChildIds.withIndex().associate { it.value.removePrefix(DIR_PREFIX) to it.index }
+            take(first, first.folders.map { it.id }.sortedBy { rank[it] ?: Int.MAX_VALUE })
+            while (pending.isNotEmpty()) {
+                val id = pending.removeFirst()
+                if (!seenDirs.add(id)) continue
+                take(withTransferWork { client.getMusicDirectory(credential, id) })
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = mapFailureToBrowsePageResult(e, emptyList(), emptyList())
+            return FolderTreeResult.Failed((failure as? BrowsePageResult.Error)?.cause ?: "The server could not be reached.")
+        }
+        val downloadsDisabled = resolveDownloadsDisabled(songs.firstOrNull()?.id)
+        val tracks = songs.map { it.toNetworkTrack(serverId, client, downloadsDisabled) }
+        stampWitnesses(songs)
+        return FolderTreeResult.Tracks(tracks)
+    }
+
     /** The 1-arg form is the songs form, so every id this lane builds is tagged. */
     public override fun searchContainerId(query: String): String = "$SEARCH_PREFIX$SEARCH_TAG_SONGS$query"
 
@@ -1607,9 +1797,23 @@ public class SubsonicLibrarySource(
          */
         internal const val PERFORMER_PREFIX: String = "performer:"
 
-        /** The roots a visit to a view opens on; each one's collection starts the roles check. */
-        private val VIEW_ROOT_IDS: Set<String> =
-            setOf(ROOT_CONTAINER_ID, ARTISTS_CONTAINER_ID, TRACKS_CONTAINER_ID, PERFORMERS_CONTAINER_ID)
+        /** Sentinel containerId for the Folders root: the server's music folders and their top-level directories. */
+        public const val FOLDERS_CONTAINER_ID: String = "folders"
+
+        /** containerId prefix for one music folder of a server that has several: `"musicfolder:<id>"`. */
+        internal const val MUSIC_FOLDER_PREFIX: String = "musicfolder:"
+
+        /** containerId prefix for one directory: `"dir:<id>"`, the server's directory id. */
+        internal const val DIR_PREFIX: String = "dir:"
+
+        /** The roots a visit to a view opens on; each one's collection starts the view checks. */
+        private val VIEW_ROOT_IDS: Set<String> = setOf(
+            ROOT_CONTAINER_ID,
+            ARTISTS_CONTAINER_ID,
+            TRACKS_CONTAINER_ID,
+            PERFORMERS_CONTAINER_ID,
+            FOLDERS_CONTAINER_ID,
+        )
 
         /** Joins [first] and [second] as `"<first.length>:<first><second>"`, so a parser needs no delimiter in either. */
         internal fun lengthPrefixed(first: String, second: String): String = "${first.length}:$first$second"
@@ -1702,9 +1906,16 @@ public class SubsonicLibrarySource(
         /**
          * `endpointClass` of the dossier row that records whether this server marks artist roles
          * ([SubsonicApiClient.probeArtistRoles]); `rangeSupported` carries capable / not capable,
-         * and an absent row is unknown. Written by [readOrProbe] through [settleArtistsOffer].
+         * and an absent row is unknown. Written by [readOrProbe] through [settleOffer].
          */
         public const val ENDPOINT_CLASS_ARTIST_ROLES: String = "subsonic-artist-roles"
+
+        /**
+         * `endpointClass` of the dossier row that records whether this server has real folders
+         * ([SubsonicApiClient.probeRealFolders]); `rangeSupported` carries capable / not capable,
+         * and an absent row is unknown. Written by [readOrProbe] through [settleOffer].
+         */
+        public const val ENDPOINT_CLASS_REAL_FOLDERS: String = "subsonic-real-folders"
 
         private val AUTH_ERROR_CODES: Set<Int> = setOf(
             SubsonicErrorCode.WRONG_CREDENTIALS,
@@ -1738,10 +1949,9 @@ public class SubsonicLibrarySource(
         )
 
         /**
-         * [BrowseSort] candidate set [clientSortCapabilities] offers at its
-         * `else` arm — reached by the
-         * artist index ([ARTISTS_CONTAINER_ID]), one artist's albums
-         * ([ARTIST_PREFIX]), and one album's tracks ([ALBUM_PREFIX]). These
+         * [BrowseSort] candidate set [clientSortCapabilities] offers for the Album Artists
+         * index ([ARTISTS_CONTAINER_ID]), the Artists root ([PERFORMERS_CONTAINER_ID]), the tracks
+         * root ([TRACKS_CONTAINER_ID]) and an artist's page ([ARTIST_PREFIX], [PERFORMER_PREFIX]). These
          * containers' [NetworkTrack]/[NetworkContainer] instances genuinely
          * carry every field this set names (subject to the caller's own
          * actual-data prune for [BrowseSort.ALBUM_ARTIST]/[BrowseSort.RECENT]
@@ -1758,6 +1968,19 @@ public class SubsonicLibrarySource(
             BrowseSort.ARTIST,
             BrowseSort.ALBUM,
             BrowseSort.ALBUM_ARTIST,
+            BrowseSort.RECENT,
+        )
+
+        /**
+         * The folder sort's choices: local's folder sorts that a network track can be ordered by
+         * (title, artist, album, recently added). File name, track number and oldest-first are
+         * not offered: a network track carries no file name or track number, and [BrowseSort] has
+         * no oldest-first order.
+         */
+        private val FOLDER_SORTABLE_KEYS: Set<BrowseSort> = setOf(
+            BrowseSort.TITLE,
+            BrowseSort.ARTIST,
+            BrowseSort.ALBUM,
             BrowseSort.RECENT,
         )
 

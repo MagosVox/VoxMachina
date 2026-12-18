@@ -232,7 +232,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
     fun `a held view that is no longer live restores to its own root and not its children`() {
         val greyedTracks = mapOf(
             LibraryViewMode.ALBUMS to ViewOffer.Live("0"),
-            LibraryViewMode.TRACKS to ViewOffer.Greyed(GreyedReason.NOT_YET),
+            LibraryViewMode.TRACKS to ViewOffer.Greyed(GreyedReason.UNANSWERED),
         )
         val source = GatherSource(greyedTracks)
 

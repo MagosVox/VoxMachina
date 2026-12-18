@@ -119,6 +119,9 @@ class SubsonicApiClient(
          *  CLIENT-SIDE to this value regardless of what the caller requests. */
         internal const val MAX_ALBUM_LIST_SIZE = 500
 
+        /** How many top-level index ids [probeRealFolders] compares with the artist ids. */
+        internal const val FOLDERS_PROBE_ID_COUNT = 20
+
         /**
          * Fallback Subsonic REST API protocol version — the version-
          * negotiation ladder's SECOND rung. The Subsonic
@@ -212,6 +215,81 @@ class SubsonicApiClient(
             }
         }
         return result
+    }
+
+    /** `getMusicFolders.view` — single-shot, unpaged: the server's top-level music folders. */
+    suspend fun getMusicFolders(credential: SubsonicCredentialProvider): List<SubsonicMusicFolder> {
+        val envelope = executeJson(decorate(endpoint("getMusicFolders.view", commonParams()), credential))
+        val array = envelope.optJSONObject("musicFolders")?.optJSONArray("musicFolder") ?: return emptyList()
+        return (0 until array.length()).map { i ->
+            val obj = array.getJSONObject(i)
+            SubsonicMusicFolder(id = obj.idString(), name = obj.optString("name"))
+        }
+    }
+
+    /**
+     * `getIndexes.view` — single-shot, unpaged: the top-level directories of every music folder, or
+     * of [musicFolderId] alone, from `indexes.index[].artist[]` and `indexes.shortcut[]`
+     * (deduplicated by id), and the loose songs of `indexes.child[]`.
+     */
+    suspend fun getIndexes(
+        credential: SubsonicCredentialProvider,
+        musicFolderId: String? = null,
+    ): SubsonicDirectoryListing {
+        val params = if (musicFolderId == null) commonParams() else commonParams() + ("musicFolderId" to musicFolderId)
+        val indexes = executeJson(decorate(endpoint("getIndexes.view", params), credential)).optJSONObject("indexes")
+            ?: return SubsonicDirectoryListing(emptyList(), emptyList())
+        val folders = mutableListOf<SubsonicFolderEntry>()
+        val buckets = indexes.optJSONArray("index")
+        if (buckets != null) {
+            for (i in 0 until buckets.length()) {
+                val entries = buckets.optJSONObject(i)?.optJSONArray("artist") ?: continue
+                for (j in 0 until entries.length()) {
+                    val obj = entries.getJSONObject(j)
+                    folders += SubsonicFolderEntry(id = obj.idString(), name = obj.optString("name"))
+                }
+            }
+        }
+        indexes.optJSONArray("shortcut")?.let { entries ->
+            for (j in 0 until entries.length()) {
+                val obj = entries.getJSONObject(j)
+                folders += SubsonicFolderEntry(id = obj.idString(), name = obj.optString("name"))
+            }
+        }
+        val songs = indexes.optJSONArray("child")?.let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+                .filterNot { it.optBoolean("isDir", false) || it.optBoolean("isVideo", false) }
+                .map { parseSong(it) }
+        } ?: emptyList()
+        return SubsonicDirectoryListing(folders.distinctBy { it.id }, songs)
+    }
+
+    /**
+     * `getMusicDirectory.view?id=` — single-shot, unpaged: `directory.child[]`, where an entry with
+     * `isDir` true is a child directory, as is an entry with no `isDir`, no `suffix` and no
+     * `contentType`; any other entry is a song.
+     */
+    suspend fun getMusicDirectory(credential: SubsonicCredentialProvider, id: String): SubsonicDirectoryListing {
+        val envelope = executeJson(
+            decorate(endpoint("getMusicDirectory.view", commonParams() + ("id" to id)), credential),
+        )
+        val children = envelope.optJSONObject("directory")?.optJSONArray("child")
+            ?: return SubsonicDirectoryListing(emptyList(), emptyList())
+        val folders = mutableListOf<SubsonicFolderEntry>()
+        val songs = mutableListOf<SubsonicSong>()
+        for (i in 0 until children.length()) {
+            val obj = children.getJSONObject(i)
+            if (obj.optBoolean("isVideo", false)) continue
+            val isFolder = obj.optBoolean("isDir", false) ||
+                (!obj.has("isDir") && !obj.has("suffix") && !obj.has("contentType"))
+            if (isFolder) {
+                val name = obj.optString("title").ifEmpty { obj.optString("name") }
+                folders += SubsonicFolderEntry(id = obj.idString(), name = name)
+            } else {
+                songs += parseSong(obj)
+            }
+        }
+        return SubsonicDirectoryListing(folders, songs)
     }
 
     /** `getArtist.view?id=` — one artist plus its full unpaged album list. */
@@ -374,6 +452,36 @@ class SubsonicApiClient(
         val marked = answer.artists.any { !it.roles.isNullOrEmpty() }
         val credited = answer.songs.any { it.artistIds != null }
         return SubsonicRolesProbe(marked && credited)
+    }
+
+    /**
+     * Capability probe for real folders: [getMusicFolders], then the top-level [getIndexes]
+     * entries (the first [FOLDERS_PROBE_ID_COUNT]) against the [getArtists] rows.
+     * [SubsonicFoldersProbe.capable] is `false` (a tree that only repeats Artists and Albums) when
+     * every sampled entry matches an artist on both id and name (trimmed, case-insensitive), and
+     * `true` (the server has folders of its own) when any entry has no artist with the same id and
+     * name; a `true` is returned only if a second run of the whole probe ([getIndexes] and
+     * [getArtists] both fetched again) says real too. `null`
+     * (undecided) when no music folder or no index entry came back. The envelope `type` decides
+     * nothing. Writes nothing; any fault or failed call propagates, so the caller records no
+     * verdict for it.
+     */
+    suspend fun probeRealFolders(credential: SubsonicCredentialProvider): SubsonicFoldersProbe {
+        if (getMusicFolders(credential).isEmpty()) return SubsonicFoldersProbe(null)
+        // Fewer than 20 top-level entries are compared in full; sampling can err only toward "not real".
+        val sample = getIndexes(credential).folders.take(FOLDERS_PROBE_ID_COUNT)
+        if (sample.isEmpty()) return SubsonicFoldersProbe(null)
+        if (!anyUnmatchedEntry(sample, getArtists(credential))) return SubsonicFoldersProbe(false)
+        // A change between reads must not record a false "real": the whole probe runs again and
+        // both runs must say real.
+        val again = getIndexes(credential).folders.take(FOLDERS_PROBE_ID_COUNT)
+        return SubsonicFoldersProbe(anyUnmatchedEntry(again, getArtists(credential)))
+    }
+
+    /** Whether any of [sample] has no artist in [artists] with the same id and the same name (trimmed, case-insensitive). */
+    private fun anyUnmatchedEntry(sample: List<SubsonicFolderEntry>, artists: List<SubsonicArtistRef>): Boolean {
+        val names = artists.groupBy({ it.id }, { it.name.trim().lowercase() })
+        return sample.any { entry -> entry.name.trim().lowercase() !in names[entry.id].orEmpty() }
     }
 
     /** `scrobble.view?id=&time=&submission=` — `nowPlaying` (submission=false)
@@ -607,6 +715,9 @@ class SubsonicApiClient(
         return (0 until array.length())
             .firstNotNullOfOrNull { i -> array.optJSONObject(i)?.optString("name")?.takeIf { it.isNotEmpty() } }
     }
+
+    /** The `id` member as a string, whether the server sent a JSON number or a string. */
+    private fun JSONObject.idString(): String = get("id").toString()
 
     private fun JSONObject.optIntOrNull(key: String): Int? = if (has(key)) optInt(key) else null
     private fun JSONObject.optLongOrNull(key: String): Long? = if (has(key)) optLong(key) else null

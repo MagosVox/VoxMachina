@@ -330,7 +330,8 @@ class SubsonicLibrarySourceArtistsTest {
     fun `an album opened from an artist opens whole, with every song on it`() = runBlocking {
         val results = source().collect("album:al-First")
 
-        assertEquals(listOf("Opening", "Closing"), results.tracks().map { it.title })
+        // No track numbers on the wire: title order, as the local album page.
+        assertEquals(listOf("Closing", "Opening"), results.tracks().map { it.title })
     }
 
     @Test

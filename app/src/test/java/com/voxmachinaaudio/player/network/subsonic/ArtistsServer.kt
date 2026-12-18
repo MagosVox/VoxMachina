@@ -34,7 +34,7 @@ internal class ArtistsServer : Dispatcher() {
 
     data class Artist(val id: String, val name: String, val roles: List<String>?, val albumCount: Int = 1)
 
-    data class Song(val id: String, val title: String, val artistIds: List<String>?, val artistNames: List<String>, val album: String = "Album")
+    data class Song(val id: String, val title: String, val artistIds: List<String>?, val artistNames: List<String>, val album: String = "Album", val track: Int? = null, val disc: Int? = null)
 
     val server = MockWebServer()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -153,7 +153,7 @@ internal class ArtistsServer : Dispatcher() {
         } else {
             ""
         }
-        return """{"id":"${s.id}","title":"${s.title}","album":"${s.album}","albumId":"al-${s.album}","artist":"${s.artistNames.firstOrNull().orEmpty()}","duration":200,"isDir":false,"suffix":"flac"$artistsJson}"""
+        return """{"id":"${s.id}","title":"${s.title}","album":"${s.album}","albumId":"al-${s.album}","artist":"${s.artistNames.firstOrNull().orEmpty()}","duration":200,"isDir":false,"suffix":"flac"${s.track?.let { ""","track":$it""" } ?: ""}${s.disc?.let { ""","discNumber":$it""" } ?: ""}$artistsJson}"""
     }
 
     private fun ok(inner: String): MockResponse =

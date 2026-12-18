@@ -170,12 +170,12 @@ class SubsonicLibrarySourceSortTest {
      *   never simultaneously server-tier and client-tier.
      */
     @Test
-    fun `clientSortCapabilities is the full candidate set for every non-root container, empty at root`() {
+    fun `clientSortCapabilities is the full candidate set for the artist index and an artist page, empty at root and on an album`() {
         assertEquals(emptySet<BrowseSort>(), source.clientSortCapabilities(SubsonicLibrarySource.ROOT_CONTAINER_ID))
         val fullCandidate = setOf(BrowseSort.TITLE, BrowseSort.ARTIST, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
         assertEquals(fullCandidate, source.clientSortCapabilities(SubsonicLibrarySource.ARTISTS_CONTAINER_ID))
         assertEquals(fullCandidate, source.clientSortCapabilities("${SubsonicLibrarySource.ARTIST_PREFIX}artist-1"))
-        assertEquals(fullCandidate, source.clientSortCapabilities("${SubsonicLibrarySource.ALBUM_PREFIX}album-1"))
+        assertEquals("an album lists in disc and track order; no sort applies", emptySet<BrowseSort>(), source.clientSortCapabilities("${SubsonicLibrarySource.ALBUM_PREFIX}album-1"))
     }
 
     /**

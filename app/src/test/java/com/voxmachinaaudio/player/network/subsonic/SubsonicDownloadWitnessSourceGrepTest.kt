@@ -329,12 +329,21 @@ class SubsonicDownloadWitnessSourceGrepTest {
         val sharedRecord = Regex("""recordWitness\([^)]*?endpointClass = endpointClass""", RegexOption.DOT_MATCHES_ALL).findAll(homeSrc).count()
         assertEquals("exactly one recordWitness( names the download row", 1, downloadRecord)
         assertEquals("exactly one recordWitness( takes its row from the shared read-or-probe helper's endpointClass", 1, sharedRecord)
-        for (row in listOf("ENDPOINT_CLASS_SEARCH3_PAGED", "ENDPOINT_CLASS_ARTIST_ROLES")) {
+        assertEquals(
+            "the shared helper is asked for the paged-search row exactly once",
+            1,
+            Regex("""readOrProbe\(\s*endpointClass = ENDPOINT_CLASS_SEARCH3_PAGED""").findAll(homeSrc).count(),
+        )
+        assertEquals(
+            "the shared helper is asked for each view check's row through one generic call, exactly once",
+            1,
+            Regex("""readOrProbe\(\s*endpointClass = check\.endpointClass""").findAll(homeSrc).count(),
+        )
+        for (row in listOf("ENDPOINT_CLASS_ARTIST_ROLES", "ENDPOINT_CLASS_REAL_FOLDERS")) {
             assertEquals(
-                "the shared helper is asked for the $row row exactly once",
+                "the view-check table names the $row row exactly once",
                 1,
-                Regex("""readOrProbe\(\s*endpointClass = $row""").findAll(homeSrc).count() +
-                    Regex("""readOrProbe<[^>]*>\(\s*endpointClass = $row""").findAll(homeSrc).count(),
+                Regex("""endpointClass = $row,""").findAll(homeSrc).count(),
             )
         }
     }

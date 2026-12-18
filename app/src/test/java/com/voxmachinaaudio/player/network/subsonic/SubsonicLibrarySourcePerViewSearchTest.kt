@@ -354,7 +354,7 @@ class SubsonicLibrarySourcePerViewSearchTest {
     }
 
     @Test
-    fun `search containers offer no client sort, the tracks container offers the full set, and existing ids are unchanged`() {
+    fun `search containers offer no client sort, the tracks container offers the full set, an album offers none, and existing ids are unchanged`() {
         for (id in listOf("search:t:x", "search:ar:x", "search:aa:x", "search:al:x", "search:x")) {
             assertEquals(id, emptySet<BrowseSort>(), source.clientSortCapabilities(id))
         }
@@ -362,7 +362,7 @@ class SubsonicLibrarySourcePerViewSearchTest {
         assertEquals(emptySet<BrowseSort>(), source.clientSortCapabilities("0"))
         assertEquals(full, source.clientSortCapabilities("artists"))
         assertEquals(full, source.clientSortCapabilities("artist:1"))
-        assertEquals(full, source.clientSortCapabilities("album:1"))
+        assertEquals("an album lists in disc and track order; no sort applies", emptySet<BrowseSort>(), source.clientSortCapabilities("album:1"))
         assertEquals(full, source.clientSortCapabilities("tracks"))
     }
 

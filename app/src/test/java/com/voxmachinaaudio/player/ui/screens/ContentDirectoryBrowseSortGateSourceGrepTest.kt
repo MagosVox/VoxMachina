@@ -211,10 +211,14 @@ class ContentDirectoryBrowseSortGateSourceGrepTest {
     fun `sortMode is seeded from the VM-hoisted initialSortMode, never a bare composition constant`() {
         val src = stripLineComments(readSource())
         assertTrue(
-            "expected `var sortMode by remember { mutableStateOf(initialSortMode) }` in " +
+            "expected `var viewSortMode by remember { mutableStateOf(initialSortMode) }` in " +
                 "ContentDirectoryBrowseScreen.kt -- if this fails, sortMode's seed no longer sources " +
                 "from the VM-hoisted initialSortMode parameter",
-            src.contains("var sortMode by remember { mutableStateOf(initialSortMode) }"),
+            src.contains("var viewSortMode by remember { mutableStateOf(initialSortMode) }"),
+        )
+        assertTrue(
+            "the folder sort is seeded from the VM-hoisted initialFolderSortMode, apart from the views' sort",
+            src.contains("var folderSortMode by remember { mutableStateOf(initialFolderSortMode) }"),
         )
         assertFalse(
             "ContentDirectoryBrowseScreen.kt must never seed sortMode from a bare " +
@@ -251,7 +255,11 @@ class ContentDirectoryBrowseSortGateSourceGrepTest {
                 "window of ContentDirectoryBrowseScreen.kt -- if this fails, the dropdown's onClick no " +
                 "longer routes the sort choice through onSortModeChange, so it would not persist to the " +
                 "VM-hoisted standing preference",
-            Regex("sortMode\\s*=\\s*mode\\s*\\n\\s*onSortModeChange\\(mode\\)").containsMatchIn(window),
+            Regex("viewSortMode\\s*=\\s*mode\\s*\\n\\s*onSortModeChange\\(mode\\)").containsMatchIn(window),
+        )
+        assertTrue(
+            "the folder sort choice must route through onFolderSortModeChange, never onSortModeChange",
+            Regex("folderSortMode\\s*=\\s*mode\\s*\\n\\s*onFolderSortModeChange\\(mode\\)").containsMatchIn(window),
         )
     }
 

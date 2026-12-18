@@ -102,7 +102,7 @@ class ContentDirectoryBrowseViewModelHeldRootsTest {
     private val twoViews = mapOf(
         LibraryViewMode.ALBUMS to ViewOffer.Live("0"),
         LibraryViewMode.TRACKS to ViewOffer.Live("tracks"),
-        LibraryViewMode.FOLDERS to ViewOffer.Greyed(com.voxmachinaaudio.player.network.library.GreyedReason.NOT_YET),
+        LibraryViewMode.FOLDERS to ViewOffer.Greyed(com.voxmachinaaudio.player.network.library.GreyedReason.UNANSWERED),
     )
 
     @Test

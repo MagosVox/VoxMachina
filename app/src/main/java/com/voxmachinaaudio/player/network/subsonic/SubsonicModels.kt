@@ -198,6 +198,29 @@ data class SubsonicPagedProbe(val capable: Boolean?, val firstSongs: List<Subson
  */
 data class SubsonicRolesProbe(val capable: Boolean?)
 
+/** One `getMusicFolders` row: a top-level music folder of the server. */
+data class SubsonicMusicFolder(val id: String, val name: String)
+
+/** One folder entry of a [SubsonicDirectoryListing]: a `getIndexes` top-level directory or a child directory. */
+data class SubsonicFolderEntry(val id: String, val name: String)
+
+/**
+ * What one `getIndexes` or `getMusicDirectory` answer lists: the directories [folders] and the
+ * songs [songs] (a `getIndexes` answer's loose `child` songs, or a directory's non-directory
+ * children), each in the server's order.
+ */
+data class SubsonicDirectoryListing(
+    val folders: List<SubsonicFolderEntry>,
+    val songs: List<SubsonicSong>,
+)
+
+/**
+ * The outcome of [SubsonicApiClient.probeRealFolders]: [capable] is `true` when the server lists
+ * a top-level directory that is not an artist id, `false` when every top-level directory id
+ * examined is an artist id, and `null` when the server lists no music folder or no directory.
+ */
+data class SubsonicFoldersProbe(val capable: Boolean?)
+
 /** `search3` result — the dual-strategy consumer reads
  *  all three lists; [SubsonicApiClient.probePagedSearchCapability]
  *  reads the songs to decide the capability verdict. */

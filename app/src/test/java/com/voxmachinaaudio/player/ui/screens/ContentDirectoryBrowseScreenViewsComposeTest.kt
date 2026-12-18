@@ -99,9 +99,9 @@ class ContentDirectoryBrowseScreenViewsComposeTest {
     private val liveAlbumsAndArtists = mapOf(
         LibraryViewMode.ALBUMS to ViewOffer.Live("0"),
         LibraryViewMode.ALBUM_ARTISTS to ViewOffer.Live("artists"),
-        LibraryViewMode.ARTISTS to ViewOffer.Greyed(GreyedReason.NOT_YET),
-        LibraryViewMode.TRACKS to ViewOffer.Greyed(GreyedReason.NOT_YET),
-        LibraryViewMode.FOLDERS to ViewOffer.Greyed(GreyedReason.NOT_YET),
+        LibraryViewMode.ARTISTS to ViewOffer.Greyed(GreyedReason.UNANSWERED),
+        LibraryViewMode.TRACKS to ViewOffer.Greyed(GreyedReason.UNANSWERED),
+        LibraryViewMode.FOLDERS to ViewOffer.Greyed(GreyedReason.FOLDERS_REPEAT_ARTISTS),
     )
 
     private class Calls {
@@ -197,7 +197,7 @@ class ContentDirectoryBrowseScreenViewsComposeTest {
 
         rule.onNodeWithText("Folders").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Not available yet").assertIsDisplayed()
+        rule.onNodeWithText("This server's folders repeat Artists and Albums").assertIsDisplayed()
         rule.onNodeWithText("Tracks").performClick()
         rule.waitForIdle()
 

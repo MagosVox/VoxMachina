@@ -254,10 +254,40 @@ public interface LibrarySource {
      */
     public fun isArtistPage(containerId: String): Boolean = false
 
+    /**
+     * Whether [containerId] is a folder listing whose own tracks the screen offers Play Folder and
+     * Shuffle Folder over, and whose pinned Server Playlists row sits above the folders header.
+     * The default is false.
+     */
+    public fun isFolderListing(containerId: String): Boolean = false
+
+    /**
+     * Every track under the folder listing [containerId]: its own tracks first, then each
+     * subfolder's, depth-first, with no cap. The first level of subfolders follows
+     * [orderedChildIds] (the container ids as the screen shows them, any not named last); deeper
+     * levels follow the server's order. [onProgress] is called with the
+     * count gathered so far. A fault midway is [FolderTreeResult.Failed] with no tracks, never a
+     * partial list. Null when this lane has no folder tree to gather (the default).
+     */
+    public suspend fun folderTreeTracks(
+        containerId: String,
+        orderedChildIds: List<String>,
+        onProgress: (Int) -> Unit,
+    ): FolderTreeResult? = null
+
     public companion object {
         /** Shared default page size — mirrors [NetworkLibrarySource]'s own default. */
         public const val DEFAULT_PAGE_SIZE: Int = 200
 
         private val NO_VIEWS: StateFlow<Map<LibraryViewMode, ViewOffer>> = MutableStateFlow(emptyMap())
     }
+}
+
+/** The outcome of [LibrarySource.folderTreeTracks]. */
+public sealed interface FolderTreeResult {
+    /** The whole tree, own tracks first. */
+    public data class Tracks(val tracks: List<NetworkTrack>) : FolderTreeResult
+
+    /** The gather stopped on a fault; [cause] is the text to show. No track is returned. */
+    public data class Failed(val cause: String) : FolderTreeResult
 }

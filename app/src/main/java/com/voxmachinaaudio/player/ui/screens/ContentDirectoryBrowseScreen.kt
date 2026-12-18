@@ -77,6 +77,7 @@ import com.voxmachinaaudio.player.data.LibraryViewMode
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.ContainersHeader
+import com.voxmachinaaudio.player.network.library.FolderTreeResult
 import com.voxmachinaaudio.player.network.library.LibrarySource
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
@@ -161,6 +162,11 @@ import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
  * @param onSortModeChange Called when the user picks a sort option from the dropdown,
  *   so the ViewModel can persist the standing preference — mirrors [onPushContainer]'s
  *   VM-persistence idiom.
+ * @param initialFolderSortMode The standing sort for folder listings, held apart from
+ *   [initialSortMode] as local's folder sort is held apart from its library sort; title until
+ *   chosen. VM-hoisted like [initialSortMode], from `playbackVm.currentNetworkFolderSortMode`.
+ * @param onFolderSortModeChange Called when the user picks a sort option in a folder listing,
+ *   so the ViewModel can persist the folder sort; the views' sort is never written by it.
  * @param initialViewMode The standing network-browse view the user last chose.
  * @param heldViewMode The view the ViewModel holds for this browse, or `null` on a fresh
  *   entry. Takes precedence over [initialViewMode] so a restore rebuilds under the root it
@@ -184,6 +190,8 @@ fun ContentDirectoryBrowseScreen(
     currentPlayingUri: String? = null,
     initialSortMode: BrowseSort = BrowseSort.ServerDefault,
     onSortModeChange: (BrowseSort) -> Unit = {},
+    initialFolderSortMode: BrowseSort = BrowseSort.TITLE,
+    onFolderSortModeChange: (BrowseSort) -> Unit = {},
     initialViewMode: LibraryViewMode = LibraryViewMode.ALBUMS,
     heldViewMode: LibraryViewMode? = null,
     onViewHeld: (LibraryViewMode) -> Unit = {},
@@ -207,10 +215,10 @@ fun ContentDirectoryBrowseScreen(
             ViewOffer.Checking -> mode to stringResource(R.string.network_browse_view_checking)
             is ViewOffer.Greyed -> mode to stringResource(
                 when (offer.reason) {
-                    GreyedReason.NOT_YET -> R.string.network_browse_view_not_yet
                     GreyedReason.NO_PERFORMER_ROLES -> R.string.network_browse_view_no_performer_roles
                     GreyedReason.UNANSWERED -> R.string.network_browse_view_unanswered
                     GreyedReason.NO_ARTISTS_LISTED -> R.string.network_browse_view_no_artists_listed
+                    GreyedReason.FOLDERS_REPEAT_ARTISTS -> R.string.network_browse_view_folders_repeat_artists
                 },
             )
         }
@@ -241,18 +249,17 @@ fun ContentDirectoryBrowseScreen(
     val currentContainerId = containerStack.last().first
     val currentTitle = containerStack.last().second
 
-    // The retained sort choice PERSISTS
-    // across container navigation (no `currentContainerId` remember key),
-    // mirroring local's canonical `folderSortMode` (MainActivity.kt, the
-    // FOLDER_SORT_MODE-holding VM state) which stands for the whole folder
-    // tree rather than resetting per-folder. Network capabilities differ per
-    // container, though, so the retained CHOICE and the value actually SENT
-    // to the wire are deliberately two different reads — see [effectiveSort]
-    // below. The dropdown itself still shows/selects the retained [sortMode],
-    // so the chip reflects the user's standing preference even on a
-    // container that cannot currently honor it.
+    // Two retained sort choices PERSIST across container navigation (no
+    // `currentContainerId` remember key): [viewSortMode], for the views and everything under
+    // them, and [folderSortMode], for folder listings, held apart as local holds its
+    // `folderSortMode` apart from its library sort (MainActivity.kt). [sortMode] below is the
+    // one this container reads. Network capabilities differ per container, though, so the
+    // retained CHOICE and the value actually SENT to the wire are deliberately two different
+    // reads — see [effectiveSort] below. The dropdown shows and selects [sortMode]; the chip's
+    // own label shows that order only where the container applies it, and Default otherwise
+    // (see [shownSortMode]).
     //
-    // The retained [sortMode] feeds
+    // [sortMode] feeds
     // a SECOND, independent read: [effectiveClientSort] below, the
     // in-memory CLIENT tier. [effectiveSort]/[sortCapabilities] (the WIRE
     // read, re-queries the server on change) and
@@ -263,18 +270,22 @@ fun ContentDirectoryBrowseScreen(
     // at once (see [LibrarySource.clientSortCapabilities]'s own KDoc on the
     // never-both partition). A container that satisfies NEITHER (e.g. an
     // album-track listing) shows no sort control at all, and
-    // the chip below still displays the retained [sortMode] label even
-    // then; that is by design, not a bug.
+    // the retained choice is kept for a container that can honor it.
     //
-    // Sourced from [initialSortMode] — the VM-hoisted
-    // standing preference (`playbackVm.currentNetworkBrowseSortMode`, mirroring
-    // [initialContainerStack]'s own VM-hoist) — rather than a keyless composition
-    // `remember`, so the choice survives this composable's disposal on a track
-    // tap (`onNetworkTrackTap` -> `onShowNowPlaying`). Every set below routes
-    // through [onSortModeChange] so the VM stays the source of truth; this local
-    // var tracks it for the same-composition-instance responsiveness the
-    // dropdown needs (no flow round-trip on every tap).
-    var sortMode by remember { mutableStateOf(initialSortMode) }
+    // [viewSortMode] is sourced from [initialSortMode] and [folderSortMode] from
+    // [initialFolderSortMode] — the VM-hoisted standing preferences
+    // (`playbackVm.currentNetworkBrowseSortMode` and `currentNetworkFolderSortMode`, mirroring
+    // [initialContainerStack]'s own VM-hoist) — rather than keyless composition
+    // `remember`s, so the choices survive this composable's disposal on a track
+    // tap (`onNetworkTrackTap` -> `onShowNowPlaying`). Every set routes
+    // through [onSortModeChange] or [onFolderSortModeChange] so the VM stays the source of
+    // truth; each local var tracks its choice for the same-composition-instance responsiveness
+    // the dropdown needs (no flow round-trip on every tap).
+    var viewSortMode by remember { mutableStateOf(initialSortMode) }
+    // A folder listing has its own sort, separate from the views' (as local's folder sort is held
+    // apart from its library sort): held by the ViewModel through [initialFolderSortMode], title
+    // by default, and never written to or read from [viewSortMode].
+    var folderSortMode by remember { mutableStateOf(initialFolderSortMode) }
     var showSortDropdown by remember { mutableStateOf(false) }
 
     // The half-typed query is
@@ -328,6 +339,10 @@ fun ContentDirectoryBrowseScreen(
     // [clientSortKeys] — this remembered value is only the STRUCTURAL
     // candidate, not yet gated on completeness or real data presence.
     val clientSortCandidates = remember(source, currentContainerId) { source.clientSortCapabilities(currentContainerId) }
+
+    // The sort this container reads: the folder sort in a folder listing, else the views' sort.
+    val isFolderView = remember(source, currentContainerId) { source.isFolderListing(currentContainerId) }
+    val sortMode = if (isFolderView) folderSortMode else viewSortMode
 
     // The value actually
     // sent to the wire. If the retained [sortMode] is NOT in this container's
@@ -430,7 +445,13 @@ fun ContentDirectoryBrowseScreen(
     // [pinFirst] the same identity-mode no-op [sortNetworkContainers] already
     // honors.
     // An artist's albums show as they arrive, in title order unless the user chose another.
-    val containerOrder = effectiveClientSort ?: if (isArtistPage) BrowseSort.TITLE else BrowseSort.ServerDefault
+    // A folder listing's subfolders are always in name order, as local's folder tree; the folder
+    // sort orders its tracks only.
+    val containerOrder = if (isFolderView) {
+        BrowseSort.TITLE
+    } else {
+        effectiveClientSort ?: if (isArtistPage) BrowseSort.TITLE else BrowseSort.ServerDefault
+    }
     val orderedContainers = remember(browseState.containers, containerOrder, source) {
         pinFirst(
             browseState.containers,
@@ -504,9 +525,57 @@ fun ContentDirectoryBrowseScreen(
         }
     }
     // On a gathered container its own order IS the default, so that choice reads as Default.
-    val shownSortMode = if (gatheredSort != null && sortMode == gatheredSort) BrowseSort.ServerDefault else sortMode
+    // The label never names an order this container cannot apply.
+    val shownSortMode = when {
+        gatheredSort != null && sortMode == gatheredSort -> BrowseSort.ServerDefault
+        sortMode in (sortCapabilities + clientSortKeys) -> sortMode
+        else -> BrowseSort.ServerDefault
+    }
 
     val listState = rememberLazyListState()
+
+    // Play Folder (false) or Shuffle Folder (true) while the folder's tree is being gathered, null
+    // otherwise. The gather runs in this effect, so leaving the folder cancels it. A fault shows
+    // its cause and plays nothing.
+    var folderGatherShuffle by remember(currentContainerId) { mutableStateOf<Boolean?>(null) }
+    var folderGatherCount by remember(currentContainerId) { mutableStateOf(0) }
+    var folderGatherError by remember(currentContainerId) { mutableStateOf<String?>(null) }
+    val folderNoTracksNotice = stringResource(R.string.network_browse_folder_no_tracks)
+    LaunchedEffect(currentContainerId, folderGatherShuffle) {
+        val shuffle = folderGatherShuffle ?: return@LaunchedEffect
+        folderGatherCount = 0
+        folderGatherError = null
+        try {
+            // The folder's own tracks lead, as shown; the tree's remaining tracks follow.
+            val own = displayTracks
+            val shownChildIds = displayContainers.map { it.id }
+            when (val result = source.folderTreeTracks(currentContainerId, shownChildIds) { folderGatherCount = it }) {
+                is FolderTreeResult.Tracks -> {
+                    val queue = withContext(Dispatchers.Default) {
+                        val ownIds = own.mapTo(HashSet()) { it.id }
+                        val all = own + result.tracks.filter { it.id !in ownIds }
+                        if (shuffle) all.shuffled() else all
+                    }
+                    if (queue.isEmpty()) folderGatherError = folderNoTracksNotice else onPlayTracks(queue.first(), queue)
+                }
+                is FolderTreeResult.Failed -> folderGatherError = result.cause
+                null -> Unit
+            }
+        } finally {
+            folderGatherShuffle = null
+        }
+    }
+
+    // A drill or a Back shows the new container from its top. The container last shown is held
+    // here, so only a different container resets the list; a republish of the same one leaves
+    // the position alone.
+    val lastShownContainerId = remember { mutableStateOf(currentContainerId) }
+    LaunchedEffect(currentContainerId) {
+        if (lastShownContainerId.value != currentContainerId) {
+            lastShownContainerId.value = currentContainerId
+            listState.scrollToItem(0)
+        }
+    }
 
     // Right-edge chrome of an ordered gathered list, by the local Tracks tab's own rule: the A-Z
     // sidebar for an alphabetical order (here, title), the draggable scrollbar for a Recent
@@ -823,7 +892,7 @@ fun ContentDirectoryBrowseScreen(
                         // whichever of the two sets is non-empty for the
                         // current container — still never the full BrowseSort
                         // vocabulary on either arm.
-                        (listOf(BrowseSort.ServerDefault) + (sortCapabilities + clientSortKeys).filter { it != gatheredSort }.sortedBy { it.ordinal }).forEach { mode ->
+                        ((if (isFolderView) emptyList() else listOf(BrowseSort.ServerDefault)) + (sortCapabilities + clientSortKeys).filter { it != gatheredSort }.sortedBy { it.ordinal }).forEach { mode ->
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -834,8 +903,13 @@ fun ContentDirectoryBrowseScreen(
                                     )
                                 },
                                 onClick = {
-                                    sortMode = mode
-                                    onSortModeChange(mode)
+                                    if (isFolderView) {
+                                        folderSortMode = mode
+                                        onFolderSortModeChange(mode)
+                                    } else {
+                                        viewSortMode = mode
+                                        onSortModeChange(mode)
+                                    }
                                     showSortDropdown = false
                                 },
                             )
@@ -896,6 +970,57 @@ fun ContentDirectoryBrowseScreen(
                         Icon(Icons.Filled.Shuffle, "Shuffle All", tint = playTint)
                     }
                 }
+            }
+        }
+
+        // A folder listing below the root that holds tracks or subfolders: Play Folder and Shuffle
+        // Folder over its whole tree (own tracks, then each subfolder's, gathered from the lane),
+        // as the local Folders header; disabled until the listing is whole and while gathering.
+        if (source.isFolderListing(currentContainerId) && containerStack.size > 1 &&
+            (displayTracks.isNotEmpty() || browseState.containers.isNotEmpty())
+        ) {
+            val gatherCount = folderGatherCount
+            val canPlayFolder = !gathering && !browseState.isLoading && !browseState.hasPartialResults &&
+                folderGatherShuffle == null
+            val folderTint = if (canPlayFolder) WarmWhiteAccent else WarmWhiteAccent.copy(alpha = 0.38f)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = voxDims.horizontalPadding + 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (folderGatherShuffle != null) {
+                        stringResource(R.string.network_browse_tracks_gathering, NumberFormat.getIntegerInstance().format(gatherCount))
+                    } else {
+                        "${displayTracks.size} track${if (displayTracks.size == 1) "" else "s"}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DimWhite.copy(alpha = 0.7f),
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                IconButton(
+                    enabled = canPlayFolder,
+                    onClick = { folderGatherShuffle = false },
+                ) {
+                    Icon(Icons.Filled.PlayArrow, "Play folder", tint = folderTint, modifier = Modifier.size(20.dp))
+                }
+                IconButton(
+                    enabled = canPlayFolder,
+                    onClick = { folderGatherShuffle = true },
+                ) {
+                    Icon(Icons.Filled.Shuffle, "Shuffle folder", tint = folderTint, modifier = Modifier.size(20.dp))
+                }
+            }
+            folderGatherError?.let { cause ->
+                Text(
+                    text = cause,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         }
 
@@ -1050,7 +1175,9 @@ fun ContentDirectoryBrowseScreen(
                         // Under a non-folder header the pinned playlists row sits above the
                         // header, which then heads only the remaining containers.
                         val (pinnedRows, headedRows) =
-                            if (containersHeader == ContainersHeader.FOLDERS && gatheredSort == null) {
+                            if (containersHeader == ContainersHeader.FOLDERS && gatheredSort == null &&
+                                !source.isFolderListing(currentContainerId)
+                            ) {
                                 Pair(emptyList(), displayContainers)
                             } else {
                                 displayContainers.partition { source.supportsPlaylists() && source.isPlaylistsContainer(it.id) }
@@ -1427,6 +1554,10 @@ fun ContentDirectoryBrowseWaiting(onBack: () -> Unit) {
  *   KDoc.
  * @param onSortModeChange Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its
  *   KDoc.
+ * @param initialFolderSortMode Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its
+ *   KDoc.
+ * @param onFolderSortModeChange Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its
+ *   KDoc.
  * @param initialViewMode Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its KDoc.
  * @param heldViewMode Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its KDoc.
  * @param onViewHeld Forwarded verbatim to [ContentDirectoryBrowseScreen] — see its KDoc.
@@ -1446,6 +1577,8 @@ fun ContentDirectoryBrowseRoute(
     currentPlayingUri: String? = null,
     initialSortMode: BrowseSort = BrowseSort.ServerDefault,
     onSortModeChange: (BrowseSort) -> Unit = {},
+    initialFolderSortMode: BrowseSort = BrowseSort.TITLE,
+    onFolderSortModeChange: (BrowseSort) -> Unit = {},
     initialViewMode: LibraryViewMode = LibraryViewMode.ALBUMS,
     heldViewMode: LibraryViewMode? = null,
     onViewHeld: (LibraryViewMode) -> Unit = {},
@@ -1506,6 +1639,8 @@ fun ContentDirectoryBrowseRoute(
         currentPlayingUri = currentPlayingUri,
         initialSortMode = initialSortMode,
         onSortModeChange = onSortModeChange,
+        initialFolderSortMode = initialFolderSortMode,
+        onFolderSortModeChange = onFolderSortModeChange,
         initialViewMode = initialViewMode,
         heldViewMode = heldViewMode,
         onViewHeld = onViewHeld,

@@ -29,7 +29,7 @@ import org.junit.Test
 class NetworkBrowseViewsTest {
 
     private val live = { id: String -> ViewOffer.Live(id) }
-    private val greyed = ViewOffer.Greyed(GreyedReason.NOT_YET)
+    private val greyed = ViewOffer.Greyed(GreyedReason.UNANSWERED)
 
     private fun resolved(view: LibraryViewMode, root: String) = ResolvedNetworkView(view, root)
 

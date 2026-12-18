@@ -116,10 +116,10 @@ class ServerPlaylistsSourceGrepTest {
      *   comment-stripped, carries the literal fork-entry line `val existingDossierRow =
      *   dossierDao?.byKey(serverId, ENDPOINT_CLASS_DOWNLOAD)` EXACTLY ONCE (inside
      *   `resolveDownloadsDisabled`, located by signature), and `resolveDownloadsDisabled(`
-     *   is called at EXACTLY SIX sites -- one each in `browseAlbumTracks` and `browseArtistAlbums`, two in `sweepSearch3`
+     *   is called at EXACTLY EIGHT sites -- one each in `browseAlbumTracks` and `browseArtistAlbums`, two in `sweepSearch3`
      *   (the one paged sweep both a song search and the Tracks root run through), `emitWholeSongList`
      *   (the Tracks root's single-song library),
-     *   `browsePlaylistTracks` -- each call IMMEDIATELY preceding that same method's own
+     *   `browsePlaylistTracks`, `browseFolderListing` (the Folders listing, once per directory) -- each call IMMEDIATELY preceding that same method's own
      *   `toNetworkTrack(serverId, client,` mapping call.
      * TA2 (user-observable): a listener on a Navidrome server with `EnableDownloads=false`
      *   gets the SAME Compelled Raw fallback (raw `stream.view`, never the disabled
@@ -152,13 +152,13 @@ class ServerPlaylistsSourceGrepTest {
         val helperCallRegex = Regex("""resolveDownloadsDisabled\(""")
         val helperCallCount = helperCallRegex.findAll(src).count()
         assertEquals(
-            "resolveDownloadsDisabled( must appear exactly SEVEN times total -- the ONE declaration " +
-                "site plus SIX call sites (browseAlbumTracks, browseArtistAlbums, sweepSearch3 twice -- songs and a performer's kept songs --, emitWholeSongList, browsePlaylistTracks) -- found $helperCallCount",
-            7,
+            "resolveDownloadsDisabled( must appear exactly NINE times total -- the ONE declaration " +
+                "site plus EIGHT call sites (browseAlbumTracks, browseArtistAlbums, sweepSearch3 twice -- songs and a performer's kept songs --, emitWholeSongList, browsePlaylistTracks) -- found $helperCallCount",
+            9,
             helperCallCount,
         )
 
-        val expectedCalls = mapOf("browseAlbumTracks" to 1, "browseArtistAlbums" to 1, "sweepSearch3" to 2, "emitWholeSongList" to 1, "browsePlaylistTracks" to 1)
+        val expectedCalls = mapOf("browseAlbumTracks" to 1, "browseArtistAlbums" to 1, "sweepSearch3" to 2, "emitWholeSongList" to 1, "browsePlaylistTracks" to 1, "browseFolderListing" to 1, "folderTreeTracks" to 1)
         for ((functionName, calls) in expectedCalls) {
             val body = braceBalancedFunctionBody(src, functionName)
             assertTrue("$functionName not found by signature -- pin's anchor moved", body != null)

@@ -524,6 +524,20 @@ class PlaybackViewModel : ViewModel() {
         _currentNetworkBrowseSortMode.value = mode
     }
 
+    private val _currentNetworkFolderSortMode = MutableStateFlow(BrowseSort.TITLE)
+
+    /**
+     * The sort the listener last chose in a network folder listing, held apart from
+     * [currentNetworkBrowseSortMode] as local's folder sort is held apart from its library sort.
+     * Title until chosen, kept for the session.
+     */
+    val currentNetworkFolderSortMode: StateFlow<BrowseSort> = _currentNetworkFolderSortMode.asStateFlow()
+
+    /** Sets [currentNetworkFolderSortMode]. */
+    fun setNetworkFolderSortMode(mode: BrowseSort) {
+        _currentNetworkFolderSortMode.value = mode
+    }
+
     /**
      * The playlist sort chip the listener last tapped on any playlist's page, or null while they have never
      * chosen one. Held here, on the activity-scoped view-model, so every playlist page

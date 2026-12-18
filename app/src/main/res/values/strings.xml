@@ -57,14 +57,15 @@
     <string name="network_browse_albums_header">ALBUMS</string>
     <string name="network_browse_artists_header">ARTISTS</string>
     <string name="network_browse_view_checking">Checking this server</string>
-    <string name="network_browse_view_not_yet">Not available yet</string>
     <string name="network_browse_view_no_performer_roles">This server does not separate performers from other credits</string>
     <string name="network_browse_view_unanswered">This server did not answer</string>
     <string name="network_browse_view_no_artists_listed">This server listed no artists</string>
+    <string name="network_browse_view_folders_repeat_artists">This server\'s folders repeat Artists and Albums</string>
     <string name="network_browse_tracks_header">TRACKS</string>
     <string name="network_browse_empty">This folder holds no audio.</string>
     <string name="network_browse_search_empty">Nothing answers this search.</string>
     <string name="network_browse_tracks_search_only">On this server, songs are found by search.</string>
+    <string name="network_browse_folder_no_tracks">No tracks in this folder</string>
     <string name="network_browse_tracks_gathering">Gathering tracks: %s</string>
     <string name="network_browse_artist_no_albums">No albums are listed for this artist; its songs are under Tracks.</string>
     <string name="network_browse_artists_empty">This server listed no artists.</string>
