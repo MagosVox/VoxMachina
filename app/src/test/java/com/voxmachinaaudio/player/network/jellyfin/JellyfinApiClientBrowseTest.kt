@@ -87,16 +87,27 @@ class JellyfinApiClientBrowseTest {
 
     // ---- getArtists -----------------------------------------------------------
 
+    // The artist listings moved from `/Items?IncludeItemTypes=MusicArtist` to the artist endpoints, which
+    // page with a true total and take a search term; the Album Artists view asks `/Artists/AlbumArtists`
+    // and the Artists view asks `/Artists`.
     @Test
-    fun `getArtists sends IncludeItemTypes MusicArtist and Recursive true`() = runTest {
+    fun `getArtists asks the album-artist endpoint by default and the all-artists endpoint on request, with the search term`() = runTest {
+        server.enqueue(itemsResponse(artistJson("a1", "Palestrina"), total = 1))
+        server.enqueue(itemsResponse(artistJson("a1", "Palestrina"), total = 1))
         server.enqueue(itemsResponse(artistJson("a1", "Palestrina"), total = 1))
 
         val page = client.getArtists(headers)
+        val albumArtists = server.takeRequest()
+        client.getArtists(headers, albumArtistsOnly = false)
+        val everyone = server.takeRequest()
+        client.getArtists(headers, searchTerm = "pale")
+        val searched = server.takeRequest()
 
-        val recorded = server.takeRequest()
-        assertTrue(recorded.path!!.contains("IncludeItemTypes=MusicArtist"))
-        assertTrue(recorded.path!!.contains("Recursive=true"))
-        assertEquals(headers["Authorization"], recorded.getHeader("Authorization"))
+        assertEquals("/Artists/AlbumArtists", albumArtists.requestUrl!!.encodedPath)
+        assertEquals("/Artists", everyone.requestUrl!!.encodedPath)
+        assertEquals("pale", searched.requestUrl!!.queryParameter("searchTerm"))
+        assertEquals(null, albumArtists.requestUrl!!.queryParameter("searchTerm"))
+        assertEquals(headers["Authorization"], albumArtists.getHeader("Authorization"))
         assertEquals(1, page.items.size)
         assertEquals("a1", page.items[0].id)
         assertEquals("MusicArtist", page.items[0].type)
@@ -113,13 +124,13 @@ class JellyfinApiClientBrowseTest {
         assertTrue(recorded.path!!.contains("Limit=${JellyfinApiClient.MAX_ITEMS_PAGE_SIZE}"))
     }
 
-    // ---- getAlbumsByArtist ------------------------------------------------------
+    // ---- getAlbums for an artist ------------------------------------------------------
 
     @Test
-    fun `getAlbumsByArtist scopes by AlbumArtistIds, not ArtistIds, with Recursive true`() = runTest {
+    fun `getAlbums for an artist scopes by AlbumArtistIds, not ArtistIds, with Recursive true`() = runTest {
         server.enqueue(itemsResponse(albumJson("al1", "Missa Papae Marcelli"), total = 1))
 
-        val page = client.getAlbumsByArtist(headers, artistId = "a1")
+        val page = client.getAlbums(headers, artistId = "a1")
 
         val recorded = server.takeRequest()
         assertTrue(recorded.path!!.contains("IncludeItemTypes=MusicAlbum"))
@@ -176,7 +187,7 @@ class JellyfinApiClientBrowseTest {
     fun `search carries no SortBy or SortOrder — server relevance ranking is preserved`() = runTest {
         server.enqueue(itemsResponse(audioJson("t1", "Agnus Dei"), total = 1))
 
-        client.search(headers, searchTerm = "agnus")
+        client.searchItems(headers, "agnus", "Audio", 0, JellyfinApiClient.MAX_ITEMS_PAGE_SIZE)
 
         val recorded = server.takeRequest()
         assertFalse(recorded.path!!.contains("SortBy="))
@@ -189,7 +200,7 @@ class JellyfinApiClientBrowseTest {
     fun `search sends searchTerm with Recursive true and IncludeItemTypes Audio`() = runTest {
         server.enqueue(itemsResponse(audioJson("t1", "Agnus Dei"), total = 1))
 
-        val page = client.search(headers, searchTerm = "agnus")
+        val page = client.searchItems(headers, "agnus", "Audio", 0, JellyfinApiClient.MAX_ITEMS_PAGE_SIZE)
 
         val recorded = server.takeRequest()
         assertTrue(recorded.path!!.contains("searchTerm=agnus"))
@@ -197,6 +208,46 @@ class JellyfinApiClientBrowseTest {
         assertTrue(recorded.path!!.contains("IncludeItemTypes=Audio"))
         assertTrue(recorded.path!!.contains("Fields=MediaSources"))
         assertEquals(1, page.items.size)
+    }
+
+    @Test
+    fun `search sends the Limit it is given, above the page ceiling too, and the album form asks no images or user data`() = runTest {
+        server.enqueue(itemsResponse(audioJson("t1", "Agnus Dei"), total = 1))
+        server.enqueue(itemsResponse(albumJson("al1", "Agnus"), total = 1))
+
+        client.searchItems(headers, "agnus", "Audio", 6000, 2000)
+        client.searchItems(headers, "agnus", "MusicAlbum", 0, 2000)
+
+        val audio = server.takeRequest().requestUrl!!
+        assertEquals("2000", audio.queryParameter("Limit"))
+        assertEquals("6000", audio.queryParameter("StartIndex"))
+        val album = server.takeRequest().requestUrl!!
+        assertEquals("2000", album.queryParameter("Limit"))
+        assertEquals("false", album.queryParameter("EnableImages"))
+        assertEquals("false", album.queryParameter("EnableUserData"))
+        assertEquals("DateCreated", album.queryParameter("Fields"))
+    }
+
+    @Test
+    fun `searchTotal is one lean request at three limits in, and reads only the total`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"Items":[],"TotalRecordCount":6000}"""))
+        server.enqueue(MockResponse().setBody("""{"Items":[]}"""))
+
+        val total = client.searchTotal(headers, "agnus", "Audio", 2000)
+        val none = client.searchTotal(headers, "agnus", "Audio", 2000)
+
+        assertEquals(6000, total)
+        assertEquals("no declared total reads as unknown", null, none)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("agnus", url.queryParameter("searchTerm"))
+        assertEquals("Audio", url.queryParameter("IncludeItemTypes"))
+        assertEquals("true", url.queryParameter("Recursive"))
+        assertEquals("6000", url.queryParameter("StartIndex"))
+        assertEquals("2000", url.queryParameter("Limit"))
+        assertEquals("", url.queryParameter("Fields").orEmpty())
+        assertEquals("false", url.queryParameter("EnableImages"))
+        assertEquals("false", url.queryParameter("EnableUserData"))
+        assertEquals("never combined with Ids", null, url.queryParameter("Ids"))
     }
 
     // ---- buildStreamUrl / buildImageUrl (credential-free — NT-I2) -------------

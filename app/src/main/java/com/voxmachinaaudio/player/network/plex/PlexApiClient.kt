@@ -388,7 +388,7 @@ class PlexApiClient(
      *
      * **Live-server confirmation of the exact `Hub` JSON shape is outstanding**
      * mirroring
-     * [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient.getAlbumsByArtist]'s
+     * [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient.getAlbums]'s
      * own `AlbumArtistIds=`-vs-`ArtistIds=` precedent — this method's parse
      * ([parseHubTrackMetadata]) is the best-documented
      * understanding of the wire shape, not yet device-witnessed.

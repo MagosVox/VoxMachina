@@ -143,14 +143,17 @@ data class JellyfinMediaSource(
  *   guard compares this against the `IncludeItemTypes` value the request
  *   declared (jellyfin#13084: an unrecognized `IncludeItemTypes` is silently
  *   IGNORED server-side, returning the whole library unfiltered).
+ * @property collectionType Jellyfin's `CollectionType` verbatim (`"music"` for a music library); present
+ *   on the `/UserViews` rows only.
  * @property mediaSources Present (via `Fields=MediaSources`) only on `Audio`
  *   item queries — empty on artist/album rows, which never request that field
  *   (fetched at BROWSE time so the pre-open refusal seam is computable
  *   with zero additional HTTP I/O at open).
  * @property musicBrainzTrackId `ProviderIds.MusicBrainzTrack`, present only
  *   when the caller requested `Fields=...,ProviderIds`
- *   on [JellyfinApiClient.getTracksByAlbum]/
- *   [JellyfinApiClient.search], the two `Audio`-yielding endpoints. Null on
+ *   on an `Audio`-yielding endpoint ([JellyfinApiClient.getTracks],
+ *   [JellyfinApiClient.getTracksByAlbum], [JellyfinApiClient.searchItems],
+ *   [JellyfinApiClient.getPlaylistItems]). Null on
  *   artist/album rows (never requested) and on any track whose server-side
  *   metadata provider never captured a MusicBrainz recording match. Never
  *   derived from decoder output — directory-provenance only, same discipline
@@ -158,7 +161,8 @@ data class JellyfinMediaSource(
  * @property dateCreated Jellyfin's own `DateCreated`
  *   field, present only when the caller requested `Fields=...,DateCreated`
  *   (same opt-in-field discipline as [mediaSources]/[musicBrainzTrackId]) —
- *   [JellyfinApiClient.getTracksByAlbum]/[JellyfinApiClient.search]. ISO-8601
+ *   requested by the `Audio`-yielding endpoints above and by the album and playlist
+ *   listings. ISO-8601
  *   string, normalized to epoch milliseconds at [JellyfinLibrarySource]'s
  *   own [NetworkTrack][com.voxmachinaaudio.player.network.library.NetworkTrack]
  *   mapping site via [com.voxmachinaaudio.player.network.library.parseIso8601ToEpochMs]
@@ -181,6 +185,7 @@ data class JellyfinItem(
     val mediaSources: List<JellyfinMediaSource>,
     val musicBrainzTrackId: String? = null,
     val dateCreated: String? = null,
+    val collectionType: String? = null,
 ) {
     /** First [mediaSources] entry, or null — Jellyfin usually reports exactly
      *  one source per library `Audio` item; a multi-source item (e.g. an
@@ -191,10 +196,11 @@ data class JellyfinItem(
         get() = mediaSources.firstOrNull()
 }
 
-/** A page of `/Items` — [totalRecordCount] is Jellyfin's own declared total
+/** A page of `/Items` — [startIndex] is the `StartIndex` the server echoed in the envelope (null when
+ *  it echoed none); [totalRecordCount] is Jellyfin's own declared total
  *  (unlike Subsonic's `getAlbumList2`, which declares none), consulted by
  *  [JellyfinLibrarySource]'s paging loop as a secondary termination signal
- *  alongside the short-page check.
+ *  alongside the empty-page check.
  *
  * **[rawItemCount]** (charter.§I.1). Defaults to `items.size` so
  *  every pre-existing construction site (parsing the raw server response)
@@ -202,13 +208,13 @@ data class JellyfinItem(
  *  overrides it: it filters non-`Audio` rows out of [items] AFTER parsing
  *  but stamps [rawItemCount] with the pre-filter row count, so a page
  *  thinned by that filter still carries the server's true raw page size.
- *  [JellyfinLibrarySource]'s short-page termination check reads
+ *  [JellyfinLibrarySource]'s total and empty-page termination checks read
  *  [rawItemCount], not `items.size` — a raw-full page that was merely
  *  thinned by the filter no longer reads as a false short page and
  *  terminates the sweep one page early.
  *
  * **The SAME [rawItemCount] also drives
- *  the server cursor.** [JellyfinLibrarySource.pageItems] advances its
+ *  the server cursor.** [JellyfinLibrarySource]'s sweep advances its
  *  `startIndex` by [rawItemCount], never by `items.size`/the filtered
  *  accumulated count — the server's own cursor counts every raw row it
  *  returned (filtered or not), so re-requesting from a filtered-short
@@ -221,4 +227,5 @@ data class JellyfinItemsPage(
     val items: List<JellyfinItem>,
     val totalRecordCount: Int?,
     val rawItemCount: Int = items.size,
+    val startIndex: Int? = null,
 )

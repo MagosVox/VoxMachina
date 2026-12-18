@@ -83,13 +83,25 @@ class LaneNeutralBrowseModelSourceGrepTest {
     @Test
     fun `NetworkTrack carries the flat lane-neutral field surface`() {
         val src = readSource("NetworkTrack.kt")
-        for (field in listOf("serverId", "id", "uri", "title", "artist", "album", "albumArtUri", "durationMs", "advertised")) {
+        // Extended with the order and path fields the Jellyfin lane now fills beside Subsonic.
+        for (field in listOf("serverId", "id", "uri", "title", "artist", "album", "albumArtUri", "durationMs", "advertised", "trackNumber", "discNumber", "fileName")) {
             assertTrue(
                 "NetworkTrack.kt must declare a lane-neutral `val $field` — the flat " +
                     "surface consumers (UI/engine) actually read.",
                 Regex("""val\s+$field\s*:""").containsMatchIn(src),
             )
         }
+    }
+
+    // Added with the search-only capability: the contract states it as a lane question whose default is
+    // false, so a lane that never overrides it (DLNA, Jellyfin, Plex) never shows the search-only line.
+    @Test
+    fun `LibrarySource declares the search-only tracks root as a capability that defaults to false`() {
+        val src = readSource("LibrarySource.kt")
+        assertTrue(
+            "LibrarySource.kt must declare `fun tracksRootIsSearchOnly(): Boolean = false`",
+            Regex("""fun\s+tracksRootIsSearchOnly\(\)\s*:\s*Boolean\s*=\s*false""").containsMatchIn(src),
+        )
     }
 
     @Test

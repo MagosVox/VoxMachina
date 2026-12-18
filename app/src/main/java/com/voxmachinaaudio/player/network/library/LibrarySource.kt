@@ -239,13 +239,25 @@ public interface LibrarySource {
      * The order a complete listing of [containerId] opens in when the user has chosen
      * no client sort; non-null means the listing is gathered whole before it is shown
      * (the screen counts what is gathered meanwhile: tracks, or artists on an Artists root) and
-     * then ordered by this key. A tracks root lists no tracks of its own unless its sweep gathers
-     * some, so once it completes with none the screen states that search finds songs there; an
-     * Artists root that completes with none states that the server listed no artists. An artist's
+     * then ordered by this key. An Artists root that completes with none states that the server
+     * listed no artists. An artist's
      * page ([isArtistPage]) gathers both its albums and its tracks.
      * The default is null: rows show as they arrive.
      */
     public fun gatheredSort(containerId: String): BrowseSort? = null
+
+    /**
+     * The client sort [containerId] opens in when the user has chosen none its rows can honor:
+     * non-null means that order is applied (once the listing is complete) in place of the server's,
+     * and the sort menu offers no Default entry. The default is null: the server's order stands.
+     */
+    public fun defaultClientSort(containerId: String): BrowseSort? = null
+
+    /**
+     * Whether an empty gathered tracks root says that songs are found by search. The default is
+     * false: an empty gathered root then reads as an ordinary empty listing.
+     */
+    public fun tracksRootIsSearchOnly(): Boolean = false
 
     /**
      * Whether [containerId] is one artist's page, which the screen shows as an Albums tab and a
@@ -264,8 +276,10 @@ public interface LibrarySource {
     /**
      * Every track under the folder listing [containerId]: its own tracks first, then each
      * subfolder's, depth-first, with no cap. Subfolders walk by name at every level, as the local
-     * folder tree. That walk order is the order of tracks the caller's own ordering leaves tied (the
-     * screen plays the tree by file name, or shuffled). [onProgress] is called with the count
+     * folder tree. The returned list is in that walk order, and it is the order of tracks the caller's
+     * own ordering leaves tied (the screen plays the tree by file name, or shuffled). A lane may
+     * gather the tree by one ancestor-scoped call, provided it returns the tracks in walk order
+     * (from each track's own path). [onProgress] is called with the count
      * gathered so far. A fault midway is [FolderTreeResult.Failed] with no tracks, never a partial
      * list. Null when this lane has no folder tree to gather (the default).
      */

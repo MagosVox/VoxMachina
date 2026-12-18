@@ -69,7 +69,11 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private class GatherSource(offers: Map<LibraryViewMode, ViewOffer>) : LibrarySource {
+    private class GatherSource(
+        offers: Map<LibraryViewMode, ViewOffer>,
+        /** The lane's own answer to [LibrarySource.tracksRootIsSearchOnly]; the search-only line shows only when it is true. */
+        private val searchOnly: Boolean = true,
+    ) : LibrarySource {
         override val serverId = "fake"
         override val friendlyName = "Fake"
         val offers = MutableStateFlow(offers)
@@ -91,6 +95,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
         override fun supportsPlaylists(): Boolean = true
         override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = offers
         override fun gatheredSort(containerId: String): BrowseSort? = if (containerId == "tracks") BrowseSort.TITLE else null
+        override fun tracksRootIsSearchOnly(): Boolean = searchOnly
         override fun containersHeader(containerId: String): ContainersHeader = ContainersHeader.FOLDERS
     }
 
@@ -225,6 +230,21 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
         rule.waitForIdle()
 
         rule.onNodeWithText("On this server, songs are found by search.").assertIsDisplayed()
+        rule.onAllNodesWithText("Gathering tracks", substring = true).assertCountEquals(0)
+    }
+
+    // Added with the capability: a lane whose tracks root is not search-only never shows the line,
+    // however empty the gathered root completes.
+    @Test
+    fun `a root that completes with no songs on a lane that is not search-only shows the playlists row and no search-only line`() {
+        val source = GatherSource(offers, searchOnly = false)
+        show(source)
+        source.emit(BrowsePageResult.Page(emptyList(), listOf(NetworkContainer("playlists", "Server Playlists", null))))
+        source.emit(BrowsePageResult.Completed(0, 1))
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Server Playlists").assertIsDisplayed()
+        rule.onAllNodesWithText("On this server, songs are found by search.").assertCountEquals(0)
         rule.onAllNodesWithText("Gathering tracks", substring = true).assertCountEquals(0)
     }
 

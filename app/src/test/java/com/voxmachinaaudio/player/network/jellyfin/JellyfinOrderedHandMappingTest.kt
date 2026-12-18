@@ -103,7 +103,7 @@ class JellyfinOrderedHandMappingTest {
     fun `search requests Fields DateCreated alongside MediaSources and ProviderIds`() = runTest {
         server.enqueue(itemsResponse(audioJson("t1", "Binary Psalm"), total = 1))
 
-        apiClient.search(headers(), searchTerm = "psalm")
+        apiClient.searchItems(headers(), "psalm", "Audio", 0, JellyfinApiClient.MAX_ITEMS_PAGE_SIZE)
 
         val recorded = server.takeRequest()
         assertTrue(recorded.path!!.contains("Fields=MediaSources%2CProviderIds%2CDateCreated"))
@@ -172,7 +172,7 @@ class JellyfinOrderedHandMappingTest {
 
     private fun headers(): Map<String, String> = mapOf("Authorization" to JellyfinAuthHeader.build(identity, token = "tok-1"))
 
-    // ---- Cure 4: album-container enrichment (getAlbumsByArtist -> NetworkContainer) ----
+    // ---- Cure 4: album-container enrichment (getAlbums for an artist -> NetworkContainer) ----
 
     private fun albumJson(id: String, name: String, albumArtist: String?, dateCreated: String?): String {
         val albumArtistField = albumArtist?.let { ""","AlbumArtist": "$it"""" } ?: ""
@@ -181,10 +181,10 @@ class JellyfinOrderedHandMappingTest {
     }
 
     @Test
-    fun `getAlbumsByArtist requests Fields DateCreated only, never the non-existent AlbumArtist ItemFields token`() = runTest {
+    fun `getAlbums for an artist requests Fields DateCreated only, never the non-existent AlbumArtist ItemFields token`() = runTest {
         server.enqueue(itemsResponse(albumJson("al1", "Litanies", "Mechanicum", "2021-06-01T12:00:00.0000000Z"), total = 1))
 
-        apiClient.getAlbumsByArtist(headers(), artistId = "artist-1")
+        apiClient.getAlbums(headers(), artistId = "artist-1")
 
         val recorded = server.takeRequest()
         assertTrue(recorded.path!!.contains("Fields=DateCreated"))

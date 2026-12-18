@@ -22,6 +22,8 @@ import com.voxmachinaaudio.player.data.db.NetworkTrackWitnessDao
 import com.voxmachinaaudio.player.data.db.ServerLane
 import com.voxmachinaaudio.player.network.credential.CredentialProviderRegistry
 import com.voxmachinaaudio.player.network.library.Advertised
+import com.voxmachinaaudio.player.network.library.BROWSE_SAME_ITEMS_CAUSE
+import com.voxmachinaaudio.player.network.library.BROWSE_STOPPED_ITEMS_CAUSE
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.LibrarySource
@@ -282,7 +284,7 @@ public class PlexLibrarySource(
                     BrowsePageResult.PartialWithError(
                         tracks = emptyList(),
                         containers = accumulated.toList(),
-                        cause = "The server sent the same items twice; the items gathered so far are shown.",
+                        cause = BROWSE_SAME_ITEMS_CAUSE,
                     ),
                 )
                 return
@@ -321,7 +323,7 @@ public class PlexLibrarySource(
         Log.w(TAG, "pageDirectories: pagination cap hit at $MAX_PAGE_ITERATIONS iterations (server=$serverId)")
         // The cap is this pager's ceiling, not a fact
         // about the server — the copy claims only what is known.
-        emit(BrowsePageResult.PartialWithError(tracks = emptyList(), containers = accumulated.toList(), cause = "This browse stopped before the server finished; the items gathered so far are shown."))
+        emit(BrowsePageResult.PartialWithError(tracks = emptyList(), containers = accumulated.toList(), cause = BROWSE_STOPPED_ITEMS_CAUSE))
     }
 
     /** One album's tracks (via [PlexApiClient.getChildren]) — the only

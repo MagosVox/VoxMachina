@@ -123,8 +123,9 @@ class JellyfinLibrarySourceTest {
     // ---- root: artist index -----------------------------------------------------
 
     @Test
-    fun `root browses the artist index and completes`() = runTest {
-        server.enqueue(itemsResponse(artistJson("a1", "Palestrina"), total = 1))
+    fun `root browses the Albums view and completes`() = runTest {
+        // The root is the Albums view; the artist index is the Album Artists view's own root.
+        server.enqueue(itemsResponse(albumJson("al1", "Palestrina"), total = 1))
 
         val results = source.browseTracks(containerId = JellyfinLibrarySource.ROOT_CONTAINER_ID).toList()
 
@@ -134,18 +135,18 @@ class JellyfinLibrarySourceTest {
         // folder leads the root's first page.
         assertEquals(2, page.containers.size)
         assertEquals("playlists", page.containers[0].id)
-        assertEquals("artist:a1", page.containers[1].id)
+        assertEquals("album:al1", page.containers[1].id)
         assertEquals("Palestrina", page.containers[1].title)
         assertTrue(results.any { it is BrowsePageResult.Completed })
 
         val recorded = server.takeRequest()
-        assertTrue(recorded.path!!.contains("IncludeItemTypes=MusicArtist"))
+        assertTrue(recorded.path!!.contains("IncludeItemTypes=MusicAlbum"))
     }
 
     @Test
     fun `paging loops StartIndex across multiple pages until total reached`() = runTest {
-        server.enqueue(itemsResponse(listOf(artistJson("a1", "A"), artistJson("a2", "B")).joinToString(","), total = 3))
-        server.enqueue(itemsResponse(artistJson("a3", "C"), total = 3))
+        server.enqueue(itemsResponse(listOf(albumJson("al1", "A"), albumJson("al2", "B")).joinToString(","), total = 3))
+        server.enqueue(itemsResponse(albumJson("al3", "C"), total = 3))
 
         val results = source.browseTracks(containerId = JellyfinLibrarySource.ROOT_CONTAINER_ID, requestedPageSize = 2).toList()
 
@@ -245,9 +246,11 @@ class JellyfinLibrarySourceTest {
 
     @Test
     fun `search prefix resolves tracks via search with Recursive true`() = runTest {
+        // The search first asks once for the size of the server's answer window, then sweeps it.
+        server.enqueue(itemsResponse(audioJson("t1", "Agnus Dei"), total = 1))
         server.enqueue(itemsResponse(audioJson("t1", "Agnus Dei"), total = 1))
 
-        val results = source.browseTracks(containerId = "${JellyfinLibrarySource.SEARCH_PREFIX}agnus").toList()
+        val results = source.browseTracks(containerId = source.searchContainerId("agnus")).toList()
 
         val track = results.filterIsInstance<BrowsePageResult.Page>().single().tracks.single()
         assertEquals("t1", track.id)
@@ -274,11 +277,11 @@ class JellyfinLibrarySourceTest {
      */
     @Test
     fun `shape drift — a returned item of the wrong type — refuses typed, never silently widens`() = runTest {
-        // Server ignores IncludeItemTypes=MusicArtist and returns a mixed bag
+        // Server ignores IncludeItemTypes=MusicAlbum and returns a mixed bag
         // (jellyfin#13084's exact fail-open shape).
         server.enqueue(
             itemsResponse(
-                listOf(artistJson("a1", "A"), albumJson("al1", "Should not be here")).joinToString(","),
+                listOf(albumJson("al1", "A"), artistJson("a1", "Should not be here")).joinToString(","),
                 total = 2,
             ),
         )
@@ -317,13 +320,13 @@ class JellyfinLibrarySourceTest {
     fun `shape drift after an already-accumulated page emits PartialWithError, not Error`() = runTest {
         // Page 1: clean, exactly full (size == requestedPageSize) with total=2 not yet
         // reached, so the loop continues to a second fetch. Page 2 carries drift.
-        server.enqueue(itemsResponse(artistJson("a1", "A"), total = 2))
-        server.enqueue(itemsResponse(albumJson("al1", "Wrong shape"), total = 2))
+        server.enqueue(itemsResponse(albumJson("al1", "A"), total = 2))
+        server.enqueue(itemsResponse(artistJson("a1", "Wrong shape"), total = 2))
 
         val results = source.browseTracks(containerId = JellyfinLibrarySource.ROOT_CONTAINER_ID, requestedPageSize = 1).toList()
 
         val partial = results.filterIsInstance<BrowsePageResult.PartialWithError>().single()
-        assertTrue(partial.containers.any { it.id == "artist:a1" })
+        assertTrue(partial.containers.any { it.id == "album:al1" })
         assertEquals(
             "The server returned an unexpected item shape.",
             partial.cause,
@@ -606,8 +609,10 @@ class JellyfinLibrarySourceTest {
      * declared `TotalRecordCount=5` never reached by either -- the sweep
      * fires a THIRD request rather than terminating after either short page;
      * that third request returns an EMPTY raw page, which DOES terminate the
-     * sweep (`Completed.totalTracks == 2`, three requests total, StartIndex
-     * `0`, `1`, `2`).
+     * sweep (three requests total, StartIndex `0`, `1`, `2`). The two gathered
+     * tracks are fewer than the declared 5, so the end is a [BrowsePageResult.PartialWithError]
+     * (the listing moved), not a [BrowsePageResult.Completed]: a gathered count
+     * below the server's declared total is never reported complete.
      * attestation.TA2 (user-observable): a listener browsing a server whose
      * pages come back smaller than asked (a common real-server cap, per
      * developer.plex.tv/pms and Infuse/Firecore field reports the Rite of
@@ -633,15 +638,17 @@ class JellyfinLibrarySourceTest {
         ).toList()
 
         val pages = results.filterIsInstance<BrowsePageResult.Page>()
-        // Every fetched page emits a Page event, including the terminal empty
-        // one (tracks=[]) — [JellyfinLibrarySource.pageItems] emits before it
-        // checks termination.
+        // Every fetched page emits a Page event, including the terminal empty one (tracks=[]).
         assertEquals(3, pages.size)
         assertEquals(1, pages[0].tracks.size)
         assertEquals(1, pages[1].tracks.size)
         assertEquals(0, pages[2].tracks.size)
-        val completed = results.filterIsInstance<BrowsePageResult.Completed>().single()
-        assertEquals(2, completed.totalTracks)
+        // The sweep gathered 2 of the declared 5 before the server ran dry: that is a listing that
+        // moved under the sweep, not a complete one, so it ends partial with what it has.
+        assertTrue(results.none { it is BrowsePageResult.Completed })
+        val partial = results.filterIsInstance<BrowsePageResult.PartialWithError>().single()
+        assertEquals(2, partial.tracks.size)
+        assertEquals("This browse stopped before the server finished; the items gathered so far are shown.", partial.cause)
 
         assertEquals(3, server.requestCount)
         assertTrue(server.takeRequest().path!!.contains("StartIndex=0"))

@@ -100,3 +100,17 @@ public sealed class BrowsePageResult {
         val realm: String?,
     ) : BrowsePageResult()
 }
+
+/**
+ * The [BrowsePageResult.PartialWithError.cause] of a browse that stopped before the server
+ * finished, naming only what is known: the items gathered so far are shown.
+ */
+internal const val BROWSE_STOPPED_ITEMS_CAUSE: String =
+    "This browse stopped before the server finished; the items gathered so far are shown."
+
+/**
+ * The [BrowsePageResult.PartialWithError.cause] of a sweep whose server re-served items it had
+ * already sent: the items gathered so far are shown.
+ */
+internal const val BROWSE_SAME_ITEMS_CAUSE: String =
+    "The server sent the same items twice; the items gathered so far are shown."

@@ -1680,9 +1680,7 @@ public class SubsonicLibrarySource(
     }
 
     /**
-     * The tracks root and the Artists root are gathered whole, then shown in title (name) order. The screen also reads
-     * this as "this root lists no songs of its own unless its sweep gathers some": a
-     * completed gathered root with no tracks states that songs are found by search.
+     * The tracks root, the Artists root and an artist's page are gathered whole, then shown in title (name) order.
      */
     public override fun gatheredSort(containerId: String): BrowseSort? =
         if (containerId == TRACKS_CONTAINER_ID || containerId == PERFORMERS_CONTAINER_ID || isArtistPage(containerId)) {
@@ -1690,6 +1688,9 @@ public class SubsonicLibrarySource(
         } else {
             null
         }
+
+    /** Always true: an empty gathered tracks root says that songs are found by search. */
+    public override fun tracksRootIsSearchOnly(): Boolean = true
 
     /** An artist's page: a performer's (`"performer:"`) or an album artist's (`"artist:"`). */
     public override fun isArtistPage(containerId: String): Boolean =

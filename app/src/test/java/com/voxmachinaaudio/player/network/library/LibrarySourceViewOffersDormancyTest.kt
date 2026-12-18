@@ -29,13 +29,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Checks that the view-offer contract is inert on the DLNA, Jellyfin and Plex sources: no
- * offers, the Folders header for every container, and a search container id that does not
- * depend on the view, no search-only container, and a one-byte minimum search length.
+ * Checks that the view-offer contract is inert on the DLNA and Plex sources: no offers, the
+ * Folders header for every container, a search container id that does not depend on the view, no
+ * gathered container, and no search-only tracks root. The Jellyfin source is not dormant: it
+ * offers views (its own tests pin them), and only its tracks root being a real listing, never
+ * search-only, is pinned here beside the two it is compared with.
  */
 class LibrarySourceViewOffersDormancyTest {
 
@@ -64,6 +68,7 @@ class LibrarySourceViewOffersDormancyTest {
                 assertEquals("'$q' in $view", source.searchContainerId(q), source.searchContainerId(q, view))
             }
         }
+        assertFalse("no search-only tracks root", source.tracksRootIsSearchOnly())
     }
 
     @Test
@@ -84,9 +89,21 @@ class LibrarySourceViewOffersDormancyTest {
         }
     }
 
+    // Rewritten: the Jellyfin source used to be dormant here (no offers, Folders header everywhere,
+    // one search id for every view). It now offers views, so the same questions have the opposite
+    // answers; the DLNA and Plex tests above and below keep the dormant assertions.
     @Test
-    fun `Jellyfin source is dormant`() {
-        assertDormant(JellyfinLibrarySource(JellyfinApiClient("http://localhost:1", OkHttpClient()), "jf", "Jellyfin"))
+    fun `Jellyfin source is live, not dormant, and its tracks root is never search-only`() {
+        val source: LibrarySource = JellyfinLibrarySource(JellyfinApiClient("http://localhost:1", OkHttpClient()), "jf", "Jellyfin")
+        val offers = source.browseViews().value
+        assertTrue("offers not empty", offers.isNotEmpty())
+        for (view in listOf(LibraryViewMode.ALBUMS, LibraryViewMode.ALBUM_ARTISTS, LibraryViewMode.ARTISTS, LibraryViewMode.TRACKS)) {
+            assertTrue("$view is live", offers[view] is ViewOffer.Live)
+        }
+        assertNotEquals("the Albums root lists albums, not folders", ContainersHeader.FOLDERS, source.containersHeader((offers[LibraryViewMode.ALBUMS] as ViewOffer.Live).rootContainerId))
+        assertNotEquals(source.searchContainerId("q", LibraryViewMode.ALBUMS), source.searchContainerId("q", LibraryViewMode.ARTISTS))
+        assertEquals(BrowseSort.TITLE, source.gatheredSort((offers[LibraryViewMode.TRACKS] as ViewOffer.Live).rootContainerId))
+        assertFalse("a Jellyfin tracks root lists every song; it is never search-only", source.tracksRootIsSearchOnly())
     }
 
     @Test

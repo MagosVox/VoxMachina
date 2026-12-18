@@ -425,8 +425,12 @@ fun ContentDirectoryBrowseScreen(
     // the client tier: `null` means "no client key currently applies" (the
     // as-loaded/server order renders unchanged).
     // A folder listing whose stored sort its songs cannot honor orders by Title, the folder default.
+    // A container that declares a default client sort opens in it once that sort can be applied.
+    val declaredDefaultSort = remember(source, currentContainerId) { source.defaultClientSort(currentContainerId) }
+    val heldDefaultSort = declaredDefaultSort?.takeIf { it in clientSortKeys }
     val effectiveClientSort = sortMode.takeIf { it in clientSortKeys }
         ?: BrowseSort.TITLE.takeIf { isFolderView && it in clientSortKeys }
+        ?: heldDefaultSort
 
     // The DISPLAYED container/track
     // lists every render site below reads, instead of `browseState.containers`/
@@ -539,6 +543,8 @@ fun ContentDirectoryBrowseScreen(
         sortMode in (sortCapabilities + clientSortKeys) -> sortMode
         // A folder's menu has no Default entry; its fallback order is Title.
         isFolderView -> BrowseSort.TITLE
+        // A container with a default client sort has no Default entry; it shows that sort.
+        heldDefaultSort != null -> heldDefaultSort
         else -> BrowseSort.ServerDefault
     }
 
@@ -860,8 +866,11 @@ fun ContentDirectoryBrowseScreen(
             // sufficient to show the control.
             // A gathered container's own order reads as Default, so a chip whose only choice would be
             // Default is not shown.
-            val sortChoices = (sortCapabilities + clientSortKeys).filter { it != gatheredSort }
-            if (shouldShowSortChip(sortCapabilities, clientSortKeys) && (gatheredSort == null || sortChoices.isNotEmpty())) {
+            // Likewise a container with a held default sort whose only key is that default.
+            val sortChoices = (sortCapabilities + clientSortKeys).filter { it != gatheredSort && it != heldDefaultSort }
+            if (shouldShowSortChip(sortCapabilities, clientSortKeys) &&
+                ((gatheredSort == null && heldDefaultSort == null) || sortChoices.isNotEmpty())
+            ) {
                 Box(modifier = Modifier.padding(end = voxDims.horizontalPadding)) {
                     VoxChip(
                         selected = false,
@@ -903,7 +912,7 @@ fun ContentDirectoryBrowseScreen(
                         // whichever of the two sets is non-empty for the
                         // current container — still never the full BrowseSort
                         // vocabulary on either arm.
-                        ((if (isFolderView) emptyList() else listOf(BrowseSort.ServerDefault)) + (sortCapabilities + clientSortKeys).filter { it != gatheredSort }.sortedBy { it.ordinal }).forEach { mode ->
+                        ((if (isFolderView || heldDefaultSort != null) emptyList() else listOf(BrowseSort.ServerDefault)) + (sortCapabilities + clientSortKeys).filter { it != gatheredSort }.sortedBy { it.ordinal }).forEach { mode ->
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -1237,8 +1246,11 @@ fun ContentDirectoryBrowseScreen(
                         }
                     }
 
-                    // A gathered root that completed with no tracks says so under its pinned rows.
-                    if (browseState.isComplete && browseState.tracks.isEmpty() && gatheredSort != null && !gathersContainers && !isArtistPage) {
+                    // A gathered root that completed with no tracks says so under its pinned rows, on a
+                    // lane whose tracks root lists no songs of its own.
+                    if (browseState.isComplete && browseState.tracks.isEmpty() && gatheredSort != null && !gathersContainers && !isArtistPage &&
+                        source.tracksRootIsSearchOnly()
+                    ) {
                         item {
                             Text(
                                 text = stringResource(R.string.network_browse_tracks_search_only),

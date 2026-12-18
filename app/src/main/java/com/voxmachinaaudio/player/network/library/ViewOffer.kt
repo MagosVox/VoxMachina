@@ -37,7 +37,7 @@ public enum class GreyedReason {
     /** The server does not mark which artists are performers. */
     NO_PERFORMER_ROLES,
 
-    /** The server's check for the view got no usable answer; the next visit asks again. */
+    /** The view has no usable answer: the server's check for it got none (the next visit asks again), or the lane has no store to keep its checks in, so it cannot ask. */
     UNANSWERED,
 
     /** The server answered the check but listed no artists (or no songs) yet; the next visit asks again. */

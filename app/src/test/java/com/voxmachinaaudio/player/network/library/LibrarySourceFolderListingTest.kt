@@ -32,8 +32,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Play folder and Shuffle folder are Subsonic's: only its folder ids are folder listings, and
- * every other lane keeps the default, so the screen shows the pair nowhere else.
+ * Play folder and Shuffle folder belong to the lanes with a folder tree: only Subsonic's and
+ * Jellyfin's folder ids are folder listings, and every other lane keeps the default, so the screen
+ * shows the pair nowhere else.
  */
 class LibrarySourceFolderListingTest {
 
@@ -49,16 +50,23 @@ class LibrarySourceFolderListingTest {
     }
 
     @Test
-    fun `Jellyfin and Plex are never folder listings`() {
+    fun `only Jellyfin's folders ids are folder listings, and Plex has none`() {
         val jellyfin: LibrarySource = JellyfinLibrarySource(JellyfinApiClient("http://localhost", OkHttpClient()), "j", "Jellyfin")
         val plex: LibrarySource = PlexLibrarySource(PlexApiClient("http://localhost", OkHttpClient()), "p", "Plex")
-        for (id in listOf("0", "folders", "dir:x", "musicfolder:1", JellyfinLibrarySource.ROOT_CONTAINER_ID, PlexLibrarySource.ROOT_CONTAINER_ID)) {
+        for (id in listOf(JellyfinLibrarySource.FOLDERS_CONTAINER_ID, "folder:lib-1", "folder:f-9")) {
+            assertTrue("jellyfin $id", jellyfin.isFolderListing(id))
+        }
+        for (id in listOf("0", "dir:x", "musicfolder:1", JellyfinLibrarySource.ROOT_CONTAINER_ID, JellyfinLibrarySource.TRACKS_CONTAINER_ID, "playlists", "playlist:p1", "album:x", "artist:x")) {
             assertFalse("jellyfin $id", jellyfin.isFolderListing(id))
+        }
+        for (id in listOf("0", "folders", "folder:x", "dir:x", "musicfolder:1", PlexLibrarySource.ROOT_CONTAINER_ID)) {
             assertFalse("plex $id", plex.isFolderListing(id))
         }
         kotlinx.coroutines.runBlocking {
             for (id in listOf("0", "folders", "dir:x", "musicfolder:1")) {
                 assertNull("jellyfin $id", jellyfin.folderTreeTracks(id) {})
+            }
+            for (id in listOf("0", "folders", "folder:x", "dir:x", "musicfolder:1")) {
                 assertNull("plex $id", plex.folderTreeTracks(id) {})
             }
         }

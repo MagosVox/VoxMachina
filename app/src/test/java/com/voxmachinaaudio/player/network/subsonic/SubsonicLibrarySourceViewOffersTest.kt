@@ -80,6 +80,11 @@ class SubsonicLibrarySourceViewOffersTest {
     }
 
     @Test
+    fun `the tracks root is search-only on Subsonic, which keeps the line the screen shows for an empty one`() {
+        assertEquals(true, source.tracksRootIsSearchOnly())
+    }
+
+    @Test
     fun `container header follows the id shape`() {
         assertEquals(ContainersHeader.ALBUMS, source.containersHeader(SubsonicLibrarySource.ROOT_CONTAINER_ID))
         assertEquals(ContainersHeader.ARTISTS, source.containersHeader(SubsonicLibrarySource.ARTISTS_CONTAINER_ID))

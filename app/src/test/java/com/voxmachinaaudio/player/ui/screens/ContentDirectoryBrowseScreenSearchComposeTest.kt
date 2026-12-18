@@ -60,6 +60,8 @@ class ContentDirectoryBrowseScreenSearchComposeTest {
     private class FakeSource(
         offers: Map<LibraryViewMode, ViewOffer>,
         private val searchResult: (String) -> List<BrowsePageResult> = { emptyList() },
+        /** The lane's own answer to [LibrarySource.tracksRootIsSearchOnly]. */
+        private val searchOnly: Boolean = true,
     ) : LibrarySource {
         override val serverId = "fake"
         override val friendlyName = "Fake"
@@ -90,6 +92,7 @@ class ContentDirectoryBrowseScreenSearchComposeTest {
         override fun isSearchContainer(containerId: String): Boolean =
             containerId.startsWith("plain:") || containerId.startsWith("view:")
         override fun gatheredSort(containerId: String): BrowseSort? = if (containerId == "tracks") BrowseSort.TITLE else null
+        override fun tracksRootIsSearchOnly(): Boolean = searchOnly
         override fun containersHeader(containerId: String): ContainersHeader = ContainersHeader.FOLDERS
     }
 
@@ -194,6 +197,15 @@ class ContentDirectoryBrowseScreenSearchComposeTest {
         val playlists = rule.onNodeWithText("Server Playlists").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         val message = rule.onNodeWithText(line).fetchSemanticsNode().boundsInRoot.top
         assertTrue("playlists row above the message: $playlists $message", playlists < message)
+    }
+
+    @Test
+    fun `a gathered root with no tracks on a lane that is not search-only does not say songs are found by search`() {
+        val source = FakeSource(liveViews, searchOnly = false)
+        show(source, LibraryViewMode.TRACKS, "tracks")
+
+        rule.onNodeWithText("Server Playlists").assertIsDisplayed()
+        rule.onAllNodesWithText("On this server, songs are found by search.").assertCountEquals(0)
     }
 
     @Test

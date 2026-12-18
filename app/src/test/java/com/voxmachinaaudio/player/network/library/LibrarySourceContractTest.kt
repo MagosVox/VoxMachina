@@ -320,12 +320,21 @@ class LibrarySourceContractTest {
                 "${SubsonicLibrarySource.ALBUM_PREFIX}x",
                 "${SubsonicLibrarySource.SEARCH_PREFIX}q",
             ),
-            jellyfin to listOf(
-                JellyfinLibrarySource.ROOT_CONTAINER_ID,
-                "${JellyfinLibrarySource.ARTIST_PREFIX}x",
-                "${JellyfinLibrarySource.ALBUM_PREFIX}x",
-                "${JellyfinLibrarySource.SEARCH_PREFIX}q",
-            ),
+            // Rewritten for the Jellyfin view selector: the four view roots, both artist-page shapes and a
+            // search id from every view (the untagged "search:q" shape is no longer a Jellyfin search id).
+            jellyfin to (
+                listOf(
+                    JellyfinLibrarySource.ROOT_CONTAINER_ID,
+                    JellyfinLibrarySource.ALBUM_ARTISTS_CONTAINER_ID,
+                    JellyfinLibrarySource.ARTISTS_CONTAINER_ID,
+                    JellyfinLibrarySource.TRACKS_CONTAINER_ID,
+                    "${JellyfinLibrarySource.ARTIST_PREFIX}x",
+                    "${JellyfinLibrarySource.PERFORMER_PREFIX}x",
+                    "${JellyfinLibrarySource.ALBUM_PREFIX}x",
+                    JellyfinLibrarySource.PLAYLISTS_CONTAINER_ID,
+                    "${JellyfinLibrarySource.PLAYLIST_PREFIX}x",
+                ) + com.voxmachinaaudio.player.data.LibraryViewMode.entries.map { jellyfin.searchContainerId("q", it) }
+                ),
             plex to listOf(
                 PlexLibrarySource.ROOT_CONTAINER_ID,
                 "${PlexLibrarySource.SECTION_PREFIX}x",
@@ -352,6 +361,13 @@ class LibrarySourceContractTest {
             "Subsonic search must withhold client-sort (relevance-bounded window, no total-match signal)",
             subsonic.clientSortCapabilities("${SubsonicLibrarySource.SEARCH_PREFIX}q").isEmpty(),
         )
+        for (id in listOf(
+            jellyfin.searchContainerId("q"),
+            jellyfin.searchContainerId("q", com.voxmachinaaudio.player.data.LibraryViewMode.ALBUMS),
+            "${JellyfinLibrarySource.ARTIST_PREFIX}x",
+        )) {
+            assertTrue("Jellyfin $id is client-tier, none server-tier", jellyfin.sortCapabilities(id).isEmpty() && jellyfin.clientSortCapabilities(id).isNotEmpty())
+        }
         assertTrue(
             "Plex search must withhold client-sort (Hub search totalSize=null)",
             plex.clientSortCapabilities("${PlexLibrarySource.SEARCH_PREFIX}q").isEmpty(),

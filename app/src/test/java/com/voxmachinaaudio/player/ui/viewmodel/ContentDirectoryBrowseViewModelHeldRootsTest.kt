@@ -72,6 +72,8 @@ class ContentDirectoryBrowseViewModelHeldRootsTest {
         private val offered: Map<LibraryViewMode, ViewOffer>,
         private val partialFor: Set<String> = emptySet(),
         private val emptyFor: Set<String> = emptySet(),
+        /** True: a search container, like the root, has a gathered ordering, so only the search guard keeps it from being held. */
+        private val searchesAreGathered: Boolean = false,
     ) : LibrarySource {
         override val serverId = "s"
         override val friendlyName = "S"
@@ -95,7 +97,8 @@ class ContentDirectoryBrowseViewModelHeldRootsTest {
         override fun sortCapabilities(containerId: String): Set<BrowseSort> = emptySet()
         override fun supportsSearch(): Boolean = false
         override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = MutableStateFlow(offered)
-        override fun gatheredSort(containerId: String): BrowseSort? = if (containerId == "tracks" || containerId == "performers" || isArtistPage(containerId)) BrowseSort.TITLE else null
+        override fun gatheredSort(containerId: String): BrowseSort? =
+            if (containerId == "tracks" || containerId == "performers" || isArtistPage(containerId) || (searchesAreGathered && isSearchContainer(containerId))) BrowseSort.TITLE else null
         override fun isArtistPage(containerId: String): Boolean = containerId.startsWith("artist:")
     }
 
@@ -196,6 +199,39 @@ class ContentDirectoryBrowseViewModelHeldRootsTest {
         assertEquals("only the search made a request", 2, source.collects.size)
         assertSame(gathered, vm.browseState.value)
         assertTrue(vm.browseState.value.isComplete)
+    }
+
+    @Test
+    fun `a search is never held while a gathered root is, so it browses afresh when returned to and the root still republishes`() {
+        val source = CountingSource(twoViews, searchesAreGathered = true)
+        val vm = ContentDirectoryBrowseViewModel()
+        vm.startBrowse(source, "tracks")
+        val root = vm.browseState.value
+        vm.startBrowse(source, "search:t:psalm")
+        assertTrue(vm.browseState.value.isComplete)
+        vm.startBrowse(source, "0")
+
+        vm.startBrowse(source, "search:t:psalm")
+
+        assertEquals("the search asked again, the root asked once", listOf("tracks", "search:t:psalm", "0", "search:t:psalm"), source.collects.map { it.first })
+        vm.startBrowse(source, "tracks")
+        assertEquals("the root came back with no request", 4, source.collects.size)
+        assertSame(root, vm.browseState.value)
+    }
+
+    @Test
+    fun `a same-key search already published complete republishes with no refetch`() {
+        val source = CountingSource(twoViews, searchesAreGathered = true)
+        val vm = ContentDirectoryBrowseViewModel()
+        vm.startBrowse(source, "tracks")
+        vm.startBrowse(source, "search:t:psalm")
+        val searched = vm.browseState.value
+        assertTrue(searched.isComplete)
+
+        vm.startBrowse(source, "search:t:psalm")
+
+        assertEquals(listOf("tracks", "search:t:psalm"), source.collects.map { it.first })
+        assertSame(searched, vm.browseState.value)
     }
 
     @Test

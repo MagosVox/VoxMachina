@@ -82,13 +82,27 @@ class JellyfinApiClient(
          *  [com.voxmachinaaudio.player.network.subsonic.SubsonicApiClient.clampAlbumListSize].
          *  On THIS lane a `requestedPageSize` above this value must never read
          *  to a caller as a false "short page, sweep complete" signal
-         * (this lane keeps its short-page-or-total rule, unlike Subsonic's
-         * empty-page-only termination; see
+         * (a sweep ends on its declared total or an empty page, never a short page; see
          *  [JellyfinLibrarySource]'s "Paging termination" KDoc). */
         const val MAX_ITEMS_PAGE_SIZE: Int = 500
 
+        /** The factor of `Limit` a 12.x server cuts a search's result set to. */
+        const val SEARCH_SLICE_FACTOR: Int = 3
+
+        /**
+         * The `SortBy` a folder sweep pins so its pages do not move between requests. Jellyfin's
+         * `ItemSortBy` has no unique key (no id or path key), and without a `SortBy` the server
+         * orders by `SortName` alone (`BaseItemRepository.ApplyOrder`, 10.11 and 12.x: a query with no
+         * ordering returns `OrderBy(SortName)`); a leading `SortName` also appends `Name`, and
+         * `DateCreated` follows as the closest per-file key, so only rows equal on all three can tie.
+         */
+        const val FOLDER_SORT_BY: String = "SortName,DateCreated"
+
+        /** The `Fields=` literal every `Audio`-yielding query sends. */
+        private const val TRACK_FIELDS: String = "MediaSources,ProviderIds,DateCreated"
+
         /** See [MAX_ITEMS_PAGE_SIZE]. Exposed so [JellyfinLibrarySource]'s
-         *  paging loop compares a page's length against what the server
+         *  paging loop advances `StartIndex` by the page size the server
          *  actually saw, not the caller's raw (possibly oversized) request. */
         fun clampItemsPageSize(size: Int): Int = size.coerceIn(1, MAX_ITEMS_PAGE_SIZE)
 
@@ -228,10 +242,12 @@ class JellyfinApiClient(
         }
 
     /**
-     * Artist index — `GET /Items?IncludeItemTypes=MusicArtist&Recursive=true`.
-     * `/Artists` is obsolete; this is the
-     * ONLY artist-listing endpoint this client speaks. [headers] is the
-     * caller's held [com.voxmachinaaudio.player.network.credential.CredentialProvider.currentHeaders]
+     * Artist listing: `GET /Artists/AlbumArtists` when [albumArtistsOnly] (the artists credited on
+     * an album), else `GET /Artists` (every credited artist, performers included). Both answer
+     * the `/Items` envelope with a true `TotalRecordCount`, paged by `StartIndex`/`Limit`. A
+     * non-null [searchTerm] narrows either listing to the artists whose name matches it; the
+     * count is then the number of matches. [headers] is the caller's held
+     * [com.voxmachinaaudio.player.network.credential.CredentialProvider.currentHeaders]
      * map  — this class never imports [JellyfinCredentialProvider]
      * itself, mirroring [com.voxmachinaaudio.player.network.subsonic.SubsonicApiClient]'s
      * own "consult the credential surface, don't own it" posture.
@@ -240,17 +256,54 @@ class JellyfinApiClient(
         headers: Map<String, String>,
         startIndex: Int = 0,
         limit: Int = MAX_ITEMS_PAGE_SIZE,
-        /**  `SortBy`/`SortOrder` query params,
-         *  threaded from [JellyfinLibrarySource]'s own [BrowseSort] mapper.
-         *  `null` (default) omits the param entirely — Jellyfin's own
-         *  server-side default (`SortName`) governs. */
+        albumArtistsOnly: Boolean = true,
+        searchTerm: String? = null,
+    ): JellyfinItemsPage = withContext(Dispatchers.IO) {
+        val clamped = clampItemsPageSize(limit)
+        val query = buildMap {
+            put("StartIndex", startIndex.coerceAtLeast(0).toString())
+            put("Limit", clamped.toString())
+            searchTerm?.let { put("searchTerm", it) }
+        }
+        val path = if (albumArtistsOnly) "/Artists/AlbumArtists" else "/Artists"
+        parseItemsPage(executeAndReadBody(itemsRequest(headers, query, path)))
+    }
+
+    /**
+     * The album sweep — `GET /Items?IncludeItemTypes=MusicAlbum&Recursive=true&Fields=DateCreated`,
+     * every album of the library, paged — or, when [artistId] is given, one artist's albums:
+     * `AlbumArtistIds=` by default (the albums credited to the artist), `ArtistIds=` when
+     * [asPerformer] (every album the artist appears on). [sortBy]/[sortOrder] are the caller's
+     * [com.voxmachinaaudio.player.network.library.BrowseSort] mapping; `null` omits the param and
+     * the server's own default (`SortName`) governs.
+     *
+     * `Recursive=true` is required for the artist scoping to reach albums that are not direct
+     * children of the library root (the same wire requirement [searchItems] documents; the
+     * cause, jellyfin#11276, is generic to `/Items` filtering). The scope is the album-CREDITED
+     * artist, not any track-level guest performer, mirroring
+     * [com.voxmachinaaudio.player.network.subsonic.SubsonicLibrarySource]'s artist page.
+     *
+     * `Fields=DateCreated` fills [JellyfinItem.dateCreated] on these album rows, which the
+     * album-container mapping reads. `AlbumArtist` is not requested: it is not a member of
+     * Jellyfin's `ItemFields` enum, and an invalid token risks the server rejecting the whole
+     * comma-delimited `Fields=` value, silently dropping `DateCreated` with it. It is a
+     * default-returned property of music items.
+     */
+    suspend fun getAlbums(
+        headers: Map<String, String>,
+        startIndex: Int = 0,
+        limit: Int = MAX_ITEMS_PAGE_SIZE,
+        artistId: String? = null,
+        asPerformer: Boolean = false,
         sortBy: String? = null,
         sortOrder: String? = null,
     ): JellyfinItemsPage = withContext(Dispatchers.IO) {
         val clamped = clampItemsPageSize(limit)
         val query = buildMap {
-            put("IncludeItemTypes", "MusicArtist")
+            put("IncludeItemTypes", "MusicAlbum")
+            artistId?.let { put(if (asPerformer) "ArtistIds" else "AlbumArtistIds", it) }
             put("Recursive", "true")
+            put("Fields", "DateCreated")
             put("StartIndex", startIndex.coerceAtLeast(0).toString())
             put("Limit", clamped.toString())
             sortBy?.let { put("SortBy", it) }
@@ -260,54 +313,85 @@ class JellyfinApiClient(
     }
 
     /**
-     * One artist's albums — `GET /Items?IncludeItemTypes=MusicAlbum&AlbumArtistIds=<id>&Recursive=true`.
-     * `Recursive=true` is required for `AlbumArtistIds` scoping to reach
-     * albums that are not direct children of the library root (the same wire
-     * requirement search documents — jellyfin#11276's underlying
-     * cause is generic to `/Items` filtering, not search-specific).
-     *
-     * **`AlbumArtistIds=`, not `ArtistIds=` .** This is an
-     * ARTIST-PAGE listing: the conventional scope is the album-CREDITED
-     * artist, not any track-level guest performer `ArtistIds=` would also
-     * match — mirrors [com.voxmachinaaudio.player.network.subsonic.SubsonicLibrarySource]'s
-     * own Subsonic ID3-tree sibling, whose artist page is keyed by
-     * `album_artist`/`getArtist` scope, never a per-track credit union.
-     * Live-server confirmation against a real Jellyfin instance is pending; this is the
-     * documented, deliberate semantic choice until then.
-     *
-     * **`Fields=DateCreated`.**
-     * [JellyfinLibrarySource]'s album-container
-     * mapping site (`toAlbumContainer`) needs [JellyfinItem.dateCreated]
-     * populated on these ALBUM rows too, not only on `Audio` track rows — so
-     * `DateCreated` is requested via the same opt-in-field discipline as
-     * [getTracksByAlbum]/[search]'s own `Fields=` requests. `AlbumArtist` is
-     * **not** requested here: it is NOT a member of Jellyfin's `ItemFields`
-     * enum, and [getTracksByAlbum]'s own `parseItem` already reads
-     * `obj.optString("AlbumArtist")` successfully without ever asking for it
-     * in `Fields=` — proof it is a default-returned `BaseItemDto` property
-     * for music items, not a gated one. Sending an invalid `ItemFields`
-     * token risks the server rejecting the entire comma-delimited `Fields=`
-     * value, silently dropping `DateCreated` along with it.
+     * Every track of the library — `GET /Items?IncludeItemTypes=Audio&Recursive=true&Fields=MediaSources,ProviderIds,DateCreated`
+     * — or, when [artistId] is given, the tracks under that artist: `AlbumArtistIds=` by default,
+     * `ArtistIds=` when [asPerformer]. Deliberately unsorted: the caller gathers the whole set and
+     * orders it.
      */
-    suspend fun getAlbumsByArtist(
+    suspend fun getTracks(
         headers: Map<String, String>,
-        artistId: String,
         startIndex: Int = 0,
         limit: Int = MAX_ITEMS_PAGE_SIZE,
-        /** See [getArtists]'s own KDoc — identical sort-threading contract. */
-        sortBy: String? = null,
-        sortOrder: String? = null,
+        artistId: String? = null,
+        asPerformer: Boolean = false,
     ): JellyfinItemsPage = withContext(Dispatchers.IO) {
         val clamped = clampItemsPageSize(limit)
         val query = buildMap {
-            put("IncludeItemTypes", "MusicAlbum")
-            put("AlbumArtistIds", artistId)
+            put("IncludeItemTypes", "Audio")
+            artistId?.let { put(if (asPerformer) "ArtistIds" else "AlbumArtistIds", it) }
             put("Recursive", "true")
-            put("Fields", "DateCreated")
+            put("Fields", TRACK_FIELDS)
             put("StartIndex", startIndex.coerceAtLeast(0).toString())
             put("Limit", clamped.toString())
-            sortBy?.let { put("SortBy", it) }
-            sortOrder?.let { put("SortOrder", it) }
+        }
+        parseItemsPage(executeAndReadBody(itemsRequest(headers, query)))
+    }
+
+    /**
+     * The user's libraries — `GET /UserViews`, one row per library with its `CollectionType`
+     * (`"music"` for a music library). Not paged: the server answers every view at once.
+     */
+    suspend fun getUserViews(headers: Map<String, String>): JellyfinItemsPage = withContext(Dispatchers.IO) {
+        parseItemsPage(executeAndReadBody(itemsRequest(headers, emptyMap(), "/UserViews")))
+    }
+
+    /**
+     * One physical folder's direct children — `GET /Items?ParentId=<parentId>&Recursive=false&IncludeItemTypes=<itemTypes>`
+     * with the track fields, in the [FOLDER_SORT_BY] order. [parentId] is a library or a folder;
+     * [itemTypes] is the comma-delimited type list the caller decodes the page by. `Recursive=false` is sent
+     * explicitly: on 12.x a server that is given `IncludeItemTypes` otherwise lists a library parent
+     * recursively. The page mixes folder rows (`Folder`, `MusicAlbum`, `MusicArtist`) and `Audio` rows.
+     */
+    suspend fun getFolderItems(
+        headers: Map<String, String>,
+        parentId: String,
+        itemTypes: String,
+        startIndex: Int = 0,
+        limit: Int = MAX_ITEMS_PAGE_SIZE,
+    ): JellyfinItemsPage = withContext(Dispatchers.IO) {
+        val query = buildMap {
+            put("ParentId", parentId)
+            put("Recursive", "false")
+            put("IncludeItemTypes", itemTypes)
+            put("Fields", TRACK_FIELDS)
+            put("SortBy", FOLDER_SORT_BY)
+            put("SortOrder", "Ascending")
+            put("StartIndex", startIndex.coerceAtLeast(0).toString())
+            put("Limit", clampItemsPageSize(limit).toString())
+        }
+        parseItemsPage(executeAndReadBody(itemsRequest(headers, query)))
+    }
+
+    /**
+     * Every track under one folder, at any depth — `GET /Items?ParentId=<parentId>&Recursive=true&IncludeItemTypes=Audio`
+     * with the track fields, in the [FOLDER_SORT_BY] order: the server scopes the walk to the
+     * folder's descendants, so one paged sweep gathers the whole subtree.
+     */
+    suspend fun getFolderTracks(
+        headers: Map<String, String>,
+        parentId: String,
+        startIndex: Int = 0,
+        limit: Int = MAX_ITEMS_PAGE_SIZE,
+    ): JellyfinItemsPage = withContext(Dispatchers.IO) {
+        val query = buildMap {
+            put("ParentId", parentId)
+            put("Recursive", "true")
+            put("IncludeItemTypes", "Audio")
+            put("Fields", TRACK_FIELDS)
+            put("SortBy", FOLDER_SORT_BY)
+            put("SortOrder", "Ascending")
+            put("StartIndex", startIndex.coerceAtLeast(0).toString())
+            put("Limit", clampItemsPageSize(limit).toString())
         }
         parseItemsPage(executeAndReadBody(itemsRequest(headers, query)))
     }
@@ -367,39 +451,71 @@ class JellyfinApiClient(
     }
 
     /**
-     * Track search — `GET /Items?searchTerm=<query>&IncludeItemTypes=Audio&Recursive=true&Fields=MediaSources,ProviderIds,DateCreated`.
+     * Search — `GET /Items?searchTerm=<query>&IncludeItemTypes=<itemType>&Recursive=true&Fields=...`
+     * over one [itemType] (`Audio` or `MusicAlbum`) with [limit] sent as given, above the page
+     * ceiling too. `Fields` follows [itemType]: the track fields for `Audio`, `DateCreated` for
+     * `MusicAlbum`; album rows also ask for no images and no user data, which an album container
+     * never reads.
      *
-     * **`Recursive=true` is MANDATORY here (jellyfin#11276) — pinned
-     * by [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClientSearchTest]'s
-     * query-string assertion.** Without it, Jellyfin answers HTTP 200 with an
-     * unfiltered, non-matching result set rather than refusing or returning
-     * empty — a server-side landmine this method structurally cannot trigger,
-     * since [Recursive] is hardcoded `"true"` in the built query, never a
-     * caller-supplied parameter.
+     * `Recursive=true` is mandatory (jellyfin#11276): without it Jellyfin answers HTTP 200 with
+     * an unfiltered, non-matching result set rather than refusing or returning empty. It is
+     * hardcoded `"true"` in the built query, never a caller-supplied parameter.
      *
-     * **Deliberately unsorted** — unlike [getTracksByAlbum]'s
-     * `SortBy=ParentIndexNumber,IndexNumber` pin, this method carries no
-     * `SortBy`/`SortOrder` at all: search-result ORDER is the server's own
-     * relevance ranking, a contract this client has no authored-order truth
-     * to override (there is no "correct" disc/track sequence for a set of
-     * unrelated search hits the way there is for one album's tracks).
+     * Deliberately unsorted: unlike [getTracksByAlbum]'s `SortBy=ParentIndexNumber,IndexNumber`
+     * pin, the request carries no `SortBy`/`SortOrder`; the result order is the server's own
+     * relevance ranking, which this client has no authored-order truth to override.
+     *
+     * A 12.x server cuts a search's result set to three times the `Limit` it is asked and takes
+     * `Limit` as the slice size too, so a caller that pages one search must send the same
+     * `Limit` on every page.
      */
-    suspend fun search(
+    suspend fun searchItems(
         headers: Map<String, String>,
         searchTerm: String,
-        startIndex: Int = 0,
-        limit: Int = MAX_ITEMS_PAGE_SIZE,
+        itemType: String,
+        startIndex: Int,
+        limit: Int,
     ): JellyfinItemsPage = withContext(Dispatchers.IO) {
-        val clamped = clampItemsPageSize(limit)
+        val query = buildMap {
+            put("searchTerm", searchTerm)
+            put("IncludeItemTypes", itemType)
+            put("Recursive", "true")
+            put("Fields", if (itemType == "Audio") TRACK_FIELDS else "DateCreated")
+            if (itemType != "Audio") {
+                put("EnableImages", "false")
+                put("EnableUserData", "false")
+            }
+            put("StartIndex", startIndex.coerceAtLeast(0).toString())
+            put("Limit", limit.coerceAtLeast(1).toString())
+        }
+        parseItemsPage(executeAndReadBody(itemsRequest(headers, query)))
+    }
+
+    /**
+     * The total a search of [itemType] for [searchTerm] reports, read from one lean request at
+     * `StartIndex = 3 x [limit]` (no `Fields`, no images, no user data). A 12.x server reports the
+     * size of its cut result set, never more than three times [limit], and answers no rows at that
+     * offset; a 10.11 server reports the true count and may answer rows, which are not read here.
+     * Null when the answer carries no `TotalRecordCount`.
+     */
+    suspend fun searchTotal(
+        headers: Map<String, String>,
+        searchTerm: String,
+        itemType: String,
+        limit: Int,
+    ): Int? = withContext(Dispatchers.IO) {
         val query = mapOf(
             "searchTerm" to searchTerm,
-            "IncludeItemTypes" to "Audio",
+            "IncludeItemTypes" to itemType,
             "Recursive" to "true",
-            "Fields" to "MediaSources,ProviderIds,DateCreated",
-            "StartIndex" to startIndex.coerceAtLeast(0).toString(),
-            "Limit" to clamped.toString(),
+            "Fields" to "",
+            "EnableImages" to "false",
+            "EnableUserData" to "false",
+            "StartIndex" to (SEARCH_SLICE_FACTOR * limit).toString(),
+            "Limit" to limit.toString(),
         )
-        parseItemsPage(executeAndReadBody(itemsRequest(headers, query)))
+        val obj = parseJsonObject(executeAndReadBody(itemsRequest(headers, query)))
+        if (obj.has("TotalRecordCount")) obj.optInt("TotalRecordCount") else null
     }
 
     /**
@@ -408,7 +524,7 @@ class JellyfinApiClient(
      * convention for listing playlist-type items is the SAME `/Items` endpoint
      * every other browse method on this class already uses, filtered by
      * `IncludeItemTypes=Playlist` -- this method routes through the SAME
-     * [itemsRequest]/[parseItemsPage] machinery as [getArtists]/[getAlbumsByArtist].
+     * [itemsRequest]/[parseItemsPage] machinery as [getArtists]/[getAlbums].
      *
      * **`Recursive=true`.**
      * Playlist-type items live in a virtual root of
@@ -449,26 +565,26 @@ class JellyfinApiClient(
      * unchanged.
      *
      * **Playlist-item `Id` shape (Jellyfin server source
-     * `PlaylistsController.GetPlaylistItems`): `Id` is the underlying item;
-     * `PlaylistItemId` is stamped after the DTO's
-     * `Id` and never overwrites it.**
+     * `PlaylistsController.GetPlaylistItems`): `Id` is the underlying item.**
      * This client's [parseItem] reads only `Id` (unconditionally, the SAME
      * field every other `/Items` row uses) -- the underlying library item
-     * id, exactly as every other browse method on this class reads it. A
-     * distinct `PlaylistItemId` (the membership row's own id) may also be
-     * present on the wire but is never read here (mirrors the Plex lane's
-     * `playlistItemID`-never-becomes-`nativeId` discipline: playback/witness
-     * keying uses the underlying item id, never a playlist-membership row
-     * id).
+     * id, exactly as every other browse method on this class reads it. The
+     * server's `PlaylistItemId` is not read: on a live server it equals the item `Id`
+     * (a song held twice carries the same value both times), so it cannot tell two
+     * entries of one song apart. The page carries the envelope's echoed `StartIndex`
+     * ([JellyfinItemsPage.startIndex]): the sweep ends partial when the echo differs from the
+     * requested start (the server ignored the offset), and treats a page identical to the one
+     * before it as real content when the echo matches (a playlist added to itself). Only a page
+     * with no echo falls back to comparing item ids with the page before it.
      *
-     * **`Recursive` is NOT set here** -- unlike [search]/[getPlaylists], this
+     * **`Recursive` is NOT set here** -- unlike [searchItems]/[getPlaylists], this
      * endpoint is already scoped to one playlist's own membership list, not a
      * library-wide filter; there is no recursion ambiguity for it to resolve.
      *
      * **Non-`Audio` row filter -- UNCONFIRMED from docs: a Jellyfin playlist MAY
      * mix item types** (community reports describe video/book-typed rows
      * coexisting in a playlist alongside audio ones; this client has no
-     * live-server confirmation either way). [JellyfinLibrarySource.pageItems]'s
+     * live-server confirmation either way). [JellyfinLibrarySource.sweepItems]'s
      * own `validateShape` guard is STRICT all-same-`expectedType` --
      * `browsePlaylistTracks` requests `expectedType = "Audio"`, so a single
      * stray non-`Audio` row anywhere in a fetched page would fail the WHOLE
@@ -492,8 +608,8 @@ class JellyfinApiClient(
      * adjust [JellyfinItemsPage.totalRecordCount] (still the server's own
      * raw count, mixed-type inclusive) — but it DOES stamp
      * [JellyfinItemsPage.rawItemCount] with the pre-filter row count on the
-     * returned copy, and [JellyfinLibrarySource.pageItems]'s own
-     * short-page/`reachedTotal` termination reads [JellyfinItemsPage.rawItemCount],
+     * returned copy, and [JellyfinLibrarySource.sweepItems]'s own
+     * total/empty-page termination reads [JellyfinItemsPage.rawItemCount],
      * not the filtered `items.size` — a page that arrives raw-full but is
      * thinned by this filter no longer reads as a false short page and no
      * longer terminates the sweep one page early on a mixed-type playlist.
@@ -649,12 +765,12 @@ class JellyfinApiClient(
 
     /** Builds a `GET /Items` request carrying [headers] verbatim
      *  (the caller's already-composed `Authorization: MediaBrowser ...` map,
-     *  this class never re-derives it) plus [query]. Sole `/Items` request
+     *  this class never re-derives it) plus [query], against [path] (`/Items`, or an artist listing). Sole `/Items`-envelope request
      *  construction site — every browse/search method above routes through
      *  it. */
-    private fun itemsRequest(headers: Map<String, String>, query: Map<String, String>): Request =
+    private fun itemsRequest(headers: Map<String, String>, query: Map<String, String>, path: String = "/Items"): Request =
         Request.Builder()
-            .url(endpoint("/Items", query))
+            .url(endpoint(path, query))
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .get()
             .build()
@@ -685,7 +801,8 @@ class JellyfinApiClient(
             itemsArray.optJSONObject(i)?.let(::parseItem)
         }
         val total = if (obj.has("TotalRecordCount")) obj.optInt("TotalRecordCount") else null
-        return JellyfinItemsPage(items = items, totalRecordCount = total)
+        val echoedStart = if (obj.has("StartIndex") && !obj.isNull("StartIndex")) obj.optInt("StartIndex") else null
+        return JellyfinItemsPage(items = items, totalRecordCount = total, startIndex = echoedStart)
     }
 
     private fun parseItem(obj: JSONObject): JellyfinItem? {
@@ -724,6 +841,7 @@ class JellyfinApiClient(
             mediaSources = mediaSources,
             musicBrainzTrackId = musicBrainzTrackId,
             dateCreated = dateCreated,
+            collectionType = obj.optString("CollectionType").takeIf { it.isNotEmpty() },
         )
     }
 

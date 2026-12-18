@@ -149,21 +149,24 @@ class JellyfinLibrarySourceWitnessStampTest {
     @Test
     fun `search branch also stamps -- the second Audio-yielding endpoint`() = runTest {
         val source = JellyfinLibrarySource(apiClient, serverId, "Test Server", witnessDao = witnessDao)
+        // The search first asks once for the size of the server's answer window, then sweeps it;
+        // only the sweep's page is stamped.
+        server.enqueue(MockResponse().setBody("""{"Items": [${audioJson()}], "TotalRecordCount": 1}"""))
         server.enqueue(MockResponse().setBody("""{"Items": [${audioJson()}], "TotalRecordCount": 1}"""))
 
-        source.browseTracks(containerId = "${JellyfinLibrarySource.SEARCH_PREFIX}psalm").toList()
+        source.browseTracks(containerId = source.searchContainerId("psalm")).toList()
 
         assertEquals(1, witnessDao.touchCalls.size)
     }
 
     @Test
-    fun `non-Audio branches (artist index) never stamp`() = runTest {
+    fun `non-Audio branches (Album Artists root) never stamp`() = runTest {
         val source = JellyfinLibrarySource(apiClient, serverId, "Test Server", witnessDao = witnessDao)
         server.enqueue(
             MockResponse().setBody("""{"Items": [{"Id": "a1", "Name": "Mechanicum", "Type": "MusicArtist"}], "TotalRecordCount": 1}"""),
         )
 
-        source.browseTracks(containerId = JellyfinLibrarySource.ROOT_CONTAINER_ID).toList()
+        source.browseTracks(containerId = JellyfinLibrarySource.ALBUM_ARTISTS_CONTAINER_ID).toList()
 
         assertTrue(witnessDao.touchCalls.isEmpty())
     }

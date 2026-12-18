@@ -89,12 +89,12 @@ package com.voxmachinaaudio.player.network.library
  *   different and semantically wrong claim). A parse failure on any lane
  *   yields null, never a fabricated value.
  * @property trackNumber The track's number on its disc, when the lane's wire response
- *   carries one. Populated for Subsonic (`SubsonicSong.track`); null for every other lane.
+ *   carries one. Populated for Subsonic (`SubsonicSong.track`) and Jellyfin (`IndexNumber`); null for every other lane.
  * @property discNumber The track's disc number, same provenance as [trackNumber] (Subsonic
- *   `discNumber`). Absent, zero and negative values order as disc 1 (see
+ *   `discNumber`, Jellyfin `ParentIndexNumber`). Absent, zero and negative values order as disc 1 (see
  *   [com.voxmachinaaudio.player.data.normalizedDiscNumber]).
  * @property fileName The leaf of the server's own path for the track, when the lane's wire
- *   response carries a path. Populated for Subsonic (`SubsonicSong.path`); null for every other
+ *   response carries a path. Populated for Subsonic (`SubsonicSong.path`) and Jellyfin (`MediaSources[0].Path`); null for every other
  *   lane and when the server sends no path.
  */
 public data class NetworkTrack(

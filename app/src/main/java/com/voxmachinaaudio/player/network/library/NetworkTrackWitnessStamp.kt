@@ -45,9 +45,10 @@ import kotlinx.coroutines.CancellationException
  *
  * **Basename derivation ([witnessStampOf]).** The filename leaf of the locator path —
  * NAS-remount survivability prefers the basename over the full
- * path for matching, though both are stored. Splits on `/` only (server
- * catalog paths from both lanes are POSIX-shaped; a bare filename with no
- * separator round-trips unchanged via `substringAfterLast`).
+ * path for matching, though both are stored. Splits on `/` only for a POSIX
+ * path, and on both `\` and `/` for a Windows path (a drive letter followed by a separator, or a
+ * `\\` UNC prefix); a bare filename with no separator is returned unchanged, and a path ending in
+ * a separator yields no basename.
  *
  * **[WitnessTier] is not computed here.** Tier
  * recomputation happens in [decideWitnessWrite] (shared by
@@ -87,13 +88,32 @@ internal suspend fun NetworkTrackWitnessDao.stampNetworkTracks(
     }
 }
 
-/** The leaf of a server catalog [path] (`/`-split); null for a null path or an empty leaf. */
-internal fun serverPathBasename(path: String?): String? =
-    path?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
+/**
+ * The leaf of a server catalog [path]; null for a null path or an empty leaf. A Windows path (a
+ * drive-letter prefix such as `C:\`, or a UNC `\\` prefix) splits on both `\` and `/`; any other
+ * path splits on `/` only, so a POSIX file name that contains `\` stays whole.
+ */
+internal fun serverPathBasename(path: String?): String? {
+    if (path == null) return null
+    val separators = if (isWindowsPath(path)) charArrayOf('\\', '/') else charArrayOf('/')
+    return path.substring(path.lastIndexOfAny(separators) + 1).takeIf { it.isNotEmpty() }
+}
+
+/**
+ * The directory names of a server catalog [path], root first, split as [serverPathBasename] splits
+ * it; the leaf (the file) is not included, and empty segments are dropped.
+ */
+internal fun serverPathDirectories(path: String): List<String> {
+    val separators = if (isWindowsPath(path)) charArrayOf('\\', '/') else charArrayOf('/')
+    return path.split(*separators).dropLast(1).filter { it.isNotEmpty() }
+}
+
+private fun isWindowsPath(path: String): Boolean =
+    path.startsWith("\\\\") || (path.length >= 3 && path[0].isLetter() && path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
 
 /**
  * Builds one track's stamp evidence; its locator basename is the leaf of
- * [locatorPath] (`/`-split, empty leaf becomes null).
+ * [locatorPath] (see [serverPathBasename]; an empty leaf becomes null).
  */
 internal fun witnessStampOf(
     nativeId: String,

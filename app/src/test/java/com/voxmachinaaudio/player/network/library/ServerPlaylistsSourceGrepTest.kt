@@ -285,7 +285,7 @@ class ServerPlaylistsSourceGrepTest {
 
     /**
      * TA1 (what tested): each lane's own root-branch function
-     *   (`SubsonicLibrarySource.browseAlbumSweep`, `JellyfinLibrarySource.browseArtistIndex`,
+     *   (`SubsonicLibrarySource.browseAlbumSweep`, `JellyfinLibrarySource.withPlaylistsFolder`,
      *   `PlexLibrarySource.browseSectionIndex`) textually references the synthetic-folder
      *   constant (`PLAYLISTS_FOLDER`, the `NetworkContainer` instance whose own `id` field
      *   IS `PLAYLISTS_CONTAINER_ID` -- see this test's own KDoc note below) within its own
@@ -313,8 +313,15 @@ class ServerPlaylistsSourceGrepTest {
     fun `each lane's root browse function references the synthetic playlists folder`() {
         val mainRoot = findMainJavaRoot()
         val cases = listOf(
-            Triple("com/voxmachinaaudio/player/network/jellyfin/JellyfinLibrarySource.kt", "browseArtistIndex", "JellyfinLibrarySource"),
             Triple("com/voxmachinaaudio/player/network/plex/PlexLibrarySource.kt", "browseSectionIndex", "PlexLibrarySource"),
+        )
+        // Jellyfin offers five view roots (Albums, Album Artists, Artists, Tracks, Folders); each is collected
+        // through the same playlists-folder decorator, as Subsonic's roots are.
+        val jellyfinSrc = stripCommentLines(File(mainRoot, "com/voxmachinaaudio/player/network/jellyfin/JellyfinLibrarySource.kt").readText())
+        assertTrue(
+            "Jellyfin must decorate every view root with the playlists folder over PLAYLISTS_FOLDER",
+            Regex("""FirstPageFolderDecorator\(this,\s*PLAYLISTS_FOLDER\)""").containsMatchIn(jellyfinSrc) &&
+                Regex("""with\(withPlaylistsFolder\(\)\)""").findAll(jellyfinSrc).count() == 5,
         )
         val subsonicSrc = stripCommentLines(File(mainRoot, "com/voxmachinaaudio/player/network/subsonic/SubsonicLibrarySource.kt").readText())
         assertTrue(
@@ -411,7 +418,7 @@ class ServerPlaylistsSourceGrepTest {
      *   lane, each located by its own SIGNATURE (never a hardcoded line number, per
      *   WL-PIN-1's census-by-signature discipline): Subsonic's `withPlaylistsFolder()` (which
      *   wraps the collector in the shared `FirstPageFolderDecorator` over `PLAYLISTS_FOLDER`)
-     *   and its three root emitters collected through it, Jellyfin's artist index wrapped by
+     *   and its three root emitters collected through it, Jellyfin's five view roots wrapped by
      *   the same decorator, the shared decorator's `is BrowsePageResult.Page ->` arm in
      *   `network/library`, which must PREPEND -- `listOf(folder) + value.containers` -- never
      *   append, and Plex's `browseSectionIndex` function body, which prepends
@@ -447,12 +454,12 @@ class ServerPlaylistsSourceGrepTest {
             )
         }
 
-        // Jellyfin -- its artist index is collected through the same decorator.
+        // Jellyfin -- its view roots are collected through the same decorator.
         val jellyfinFile = File(mainRoot, "com/voxmachinaaudio/player/network/jellyfin/JellyfinLibrarySource.kt")
         assertTrue("JellyfinLibrarySource.kt not found", jellyfinFile.exists())
         val jellyfinSrc = stripCommentLines(jellyfinFile.readText())
         assertTrue(
-            "Jellyfin must decorate its artist index with FirstPageFolderDecorator(this, PLAYLISTS_FOLDER)",
+            "Jellyfin must decorate its view roots with FirstPageFolderDecorator(this, PLAYLISTS_FOLDER)",
             Regex("""FirstPageFolderDecorator\(this,\s*PLAYLISTS_FOLDER\)""").containsMatchIn(jellyfinSrc),
         )
 

@@ -92,7 +92,8 @@ class GatheredOrdering(
  * as the complete result already published republishes it with no reset and no collect (a
  * return from Now Playing or a tab switch is no refetch). One hold per gathered container id keeps the complete
  * result of a gathered root (see [LibrarySource.gatheredSort]), so leaving it for a search or
- * another view and coming back shows it at once. Every other call browses afresh. Incomplete
+ * another view and coming back shows it at once. A search is never held (its ids are unbounded),
+ * so leaving a gathered search browses it afresh. Every other call browses afresh. Incomplete
  * and partial results are never held, and every hold ends with the ViewModel.
  *
  * **Detached artist-page gathers.** Opening one of an artist page's own albums while its gather
@@ -278,7 +279,8 @@ class ContentDirectoryBrowseViewModel : ViewModel() {
                         )
                         val completed = run.state
                         // Held only with rows of its own: tracks, or container rows beyond the pinned playlists row.
-                        if (source.gatheredSort(containerId) != null && !completed.hasPartialResults &&
+                        if (source.gatheredSort(containerId) != null && !source.isSearchContainer(containerId) &&
+                            !completed.hasPartialResults &&
                             (completed.tracks.isNotEmpty() || completed.containers.any { !source.isPlaylistsContainer(it.id) })
                         ) {
                             gatheredHolds.remove(containerId)
