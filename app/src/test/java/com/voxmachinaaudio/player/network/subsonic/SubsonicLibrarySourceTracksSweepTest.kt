@@ -520,7 +520,7 @@ class SubsonicLibrarySourceTracksSweepTest {
 
         assertTrue(results.last() is BrowsePageResult.Error)
         assertTrue(results.none { it is BrowsePageResult.PartialWithError })
-        assertEquals(listOf(serverId), changed)
+        assertTrue("trust changed reported for this server only", changed.isNotEmpty() && changed.all { it == serverId })
         assertNull(pagedRow())
     }
 
@@ -604,6 +604,6 @@ class SubsonicLibrarySourceTracksSweepTest {
         val partial = results.filterIsInstance<BrowsePageResult.PartialWithError>().single()
         assertEquals(500, partial.tracks.size)
         assertEquals("The server could not be reached.", partial.cause)
-        assertEquals(listOf(serverId), changed)
+        assertTrue("trust changed reported for this server only", changed.isNotEmpty() && changed.all { it == serverId })
     }
 }

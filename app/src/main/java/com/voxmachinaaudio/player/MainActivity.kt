@@ -6575,6 +6575,8 @@ private fun LibraryNarrowNav(
                     // never opens onto the previous track.
                     playbackVm.onNetworkTrackTap(track, allTracks) { onShowNowPlaying() }
                 },
+                // Play All and Shuffle All start the queue and stay on the page, as local's Play All.
+                onPlayTracks = { track, allTracks -> playbackVm.onNetworkTrackTap(track, allTracks) { } },
                 initialContainerStack = containerStack,
                 onPushContainer = { cid, name ->
                     playbackVm.pushNetworkContainer(serverId, cid, name)

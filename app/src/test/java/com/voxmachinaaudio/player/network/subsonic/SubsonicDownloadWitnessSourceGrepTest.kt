@@ -326,9 +326,17 @@ class SubsonicDownloadWitnessSourceGrepTest {
             homeRecordWitnessCount,
         )
         val downloadRecord = Regex("""recordWitness\([^)]*?ENDPOINT_CLASS_DOWNLOAD""", RegexOption.DOT_MATCHES_ALL).findAll(homeSrc).count()
-        val pagedRecord = Regex("""recordWitness\([^)]*?ENDPOINT_CLASS_SEARCH3_PAGED""", RegexOption.DOT_MATCHES_ALL).findAll(homeSrc).count()
+        val sharedRecord = Regex("""recordWitness\([^)]*?endpointClass = endpointClass""", RegexOption.DOT_MATCHES_ALL).findAll(homeSrc).count()
         assertEquals("exactly one recordWitness( names the download row", 1, downloadRecord)
-        assertEquals("exactly one recordWitness( names the paged-search row", 1, pagedRecord)
+        assertEquals("exactly one recordWitness( takes its row from the shared read-or-probe helper's endpointClass", 1, sharedRecord)
+        for (row in listOf("ENDPOINT_CLASS_SEARCH3_PAGED", "ENDPOINT_CLASS_ARTIST_ROLES")) {
+            assertEquals(
+                "the shared helper is asked for the $row row exactly once",
+                1,
+                Regex("""readOrProbe\(\s*endpointClass = $row""").findAll(homeSrc).count() +
+                    Regex("""readOrProbe<[^>]*>\(\s*endpointClass = $row""").findAll(homeSrc).count(),
+            )
+        }
     }
 
     /**
@@ -351,11 +359,12 @@ class SubsonicDownloadWitnessSourceGrepTest {
         val sweep = functionBody(src, "sweepSearch3")
         assertTrue("sweepSearch3 not found by signature -- pin's anchor moved", sweep != null)
         assertEquals(
-            "sweepSearch3 must hold the downloads verdict in a memo consulted before every resolve",
-            1,
+            "sweepSearch3 must hold the downloads verdict in a memo consulted before every resolve (once for songs, once for a performer's kept songs)",
+            2,
             Regex("""downloadsDisabled\s*\?:\s*resolveDownloadsDisabled\(""").findAll(sweep!!).count(),
         )
         assertEquals("sweepSearch3 must stamp each page's songs", 1, Regex("""stampWitnesses\(songs\)""").findAll(sweep).count())
+        assertEquals("sweepSearch3 must stamp a performer page's kept songs", 1, Regex("""stampWitnesses\(kept\)""").findAll(sweep).count())
 
         val root = functionBody(src, "browseTracksRoot")
         assertTrue("browseTracksRoot not found by signature -- pin's anchor moved", root != null)

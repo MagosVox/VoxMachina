@@ -18,7 +18,9 @@
 package com.voxmachinaaudio.player.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,10 +41,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,12 +57,14 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,6 +168,8 @@ import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
  * @param onViewHeld Called once on entry with the view this visit opened under.
  * @param onViewChosen Called when the user picks a live view in the selector, so the
  *   ViewModel can persist it, hold it, and drop the held children.
+ * @param onPlayTracks Called by an artist page's Play All and Shuffle All with the first track and
+ *   the list to queue; unlike [onNetworkTrackTap] it is expected to leave the screen where it is.
  */
 @Composable
 fun ContentDirectoryBrowseScreen(
@@ -179,6 +188,7 @@ fun ContentDirectoryBrowseScreen(
     heldViewMode: LibraryViewMode? = null,
     onViewHeld: (LibraryViewMode) -> Unit = {},
     onViewChosen: (LibraryViewMode) -> Unit = {},
+    onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = onNetworkTrackTap,
 ) {
     val voxDims = LocalVoxDimensions.current
     // The views this lane offers (empty for a lane with no view selector). Collected live
@@ -198,6 +208,9 @@ fun ContentDirectoryBrowseScreen(
             is ViewOffer.Greyed -> mode to stringResource(
                 when (offer.reason) {
                     GreyedReason.NOT_YET -> R.string.network_browse_view_not_yet
+                    GreyedReason.NO_PERFORMER_ROLES -> R.string.network_browse_view_no_performer_roles
+                    GreyedReason.UNANSWERED -> R.string.network_browse_view_unanswered
+                    GreyedReason.NO_ARTISTS_LISTED -> R.string.network_browse_view_no_artists_listed
                 },
             )
         }
@@ -285,6 +298,9 @@ fun ContentDirectoryBrowseScreen(
     // consequence of keeping the field transient.
     var searchQuery by remember { mutableStateOf("") }
 
+    // The tab of an artist's page; Albums first, as the local artist page.
+    var artistTab by rememberSaveable(currentContainerId) { mutableStateOf(ArtistPageTab.ALBUMS) }
+
     // Computed once per
     // (source, containerId) recomposition key rather than on every
     // recomposition; [effectiveSort] below reads this remembered value.
@@ -293,6 +309,15 @@ fun ContentDirectoryBrowseScreen(
     // The order this container is shown in once it has been gathered whole, or null when its
     // rows show as they arrive (see [LibrarySource.gatheredSort]).
     val gatheredSort = remember(source, currentContainerId) { source.gatheredSort(currentContainerId) }
+
+    // An artist's page (Albums and Tracks tabs: its albums show as they arrive, only its tracks are
+    // gathered), and an Artists root (container rows under the ARTISTS header, no tracks of its
+    // own, whose container rows are gathered).
+    val isArtistPage = remember(source, currentContainerId) { source.isArtistPage(currentContainerId) }
+    val artistsRoot = remember(source, currentContainerId, gatheredSort) {
+        gatheredSort != null && source.containersHeader(currentContainerId) == ContainersHeader.ARTISTS
+    }
+    val gathersContainers = artistsRoot
 
     // The CLIENT tier's own structural
     // candidate set, mirroring [sortCapabilities]'s own (source,
@@ -360,10 +385,19 @@ fun ContentDirectoryBrowseScreen(
     // block only wraps that call so it recomputes solely when one of its own
     // keys actually changes, not on every unrelated recomposition.
     //
-    // A gathered container that holds no tracks (a server whose tracks root lists only the
-    // playlists folder) has nothing to order, so it offers no client sort either.
-    val clientSortKeys = remember(clientSortCandidates, gatheredSort, browseState.isComplete, browseState.hasPartialResults, browseState.tracks, browseState.containers) {
-        if (gatheredSort != null && browseState.tracks.isEmpty()) {
+    // A gathered container that gathered no rows (a server whose tracks root lists only the
+    // playlists folder, or an Artists root with no artists) has nothing to order, so it offers no
+    // client sort either.
+    val loadedTracks = browseState.tracks
+    val loadedContainers = browseState.containers
+    val isPinnedRow = { container: NetworkContainer -> source.supportsPlaylists() && source.isPlaylistsContainer(container.id) }
+    // The rows a gathered container gathers: its container rows other than the pinned playlists row
+    // on an Artists root, else its tracks.
+    val gatheredRows = remember(loadedTracks, loadedContainers, artistsRoot) {
+        if (artistsRoot) loadedContainers.count { !isPinnedRow(it) } else loadedTracks.size
+    }
+    val clientSortKeys = remember(clientSortCandidates, gatheredSort, gatheredRows, browseState.isComplete, browseState.hasPartialResults, browseState.tracks, browseState.containers) {
+        if (gatheredSort != null && gatheredRows == 0) {
             emptySet()
         } else {
             gatedClientSortKeys(browseState.isComplete, browseState.hasPartialResults, clientSortCandidates, browseState.tracks, browseState.containers)
@@ -395,11 +429,13 @@ fun ContentDirectoryBrowseScreen(
     // ordinary rows. `effectiveClientSort ?: BrowseSort.ServerDefault` feeds
     // [pinFirst] the same identity-mode no-op [sortNetworkContainers] already
     // honors.
-    val displayContainers = remember(browseState.containers, effectiveClientSort, source) {
+    // An artist's albums show as they arrive, in title order unless the user chose another.
+    val containerOrder = effectiveClientSort ?: if (isArtistPage) BrowseSort.TITLE else BrowseSort.ServerDefault
+    val orderedContainers = remember(browseState.containers, containerOrder, source) {
         pinFirst(
             browseState.containers,
             { source.supportsPlaylists() && source.isPlaylistsContainer(it.id) },
-            effectiveClientSort ?: BrowseSort.ServerDefault,
+            containerOrder,
         )
     }
     // A gathered container is ordered below, once, off the main thread; only an ungathered
@@ -420,27 +456,53 @@ fun ContentDirectoryBrowseScreen(
     // the list it orders. The count shows only until the first ordered list exists; a later
     // sort change keeps the last ordered list on screen, with the foot cog, until the new
     // order is ready, so the list never shows a count again or in two orders at once.
-    val loadedTracks = browseState.tracks
     val gatheredOrder = if (gatheredSort != null && !browseState.isLoading) effectiveClientSort ?: gatheredSort else null
-    val heldOrdering = browseState.ordering?.takeIf { it.source === loadedTracks }
-    LaunchedEffect(loadedTracks, gatheredOrder) {
+    val heldOrdering = browseState.ordering?.takeIf {
+        it.source === loadedTracks && (!gathersContainers || it.containerSource === loadedContainers)
+    }
+    LaunchedEffect(loadedTracks, loadedContainers, gatheredOrder) {
         val order = gatheredOrder ?: return@LaunchedEffect
-        if (loadedTracks.isEmpty() || heldOrdering?.order == order) return@LaunchedEffect
+        if (gatheredRows == 0 || heldOrdering?.order == order) return@LaunchedEffect
         val ordering = withContext(Dispatchers.Default) {
-            val sorted = sortNetworkTracks(loadedTracks, order)
-            val letters = if (order == BrowseSort.TITLE) buildLetterIndexMap(sorted.map { it.title }) else emptyMap()
-            GatheredOrdering(loadedTracks, order, sorted, letters)
+            val sortedTracks = if (artistsRoot) emptyList() else sortNetworkTracks(loadedTracks, order)
+            val sortedContainers = if (gathersContainers) pinFirst(loadedContainers, isPinnedRow, order) else emptyList()
+            // The A-Z rail letters: an Artists root's artists, or a tracks root's tracks; an artist's
+            // page has no rail.
+            val letters = when {
+                order != BrowseSort.TITLE || isArtistPage -> emptyMap()
+                artistsRoot -> buildLetterIndexMap(sortedContainers.filterNot(isPinnedRow).map { it.title })
+                else -> buildLetterIndexMap(sortedTracks.map { it.title })
+            }
+            GatheredOrdering(
+                loadedTracks,
+                order,
+                sortedTracks,
+                letters,
+                if (gathersContainers) loadedContainers else null,
+                sortedContainers,
+            )
         }
         browseViewModel.holdOrdering(ordering)
     }
-    val gatheredShown: List<NetworkTrack>? = when {
-        gatheredSort == null -> null
-        !browseState.isLoading && loadedTracks.isEmpty() -> emptyList()
-        else -> heldOrdering?.sorted
+    val gatheredDone = gatheredSort != null &&
+        ((!browseState.isLoading && gatheredRows == 0) || heldOrdering != null)
+    val gathering = gatheredSort != null && !gatheredDone
+    val sortingGathered = gatheredOrder != null && gatheredRows > 0 && heldOrdering?.order != gatheredOrder
+    val displayTracks = when {
+        gatheredSort == null -> orderedTracks
+        artistsRoot -> emptyList()
+        else -> heldOrdering?.sorted.orEmpty()
     }
-    val gathering = gatheredSort != null && gatheredShown == null
-    val sortingGathered = gatheredOrder != null && loadedTracks.isNotEmpty() && heldOrdering?.order != gatheredOrder
-    val displayTracks = if (gatheredSort != null) gatheredShown ?: emptyList() else orderedTracks
+    // An Artists root shows only its pinned rows until its artists are ordered (all of them once it
+    // is done with nothing to order); every other container shows its rows as they arrive.
+    val displayContainers = remember(orderedContainers, heldOrdering, loadedContainers, gathersContainers, gatheredDone) {
+        when {
+            !gathersContainers -> orderedContainers
+            heldOrdering != null -> heldOrdering.sortedContainers
+            gatheredDone -> loadedContainers
+            else -> loadedContainers.filter(isPinnedRow)
+        }
+    }
     // On a gathered container its own order IS the default, so that choice reads as Default.
     val shownSortMode = if (gatheredSort != null && sortMode == gatheredSort) BrowseSort.ServerDefault else sortMode
 
@@ -451,14 +513,15 @@ fun ContentDirectoryBrowseScreen(
     // order, nothing for any other. Never for a list still gathering or re-sorting, and never for a
     // server-paged list (the client lacks its rows).
     val chromeOrder = if (gatheredSort != null && !gathering && !sortingGathered) gatheredOrder else null
-    val sidebarOn = chromeOrder == BrowseSort.TITLE && displayTracks.size > 50
-    val scrollbarOn = chromeOrder == BrowseSort.RECENT
+    val sidebarOn = chromeOrder == BrowseSort.TITLE && gatheredRows > 50 && !isArtistPage
+    val scrollbarOn = chromeOrder == BrowseSort.RECENT && !isArtistPage
     val scrollbarGrabState = remember { mutableStateOf(false) }
     val trackItemsOffset = if (sidebarOn) {
-        // Items ahead of the first track row: the pinned rows, the headed rows with their header,
+        // Items ahead of the first gathered row: the pinned rows and the one header over the
+        // artist rows of an Artists root; on a tracks root also the headed rows with their header,
         // and the TRACKS header.
-        val (pinned, headed) = displayContainers.partition { source.supportsPlaylists() && source.isPlaylistsContainer(it.id) }
-        pinned.size + (if (headed.isNotEmpty()) 1 + headed.size else 0) + 1
+        val (pinned, headed) = displayContainers.partition(isPinnedRow)
+        if (artistsRoot) pinned.size + 1 else pinned.size + (if (headed.isNotEmpty()) 1 + headed.size else 0) + 1
     } else {
         0
     }
@@ -473,8 +536,8 @@ fun ContentDirectoryBrowseScreen(
     // The list's right padding follows the order being shown (the held ordering) and the held list,
     // so it changes only when a new order lands, in the frame its overlay appears. 24 dp and 14 dp are local's own
     // sentinels (LibraryScreen.kt ~619).
-    val sidebarPadding = gatheredSort != null && heldOrdering?.order == BrowseSort.TITLE && displayTracks.size > 50
-    val scrollbarPadding = gatheredSort != null && heldOrdering?.order == BrowseSort.RECENT
+    val sidebarPadding = gatheredSort != null && heldOrdering?.order == BrowseSort.TITLE && gatheredRows > 50 && !isArtistPage
+    val scrollbarPadding = gatheredSort != null && heldOrdering?.order == BrowseSort.RECENT && !isArtistPage
     val scrollbarModifier = remember(scrollbarOn, listState, scrollbarGrabState) {
         if (scrollbarOn) Modifier.lazyVerticalScrollbar(state = listState, grabState = scrollbarGrabState) else Modifier
     }
@@ -715,7 +778,10 @@ fun ContentDirectoryBrowseScreen(
             // "this container has a server-honorable sort" OR "this
             // container has a client-honorable sort," either of which is
             // sufficient to show the control.
-            if (shouldShowSortChip(sortCapabilities, clientSortKeys)) {
+            // A gathered container's own order reads as Default, so a chip whose only choice would be
+            // Default is not shown.
+            val sortChoices = (sortCapabilities + clientSortKeys).filter { it != gatheredSort }
+            if (shouldShowSortChip(sortCapabilities, clientSortKeys) && (gatheredSort == null || sortChoices.isNotEmpty())) {
                 Box(modifier = Modifier.padding(end = voxDims.horizontalPadding)) {
                     VoxChip(
                         selected = false,
@@ -774,6 +840,60 @@ fun ContentDirectoryBrowseScreen(
                                 },
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // An artist's page, as the local library's: Albums and Tracks tabs (Albums first) and Play
+        // All and Shuffle All over the Tracks list. Both start only once the page is gathered.
+        if (isArtistPage) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // The 8 dp spacing mirrors ArtistDetailScreen's tab row.
+                    .padding(horizontal = voxDims.horizontalPadding, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VoxChip(
+                        selected = artistTab == ArtistPageTab.ALBUMS,
+                        onClick = {
+                            if (artistTab != ArtistPageTab.ALBUMS) {
+                                artistTab = ArtistPageTab.ALBUMS
+                                scope.launch { listState.scrollToItem(0) }
+                            }
+                        },
+                        label = { Text("Albums", style = MaterialTheme.typography.labelSmall) },
+                    )
+                    VoxChip(
+                        selected = artistTab == ArtistPageTab.TRACKS,
+                        onClick = {
+                            if (artistTab != ArtistPageTab.TRACKS) {
+                                artistTab = ArtistPageTab.TRACKS
+                                scope.launch { listState.scrollToItem(0) }
+                            }
+                        },
+                        label = { Text("Tracks", style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+                val canPlay = !gathering && !browseState.isLoading && !browseState.hasPartialResults && displayTracks.isNotEmpty()
+                val playTint = if (canPlay) WarmWhiteAccent else WarmWhiteAccent.copy(alpha = 0.38f)
+                Row {
+                    IconButton(
+                        enabled = canPlay,
+                        onClick = { onPlayTracks(displayTracks.first(), displayTracks) },
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, "Play All", tint = playTint)
+                    }
+                    IconButton(
+                        enabled = canPlay,
+                        onClick = {
+                            val shuffled = displayTracks.shuffled()
+                            onPlayTracks(shuffled.first(), shuffled)
+                        },
+                    ) {
+                        Icon(Icons.Filled.Shuffle, "Shuffle All", tint = playTint)
                     }
                 }
             }
@@ -864,6 +984,8 @@ fun ContentDirectoryBrowseScreen(
                             text = errorCause,
                             style = MaterialTheme.typography.bodyMedium,
                             color = SoftWhite,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = voxDims.horizontalPadding),
                         )
                     }
                 }
@@ -922,8 +1044,8 @@ fun ContentDirectoryBrowseScreen(
                     ),
                     modifier = Modifier.fillMaxSize().then(scrollbarModifier),
                 ) {
-                    // Container rows
-                    if (browseState.containers.isNotEmpty()) {
+                    // Container rows (on an artist's page, the Albums tab)
+                    if (browseState.containers.isNotEmpty() && (!isArtistPage || artistTab == ArtistPageTab.ALBUMS)) {
                         val containersHeader = source.containersHeader(currentContainerId)
                         // Under a non-folder header the pinned playlists row sits above the
                         // header, which then heads only the remaining containers.
@@ -936,6 +1058,7 @@ fun ContentDirectoryBrowseScreen(
                         items(pinnedRows, key = { it.id }) { container ->
                             ContainerRow(
                                 container = container,
+                                marqueeActive = marqueeActive,
                                 onClick = {
                                     containerStack.add(Pair(container.id, container.title))
                                     onPushContainer(container.id, container.title)
@@ -967,6 +1090,7 @@ fun ContentDirectoryBrowseScreen(
                         items(headedRows, key = { it.id }) { container ->
                             ContainerRow(
                                 container = container,
+                                marqueeActive = marqueeActive,
                                 onClick = {
                                     containerStack.add(Pair(container.id, container.title))
                                     onPushContainer(container.id, container.title)
@@ -976,7 +1100,7 @@ fun ContentDirectoryBrowseScreen(
                     }
 
                     // A gathered root that completed with no tracks says so under its pinned rows.
-                    if (browseState.isComplete && browseState.tracks.isEmpty() && gatheredSort != null) {
+                    if (browseState.isComplete && browseState.tracks.isEmpty() && gatheredSort != null && !gathersContainers && !isArtistPage) {
                         item {
                             Text(
                                 text = stringResource(R.string.network_browse_tracks_search_only),
@@ -987,13 +1111,39 @@ fun ContentDirectoryBrowseScreen(
                         }
                     }
 
+                    // An artist's page that completed with songs but no albums says so on its Albums tab.
+                    if (isArtistPage && artistTab == ArtistPageTab.ALBUMS && browseState.isComplete &&
+                        browseState.containers.isEmpty() && browseState.tracks.isNotEmpty()
+                    ) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.network_browse_artist_no_albums),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DimWhite,
+                                modifier = Modifier.padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
+                            )
+                        }
+                    }
+
+                    // An Artists root that completed with no artists says so under its pinned rows.
+                    if (browseState.isComplete && artistsRoot && gatheredRows == 0) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.network_browse_artists_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DimWhite,
+                                modifier = Modifier.padding(horizontal = voxDims.horizontalPadding, vertical = voxDims.spacerSm),
+                            )
+                        }
+                    }
+
                     // A gathered container shows only the count of what it has gathered so far.
-                    if (gathering) {
+                    if (gathering && (!isArtistPage || artistTab == ArtistPageTab.TRACKS)) {
                         item {
                             Text(
                                 text = stringResource(
-                                    R.string.network_browse_tracks_gathering,
-                                    NumberFormat.getIntegerInstance().format(browseState.tracks.size),
+                                    if (artistsRoot) R.string.network_browse_artists_gathering else R.string.network_browse_tracks_gathering,
+                                    NumberFormat.getIntegerInstance().format(gatheredRows),
                                 ),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                 color = DimWhite,
@@ -1004,8 +1154,8 @@ fun ContentDirectoryBrowseScreen(
                         }
                     }
 
-                    // Track rows
-                    if (displayTracks.isNotEmpty()) {
+                    // Track rows (on an artist's page, the Tracks tab)
+                    if (displayTracks.isNotEmpty() && (!isArtistPage || artistTab == ArtistPageTab.TRACKS)) {
                         item {
                             Text(
                                 text = stringResource(R.string.network_browse_tracks_header),
@@ -1086,6 +1236,9 @@ fun ContentDirectoryBrowseScreen(
         }
     }
 }
+
+/** The tabs of an artist's page, Albums first, as the local library's artist page. */
+private enum class ArtistPageTab { ALBUMS, TRACKS }
 
 /**
  * Pure seed
@@ -1176,9 +1329,11 @@ private fun browseSortLabel(mode: BrowseSort): String = stringResource(
     },
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContainerRow(
     container: NetworkContainer,
+    marqueeActive: Boolean,
     onClick: () -> Unit,
 ) {
     val voxDims = LocalVoxDimensions.current
@@ -1206,6 +1361,8 @@ private fun ContainerRow(
                 color = SoftWhite,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                // Long names scroll while the list rests, as a track row's title does.
+                modifier = if (marqueeActive) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
             )
             container.childCount?.let { count ->
                 Text(
@@ -1293,6 +1450,7 @@ fun ContentDirectoryBrowseRoute(
     heldViewMode: LibraryViewMode? = null,
     onViewHeld: (LibraryViewMode) -> Unit = {},
     onViewChosen: (LibraryViewMode) -> Unit = {},
+    onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = onNetworkTrackTap,
 ) {
     val voxDims = LocalVoxDimensions.current
     val source = networkSources.find { it.serverId == serverId }
@@ -1352,6 +1510,7 @@ fun ContentDirectoryBrowseRoute(
         heldViewMode = heldViewMode,
         onViewHeld = onViewHeld,
         onViewChosen = onViewChosen,
+        onPlayTracks = onPlayTracks,
     )
 }
 

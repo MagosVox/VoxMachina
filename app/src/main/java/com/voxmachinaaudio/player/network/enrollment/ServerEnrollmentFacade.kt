@@ -507,6 +507,8 @@ object ServerEnrollmentFacade {
                 // A re-saved server may have been upgraded: drop the paged-search
                 // verdict too, so the next Tracks entry asks the server again.
                 dossierDao.deleteForEndpoint(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_SEARCH3_PAGED)
+                // The same for the artist-roles verdict, so the next visit checks again.
+                dossierDao.deleteForEndpoint(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_ARTIST_ROLES)
                 EnrollOutcome.Success(serverId)
             }
             SubsonicAuthNegotiator.Result.CredentialRejected -> EnrollOutcome.CredentialRejected

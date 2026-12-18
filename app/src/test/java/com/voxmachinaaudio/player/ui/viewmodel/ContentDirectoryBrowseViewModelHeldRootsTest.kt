@@ -95,7 +95,8 @@ class ContentDirectoryBrowseViewModelHeldRootsTest {
         override fun sortCapabilities(containerId: String): Set<BrowseSort> = emptySet()
         override fun supportsSearch(): Boolean = false
         override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = MutableStateFlow(offered)
-        override fun gatheredSort(containerId: String): BrowseSort? = if (containerId == "tracks") BrowseSort.TITLE else null
+        override fun gatheredSort(containerId: String): BrowseSort? = if (containerId == "tracks" || containerId == "performers" || isArtistPage(containerId)) BrowseSort.TITLE else null
+        override fun isArtistPage(containerId: String): Boolean = containerId.startsWith("artist:")
     }
 
     private val twoViews = mapOf(
@@ -228,7 +229,42 @@ class ContentDirectoryBrowseViewModelHeldRootsTest {
     }
 
     @Test
-    fun `only one gathered root is kept, a different gathered key browses afresh`() {
+    fun `Tracks and Artists are each held, so switching between them asks for neither again`() {
+        val source = CountingSource(twoViews)
+        val vm = ContentDirectoryBrowseViewModel()
+        vm.startBrowse(source, "tracks")
+        val tracksState = vm.browseState.value
+        vm.startBrowse(source, "performers")
+        val artistsState = vm.browseState.value
+
+        vm.startBrowse(source, "tracks")
+        assertEquals(tracksState.tracks.map { it.id }, vm.browseState.value.tracks.map { it.id })
+        vm.startBrowse(source, "performers")
+        assertEquals(artistsState.tracks.map { it.id }, vm.browseState.value.tracks.map { it.id })
+
+        assertEquals(listOf("tracks", "performers"), source.collects.map { it.first })
+    }
+
+    @Test
+    fun `only the eight most recent artist pages are held, the oldest evicted first, and the roots are never evicted`() {
+        val source = CountingSource(twoViews)
+        val vm = ContentDirectoryBrowseViewModel()
+        vm.startBrowse(source, "tracks")
+        for (n in 0 until 10) vm.startBrowse(source, "artist:$n")
+        source.collects.clear()
+
+        vm.startBrowse(source, "artist:9")
+        vm.startBrowse(source, "artist:2")
+        vm.startBrowse(source, "tracks")
+        assertTrue("held pages and the root are republished: ${source.collects}", source.collects.isEmpty())
+
+        vm.startBrowse(source, "artist:0")
+        vm.startBrowse(source, "artist:1")
+        assertEquals("the two oldest pages were evicted and browse afresh", listOf("artist:0", "artist:1"), source.collects.map { it.first })
+    }
+
+    @Test
+    fun `only one gathered root is kept per root id, a different gathered key browses afresh`() {
         val source = CountingSource(twoViews)
         val vm = ContentDirectoryBrowseViewModel()
         vm.startBrowse(source, "tracks", BrowseSort.ServerDefault)

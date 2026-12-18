@@ -58,11 +58,17 @@
     <string name="network_browse_artists_header">ARTISTS</string>
     <string name="network_browse_view_checking">Checking this server</string>
     <string name="network_browse_view_not_yet">Not available yet</string>
+    <string name="network_browse_view_no_performer_roles">This server does not separate performers from other credits</string>
+    <string name="network_browse_view_unanswered">This server did not answer</string>
+    <string name="network_browse_view_no_artists_listed">This server listed no artists</string>
     <string name="network_browse_tracks_header">TRACKS</string>
     <string name="network_browse_empty">This folder holds no audio.</string>
     <string name="network_browse_search_empty">Nothing answers this search.</string>
     <string name="network_browse_tracks_search_only">On this server, songs are found by search.</string>
     <string name="network_browse_tracks_gathering">Gathering tracks: %s</string>
+    <string name="network_browse_artist_no_albums">No albums are listed for this artist; its songs are under Tracks.</string>
+    <string name="network_browse_artists_empty">This server listed no artists.</string>
+    <string name="network_browse_artists_gathering">Gathering artists: %s</string>
     <string name="network_browse_playlists_empty">This server holds no playlists.</string>
     <string name="network_browse_auth_required">This server requires credentials. If it speaks Subsonic, Jellyfin or Plex, enroll it in Settings under Servers. Otherwise, configure the server to allow anonymous access on the LAN.</string>
     <string name="network_browse_auth_realm">Realm: %s</string>

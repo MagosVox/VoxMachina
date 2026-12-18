@@ -137,6 +137,11 @@ data class SubsonicSong(
     val replayGain: SubsonicReplayGain?,
     val musicBrainzId: String? = null,
     val albumArtist: String? = null,
+    /**
+     * The ids of the OpenSubsonic `artists` array (every credited artist of the song); null
+     * when the song carries no such array, which is distinct from an empty array.
+     */
+    val artistIds: List<String>? = null,
 )
 
 /** OpenSubsonic `replayGain` extension object on a [SubsonicSong]. */
@@ -185,6 +190,13 @@ data class SubsonicPlaylistDetail(
  * songs (a single song is then the server's whole song list).
  */
 data class SubsonicPagedProbe(val capable: Boolean?, val firstSongs: List<SubsonicSong>)
+
+/**
+ * The outcome of [SubsonicApiClient.probeArtistRoles]: [capable] is `true` when artist rows carry
+ * OpenSubsonic `roles` and songs carry an `artists` array, `false` when artists came back without
+ * roles or a song came back without that array, and `null` when no artist or no song came back.
+ */
+data class SubsonicRolesProbe(val capable: Boolean?)
 
 /** `search3` result — the dual-strategy consumer reads
  *  all three lists; [SubsonicApiClient.probePagedSearchCapability]

@@ -80,8 +80,11 @@ internal class PagedSongsServer(
     }
 
     fun search3Requests(): List<RecordedRequest> = requests.filter { it.path.orEmpty().contains("search3.view") }
-    fun probeRequests(): List<RecordedRequest> = search3Requests().filter { it.songCount() in 1..2 }
-    fun sweepRequests(): List<RecordedRequest> = search3Requests().filter { it.songCount() > 2 }
+    /** The artist-roles check (asks for artists as well as a song): answered empty, counted apart from the song requests. */
+    fun roleCheckRequests(): List<RecordedRequest> = search3Requests().filter { it.isRoleCheck() }
+    fun probeRequests(): List<RecordedRequest> = search3Requests().filter { !it.isRoleCheck() && it.songCount() in 1..2 }
+    fun sweepRequests(): List<RecordedRequest> = search3Requests().filter { !it.isRoleCheck() && it.songCount() > 2 }
+    private fun RecordedRequest.isRoleCheck(): Boolean = (requestUrl!!.queryParameter("artistCount")?.toIntOrNull() ?: 0) > 0
     fun downloadRequests(): List<RecordedRequest> = requests.filter { it.path.orEmpty().contains("download.view") }
 
     fun RecordedRequest.songCount(): Int = requestUrl!!.queryParameter("songCount")?.toIntOrNull() ?: 0
@@ -101,6 +104,7 @@ internal class PagedSongsServer(
         }
         if (!path.contains("search3.view")) return ok(""""x":{}""")
 
+        if (request.isRoleCheck()) return ok(""""searchResult3":{}""")
         val count = request.songCount()
         val isProbe = count in 1..2
         if (isProbe) {

@@ -303,6 +303,8 @@ public class NetworkSourceCoordinator internal constructor(
         val hostAuthority: String,
         val friendlyName: String,
         val source: LibrarySource,
+        /** The source's own background-work job, a child of [scope]; cancelled when the entry goes. */
+        val sourceJob: Job,
     )
 
     /**
@@ -380,6 +382,7 @@ public class NetworkSourceCoordinator internal constructor(
         current.forEach { it.scope.cancel() }
         _networkSources.value = emptyList()
         _serverRows.value = emptyList()
+        enrolledSourceCache.values.forEach { it.sourceJob.cancel() }
         enrolledSourceCache.clear()
     }
 
@@ -422,7 +425,10 @@ public class NetworkSourceCoordinator internal constructor(
         // serverId no longer in the enrolled list (mirrors reconcile()'s own
         // departure handling).
         val enrolledIds = enrolled.map { it.serverId }.toSet()
-        enrolledSourceCache.keys.retainAll(enrolledIds)
+        enrolledSourceCache.entries.filter { it.key !in enrolledIds }.forEach { gone ->
+            gone.value.sourceJob.cancel()
+            enrolledSourceCache.remove(gone.key)
+        }
         val enrolledRows = enrolled.mapNotNull { entity ->
             val source = memoizedEnrolledLibrarySource(entity) ?: return@mapNotNull null
             val availability = if (liveness[entity.serverId] == false) {
@@ -463,12 +469,20 @@ public class NetworkSourceCoordinator internal constructor(
         ) {
             return cached.source
         }
-        val source = buildEnrolledLibrarySource(entity) ?: return null
+        // A rebuilt source replaces the old one: the old one's background work ends with it.
+        cached?.sourceJob?.cancel()
+        val sourceJob = SupervisorJob(scope.coroutineContext[Job])
+        val source = buildEnrolledLibrarySource(entity, CoroutineScope(scope.coroutineContext + sourceJob))
+        if (source == null) {
+            sourceJob.cancel()
+            return null
+        }
         enrolledSourceCache[entity.serverId] = CachedEnrolledSource(
             lane = entity.lane,
             hostAuthority = entity.hostAuthority,
             friendlyName = entity.friendlyName,
             source = source,
+            sourceJob = sourceJob,
         )
         return source
     }
@@ -503,7 +517,7 @@ public class NetworkSourceCoordinator internal constructor(
      * Subsonic branch's own "coordinator never touches credential material"
      * posture).
      */
-    private fun buildEnrolledLibrarySource(entity: ServerEnrollmentEntity): LibrarySource? =
+    private fun buildEnrolledLibrarySource(entity: ServerEnrollmentEntity, sourceScope: CoroutineScope): LibrarySource? =
         when (entity.lane) {
             ServerLane.SUBSONIC -> SubsonicLibrarySource(
                 client = SubsonicApiClient(entity.hostAuthority, VoxNetworkModule.httpClient),
@@ -514,6 +528,7 @@ public class NetworkSourceCoordinator internal constructor(
                 onTrustChanged = onTrustChanged,
                 witnessDao = witnessDao,
                 dossierDao = dossierDao,
+                probeScope = sourceScope,
             )
             ServerLane.JELLYFIN -> JellyfinLibrarySource(
                 client = JellyfinApiClient(entity.hostAuthority, VoxNetworkModule.httpClient),

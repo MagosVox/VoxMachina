@@ -63,12 +63,12 @@ class SubsonicLibrarySourceViewOffersTest {
     }
 
     @Test
-    fun `offers map Albums, Album Artists and Tracks live and the rest greyed as not yet available`() {
+    fun `with no dossier the offers map Albums, Album Artists and Tracks live, Artists unanswered and Folders not yet available`() {
         val greyed = ViewOffer.Greyed(GreyedReason.NOT_YET)
         val expected = mapOf(
             LibraryViewMode.ALBUMS to ViewOffer.Live(SubsonicLibrarySource.ROOT_CONTAINER_ID),
             LibraryViewMode.ALBUM_ARTISTS to ViewOffer.Live(SubsonicLibrarySource.ARTISTS_CONTAINER_ID),
-            LibraryViewMode.ARTISTS to greyed,
+            LibraryViewMode.ARTISTS to ViewOffer.Greyed(GreyedReason.UNANSWERED),
             LibraryViewMode.TRACKS to ViewOffer.Live(SubsonicLibrarySource.TRACKS_CONTAINER_ID),
             LibraryViewMode.FOLDERS to greyed,
         )

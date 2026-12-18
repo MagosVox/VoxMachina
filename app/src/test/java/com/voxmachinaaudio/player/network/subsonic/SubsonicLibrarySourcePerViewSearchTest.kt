@@ -176,7 +176,10 @@ class SubsonicLibrarySourcePerViewSearchTest {
 
         val results = run("search:ar:psalm")
 
-        assertEquals(listOf("artist:a1"), results.containers().map { it.id })
+        assertEquals(
+            listOf(SubsonicLibrarySource.PERFORMER_PREFIX + SubsonicLibrarySource.lengthPrefixed("a1", "N-a1")),
+            results.containers().map { it.id },
+        )
         assertTrue(searchRequests().first().path!!.contains("artistCount=500"))
     }
 
@@ -364,9 +367,13 @@ class SubsonicLibrarySourcePerViewSearchTest {
     }
 
     @Test
-    fun `only the tracks container is gathered whole and opens in title order`() {
+    fun `the tracks root, the artists root and the artist pages are gathered whole and open in title order`() {
         assertEquals(BrowseSort.TITLE, source.gatheredSort("tracks"))
-        for (id in listOf("0", "artists", "artist:1", "album:1", "playlists", "search:t:x", "")) {
+        val performer = SubsonicLibrarySource.PERFORMER_PREFIX + SubsonicLibrarySource.lengthPrefixed("p1", "Name")
+        for (id in listOf("performers", "artist:1", performer)) {
+            assertEquals(id, BrowseSort.TITLE, source.gatheredSort(id))
+        }
+        for (id in listOf("0", "artists", "album:1", "playlists", "search:t:x", "")) {
             assertEquals(id, null, source.gatheredSort(id))
         }
     }

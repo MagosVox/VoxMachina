@@ -238,12 +238,21 @@ public interface LibrarySource {
     /**
      * The order a complete listing of [containerId] opens in when the user has chosen
      * no client sort; non-null means the listing is gathered whole before it is shown
-     * (the screen counts the tracks gathered meanwhile) and then ordered by this key.
-     * Such a root lists no tracks of its own unless its sweep gathers some, so once it
-     * completes with none the screen states that search finds songs there.
+     * (the screen counts what is gathered meanwhile: tracks, or artists on an Artists root) and
+     * then ordered by this key. A tracks root lists no tracks of its own unless its sweep gathers
+     * some, so once it completes with none the screen states that search finds songs there; an
+     * Artists root that completes with none states that the server listed no artists. An artist's
+     * page ([isArtistPage]) gathers both its albums and its tracks.
      * The default is null: rows show as they arrive.
      */
     public fun gatheredSort(containerId: String): BrowseSort? = null
+
+    /**
+     * Whether [containerId] is one artist's page, which the screen shows as an Albums tab and a
+     * Tracks tab with Play All and Shuffle All, as the local library's artist page. The default is
+     * false.
+     */
+    public fun isArtistPage(containerId: String): Boolean = false
 
     public companion object {
         /** Shared default page size — mirrors [NetworkLibrarySource]'s own default. */

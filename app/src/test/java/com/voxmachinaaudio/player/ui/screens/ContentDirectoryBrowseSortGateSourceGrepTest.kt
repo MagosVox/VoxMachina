@@ -70,7 +70,9 @@ class ContentDirectoryBrowseSortGateSourceGrepTest {
                 "`if (shouldShowSortChip(sortCapabilities, clientSortKeys))` in " +
                 "ContentDirectoryBrowseScreen.kt -- if this fails, the sort control's visibility gate " +
                 "was rewritten (or removed) and no longer matches the two-tier honesty-gate shape this pin holds",
-            src.contains("if (shouldShowSortChip(sortCapabilities, clientSortKeys))"),
+            src.contains("if (shouldShowSortChip(sortCapabilities, clientSortKeys)") &&
+                src.contains("val sortChoices = (sortCapabilities + clientSortKeys).filter { it != gatheredSort }") &&
+                src.contains("(gatheredSort == null || sortChoices.isNotEmpty())"),
         )
         assertFalse(
             "ContentDirectoryBrowseScreen.kt must never reference BrowseSort.entries -- a future edit " +

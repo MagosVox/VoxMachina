@@ -50,16 +50,24 @@ data class BrowseState(
 )
 
 /**
- * A gathered container's tracks ([source], by identity) in [order] as [sorted]. The screen
- * computes it and hands it to [ContentDirectoryBrowseViewModel.holdOrdering]; the ViewModel
- * only holds it.
+ * A gathered container's rows in [order]: its tracks ([source], by identity) as [sorted] and, when
+ * [containerSource] is set, its container rows ([containerSource], by identity) as
+ * [sortedContainers]. An Artists root gathers container rows only, so its [source] is the state's
+ * (empty) track list and its [sorted] is empty. The screen computes it and hands it to
+ * [ContentDirectoryBrowseViewModel.holdOrdering]; the ViewModel only holds it.
  */
 class GatheredOrdering(
     val source: List<NetworkTrack>,
     val order: BrowseSort,
     val sorted: List<NetworkTrack>,
-    /** First index of each letter in [sorted] (empty unless the order is alphabetical by title). */
+    /**
+     * First index of each letter in [sorted], or in [sortedContainers] without its pinned rows on
+     * an Artists root (empty unless the order is alphabetical by title, and always empty on an
+     * artist's page).
+     */
     val letterIndex: Map<Char, Int> = emptyMap(),
+    val containerSource: List<NetworkContainer>? = null,
+    val sortedContainers: List<NetworkContainer> = emptyList(),
 )
 
 /**
@@ -82,10 +90,18 @@ class GatheredOrdering(
  *
  * **Held results.** For a lane that offers views, a call for the same (source, container, sort)
  * as the complete result already published republishes it with no reset and no collect (a
- * return from Now Playing or a tab switch is no refetch). One extra slot holds the complete
+ * return from Now Playing or a tab switch is no refetch). One hold per gathered container id keeps the complete
  * result of a gathered root (see [LibrarySource.gatheredSort]), so leaving it for a search or
  * another view and coming back shows it at once. Every other call browses afresh. Incomplete
  * and partial results are never held, and every hold ends with the ViewModel.
+ *
+ * **Detached artist-page gathers.** Opening one of an artist page's own albums while its gather
+ * still runs detaches the gather instead of cancelling it; it keeps accumulating unseen and
+ * lands in the hold on completion. At most one is detached per page id and at most
+ * [MAX_HELD_ARTIST_PAGES] in all. A detached gather ends by completion, error or partial result
+ * (it removes itself), by the user's return (re-attached, or replaced by the complete hold), by
+ * eviction of its page id or of the oldest past the cap, by a source change, or by the
+ * ViewModel clearing. Any other change of container cancels the gather as every browse is.
  */
 class ContentDirectoryBrowseViewModel : ViewModel() {
 
@@ -103,20 +119,56 @@ class ContentDirectoryBrowseViewModel : ViewModel() {
     /** The key of the state now published. */
     private var currentKey: HeldKey? = null
 
-    /** The complete, non-partial result of the last gathered root browsed, with its key. */
-    private var gatheredHold: Pair<HeldKey, BrowseState>? = null
+    /**
+     * One browse collection with the state it has accumulated. While [current] it publishes to
+     * [browseState]; once detached it keeps accumulating and, on completion, lands in the hold.
+     */
+    private inner class Run(val key: HeldKey) {
+        var state = BrowseState(isLoading = true)
+        var job: Job? = null
+
+        fun publish(next: BrowseState) {
+            state = next
+            if (current === this) _browseState.value = next
+        }
+    }
+
+    private var current: Run? = null
+
+    /**
+     * Artist-page gathers still running after the user opened one of the page's own albums, at
+     * most one per page id and at most [MAX_HELD_ARTIST_PAGES] in all, oldest cancelled first.
+     * A detached gather ends by: completing, failing or ending partial (it removes itself, a
+     * complete one after landing in the hold); the user returning to the page (re-attach removes
+     * it from here, or a complete hold replaces it); eviction of its page id from the hold cap or
+     * of the oldest past the cap here; a source change; or the ViewModel clearing.
+     */
+    private val detachedRuns = LinkedHashMap<String, Run>()
+
+    private fun cancelDetached(containerId: String) {
+        detachedRuns.remove(containerId)?.job?.cancel()
+    }
+
+    /** The complete, non-partial, non-empty result of each gathered container browsed (one per container id, artist pages bounded to the most recent few), with its key. */
+    private val gatheredHolds = LinkedHashMap<String, Pair<HeldKey, BrowseState>>()
 
     /**
      * Holds [ordering] (computed by the screen) on the current state when it belongs to the
-     * state's own tracks, and on the gathered hold when that is the held result.
+     * state's own tracks or containers, and on the gathered hold when that is the held result.
      */
     fun holdOrdering(ordering: GatheredOrdering) {
         val state = _browseState.value
-        if (state.tracks !== ordering.source) return
+        if (!ordering.orders(state)) return
         val next = state.copy(ordering = ordering)
         _browseState.value = next
-        gatheredHold?.takeIf { it.second.tracks === ordering.source }?.let { gatheredHold = it.first to next }
+        current?.state = next
+        gatheredHolds.entries.firstOrNull { ordering.orders(it.value.second) }
+            ?.let { gatheredHolds[it.key] = it.value.first to next }
     }
+
+    /** Whether this ordering is of the rows [state] holds, by identity of its tracks or its container rows. */
+    private fun GatheredOrdering.orders(state: BrowseState): Boolean =
+        state.tracks === source && (containerSource == null || state.containers === containerSource)
 
     /**
      * Start collecting [BrowsePageResult] from [source] for [containerId].
@@ -156,14 +208,44 @@ class ContentDirectoryBrowseViewModel : ViewModel() {
             if (published.isComplete && !published.hasPartialResults) return
             if (browseJob?.isActive == true) return
         }
-        browseJob?.cancel()
+        // A different source ends every gather detached from the old one.
+        detachedRuns.values.filter { it.key.source !== source }.map { it.key.containerId }.forEach(::cancelDetached)
+        // A still-running artist-page gather is detached, not cancelled, only when the container
+        // being opened is one of that run's own listed containers (an album row on the page).
+        // Every other change (Back to the parent, a view root, a search, a sibling artist page)
+        // cancels it, as every other browse is.
+        val leaving = current
+        if (leaving != null && leaving.key != key && leaving.job?.isActive == true &&
+            leaving.key.source === source && source.isArtistPage(leaving.key.containerId) &&
+            leaving.state.containers.any { it.id == containerId }
+        ) {
+            cancelDetached(leaving.key.containerId)
+            detachedRuns[leaving.key.containerId] = leaving
+            while (detachedRuns.size > MAX_HELD_ARTIST_PAGES) cancelDetached(detachedRuns.keys.first())
+        } else {
+            browseJob?.cancel()
+        }
         currentKey = key
-        gatheredHold?.takeIf { it.first == key }?.let { held ->
+        gatheredHolds[containerId]?.takeIf { it.first == key }?.let { held ->
+            cancelDetached(containerId)
+            current = null
             browseJob = null
             _browseState.value = held.second
             return
         }
-        _browseState.value = BrowseState(isLoading = true)
+        // Returning to a page whose gather kept running re-attaches to it at its present state.
+        detachedRuns.remove(containerId)?.let { run ->
+            if (run.key == key && run.job?.isActive == true) {
+                current = run
+                browseJob = run.job
+                _browseState.value = run.state
+                return
+            }
+            run.job?.cancel()
+        }
+        val run = Run(key)
+        current = run
+        _browseState.value = run.state
         browseJob = viewModelScope.launch {
             // Append-only accumulation: each page appends to one backing list and the
             // published state holds a view bounded to the size at that moment, so a
@@ -177,50 +259,76 @@ class ContentDirectoryBrowseViewModel : ViewModel() {
                     is BrowsePageResult.Page -> {
                         accTracks.addAll(result.tracks)
                         accContainers.addAll(result.containers)
-                        _browseState.value = _browseState.value.copy(
-                            tracks = AppendOnlyView(accTracks),
-                            containers = AppendOnlyView(accContainers),
-                            isLoading = true,
+                        run.publish(
+                            run.state.copy(
+                                tracks = AppendOnlyView(accTracks),
+                                containers = AppendOnlyView(accContainers),
+                                isLoading = true,
+                            ),
                         )
                     }
                     is BrowsePageResult.Completed -> {
-                        _browseState.value = _browseState.value.copy(
-                            tracks = AppendOnlyView(accTracks),
-                            containers = AppendOnlyView(accContainers),
-                            isLoading = false,
-                            isComplete = true,
+                        run.publish(
+                            run.state.copy(
+                                tracks = AppendOnlyView(accTracks),
+                                containers = AppendOnlyView(accContainers),
+                                isLoading = false,
+                                isComplete = true,
+                            ),
                         )
-                        val completed = _browseState.value
+                        val completed = run.state
+                        // Held only with rows of its own: tracks, or container rows beyond the pinned playlists row.
                         if (source.gatheredSort(containerId) != null && !completed.hasPartialResults &&
-                            completed.tracks.isNotEmpty()
+                            (completed.tracks.isNotEmpty() || completed.containers.any { !source.isPlaylistsContainer(it.id) })
                         ) {
-                            gatheredHold = key to completed
+                            gatheredHolds.remove(containerId)
+                            gatheredHolds[containerId] = key to completed
+                            // Only the most recent artist pages are kept, the oldest evicted first
+                            // (with any gather still detached for it); the lane's gathered roots
+                            // are bounded by the lane itself.
+                            val pages = gatheredHolds.entries.filter { it.value.first.source.isArtistPage(it.key) }
+                            pages.take((pages.size - MAX_HELD_ARTIST_PAGES).coerceAtLeast(0))
+                                .forEach {
+                                    gatheredHolds.remove(it.key)
+                                    cancelDetached(it.key)
+                                }
                         }
+                        if (detachedRuns[containerId] === run) detachedRuns.remove(containerId)
                     }
                     is BrowsePageResult.PartialWithError -> {
                         accTracks = ArrayList(result.tracks)
                         accContainers = ArrayList(result.containers)
-                        _browseState.value = _browseState.value.copy(
-                            tracks = AppendOnlyView(accTracks),
-                            containers = AppendOnlyView(accContainers),
-                            isLoading = false,
-                            hasPartialResults = true,
-                            partialError = result.cause,
+                        run.publish(
+                            run.state.copy(
+                                tracks = AppendOnlyView(accTracks),
+                                containers = AppendOnlyView(accContainers),
+                                isLoading = false,
+                                hasPartialResults = true,
+                                partialError = result.cause,
+                            ),
                         )
+                        if (detachedRuns[containerId] === run) detachedRuns.remove(containerId)
                     }
                     is BrowsePageResult.Error -> {
-                        _browseState.value = _browseState.value.copy(
-                            isLoading = false,
-                            error = result.cause,
-                            isAuthError = result.isAuthRequired,
-                            authRealm = result.realm,
+                        run.publish(
+                            run.state.copy(
+                                isLoading = false,
+                                error = result.cause,
+                                isAuthError = result.isAuthRequired,
+                                authRealm = result.realm,
+                            ),
                         )
+                        if (detachedRuns[containerId] === run) detachedRuns.remove(containerId)
                     }
                 }
             }
         }
+        run.job = browseJob
     }
 }
+
+/** How many completed artist pages a browse holds for the visit. */
+private const val MAX_HELD_ARTIST_PAGES = 8
 
 /**
  * A read-only view of the first [size] elements of [backing] as it stands when the view is

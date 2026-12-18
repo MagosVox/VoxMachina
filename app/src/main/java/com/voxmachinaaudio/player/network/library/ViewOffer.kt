@@ -33,7 +33,19 @@ public sealed interface ViewOffer {
 }
 
 /** Why a view is greyed; the lane names the kind, the screen words it. */
-public enum class GreyedReason { NOT_YET }
+public enum class GreyedReason {
+    /** The view is not built for this lane yet. */
+    NOT_YET,
+
+    /** The server does not mark which artists are performers. */
+    NO_PERFORMER_ROLES,
+
+    /** The server's check for the view got no usable answer; the next visit asks again. */
+    UNANSWERED,
+
+    /** The server answered the check but listed no artists (or no songs) yet; the next visit asks again. */
+    NO_ARTISTS_LISTED,
+}
 
 /**
  * Which header a container listing carries over its container rows (see

@@ -116,7 +116,7 @@ class ServerPlaylistsSourceGrepTest {
      *   comment-stripped, carries the literal fork-entry line `val existingDossierRow =
      *   dossierDao?.byKey(serverId, ENDPOINT_CLASS_DOWNLOAD)` EXACTLY ONCE (inside
      *   `resolveDownloadsDisabled`, located by signature), and `resolveDownloadsDisabled(`
-     *   is called at EXACTLY FOUR sites -- one each in `browseAlbumTracks`, `sweepSearch3`
+     *   is called at EXACTLY SIX sites -- one each in `browseAlbumTracks` and `browseArtistAlbums`, two in `sweepSearch3`
      *   (the one paged sweep both a song search and the Tracks root run through), `emitWholeSongList`
      *   (the Tracks root's single-song library),
      *   `browsePlaylistTracks` -- each call IMMEDIATELY preceding that same method's own
@@ -152,23 +152,26 @@ class ServerPlaylistsSourceGrepTest {
         val helperCallRegex = Regex("""resolveDownloadsDisabled\(""")
         val helperCallCount = helperCallRegex.findAll(src).count()
         assertEquals(
-            "resolveDownloadsDisabled( must appear exactly FIVE times total -- the ONE declaration " +
-                "site plus FOUR call sites (browseAlbumTracks, sweepSearch3, emitWholeSongList, browsePlaylistTracks) -- found $helperCallCount",
-            5,
+            "resolveDownloadsDisabled( must appear exactly SEVEN times total -- the ONE declaration " +
+                "site plus SIX call sites (browseAlbumTracks, browseArtistAlbums, sweepSearch3 twice -- songs and a performer's kept songs --, emitWholeSongList, browsePlaylistTracks) -- found $helperCallCount",
+            7,
             helperCallCount,
         )
 
-        for (functionName in listOf("browseAlbumTracks", "sweepSearch3", "emitWholeSongList", "browsePlaylistTracks")) {
+        val expectedCalls = mapOf("browseAlbumTracks" to 1, "browseArtistAlbums" to 1, "sweepSearch3" to 2, "emitWholeSongList" to 1, "browsePlaylistTracks" to 1)
+        for ((functionName, calls) in expectedCalls) {
             val body = braceBalancedFunctionBody(src, functionName)
             assertTrue("$functionName not found by signature -- pin's anchor moved", body != null)
-            val resolveIndex = body!!.indexOf("resolveDownloadsDisabled(")
-            assertTrue("$functionName must call resolveDownloadsDisabled(", resolveIndex >= 0)
-            val toNetworkTrackIndex = body.indexOf("toNetworkTrack(serverId, client,", resolveIndex)
-            assertTrue(
-                "$functionName's resolveDownloadsDisabled( call must precede its own " +
-                    "toNetworkTrack(serverId, client, ...) mapping call",
-                toNetworkTrackIndex > resolveIndex,
-            )
+            val resolveIndexes = Regex("""resolveDownloadsDisabled\(""").findAll(body!!).map { it.range.first }.toList()
+            assertEquals("$functionName must call resolveDownloadsDisabled( $calls time(s)", calls, resolveIndexes.size)
+            for (resolveIndex in resolveIndexes) {
+                val toNetworkTrackIndex = body.indexOf("toNetworkTrack(serverId, client,", resolveIndex)
+                assertTrue(
+                    "$functionName's resolveDownloadsDisabled( call must precede its own " +
+                        "toNetworkTrack(serverId, client, ...) mapping call",
+                    toNetworkTrackIndex > resolveIndex,
+                )
+            }
         }
     }
 
@@ -549,22 +552,29 @@ class ServerPlaylistsSourceGrepTest {
         assertTrue("ContentDirectoryBrowseScreen.kt not found", browseScreenFile.exists())
         val src = stripCommentLines(browseScreenFile.readText())
 
-        val signature = "val displayContainers = remember("
-        val index = src.indexOf(signature)
-        assertTrue("displayContainers reorder site not found by signature -- pin's anchor moved", index >= 0)
-        val window = src.substring(index, minOf(index + 400, src.length))
+        fun window(signature: String, length: Int = 400): String {
+            val index = src.indexOf(signature)
+            assertTrue("$signature not found by signature -- pin's anchor moved", index >= 0)
+            return src.substring(index, minOf(index + length, src.length))
+        }
 
+        // The client-tier reorder of a container list pins the playlists rows first, by the lane's own predicate.
+        val ordered = window("val orderedContainers = remember(")
+        assertTrue("the orderedContainers site must call pinFirst( -- found: $ordered", ordered.contains("pinFirst("))
+        assertTrue("its pin predicate must consult supportsPlaylists() -- found: $ordered", ordered.contains("supportsPlaylists()"))
+        assertTrue("its pin predicate must consult isPlaylistsContainer( -- found: $ordered", ordered.contains("isPlaylistsContainer("))
+
+        // A gathered container list is ordered off the main thread through the same pinFirst, with the same predicate.
+        val pinned = window("val isPinnedRow =", 200)
+        assertTrue("the gathered pin predicate must consult supportsPlaylists() and isPlaylistsContainer( -- found: $pinned",
+            pinned.contains("supportsPlaylists()") && pinned.contains("isPlaylistsContainer("))
+        assertTrue("the gathered ordering must call pinFirst( with that predicate", src.contains("pinFirst(loadedContainers, isPinnedRow, order)"))
+
+        // What the list shows is one of the two orderings, never the raw container list.
+        val display = window("val displayContainers = remember(")
         assertTrue(
-            "the displayContainers reorder site must call pinFirst( -- found: $window",
-            window.contains("pinFirst("),
-        )
-        assertTrue(
-            "the displayContainers reorder site's pin predicate must consult supportsPlaylists() -- found: $window",
-            window.contains("supportsPlaylists()"),
-        )
-        assertTrue(
-            "the displayContainers reorder site's pin predicate must consult isPlaylistsContainer( -- found: $window",
-            window.contains("isPlaylistsContainer("),
+            "the displayContainers site must show the held gathered ordering or orderedContainers -- found: $display",
+            display.contains("heldOrdering.sortedContainers") && display.contains("orderedContainers"),
         )
     }
 

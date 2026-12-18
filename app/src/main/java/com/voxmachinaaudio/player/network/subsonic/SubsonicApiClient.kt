@@ -360,6 +360,22 @@ class SubsonicApiClient(
         return SubsonicPagedProbe(offset.songs.firstOrNull()?.id == second.id, first.songs)
     }
 
+    /**
+     * Capability probe for artist roles: one [EMPTY_QUERY] `search3.view` asking up to 20 artists
+     * and up to 20 songs. [SubsonicRolesProbe.capable] is `true` when at least one artist carries a
+     * non-empty `roles` list and at least one song carries an `artists` array; `false` when
+     * artists came back and none carries roles, or songs came back and none carries an `artists`
+     * array; `null` (undecided) when no artist or no song came back. Writes nothing; any transport
+     * fault or failed call propagates, so the caller records no verdict for it.
+     */
+    suspend fun probeArtistRoles(credential: SubsonicCredentialProvider): SubsonicRolesProbe {
+        val answer = search3(credential, query = EMPTY_QUERY, artistCount = 20, albumCount = 0, songCount = 20)
+        if (answer.artists.isEmpty() || answer.songs.isEmpty()) return SubsonicRolesProbe(null)
+        val marked = answer.artists.any { !it.roles.isNullOrEmpty() }
+        val credited = answer.songs.any { it.artistIds != null }
+        return SubsonicRolesProbe(marked && credited)
+    }
+
     /** `scrobble.view?id=&time=&submission=` — `nowPlaying` (submission=false)
      *  and threshold (submission=true) both route through this one method,
      *  mirroring [com.voxmachinaaudio.player.audio.scrobble.lastfm.LastFmApiClient]'s
@@ -568,6 +584,11 @@ class SubsonicApiClient(
             replayGain = replayGain,
             musicBrainzId = obj.optString("musicBrainzId").takeIf { it.isNotEmpty() },
             albumArtist = parseAlbumArtistExtension(obj),
+            artistIds = obj.optJSONArray("artists")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.optString("id")?.takeIf { it.isNotEmpty() }
+                }
+            },
         )
     }
 

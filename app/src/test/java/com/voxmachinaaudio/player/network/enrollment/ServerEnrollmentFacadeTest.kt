@@ -325,6 +325,31 @@ class ServerEnrollmentFacadeTest {
     }
 
     @Test
+    fun `a successful editCredentials clears the artist-roles verdict too, and a rejected one leaves it`() = runBlocking {
+        enqueueLadderSuccess()
+        val serverId = enrollSuccessfully()
+        dossier().recordWitness(
+            serverId = serverId, lane = ServerLane.SUBSONIC, endpointClass = SubsonicLibrarySource.ENDPOINT_CLASS_ARTIST_ROLES,
+            serverVersionOrBuild = null, rangeSupported = true, attestationSource = AttestationSource.LIVE_PROBE, attestedAtMs = 1L,
+        )
+
+        enqueueAttestedRejection()
+        ServerEnrollmentFacade.editCredentials(
+            context = context, serverId = serverId, username = "archmagos", password = "wrong",
+            authSchemeOverride = null, orchestrator = orchestrator, httpClient = httpClient, credentialStore = credentialStore,
+        )
+        assertEquals(true, dossier().byKey(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_ARTIST_ROLES)!!.rangeSupported)
+
+        enqueueLadderSuccess()
+        val outcome = ServerEnrollmentFacade.editCredentials(
+            context = context, serverId = serverId, username = "archmagos", password = "corrected-secret",
+            authSchemeOverride = null, orchestrator = orchestrator, httpClient = httpClient, credentialStore = credentialStore,
+        )
+        assertTrue(outcome is ServerEnrollmentFacade.EnrollOutcome.Success)
+        assertNull(dossier().byKey(serverId, SubsonicLibrarySource.ENDPOINT_CLASS_ARTIST_ROLES))
+    }
+
+    @Test
     fun `a rejected editCredentials leaves the paged-search verdict untouched`() = runBlocking {
         enqueueLadderSuccess()
         val serverId = enrollSuccessfully()
