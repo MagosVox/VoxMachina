@@ -60,6 +60,7 @@ import com.voxmachinaaudio.player.network.plex.PlexHostnameClass
 import com.voxmachinaaudio.player.network.plex.PlexHostnameClassifier
 import com.voxmachinaaudio.player.network.plex.PlexIdentity
 import com.voxmachinaaudio.player.network.plex.PlexIdentityHeaders
+import com.voxmachinaaudio.player.network.plex.PlexLibrarySource
 import com.voxmachinaaudio.player.network.plex.PlexTimelineReporter
 import com.voxmachinaaudio.player.network.plex.PlexTokenShape
 import com.voxmachinaaudio.player.network.subsonic.SubsonicApiClient
@@ -2738,6 +2739,9 @@ object ServerEnrollmentFacade {
         )
         db.serverEnrollmentDao().setNeedsCredentials(serverId, false)
         db.serverEnrollmentDao().setCredentialRejected(serverId, false)
+        // A re-signed-in server may have changed what it serves (or what this account may see): drop the
+        // Folders verdict, so the next visit checks again.
+        db.serverEndpointDossierDao().deleteForEndpoint(serverId, PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)
         return EnrollOutcome.Success(serverId)
     }
 

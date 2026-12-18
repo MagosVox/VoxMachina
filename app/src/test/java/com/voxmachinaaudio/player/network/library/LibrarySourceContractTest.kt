@@ -337,11 +337,16 @@ class LibrarySourceContractTest {
                 ),
             plex to listOf(
                 PlexLibrarySource.ROOT_CONTAINER_ID,
-                "${PlexLibrarySource.SECTION_PREFIX}x",
+                PlexLibrarySource.ALBUM_ARTISTS_CONTAINER_ID,
+                PlexLibrarySource.TRACKS_CONTAINER_ID,
+                "${PlexLibrarySource.ALBUMS_SECTION_PREFIX}x",
+                "${PlexLibrarySource.ARTISTS_SECTION_PREFIX}x",
+                "${PlexLibrarySource.TRACKS_SECTION_PREFIX}x",
                 "${PlexLibrarySource.ARTIST_PREFIX}x",
                 "${PlexLibrarySource.ALBUM_PREFIX}x",
-                "${PlexLibrarySource.SEARCH_PREFIX}q",
-            ),
+                PlexLibrarySource.PLAYLISTS_CONTAINER_ID,
+                "${PlexLibrarySource.PLAYLIST_PREFIX}x",
+            ) + com.voxmachinaaudio.player.data.LibraryViewMode.entries.map { plex.searchContainerId("q", it) },
         )
 
         containerIdsByLane.forEach { (source, containerIds) ->
@@ -368,9 +373,9 @@ class LibrarySourceContractTest {
         )) {
             assertTrue("Jellyfin $id is client-tier, none server-tier", jellyfin.sortCapabilities(id).isEmpty() && jellyfin.clientSortCapabilities(id).isNotEmpty())
         }
-        assertTrue(
-            "Plex search must withhold client-sort (Hub search totalSize=null)",
-            plex.clientSortCapabilities("${PlexLibrarySource.SEARCH_PREFIX}q").isEmpty(),
-        )
+        for (view in listOf(com.voxmachinaaudio.player.data.LibraryViewMode.ALBUMS, com.voxmachinaaudio.player.data.LibraryViewMode.ALBUM_ARTISTS, com.voxmachinaaudio.player.data.LibraryViewMode.TRACKS)) {
+            val id = plex.searchContainerId("q", view)
+            assertTrue("Plex $id is client-tier (paged to its true total), none server-tier", plex.sortCapabilities(id).isEmpty() && plex.clientSortCapabilities(id).isNotEmpty())
+        }
     }
 }

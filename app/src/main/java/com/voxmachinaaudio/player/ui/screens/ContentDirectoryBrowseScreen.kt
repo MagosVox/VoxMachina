@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -205,6 +206,10 @@ fun ContentDirectoryBrowseScreen(
     // offers as they stand on entry, so a later offer change never moves the user.
     val viewOffersFlow = remember(source) { source.browseViews() }
     val viewOffers by viewOffersFlow.collectAsStateWithLifecycle()
+    // The lane's answer revision: it changes once a lane's answers for a container change after the
+    // browse began (see [LibrarySource.answersRevision]); the remembered lane reads below are keyed on it.
+    val answersRevisionFlow = remember(source) { source.answersRevision() }
+    val answersRevision by answersRevisionFlow.collectAsStateWithLifecycle()
     val entryView = remember {
         resolveNetworkEntryView(heldViewMode ?: initialViewMode, viewOffersFlow.value)
     }
@@ -220,6 +225,7 @@ fun ContentDirectoryBrowseScreen(
                     GreyedReason.UNANSWERED -> R.string.network_browse_view_unanswered
                     GreyedReason.NO_ARTISTS_LISTED -> R.string.network_browse_view_no_artists_listed
                     GreyedReason.FOLDERS_REPEAT_ARTISTS -> R.string.network_browse_view_folders_repeat_artists
+                    GreyedReason.NO_FOLDERS_LISTED -> R.string.network_browse_view_no_folders_listed
                 },
             )
         }
@@ -316,17 +322,17 @@ fun ContentDirectoryBrowseScreen(
     // Computed once per
     // (source, containerId) recomposition key rather than on every
     // recomposition; [effectiveSort] below reads this remembered value.
-    val sortCapabilities = remember(source, currentContainerId) { source.sortCapabilities(currentContainerId) }
+    val sortCapabilities = remember(source, currentContainerId, answersRevision) { source.sortCapabilities(currentContainerId) }
 
     // The order this container is shown in once it has been gathered whole, or null when its
     // rows show as they arrive (see [LibrarySource.gatheredSort]).
-    val gatheredSort = remember(source, currentContainerId) { source.gatheredSort(currentContainerId) }
+    val gatheredSort = remember(source, currentContainerId, answersRevision) { source.gatheredSort(currentContainerId) }
 
     // An artist's page (Albums and Tracks tabs: its albums show as they arrive, only its tracks are
     // gathered), and an Artists root (container rows under the ARTISTS header, no tracks of its
     // own, whose container rows are gathered).
     val isArtistPage = remember(source, currentContainerId) { source.isArtistPage(currentContainerId) }
-    val artistsRoot = remember(source, currentContainerId, gatheredSort) {
+    val artistsRoot = remember(source, currentContainerId, gatheredSort, answersRevision) {
         gatheredSort != null && source.containersHeader(currentContainerId) == ContainersHeader.ARTISTS
     }
     val gathersContainers = artistsRoot
@@ -339,7 +345,7 @@ fun ContentDirectoryBrowseScreen(
     // own KDoc). Pruned against the ACTUAL loaded [browseState] below via
     // [clientSortKeys] — this remembered value is only the STRUCTURAL
     // candidate, not yet gated on completeness or real data presence.
-    val clientSortCandidates = remember(source, currentContainerId) { source.clientSortCapabilities(currentContainerId) }
+    val clientSortCandidates = remember(source, currentContainerId, answersRevision) { source.clientSortCapabilities(currentContainerId) }
 
     // The sort this container reads: the folder sort in a folder listing, else the views' sort.
     val isFolderView = remember(source, currentContainerId) { source.isFolderListing(currentContainerId) }
@@ -426,7 +432,7 @@ fun ContentDirectoryBrowseScreen(
     // as-loaded/server order renders unchanged).
     // A folder listing whose stored sort its songs cannot honor orders by Title, the folder default.
     // A container that declares a default client sort opens in it once that sort can be applied.
-    val declaredDefaultSort = remember(source, currentContainerId) { source.defaultClientSort(currentContainerId) }
+    val declaredDefaultSort = remember(source, currentContainerId, answersRevision) { source.defaultClientSort(currentContainerId) }
     val heldDefaultSort = declaredDefaultSort?.takeIf { it in clientSortKeys }
     val effectiveClientSort = sortMode.takeIf { it in clientSortKeys }
         ?: BrowseSort.TITLE.takeIf { isFolderView && it in clientSortKeys }
@@ -526,6 +532,8 @@ fun ContentDirectoryBrowseScreen(
         artistsRoot -> emptyList()
         else -> heldOrdering?.sorted.orEmpty()
     }
+    // One key per track row, unique even where a list holds a track twice (a playlist may).
+    val trackRowKeys = remember(displayTracks) { occurrenceKeys(displayTracks.map { "${it.serverId}:${it.id}" }) }
     // An Artists root shows only its pinned rows until its artists are ordered (all of them once it
     // is done with nothing to order); every other container shows its rows as they arrive.
     val displayContainers = remember(orderedContainers, heldOrdering, loadedContainers, gathersContainers, gatheredDone) {
@@ -1234,7 +1242,8 @@ fun ContentDirectoryBrowseScreen(
                         // list), not `browseState.containers` directly; both
                         // are the same set of items, only [displayContainers]
                         // may hold them in a different order.
-                        items(headedRows, key = { it.id }) { container ->
+                        val headedRowKeys = occurrenceKeys(headedRows.map { it.id })
+                        itemsIndexed(headedRows, key = { index, _ -> headedRowKeys[index] }) { _, container ->
                             ContainerRow(
                                 container = container,
                                 marqueeActive = marqueeActive,
@@ -1287,8 +1296,9 @@ fun ContentDirectoryBrowseScreen(
                         }
                     }
 
-                    // A gathered container shows only the count of what it has gathered so far.
-                    if (gathering && (!isArtistPage || artistTab == ArtistPageTab.TRACKS)) {
+                    // A gathered container shows only the count of what it has gathered so far (on an
+                    // artist's page, under both tabs).
+                    if (gathering) {
                         item {
                             Text(
                                 text = stringResource(
@@ -1320,7 +1330,7 @@ fun ContentDirectoryBrowseScreen(
                         // Renders
                         // [displayTracks] (the client-tier-reordered list),
                         // not `browseState.tracks` directly.
-                        items(displayTracks, key = { "${it.serverId}:${it.id}" }) { track ->
+                        itemsIndexed(displayTracks, key = { index, _ -> trackRowKeys[index] }) { _, track ->
                             // Shared TrackRow over the
                             // LOCAL canon. The
                             // explicit 48dp heightIn floor (Geometric Canon II.5, defense in
@@ -1389,6 +1399,19 @@ fun ContentDirectoryBrowseScreen(
 
 /** The tabs of an artist's page, Albums first, as the local library's artist page. */
 private enum class ArtistPageTab { ALBUMS, TRACKS }
+
+/**
+ * One list key per id in [ids], unique within the list: an id's first occurrence keeps it, a later
+ * occurrence of the same id takes its occurrence number as well, so a list holding one row twice has no
+ * duplicate key. The keys depend only on the ids and their order.
+ */
+internal fun occurrenceKeys(ids: List<String>): List<String> {
+    val seen = HashMap<String, Int>()
+    return ids.map { id ->
+        val n = seen.merge(id, 1, Int::plus)!!
+        if (n == 1) id else "$id#${n - 1}"
+    }
+}
 
 /**
  * Pure seed

@@ -50,6 +50,8 @@ class PlexOrderedHandMappingTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
+        // a sweep asks past a page that declares no total; the empty page it is then answered ends it
+        (server.dispatcher as okhttp3.mockwebserver.QueueDispatcher).setFailFast(MockResponse().setBody("""{"MediaContainer":{"Metadata":[]}}"""))
         val hostAuthority = server.url("/").toString().removeSuffix("/")
         apiClient = PlexApiClient(hostAuthority, OkHttpClient())
         CredentialProviderRegistry.register(
@@ -170,7 +172,7 @@ class PlexOrderedHandMappingTest {
             ),
         )
         val container = source().browseTracks("${PlexLibrarySource.ARTIST_PREFIX}artist-1").toList()
-            .filterIsInstance<BrowsePageResult.Page>().single().containers.single()
+            .filterIsInstance<BrowsePageResult.Page>().first().containers.single()
 
         assertEquals("Mechanicum", container.albumArtist)
         assertEquals(1622548800000L, container.dateAddedEpochMs)
@@ -186,7 +188,7 @@ class PlexOrderedHandMappingTest {
             ),
         )
         val container = source().browseTracks("${PlexLibrarySource.ARTIST_PREFIX}artist-1").toList()
-            .filterIsInstance<BrowsePageResult.Page>().single().containers.single()
+            .filterIsInstance<BrowsePageResult.Page>().first().containers.single()
 
         assertNull(container.albumArtist)
         assertNull(container.dateAddedEpochMs)
@@ -208,8 +210,8 @@ class PlexOrderedHandMappingTest {
                 ]}}""",
             ),
         )
-        val container = source().browseTracks("${PlexLibrarySource.SECTION_PREFIX}section-1").toList()
-            .filterIsInstance<BrowsePageResult.Page>().single().containers.single()
+        val container = source().browseTracks("${PlexLibrarySource.ARTISTS_SECTION_PREFIX}section-1").toList()
+            .filterIsInstance<BrowsePageResult.Page>().first().containers.single()
 
         // An artist row has no parentTitle of its own -- parseDirectory's
         // shared albumArtist = parentTitle read must stay honestly null
@@ -235,6 +237,8 @@ class PlexOrderedHandMappingTest {
                 ]}}""",
             ),
         )
+        // the sweep asks for the rest; the server answers an empty page that still declares its total
+        server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":3,"Metadata":[]}}"""))
         val results = source().browseTracks("${PlexLibrarySource.ALBUM_PREFIX}album-1").toList()
 
         val terminal = results.last()
@@ -259,6 +263,8 @@ class PlexOrderedHandMappingTest {
                 ]}}""",
             ),
         )
+        // the sweep asks for the rest; the server answers an empty page that still declares its total
+        server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":3,"Metadata":[]}}"""))
         val results = source().browseTracks("${PlexLibrarySource.ALBUM_PREFIX}album-1").toList()
 
         val terminal = results.last()

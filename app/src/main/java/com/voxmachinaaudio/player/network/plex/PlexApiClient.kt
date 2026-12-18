@@ -40,6 +40,13 @@ data class PlexItemsPage(
     val directories: List<PlexDirectoryRef>,
     val tracks: List<PlexTrack>,
     val totalSize: Int?,
+    /** The number of rows the response held, before any row without a `ratingKey` was dropped:
+     *  the count a paging cursor advances by and a declared [totalSize] is measured against. */
+    val rawCount: Int = directories.size + tracks.size,
+    /** The `offset` the response echoed, or null when it carried none. */
+    val offset: Int? = null,
+    /** The response's `MediaContainer` `size` (the rows this response holds), or null when it carried none. */
+    val size: Int? = null,
 )
 
 /** One page of a `/playlists` response.
@@ -49,6 +56,12 @@ data class PlexItemsPage(
 data class PlexPlaylistsPage(
     val playlists: List<PlexPlaylistRef>,
     val totalSize: Int?,
+    /** See [PlexItemsPage.rawCount]. */
+    val rawCount: Int = playlists.size,
+    /** See [PlexItemsPage.offset]. */
+    val offset: Int? = null,
+    /** See [PlexItemsPage.size]. */
+    val size: Int? = null,
 )
 
 /**
@@ -115,18 +128,21 @@ class PlexApiClient(
          *  own "clamp before the request leaves the client" discipline. */
         const val MAX_PAGE_SIZE: Int = 500
 
-        /** See [MAX_PAGE_SIZE]. Exposed so [PlexLibrarySource]'s paging loop
-         *  compares a page's length against what the server actually saw. */
+        /** See [MAX_PAGE_SIZE]. The size every request carries; [PlexLibrarySource]'s
+         *  sweeps advance by the rows the server returned, not by this size. */
         fun clampPageSize(size: Int): Int = size.coerceIn(1, MAX_PAGE_SIZE)
 
-        /** Plex Directory `type` VALUES (query-param, numeric-string codes)
-         *  naming the two ID3-tree container levels this lane browses —
+        /** Plex `type` VALUES (query-param, numeric-string codes)
+         *  naming the artist, album and track levels this lane lists —
          *  real Plex music-library vocabulary. Distinct from [ROW_TYPE_TRACK]
          *  (a response-row's own `type` FIELD, a different string
          *  vocabulary — see [fetchPage]'s own KDoc). */
         internal const val TYPE_ARTIST = "8"
         internal const val TYPE_ALBUM = "9"
         internal const val TYPE_TRACK = "10"
+
+        /** The most rating keys one hydrating `/library/metadata/<ids>` request names. */
+        internal const val HYDRATE_BATCH_SIZE: Int = 100
 
         /** A `Metadata[]` response row's own `type` field value naming a
          *  leaf track row — the string vocabulary Plex responses
@@ -211,24 +227,170 @@ class PlexApiClient(
     }
 
     /** `GET /library/sections/{sectionKey}/all?type=8` — the artist index
-     *  for one music section. */
+     *  for one music section. [sort] is Plex's own `sort=` value (null omits it). */
     suspend fun getArtists(
         headers: Map<String, String>,
         sectionKey: String,
         start: Int = 0,
         limit: Int = MAX_PAGE_SIZE,
-        /** Plex's own `sort=` query param,
-         *  threaded from [PlexLibrarySource]'s own [BrowseSort] mapper. `null`
-         *  (default) omits it — Plex's own server-side default governs,
-         *  byte-identical to a request without it. */
         sort: String? = null,
-    ): PlexItemsPage = fetchPage(
-        headers,
-        "/library/sections/$sectionKey/all",
-        if (sort != null) mapOf("type" to TYPE_ARTIST, "sort" to sort) else mapOf("type" to TYPE_ARTIST),
-        start,
-        limit,
-    )
+    ): PlexItemsPage = getSectionItems(headers, sectionKey, TYPE_ARTIST, start, limit, sort = sort)
+
+    /** `GET /library/sections/{sectionKey}/all?type=9` — every album of one music section,
+     *  [sort] as for [getArtists]. */
+    suspend fun getAlbums(
+        headers: Map<String, String>,
+        sectionKey: String,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+        sort: String? = null,
+    ): PlexItemsPage = getSectionItems(headers, sectionKey, TYPE_ALBUM, start, limit, sort = sort)
+
+    /** `GET /library/sections/{sectionKey}/all?type=10&includeGuids=1` — every track of one music section. */
+    suspend fun getTracks(
+        headers: Map<String, String>,
+        sectionKey: String,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+        sort: String? = null,
+    ): PlexItemsPage = getSectionItems(headers, sectionKey, TYPE_TRACK, start, limit, sort = sort)
+
+    /**
+     * `GET /library/sections/{sectionKey}/all?type=<type>&title=<query>` — the rows of [type]
+     * ([TYPE_ARTIST], [TYPE_ALBUM] or [TYPE_TRACK]) in one music section whose title matches
+     * [query], paged like the unfiltered listing, with its own `totalSize`. A track search also
+     * sends `includeGuids=1`.
+     */
+    suspend fun searchSection(
+        headers: Map<String, String>,
+        sectionKey: String,
+        type: String,
+        query: String,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+        sort: String? = null,
+    ): PlexItemsPage = getSectionItems(headers, sectionKey, type, start, limit, sort = sort, title = query)
+
+    /** The one `/library/sections/{sectionKey}/all` request behind every section listing and section search. */
+    private suspend fun getSectionItems(
+        headers: Map<String, String>,
+        sectionKey: String,
+        type: String,
+        start: Int,
+        limit: Int,
+        sort: String? = null,
+        title: String? = null,
+    ): PlexItemsPage {
+        val params = linkedMapOf("type" to type)
+        if (sort != null) params["sort"] = sort
+        if (title != null) params["title"] = title
+        if (type == TYPE_TRACK) params["includeGuids"] = "1"
+        return fetchPage(headers, "/library/sections/$sectionKey/all", params, start, limit)
+    }
+
+    /**
+     * `GET /library/sections/{sectionKey}/folder[?<query>]` — one directory of a music section's file tree,
+     * paged like the other listings; [query] is the query of a folder row's `key` exactly as the server gave it
+     * (opaque, passed back untouched; null lists the section's top level). python-plexapi reads this call as a
+     * list of `Folder` rows (each a `key` and a `title`, its `key` the next call) with the media items found
+     * inside a folder beside them, and tells a folder from an item by the key's `/library/metadata` prefix; it
+     * re-fetches an item by that key (`Folder.subfolders`, library.py). So here a row is an item when its key
+     * starts with `/library/metadata` or its `type` is `track`, else a folder. A folder row has no `ratingKey`,
+     * so [PlexDirectoryRef.ratingKey] carries its query, and a folder row whose key carries none is a
+     * [PlexApiException.MalformedEnvelope]. An item row may be a stub (a key and a title, no `ratingKey`, no
+     * `Media`): its id is the last segment of its key, and the stubs on the page are hydrated in batches of
+     * [HYDRATE_BATCH_SIZE] by `GET /library/metadata/<id>,<id>,...` ([hydrateTracks]), all batches merged in
+     * server order. A stub that hydrates to another kind of item is dropped like a typed non-track row; a stub
+     * the server does not return, or returns as a track with no playable part, stays so the sweep stops on it. An item that has a
+     * `type` other than `track` is counted in [PlexItemsPage.rawCount] and dropped. Rows are read from
+     * `Directory`, `Metadata` and `Track` alike, since which of them holds a folder or an item is not documented.
+     */
+    suspend fun getFolder(
+        headers: Map<String, String>,
+        sectionKey: String,
+        query: String?,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+    ): PlexItemsPage = withContext(Dispatchers.IO) {
+        val clamped = clampPageSize(limit)
+        val path = "/library/sections/$sectionKey/folder" + (query?.let { "?$it" } ?: "")
+        val params = linkedMapOf(
+            "X-Plex-Container-Start" to start.coerceAtLeast(0).toString(),
+            "X-Plex-Container-Size" to clamped.toString(),
+        )
+        val container = PlexHttpChokePoint.parseMediaContainer(
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(pagedHeaders(headers, start, clamped), path, params)),
+        )
+        val rows = listOf("Directory", "Metadata", "Track").flatMap { name ->
+            container.optJSONArray(name)?.let { array -> (0 until array.length()).mapNotNull { array.optJSONObject(it) } }.orEmpty()
+        }
+        val directories = mutableListOf<PlexDirectoryRef>()
+        val tracks = mutableListOf<PlexTrack>()
+        for (obj in rows) {
+            val key = obj.optString("key")
+            val type = obj.optString("type")
+            if (type == ROW_TYPE_TRACK || key.startsWith("/library/metadata")) {
+                if (type.isNotEmpty() && type != ROW_TYPE_TRACK) continue
+                tracks.add(
+                    parseTrack(obj, fallbackRatingKey = itemIdOfKey(key))
+                        ?: throw PlexApiException.MalformedEnvelope("track row without an id"),
+                )
+            } else {
+                val folderQuery = key.substringAfter('?', "").takeIf { it.isNotEmpty() }
+                    ?: throw PlexApiException.MalformedEnvelope("folder row without a query")
+                directories.add(PlexDirectoryRef(ratingKey = folderQuery, title = obj.optString("title"), childCount = null))
+            }
+        }
+        val stubIds = tracks.filter { it.media?.part?.key == null }.map { it.ratingKey }.distinct()
+        val whole = if (stubIds.isEmpty()) emptyMap() else hydrateTracks(headers, stubIds)
+        PlexItemsPage(
+            directories = directories,
+            // A stub the server returns as another kind of item is dropped, as a typed non-track row is; one it
+            // does not return, or returns as a track with no playable part, stays for the caller to stop on.
+            tracks = tracks.mapNotNull { if (it.media?.part?.key == null) (if (it.ratingKey in whole) whole[it.ratingKey] else it) else it },
+            totalSize = if (container.has("totalSize")) container.optInt("totalSize") else null,
+            rawCount = rows.size,
+            offset = echoedOffset(container),
+            size = echoedSize(container),
+        )
+    }
+
+    /**
+     * The whole rows for [ids], by `ratingKey`: one `GET /library/metadata/<id>,<id>,...` per batch of
+     * [HYDRATE_BATCH_SIZE] ids (python-plexapi builds the same comma list for a list of rating keys,
+     * `PlexObject.fetchItems`, base.py), each asking for the batch's own size from the start so the server does
+     * not cut it to a default page. A row of another type than `track` maps to null. Rows come back in
+     * whatever order the server gives; the caller matches them by `ratingKey`, and an id missing from the map
+     * was not returned.
+     */
+    private suspend fun hydrateTracks(headers: Map<String, String>, ids: List<String>): Map<String, PlexTrack?> {
+        val whole = HashMap<String, PlexTrack?>()
+        for (batch in ids.chunked(HYDRATE_BATCH_SIZE)) {
+            val params = mapOf(
+                "includeGuids" to "1",
+                "X-Plex-Container-Start" to "0",
+                "X-Plex-Container-Size" to batch.size.toString(),
+            )
+            val container = PlexHttpChokePoint.parseMediaContainer(
+                PlexHttpChokePoint.executeAndReadBody(
+                    client,
+                    buildRequest(pagedHeaders(headers, 0, batch.size), "/library/metadata/${batch.joinToString(",")}", params),
+                ),
+            )
+            val array = container.optJSONArray("Metadata") ?: continue
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("ratingKey").takeIf { it.isNotEmpty() } ?: continue
+                val type = obj.optString("type")
+                whole[id] = if (type.isEmpty() || type == ROW_TYPE_TRACK) parseTrack(obj) else null
+            }
+        }
+        return whole
+    }
+
+    /** The item id in an item row's [key] (its last path segment), or null when there is none. */
+    private fun itemIdOfKey(key: String): String? =
+        key.substringBefore('?').trimEnd('/').substringAfterLast('/').takeIf { it.isNotEmpty() && it != "children" }
 
     /**
      * `GET /library/metadata/{ratingKey}/children` — Plex's OWN generic
@@ -252,8 +414,7 @@ class PlexApiClient(
      * stays `null` if `Guid[]` never arrives — a SERVER_METADATA/LOCATOR_ONLY
      * tier stamp rather than a crash), so no code change accompanies this
      * note. **Live-server confirmation of `includeGuids`'s actual scope on
-     * this endpoint is outstanding**, as is
-     * [search]'s `Hub` JSON shape below.
+     * this endpoint is outstanding.**
      */
     suspend fun getChildren(
         headers: Map<String, String>,
@@ -279,7 +440,7 @@ class PlexApiClient(
      *
      * **`includeGuids` scope UNCONFIRMED here either (mirrors [getChildren]'s
      * own caveat) — this method does not send it at all.** Unlike
-     * [getChildren]/[search], a playlist-index row carries no track-level
+     * [getChildren], a playlist-index row carries no track-level
      * MBID-anchoring `Guid[]` to request in the first place (a playlist is a
      * container, not a recording) — `includeGuids` is genuinely inapplicable
      * here, not merely omitted.
@@ -296,14 +457,20 @@ class PlexApiClient(
             "X-Plex-Container-Size" to clamped.toString(),
         )
         val container = PlexHttpChokePoint.parseMediaContainer(
-            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, "/playlists", params)),
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(pagedHeaders(headers, start, clamped), "/playlists", params)),
         )
         val totalSize = if (container.has("totalSize")) container.optInt("totalSize") else null
         val metadataArray = container.optJSONArray("Metadata") ?: org.json.JSONArray()
         val playlists = (0 until metadataArray.length()).mapNotNull { i ->
             metadataArray.optJSONObject(i)?.let(::parsePlaylistRef)
         }
-        PlexPlaylistsPage(playlists = playlists, totalSize = totalSize)
+        PlexPlaylistsPage(
+            playlists = playlists,
+            totalSize = totalSize,
+            rawCount = metadataArray.length(),
+            offset = echoedOffset(container),
+            size = echoedSize(container),
+        )
     }
 
     /**
@@ -312,11 +479,11 @@ class PlexApiClient(
      * Same `Metadata`-array response shape [fetchPage] already
      * parses for [getChildren]/[getArtists] — this method routes each row
      * through [parseTrack] (the SAME mapper every other track-yielding branch
-     * uses), but first reads and DISCARDS `playlistItemID` — see
-     * [readAndDiscardPlaylistItemId]'s own KDoc for why this is a dedicated,
-     * named, one-line step rather than silently absent from this method.
+     * uses), and carries each row's `playlistItemID` as [PlexTrack.playlistItemId] — the
+     * playlist-membership row's own id, which keys a playlist's rows (a playlist may hold one
+     * track twice, never one membership twice) and is never a track identity.
      *
-     * **`includeGuids=1`** — same rationale as [getChildren]/[search];
+     * **`includeGuids=1`** — same rationale as [getChildren];
      * this endpoint yields ordinary track rows, so the same MBID-anchoring
      * `Guid[]` opt-in applies.
      */
@@ -333,36 +500,23 @@ class PlexApiClient(
             "X-Plex-Container-Size" to clamped.toString(),
         )
         val container = PlexHttpChokePoint.parseMediaContainer(
-            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, "/playlists/$ratingKey/items", params)),
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(pagedHeaders(headers, start, clamped), "/playlists/$ratingKey/items", params)),
         )
         val totalSize = if (container.has("totalSize")) container.optInt("totalSize") else null
         val metadataArray = container.optJSONArray("Metadata") ?: org.json.JSONArray()
         val tracks = (0 until metadataArray.length()).mapNotNull { i ->
             metadataArray.optJSONObject(i)?.let { obj ->
-                readAndDiscardPlaylistItemId(obj)
-                parseTrack(obj)
+                parseTrack(obj)?.copy(playlistItemId = obj.optString("playlistItemID").takeIf { it.isNotEmpty() })
             }
         }
-        PlexItemsPage(directories = emptyList(), tracks = tracks, totalSize = totalSize)
-    }
-
-    /**
-     * Real Plex API's
-     * `/playlists/{id}/items` rows carry BOTH `ratingKey` (the track — parsed
-     * by [parseTrack], unchanged) and `playlistItemID` (the PLAYLIST-MEMBERSHIP
-     * row's own id — a DIFFERENT identity, never the track's own). This is
-     * the ONE, sole read site of `playlistItemID` anywhere in this codebase:
-     * the value is read via [org.json.JSONObject.optString] and immediately
-     * discarded — never assigned to a local that reaches [PlexTrack]'s own
-     * `ratingKey` constructor parameter or any [com.voxmachinaaudio.player.network.library.NetworkTrack.id]-shaped
-     * field. [PlexTrack] itself carries no `playlistItemID` property at all
-     * (never added to PlexTrack's own data
-     * class) — the simplest, most auditable shape: nowhere to accidentally
-     * assign it even by a future careless edit. Pinned by
-     * `ServerPlaylistsSourceGrepTest`.
-     */
-    private fun readAndDiscardPlaylistItemId(obj: JSONObject) {
-        obj.optString("playlistItemID")
+        PlexItemsPage(
+            directories = emptyList(),
+            tracks = tracks,
+            totalSize = totalSize,
+            rawCount = metadataArray.length(),
+            offset = echoedOffset(container),
+            size = echoedSize(container),
+        )
     }
 
     private fun parsePlaylistRef(obj: JSONObject): PlexPlaylistRef? {
@@ -376,59 +530,14 @@ class PlexApiClient(
     }
 
     /**
-     * `GET /hubs/search?query=&includeGuids=1` — Plex's cross-library search
-     * (mirrors Subsonic `search3.view`/Jellyfin `/Items?searchTerm=`). Real
-     * Plex `/hubs/search` groups results into `Hub[]` buckets by type
-     * (`artist`/`album`/`track`/...); this method extracts ONLY the
-     * `type == "track"` hub's own `Metadata[]` — the ONE hub shape this
-     * lane's [PlexLibrarySource.SEARCH_PREFIX] entry point yields
-     * [com.voxmachinaaudio.player.network.library.NetworkTrack]s from,
-     * mirroring every sibling lane's own "search yields tracks directly"
-     * contract. `includeGuids=1` — same rationale as [getChildren].
-     *
-     * **Live-server confirmation of the exact `Hub` JSON shape is outstanding**
-     * mirroring
-     * [com.voxmachinaaudio.player.network.jellyfin.JellyfinApiClient.getAlbums]'s
-     * own `AlbumArtistIds=`-vs-`ArtistIds=` precedent — this method's parse
-     * ([parseHubTrackMetadata]) is the best-documented
-     * understanding of the wire shape, not yet device-witnessed.
-     */
-    suspend fun search(
-        headers: Map<String, String>,
-        query: String,
-        start: Int = 0,
-        limit: Int = MAX_PAGE_SIZE,
-    ): PlexItemsPage = withContext(Dispatchers.IO) {
-        val clamped = clampPageSize(limit)
-        val request = buildRequest(
-            headers,
-            "/hubs/search",
-            mapOf(
-                "query" to query,
-                "includeGuids" to "1",
-                "X-Plex-Container-Start" to start.coerceAtLeast(0).toString(),
-                "X-Plex-Container-Size" to clamped.toString(),
-            ),
-        )
-        val container = PlexHttpChokePoint.parseMediaContainer(PlexHttpChokePoint.executeAndReadBody(client, request))
-        val hubs = container.optJSONArray("Hub") ?: org.json.JSONArray()
-        val trackHub = (0 until hubs.length())
-            .mapNotNull { i -> hubs.optJSONObject(i) }
-            .firstOrNull { it.optString("type") == "track" }
-        val metadata = trackHub?.optJSONArray("Metadata") ?: org.json.JSONArray()
-        val tracks = (0 until metadata.length()).mapNotNull { i -> metadata.optJSONObject(i)?.let(::parseTrack) }
-        PlexItemsPage(directories = emptyList(), tracks = tracks, totalSize = null)
-    }
-
-    /**
-     * Shared page-fetch core for [getArtists]/[getChildren] — same
+     * Shared page-fetch core for [getSectionItems]/[getChildren] — same
      * `X-Plex-Container-Start`/`X-Plex-Container-Size` paging convention
-     * (real Plex API) for both.
+     * (real Plex API) for both. A response's `Metadata` row count is its [PlexItemsPage.rawCount]
+     * and its `offset`, when it carries one, its [PlexItemsPage.offset].
      *
      * **`Metadata` as PRIMARY, `Directory`/`Track` as legacy fallback.**
      * Modern PMS (v1.3+ "prettified" JSON,
-     * confirmed by [search]'s own `Hub[].Metadata[]` shape already reading
-     * this key correctly) returns a UNIFORM `Metadata[]` array for
+     * returns a UNIFORM `Metadata[]` array for
      * `/library/sections/{id}/all` and `/library/metadata/{id}/children`
      * alike — reading only the legacy
      * `Directory`/`Track` keys, which a modern server never populates,
@@ -456,12 +565,14 @@ class PlexApiClient(
             "X-Plex-Container-Size" to clamped.toString(),
         )
         val container = PlexHttpChokePoint.parseMediaContainer(
-            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(headers, path, params)),
+            PlexHttpChokePoint.executeAndReadBody(client, buildRequest(pagedHeaders(headers, start, clamped), path, params)),
         )
         val totalSize = if (container.has("totalSize")) container.optInt("totalSize") else null
 
         val metadataArray = container.optJSONArray("Metadata")
+        val rawCount: Int
         val (directories, tracks) = if (metadataArray != null) {
+            rawCount = metadataArray.length()
             Log.d(TAG, "fetchPage: Metadata shape matched ($path)")
             val dirs = mutableListOf<PlexDirectoryRef>()
             val trks = mutableListOf<PlexTrack>()
@@ -476,16 +587,28 @@ class PlexApiClient(
             dirs to trks
         } else {
             Log.d(TAG, "fetchPage: legacy Directory/Track shape matched ($path)")
-            val dirs = (container.optJSONArray("Directory") ?: org.json.JSONArray()).let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::parseDirectory) }
-            }
-            val trks = (container.optJSONArray("Track") ?: org.json.JSONArray()).let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::parseTrack) }
-            }
+            val dirArray = container.optJSONArray("Directory") ?: org.json.JSONArray()
+            val trackArray = container.optJSONArray("Track") ?: org.json.JSONArray()
+            rawCount = dirArray.length() + trackArray.length()
+            val dirs = (0 until dirArray.length()).mapNotNull { i -> dirArray.optJSONObject(i)?.let(::parseDirectory) }
+            val trks = (0 until trackArray.length()).mapNotNull { i -> trackArray.optJSONObject(i)?.let(::parseTrack) }
             dirs to trks
         }
-        PlexItemsPage(directories = directories, tracks = tracks, totalSize = totalSize)
+        PlexItemsPage(
+            directories = directories,
+            tracks = tracks,
+            totalSize = totalSize,
+            rawCount = rawCount,
+            offset = echoedOffset(container),
+            size = echoedSize(container),
+        )
     }
+
+    /** The `size` a response carried, or null when it carries none. */
+    private fun echoedSize(container: JSONObject): Int? = if (container.has("size")) container.optInt("size") else null
+
+    /** The `offset` a response echoed, or null when it carries none. */
+    private fun echoedOffset(container: JSONObject): Int? = if (container.has("offset")) container.optInt("offset") else null
 
     private fun parseDirectory(obj: JSONObject): PlexDirectoryRef? {
         val ratingKey = obj.optString("ratingKey").takeIf { it.isNotEmpty() } ?: return null
@@ -508,8 +631,8 @@ class PlexApiClient(
         )
     }
 
-    private fun parseTrack(obj: JSONObject): PlexTrack? {
-        val ratingKey = obj.optString("ratingKey").takeIf { it.isNotEmpty() } ?: return null
+    private fun parseTrack(obj: JSONObject, fallbackRatingKey: String? = null): PlexTrack? {
+        val ratingKey = obj.optString("ratingKey").takeIf { it.isNotEmpty() } ?: fallbackRatingKey ?: return null
         val mediaArray = obj.optJSONArray("Media")
         val media = mediaArray?.optJSONObject(0)?.let(::parseMedia)
         // Witness stamping: Guid[]
@@ -546,6 +669,7 @@ class PlexApiClient(
             album = obj.optString("parentTitle").takeIf { it.isNotEmpty() },
             parentRatingKey = obj.optString("parentRatingKey").takeIf { it.isNotEmpty() },
             index = if (obj.has("index")) obj.optInt("index") else null,
+            parentIndex = if (obj.has("parentIndex")) obj.optInt("parentIndex") else null,
             durationMs = if (obj.has("duration")) obj.optLong("duration") else null,
             hasThumb = obj.optString("thumb").isNotEmpty(),
             media = media,
@@ -587,6 +711,7 @@ class PlexApiClient(
         id = obj.optString("id").takeIf { it.isNotEmpty() },
         key = obj.optString("key").takeIf { it.isNotEmpty() },
         container = obj.optString("container").takeIf { it.isNotEmpty() },
+        file = obj.optString("file").takeIf { it.isNotEmpty() },
     )
 
     /**
@@ -638,6 +763,13 @@ class PlexApiClient(
      *  already server-relative, e.g. `/library/metadata/123/thumb/456`). */
     fun buildArtUrl(thumbPath: String): String = "$hostAuthority$thumbPath"
 
+    /** [headers] with the container start and size also sent as request headers, where Plex documents them (the query parameters carry them too). */
+    private fun pagedHeaders(headers: Map<String, String>, start: Int, size: Int): Map<String, String> =
+        headers + mapOf(
+            "X-Plex-Container-Start" to start.coerceAtLeast(0).toString(),
+            "X-Plex-Container-Size" to size.toString(),
+        )
+
     private fun buildRequest(headers: Map<String, String>, path: String, params: Map<String, String> = emptyMap()): Request =
         Request.Builder()
             .url(endpoint(path, params))
@@ -651,6 +783,7 @@ class PlexApiClient(
     private fun endpoint(path: String, params: Map<String, String>): String {
         if (params.isEmpty()) return "$hostAuthority$path"
         val query = params.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
-        return "$hostAuthority$path?$query"
+        // A path that already carries a query (a folder's own, passed through as received) takes more with `&`.
+        return "$hostAuthority$path${if ('?' in path) '&' else '?'}$query"
     }
 }

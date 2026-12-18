@@ -50,7 +50,7 @@ class LibrarySourceFolderListingTest {
     }
 
     @Test
-    fun `only Jellyfin's folders ids are folder listings, and Plex has none`() {
+    fun `Jellyfin's and Plex's own folders ids are folder listings, and no other id is`() {
         val jellyfin: LibrarySource = JellyfinLibrarySource(JellyfinApiClient("http://localhost", OkHttpClient()), "j", "Jellyfin")
         val plex: LibrarySource = PlexLibrarySource(PlexApiClient("http://localhost", OkHttpClient()), "p", "Plex")
         for (id in listOf(JellyfinLibrarySource.FOLDERS_CONTAINER_ID, "folder:lib-1", "folder:f-9")) {
@@ -59,14 +59,17 @@ class LibrarySourceFolderListingTest {
         for (id in listOf("0", "dir:x", "musicfolder:1", JellyfinLibrarySource.ROOT_CONTAINER_ID, JellyfinLibrarySource.TRACKS_CONTAINER_ID, "playlists", "playlist:p1", "album:x", "artist:x")) {
             assertFalse("jellyfin $id", jellyfin.isFolderListing(id))
         }
-        for (id in listOf("0", "folders", "folder:x", "dir:x", "musicfolder:1", PlexLibrarySource.ROOT_CONTAINER_ID)) {
+        for (id in listOf(PlexLibrarySource.FOLDERS_CONTAINER_ID, "sectionfolders:1", "folder:1:/m/a")) {
+            assertTrue("plex $id", plex.isFolderListing(id))
+        }
+        for (id in listOf("0", "dir:x", "musicfolder:1", PlexLibrarySource.ROOT_CONTAINER_ID, PlexLibrarySource.TRACKS_CONTAINER_ID, "playlists", "playlist:p1", "album:x", "artist:x", "sections:x")) {
             assertFalse("plex $id", plex.isFolderListing(id))
         }
         kotlinx.coroutines.runBlocking {
             for (id in listOf("0", "folders", "dir:x", "musicfolder:1")) {
                 assertNull("jellyfin $id", jellyfin.folderTreeTracks(id) {})
             }
-            for (id in listOf("0", "folders", "folder:x", "dir:x", "musicfolder:1")) {
+            for (id in listOf("0", "folders", "dir:x", "musicfolder:1", "album:x")) {
                 assertNull("plex $id", plex.folderTreeTracks(id) {})
             }
         }

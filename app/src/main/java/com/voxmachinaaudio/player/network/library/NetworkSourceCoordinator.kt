@@ -551,6 +551,8 @@ public class NetworkSourceCoordinator internal constructor(
                 browseSession = browseSession,
                 onPositiveCredentialRejection = onPositiveCredentialRejection,
                 witnessDao = witnessDao,
+                dossierDao = dossierDao,
+                probeScope = sourceScope,
             )
         }
 

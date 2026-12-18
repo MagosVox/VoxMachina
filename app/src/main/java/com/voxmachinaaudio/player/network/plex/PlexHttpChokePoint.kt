@@ -117,7 +117,7 @@ internal object PlexHttpChokePoint {
      * uncancellable but sub-millisecond, the body being a few bytes. The poll
      * is safe for those two reasons, NOT because the header phase covers it.
      * The residual only bites materially where the body is LARGE and the path
-     * is SLOW: a body-heavy endpoint (`/library/sections`, `/hubs/search`) over
+     * is SLOW: a body-heavy endpoint (`/library/sections`, `/library/sections/{key}/all`) over
      * a throughput-capped route (Plex Relay). Its UX consequence is nil-visible
      * — a cancelled coroutine whose late body-read completes on a live
      * `withContext` has its result dropped by structured-concurrency teardown
@@ -202,7 +202,7 @@ internal object PlexHttpChokePoint {
 
     /**
      * Parses [body] as a `{"MediaContainer": {...}}` envelope (every PMS
-     * `/library`/`/hubs`/`:/timeline` JSON response shape) and returns the
+     * `/library`/`/playlists`/`:/timeline` JSON response shape) and returns the
      * inner `MediaContainer` object. Thrown [PlexApiException.MalformedEnvelope]
      * covers both "not valid JSON at all" and "valid JSON but no
      * `MediaContainer` key" — a PMS response that answers 2xx with neither

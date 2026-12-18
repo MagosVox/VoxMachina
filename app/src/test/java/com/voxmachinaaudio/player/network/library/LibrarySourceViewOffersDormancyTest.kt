@@ -106,8 +106,25 @@ class LibrarySourceViewOffersDormancyTest {
         assertFalse("a Jellyfin tracks root lists every song; it is never search-only", source.tracksRootIsSearchOnly())
     }
 
+    // Rewritten: the Plex source used to be dormant here (no offers, Folders header everywhere, one
+    // search id for every view). It now offers views, so the same questions have the opposite answers;
+    // the DLNA test above keeps the dormant assertions.
     @Test
-    fun `Plex source is dormant`() {
-        assertDormant(PlexLibrarySource(PlexApiClient("http://localhost:1", OkHttpClient()), "px", "Plex"))
+    fun `Plex source offers its three views live from construction, and its tracks root is never search-only`() {
+        val source: LibrarySource = PlexLibrarySource(PlexApiClient("http://localhost:1", OkHttpClient()), "px", "Plex")
+        val offers = source.browseViews().value
+        assertTrue("offers not empty", offers.isNotEmpty())
+        for (view in listOf(LibraryViewMode.ALBUMS, LibraryViewMode.ALBUM_ARTISTS, LibraryViewMode.TRACKS)) {
+            assertTrue("$view is live from construction: ${offers[view]}", offers[view] is ViewOffer.Live)
+        }
+        assertEquals(ViewOffer.Live(PlexLibrarySource.ROOT_CONTAINER_ID), offers[LibraryViewMode.ALBUMS])
+        assertEquals(ViewOffer.Live(PlexLibrarySource.ALBUM_ARTISTS_CONTAINER_ID), offers[LibraryViewMode.ALBUM_ARTISTS])
+        assertEquals(ViewOffer.Live(PlexLibrarySource.TRACKS_CONTAINER_ID), offers[LibraryViewMode.TRACKS])
+        assertTrue("no offer is ever being checked", offers.values.none { it is ViewOffer.Checking })
+        assertEquals(ViewOffer.Greyed(GreyedReason.NO_PERFORMER_ROLES), offers[LibraryViewMode.ARTISTS])
+        assertNotEquals(source.searchContainerId("q", LibraryViewMode.ALBUMS), source.searchContainerId("q", LibraryViewMode.TRACKS))
+        assertEquals(BrowseSort.TITLE, source.gatheredSort(PlexLibrarySource.TRACKS_CONTAINER_ID))
+        assertEquals(ContainersHeader.ALBUMS, source.containersHeader(PlexLibrarySource.ROOT_CONTAINER_ID))
+        assertFalse("a Plex tracks root lists every song; it is never search-only", source.tracksRootIsSearchOnly())
     }
 }

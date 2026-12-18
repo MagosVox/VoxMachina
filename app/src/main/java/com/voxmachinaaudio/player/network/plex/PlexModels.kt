@@ -149,6 +149,11 @@ data class PlexPlaylistRef(
  *   field, epoch SECONDS (Plex's native unit; converted to epoch
  *   milliseconds only at [PlexLibrarySource]'s [NetworkTrack][com.voxmachinaaudio.player.network.library.NetworkTrack]
  *   mapping site, `× 1000`). Null on any response that omits it.
+ * @property index The track's number on its disc (`index`); null when the row carries none.
+ * @property parentIndex The track's disc number (`parentIndex`); null when the row carries none.
+ * @property playlistItemId A playlist row's own membership id (`playlistItemID`), set only on rows of
+ *   `/playlists/{id}/items`. It keys the row within its playlist and is never a track identity: the
+ *   track's id is [ratingKey].
  */
 data class PlexTrack(
     val ratingKey: String,
@@ -164,6 +169,8 @@ data class PlexTrack(
     val locatorGuid: String?,
     val albumArtist: String? = null,
     val addedAt: Long? = null,
+    val parentIndex: Int? = null,
+    val playlistItemId: String? = null,
 )
 
 /**
@@ -186,6 +193,7 @@ data class PlexMedia(
  * discipline, mirrors
  * [com.voxmachinaaudio.player.network.jellyfin.JellyfinMediaSource.container]).
  * [container] is the source file's own container/extension (e.g. `"flac"`,
- * `"dsf"`) — catalog truth, never a transcoded-output claim.
+ * `"dsf"`) — catalog truth, never a transcoded-output claim. [file] is the file's path on the
+ * server (`Part.file`), read only for its leaf (the track's file name); the stream locator is [key].
  */
-data class PlexPart(val id: String?, val key: String?, val container: String?)
+data class PlexPart(val id: String?, val key: String?, val container: String?, val file: String? = null)

@@ -60,6 +60,7 @@
     <string name="network_browse_view_no_performer_roles">This server does not separate performers from other credits</string>
     <string name="network_browse_view_unanswered">This server did not answer</string>
     <string name="network_browse_view_no_artists_listed">This server listed no artists</string>
+    <string name="network_browse_view_no_folders_listed">This server does not list its folders</string>
     <string name="network_browse_view_folders_repeat_artists">This server\'s folders repeat Artists and Albums</string>
     <string name="network_browse_tracks_header">TRACKS</string>
     <string name="network_browse_empty">This folder holds no audio.</string>

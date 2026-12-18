@@ -179,6 +179,26 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
     }
 
     @Test
+    @Config(sdk = [33], qualifiers = "w360dp-h2400dp")
+    fun `an artist page counts the tracks it gathers on the Albums tab too, then drops the count`() {
+        library()
+        fake.maxPerAnswer = 1
+        show(LibraryViewMode.ALBUMS)
+        rule.onAllNodesWithText("Artists").onFirst().performClick()
+        rule.onNodeWithText("Album Artists").performClick()
+        waitFor("the album artists") { shown("Zed Performer") }
+        fake.holdWhen = { with(fake) { it.param("IncludeItemTypes") == "Audio" && it.startIndex() >= 1 } }
+
+        rule.onNodeWithText("Zed Performer").performClick()
+        waitFor("the count on the Albums tab") { shown("Gathering tracks: 1") }
+        waitFor("a tracks page to be held") { fake.holding > 0 }
+        rule.onAllNodesWithText("Opening").assertCountEquals(0)
+
+        fake.release()
+        waitFor("the count to go") { rule.onAllNodesWithText("Gathering tracks", substring = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
     fun `an artist page whose tracks sweep fails keeps its Albums tab`() {
         library()
         show(LibraryViewMode.ALBUMS)

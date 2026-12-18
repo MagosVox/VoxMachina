@@ -48,6 +48,8 @@ class PlexLibrarySourceTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
+        // a sweep asks past a page that declares no total; the empty page it is then answered ends it
+        (server.dispatcher as okhttp3.mockwebserver.QueueDispatcher).setFailFast(MockResponse().setBody("""{"MediaContainer":{"Metadata":[]}}"""))
         val hostAuthority = server.url("/").toString().removeSuffix("/")
         apiClient = PlexApiClient(hostAuthority, OkHttpClient())
         CredentialProviderRegistry.register(serverId, PlexCredentialProvider(PlexAccountApiClient(), PlexClientIdentity("d", "n", "v", "1"), PlexCredentialShape.Opaque("tok")))
@@ -63,19 +65,20 @@ class PlexLibrarySourceTest {
         PlexLibrarySource(apiClient, serverId, "My Plex", witnessDao = witnessDao)
 
     @Test
-    fun `root browse yields only artist-type sections`() = runBlocking {
-        server.enqueue(
-            MockResponse().setBody(
-                """{"MediaContainer":{"Directory":[{"key":"1","title":"Music","type":"artist"},{"key":"2","title":"Movies","type":"movie"}]}}""",
-            ),
-        )
+    fun `root browse over several music sections lists one row per artist-type section and no other kind`() = runBlocking {
+        // opening a view root also re-reads the section list for the offers, so every ask is answered alike
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = MockResponse().setBody(
+                """{"MediaContainer":{"Directory":[{"key":"1","title":"Music","type":"artist"},{"key":"2","title":"Movies","type":"movie"},{"key":"3","title":"Live","type":"artist"}]}}""",
+            )
+        }
         val results = source().browseTracks(PlexLibrarySource.ROOT_CONTAINER_ID).toList()
         val page = results.filterIsInstance<BrowsePageResult.Page>().first()
-        // Rite of the Named Garland §4.2 -- the synthetic "Server Playlists"
-        // folder leads the root's single-shot page.
-        assertEquals(2, page.containers.size)
+        // The synthetic "Server Playlists" folder leads the root's page.
+        assertEquals(3, page.containers.size)
         assertEquals(PlexLibrarySource.PLAYLISTS_CONTAINER_ID, page.containers[0].id)
-        assertEquals("${PlexLibrarySource.SECTION_PREFIX}1", page.containers[1].id)
+        assertEquals("${PlexLibrarySource.ALBUMS_SECTION_PREFIX}1", page.containers[1].id)
+        assertEquals("${PlexLibrarySource.ALBUMS_SECTION_PREFIX}3", page.containers[2].id)
     }
 
     @Test
@@ -138,18 +141,23 @@ class PlexLibrarySourceTest {
     }
 
     @Test
-    fun `search branch yields tracks directly`() = runBlocking {
+    fun `search branch asks each music section's listing and yields tracks directly`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"MediaContainer":{"Directory":[{"key":"1","title":"Music","type":"artist"}]}}"""))
         server.enqueue(
             MockResponse().setBody(
-                """{"MediaContainer":{"Hub":[{"type":"track","Metadata":[
-                    {"ratingKey":"55","title":"Hit","Media":[{"Part":[{"key":"/library/parts/1/x.flac","container":"flac"}]}]}
-                ]}]}}""",
+                """{"MediaContainer":{"size":1,"totalSize":1,"Metadata":[
+                    {"type":"track","ratingKey":"55","title":"Hit","Media":[{"Part":[{"key":"/library/parts/1/x.flac","container":"flac"}]}]}
+                ]}}""",
             ),
         )
-        val results = source().browseTracks("${PlexLibrarySource.SEARCH_PREFIX}query").toList()
+        val results = source().browseTracks(source().searchContainerId("query")).toList()
         val page = results.filterIsInstance<BrowsePageResult.Page>().first()
         assertEquals(1, page.tracks.size)
         assertEquals("Hit", page.tracks[0].title)
+        server.takeRequest()
+        val ask = server.takeRequest()
+        assertTrue(ask.path!!.startsWith("/library/sections/1/all?"))
+        assertTrue(ask.path!!.contains("type=10") && ask.path!!.contains("title=query"))
     }
 
     @Test
@@ -163,7 +171,7 @@ class PlexLibrarySourceTest {
     @Test
     fun `401 from the server maps to a typed auth-required error`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(401))
-        val results = source().browseTracks(PlexLibrarySource.ROOT_CONTAINER_ID).toList()
+        val results = source().browseTracks("${PlexLibrarySource.ALBUMS_SECTION_PREFIX}1").toList()
         val error = results.filterIsInstance<BrowsePageResult.Error>().first()
         assertTrue(error.isAuthRequired)
     }
@@ -305,23 +313,22 @@ class PlexLibrarySourceTest {
      * the empty-page terminal half of the same invariant.
      */
     @Test
-    fun `pageDirectories -- two short pages under an unreached total both continue -- a third, empty page terminates`() = runBlocking {
+    fun `an Album Artists sweep -- two short pages under an unreached total both continue -- an empty third page ends it partial, never complete`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":5,"Directory":[{"ratingKey":"a1","title":"Artist One"}]}}"""))
         server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":5,"Directory":[{"ratingKey":"a2","title":"Artist Two"}]}}"""))
         server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":5,"Directory":[]}}"""))
 
-        val results = source().browseTracks("${PlexLibrarySource.SECTION_PREFIX}sec1", requestedPageSize = 2).toList()
+        val results = source().browseTracks("${PlexLibrarySource.ARTISTS_SECTION_PREFIX}sec1", requestedPageSize = 2).toList()
 
         val pages = results.filterIsInstance<BrowsePageResult.Page>()
-        // Every fetched page emits a Page event, including the terminal empty
-        // one (containers=[]) — [PlexLibrarySource.pageDirectories] emits
-        // before it checks termination.
         assertEquals(3, pages.size)
         assertEquals(1, pages[0].containers.size)
         assertEquals(1, pages[1].containers.size)
         assertEquals(0, pages[2].containers.size)
-        val completed = results.filterIsInstance<BrowsePageResult.Completed>().single()
-        assertEquals(2, completed.totalContainers)
+        assertTrue("the empty page ends it, but two of five declared is not a whole listing", results.none { it is BrowsePageResult.Completed })
+        val partial = results.filterIsInstance<BrowsePageResult.PartialWithError>().single()
+        assertEquals(2, partial.containers.size)
+        assertEquals(com.voxmachinaaudio.player.network.library.BROWSE_STOPPED_ITEMS_CAUSE, partial.cause)
         assertEquals(3, server.requestCount)
     }
 
@@ -345,7 +352,7 @@ class PlexLibrarySourceTest {
         server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":5,"Directory":[{"ratingKey":"a1","title":"Artist One"}]}}"""))
         server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":5,"Directory":[{"ratingKey":"a1","title":"Artist One"}]}}"""))
 
-        val results = source().browseTracks("${PlexLibrarySource.SECTION_PREFIX}sec1", requestedPageSize = 2).toList()
+        val results = source().browseTracks("${PlexLibrarySource.ARTISTS_SECTION_PREFIX}sec1", requestedPageSize = 2).toList()
 
         val pages = results.filterIsInstance<BrowsePageResult.Page>()
         assertEquals(
@@ -355,10 +362,7 @@ class PlexLibrarySourceTest {
         )
         val partial = results.filterIsInstance<BrowsePageResult.PartialWithError>().single()
         assertEquals(1, partial.containers.size)
-        assertEquals(
-            "The server sent the same items twice; the items gathered so far are shown.",
-            partial.cause,
-        )
+        assertEquals(com.voxmachinaaudio.player.network.library.BROWSE_SAME_ITEMS_CAUSE, partial.cause)
         assertEquals(2, server.requestCount)
     }
 
@@ -377,20 +381,18 @@ class PlexLibrarySourceTest {
      * twin).
      */
     @Test
-    fun `browsePlaylistIndex -- two short pages under an unreached total both continue -- a third, empty page terminates`() = runBlocking {
+    fun `the playlist index -- two short pages under an unreached total both continue -- an empty third page ends it partial, never complete`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":5,"Metadata":[{"ratingKey":"200","title":"Favorites","leafCount":5}]}}"""))
         server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":5,"Metadata":[{"ratingKey":"201","title":"Recents","leafCount":2}]}}"""))
         server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":5,"Metadata":[]}}"""))
 
         val results = source().browseTracks(PlexLibrarySource.PLAYLISTS_CONTAINER_ID, requestedPageSize = 2).toList()
 
-        val pages = results.filterIsInstance<BrowsePageResult.Page>()
-        // Every fetched page emits a Page event, including the terminal empty
-        // one — [PlexLibrarySource.browsePlaylistIndex] emits before it
-        // checks termination.
-        assertEquals(3, pages.size)
-        val completed = results.filterIsInstance<BrowsePageResult.Completed>().single()
-        assertEquals(2, completed.totalContainers)
+        assertEquals(3, results.filterIsInstance<BrowsePageResult.Page>().size)
+        assertTrue(results.none { it is BrowsePageResult.Completed })
+        val partial = results.filterIsInstance<BrowsePageResult.PartialWithError>().single()
+        assertEquals(2, partial.containers.size)
+        assertEquals(com.voxmachinaaudio.player.network.library.BROWSE_STOPPED_ITEMS_CAUSE, partial.cause)
         assertEquals(3, server.requestCount)
     }
 
@@ -423,10 +425,7 @@ class PlexLibrarySourceTest {
         )
         val partial = results.filterIsInstance<BrowsePageResult.PartialWithError>().single()
         assertEquals(1, partial.containers.size)
-        assertEquals(
-            "The server sent the same playlists twice; the playlists gathered so far are shown.",
-            partial.cause,
-        )
+        assertEquals(com.voxmachinaaudio.player.network.library.BROWSE_SAME_ITEMS_CAUSE, partial.cause)
         assertEquals(2, server.requestCount)
     }
 }

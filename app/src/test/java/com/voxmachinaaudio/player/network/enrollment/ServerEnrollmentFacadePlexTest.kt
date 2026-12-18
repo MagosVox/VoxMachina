@@ -273,6 +273,52 @@ class ServerEnrollmentFacadePlexTest {
     }
 
     @Test
+    fun `editCredentials -- a successful re-save drops the recorded Folders verdict, a refused one leaves it`() = runBlocking {
+        server.enqueue(identityOk)
+        server.enqueue(sectionsOk)
+        val enrolled = ServerEnrollmentFacade.enroll(
+            context = context, hostAuthority = baseUrl, friendlyName = "My Plex",
+            credentials = ServerEnrollmentFacade.PlexEnrollCredentials.TokenPaste("eyJold"),
+            httpClient = httpClient, credentialStore = credentialStore, plexKeyStore = plexKeyStore, deviceIdentity = identity,
+        )
+        val serverId = (enrolled as ServerEnrollmentFacade.EnrollOutcome.Success).serverId
+        val dossier = AppDatabase.getInstance(context).serverEndpointDossierDao()
+        dossier.recordWitness(
+            serverId = serverId, lane = com.voxmachinaaudio.player.data.db.ServerLane.PLEX,
+            endpointClass = com.voxmachinaaudio.player.network.plex.PlexLibrarySource.ENDPOINT_CLASS_FOLDERS,
+            serverVersionOrBuild = null, rangeSupported = false,
+            attestationSource = com.voxmachinaaudio.player.data.db.AttestationSource.LIVE_PROBE, attestedAtMs = 1L,
+        )
+
+        server.enqueue(identityOk)
+        server.enqueue(MockResponse().setResponseCode(401))
+        val refused = ServerEnrollmentFacade.editCredentials(
+            context = context, serverId = serverId,
+            credentials = ServerEnrollmentFacade.PlexEnrollCredentials.TokenPaste("eyJwrong"),
+            httpClient = httpClient, credentialStore = credentialStore, plexKeyStore = plexKeyStore, deviceIdentity = identity,
+        )
+        assertTrue("expected a refusal, got $refused", refused !is ServerEnrollmentFacade.EnrollOutcome.Success)
+        assertEquals(
+            "a refused re-save leaves the verdict",
+            false,
+            dossier.byKey(serverId, com.voxmachinaaudio.player.network.plex.PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)!!.rangeSupported,
+        )
+
+        server.enqueue(identityOk)
+        server.enqueue(sectionsOk)
+        val ok = ServerEnrollmentFacade.editCredentials(
+            context = context, serverId = serverId,
+            credentials = ServerEnrollmentFacade.PlexEnrollCredentials.TokenPaste("eyJnewtoken"),
+            httpClient = httpClient, credentialStore = credentialStore, plexKeyStore = plexKeyStore, deviceIdentity = identity,
+        )
+        assertEquals(ServerEnrollmentFacade.EnrollOutcome.Success(serverId), ok)
+        assertNull(
+            "a successful re-save drops it, so the next visit checks again",
+            dossier.byKey(serverId, com.voxmachinaaudio.player.network.plex.PlexLibrarySource.ENDPOINT_CLASS_FOLDERS),
+        )
+    }
+
+    @Test
     fun `editCredentials -- unenrolled serverId returns NotEnrolled`() = runBlocking {
         val outcome = ServerEnrollmentFacade.editCredentials(
             context = context, serverId = "ghost-id",

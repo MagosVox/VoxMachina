@@ -31,16 +31,24 @@ import com.voxmachinaaudio.player.network.library.Advertised
 import com.voxmachinaaudio.player.network.library.BrowsePageResult
 import com.voxmachinaaudio.player.network.library.BrowseSort
 import com.voxmachinaaudio.player.network.library.ContainersHeader
+import com.voxmachinaaudio.player.network.library.FOLDER_SORTABLE_KEYS
 import com.voxmachinaaudio.player.network.library.FirstPageFolderDecorator
+import com.voxmachinaaudio.player.network.library.FolderEntry
+import com.voxmachinaaudio.player.network.library.FolderListing
 import com.voxmachinaaudio.player.network.library.FolderTreeResult
 import com.voxmachinaaudio.player.network.library.LibrarySource
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
 import com.voxmachinaaudio.player.network.library.GreyedReason
+import com.voxmachinaaudio.player.network.library.Verdict
+import com.voxmachinaaudio.player.network.library.ViewCheck
+import com.voxmachinaaudio.player.network.library.ViewCheckRunner
 import com.voxmachinaaudio.player.network.library.ViewOffer
+import com.voxmachinaaudio.player.network.library.isTrustFault
 import com.voxmachinaaudio.player.network.library.parseIso8601ToEpochMs
 import com.voxmachinaaudio.player.network.library.serverPathBasename
 import com.voxmachinaaudio.player.network.library.stampNetworkTracks
+import com.voxmachinaaudio.player.network.library.walkFolderTree
 import com.voxmachinaaudio.player.network.library.witnessStampOf
 import com.voxmachinaaudio.player.network.lifecycle.NetworkBrowseSession
 import com.voxmachinaaudio.player.network.stream.NetworkInputStream
@@ -744,96 +752,22 @@ public class SubsonicLibrarySource(
         stampWitnesses(songs)
     }
 
-    /** What [readOrProbe] concluded about one capability of the server; [P] is the probe's own answer. */
-    private sealed interface Verdict<out P> {
-        /** The server has the capability. */
-        data object Capable : Verdict<Nothing>
-
-        /** The server does not have it. */
-        data object NotCapable : Verdict<Nothing>
-
-        /** The check could not conclude; nothing is recorded. [probe] is the check's answer. */
-        class Undecided<P>(val probe: P) : Verdict<P>
-
-        /** The check got no answer (no dossier, or a plain transport or server fault); nothing is recorded. */
-        data object Unanswered : Verdict<Nothing>
-    }
-
     /**
      * Whether this server pages the quoted empty query: the verdict of the
-     * [ENDPOINT_CLASS_SEARCH3_PAGED] row (see [readOrProbe]) with
+     * [ENDPOINT_CLASS_SEARCH3_PAGED] row (see [ViewCheckRunner.readOrProbe]) with
      * [SubsonicApiClient.probePagedSearchCapability] as its check. Undecided (fewer than two
      * songs: a server that reads `""` literally, or an empty or still-scanning library) carries
      * the probe's first answer, which is the server's whole song list.
      */
     private suspend fun pagedSweepVerdict(credential: SubsonicCredentialProvider): Verdict<SubsonicPagedProbe> =
-        readOrProbe(
+        viewCheckRunner.readOrProbe(
             endpointClass = ENDPOINT_CLASS_SEARCH3_PAGED,
             probe = { client.probePagedSearchCapability(credential) },
             capableOf = { it.capable },
         )
 
-    /**
-     * The one read-or-probe of a capability row: the stored verdict of the dossier row
-     * [endpointClass] or, when the row is absent, the verdict of one [probe] run, recorded as
-     * `true` or `false` when [capableOf] decides it. An undecided probe (`null`) records nothing,
-     * so the next visit asks again. Only a plain transport or server fault (or a missing dossier)
-     * is [Verdict.Unanswered]. A credential rejection ([AUTH_ERROR_CODES]) and a trust fault
-     * (a pin mismatch, or a certificate or TLS refusal) are not faults of the check and
-     * propagate to the caller, which routes them through [mapFailureToBrowsePageResult], as for
-     * every other browse call.
-     */
-    private suspend fun <P> readOrProbe(
-        endpointClass: String,
-        probe: suspend () -> P,
-        capableOf: (P) -> Boolean?,
-    ): Verdict<P> {
-        val dao = dossierDao ?: return Verdict.Unanswered
-        return try {
-            dao.byKey(serverId, endpointClass)?.rangeSupported?.let {
-                return if (it) Verdict.Capable else Verdict.NotCapable
-            }
-            val answer = withTransferWork { probe() }
-            val capable = capableOf(answer) ?: return Verdict.Undecided(answer)
-            dao.recordWitness(
-                serverId = serverId,
-                lane = ServerLane.SUBSONIC,
-                endpointClass = endpointClass,
-                serverVersionOrBuild = null,
-                rangeSupported = capable,
-                attestationSource = AttestationSource.LIVE_PROBE,
-                attestedAtMs = System.currentTimeMillis(),
-            )
-            if (capable) Verdict.Capable else Verdict.NotCapable
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if ((e is SubsonicApiException && e.code in AUTH_ERROR_CODES) || isTrustFault(e)) throw e
-            Log.w(TAG, "check fault for server=$serverId endpoint=$endpointClass, verdict left absent", e)
-            Verdict.Unanswered
-        }
-    }
-
-    /**
-     * One view whose offer waits on a capability row: [view] turns [ViewOffer.Live] at [liveRootId]
-     * when the row [endpointClass] says capable, and is greyed with [notCapableReason] when it
-     * says not, or with [undecidedReason] when [probe] could not conclude; a `null` [undecidedReason]
-     * leaves the view live then. [probe] returns capable, not capable, or `null` (undecided).
-     */
-    private class ViewCheck(
-        val view: LibraryViewMode,
-        val endpointClass: String,
-        val liveRootId: String,
-        val notCapableReason: GreyedReason,
-        val undecidedReason: GreyedReason?,
-        val probe: suspend (SubsonicCredentialProvider) -> Boolean?,
-    ) {
-        val lock = Any()
-        var job: Job? = null
-    }
-
     private val viewChecks = listOf(
-        ViewCheck(
+        ViewCheck<SubsonicCredentialProvider>(
             view = LibraryViewMode.ARTISTS,
             endpointClass = ENDPOINT_CLASS_ARTIST_ROLES,
             liveRootId = PERFORMERS_CONTAINER_ID,
@@ -841,7 +775,7 @@ public class SubsonicLibrarySource(
             undecidedReason = GreyedReason.NO_ARTISTS_LISTED,
             probe = { client.probeArtistRoles(it).capable },
         ),
-        ViewCheck(
+        ViewCheck<SubsonicCredentialProvider>(
             view = LibraryViewMode.FOLDERS,
             endpointClass = ENDPOINT_CLASS_REAL_FOLDERS,
             liveRootId = FOLDERS_CONTAINER_ID,
@@ -851,81 +785,10 @@ public class SubsonicLibrarySource(
         ),
     )
 
-    private fun setOffer(view: LibraryViewMode, offer: ViewOffer) {
-        browseViewOffers.update { it + (view to offer) }
-    }
-
-    private fun ViewCheck.offerFor(capable: Boolean): ViewOffer =
-        if (capable) ViewOffer.Live(liveRootId) else ViewOffer.Greyed(notCapableReason)
-
-    /** Starts the check of every probe-dependent view (see [launchViewCheck]). */
+    /** Starts the check of every probe-dependent view (see [ViewCheckRunner.launchViewCheck]). */
     private fun launchViewChecks(credential: SubsonicCredentialProvider) {
-        viewChecks.forEach { launchViewCheck(it, credential) }
+        viewChecks.forEach { viewCheckRunner.launchViewCheck(it, credential) }
     }
-
-    /**
-     * Settles [check]'s view offer from its row in [probeScope], off the caller's thread, one
-     * check of the view at a time. A recorded row decides the offer at once; with the row absent
-     * the offer shows [ViewOffer.Checking] while the probe runs and then turns [ViewOffer.Live] or
-     * [ViewOffer.Greyed]. An undecided or unanswered check records nothing; an undecided one greys
-     * the view with its undecided reason (or leaves it live, where that is null) and an unanswered
-     * one with [GreyedReason.UNANSWERED], unless it was already live, which it stays; the next root
-     * opening asks again. A credential rejection or a trust fault goes through
-     * [mapFailureToBrowsePageResult] for its triggers, as in any browse; it restores a live or
-     * greyed offer, and on a first check (still checking) greys the view [GreyedReason.UNANSWERED];
-     * the root collection of the same visit shows the failure. Never started without a dossier: the offer then stays greyed unanswered.
-     */
-    private fun launchViewCheck(check: ViewCheck, credential: SubsonicCredentialProvider) {
-        if (dossierDao == null) return
-        synchronized(check.lock) {
-            if (check.job?.isActive == true) return
-            check.job = probeScope.launch(Dispatchers.IO) { settleOffer(check, credential) }
-        }
-    }
-
-    private suspend fun settleOffer(check: ViewCheck, credential: SubsonicCredentialProvider) {
-        val before = browseViewOffers.value[check.view] ?: ViewOffer.Checking
-        val verdict = try {
-            readOrProbe(
-                endpointClass = check.endpointClass,
-                probe = {
-                    // A view already live stays live while it is asked again.
-                    if (before !is ViewOffer.Live) setOffer(check.view, ViewOffer.Checking)
-                    check.probe(credential)
-                },
-                capableOf = { it },
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // A credential rejection or trust fault: its triggers fire. A live or greyed offer is
-            // as it was; a first check (still checking) is greyed unanswered, never left checking.
-            mapFailureToBrowsePageResult(e, emptyList(), emptyList())
-            setOffer(check.view, if (before is ViewOffer.Checking) ViewOffer.Greyed(GreyedReason.UNANSWERED) else before)
-            return
-        }
-        // Once live in this instance, an undecided or unanswered check leaves it live; only a
-        // recorded not-capable verdict greys it.
-        val wasLive = before is ViewOffer.Live
-        setOffer(
-            check.view,
-            when (verdict) {
-                Verdict.Capable -> check.offerFor(true)
-                Verdict.NotCapable -> check.offerFor(false)
-                // Nothing is recorded for either; the next root opening asks again.
-                is Verdict.Undecided ->
-                    if (wasLive) before else check.undecidedReason?.let { ViewOffer.Greyed(it) } ?: ViewOffer.Live(check.liveRootId)
-                Verdict.Unanswered -> if (wasLive) before else ViewOffer.Greyed(GreyedReason.UNANSWERED)
-            },
-        )
-    }
-
-    /** Whether [e] (or a cause) is a pin mismatch or a certificate or TLS refusal. */
-    private fun isTrustFault(e: Throwable): Boolean =
-        TlsRefusalClassifier.pinMismatch(e) != null ||
-            generateSequence(e) { it.cause }.take(TRUST_CAUSE_DEPTH).any {
-                it is java.security.cert.CertificateException || it is javax.net.ssl.SSLException
-            }
 
     /** The kind of result a search containerId asks for. */
     private enum class SearchKind {
@@ -1618,24 +1481,23 @@ public class SubsonicLibrarySource(
         ),
     )
 
+    /** The read-or-probe of this server's capability rows and the offers settled from them (see [ViewCheckRunner]). */
+    private val viewCheckRunner = ViewCheckRunner<SubsonicCredentialProvider>(
+        serverId = serverId,
+        lane = ServerLane.SUBSONIC,
+        dossierDao = dossierDao,
+        probeScope = probeScope,
+        browseSession = browseSession,
+        offers = browseViewOffers,
+        tag = TAG,
+        isAuthFault = { it is SubsonicApiException && it.code in AUTH_ERROR_CODES },
+        onFailure = { e, _ -> mapFailureToBrowsePageResult(e, emptyList(), emptyList()) },
+    )
+
     init {
         // A recorded row decides its view's offer before any visit opens; an absent row leaves it
         // checking until a visit's check settles it.
-        dossierDao?.let { dao ->
-            probeScope.launch(Dispatchers.IO) {
-                viewChecks.forEach { check ->
-                    try {
-                        dao.byKey(serverId, check.endpointClass)?.rangeSupported?.let { capable ->
-                            setOffer(check.view, check.offerFor(capable))
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "row read fault for server=$serverId endpoint=${check.endpointClass}, offer left checking", e)
-                    }
-                }
-            }
-        }
+        viewCheckRunner.applyRecordedVerdicts(viewChecks)
     }
 
     /**
@@ -1644,7 +1506,7 @@ public class SubsonicLibrarySource(
      * sweep is decided by the paged-search check when it loads) are live. Artists (the performers
      * root at [PERFORMERS_CONTAINER_ID]) follows the artist-roles row: [ViewOffer.Checking] while
      * the row is unknown, then live or greyed once it, or a visit's check, settles (see
-     * [launchViewCheck]). Folders (the folders root at [FOLDERS_CONTAINER_ID]) follows the real-folders
+     * [ViewCheckRunner.launchViewCheck]). Folders (the folders root at [FOLDERS_CONTAINER_ID]) follows the real-folders
      * row the same way.
      */
     public override fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = browseViewOffers
@@ -1718,33 +1580,23 @@ public class SubsonicLibrarySource(
         if (containerId == FOLDERS_CONTAINER_ID || !isFolderListing(containerId)) return null
         val credential = CredentialProviderRegistry.lookup(serverId) as? SubsonicCredentialProvider
             ?: return FolderTreeResult.Failed("This server's credentials are not available.")
-        val songs = ArrayList<SubsonicSong>()
-        val seenSongs = HashSet<String>()
-        val seenDirs = HashSet<String>()
-        val pending = ArrayDeque<String>()
-        // Subfolders walk by name at every level, as the local folder tree orders them.
-        val collator = albumCollator()
-        fun take(listing: SubsonicDirectoryListing) {
-            listing.songs.filterTo(songs) { seenSongs.add(it.id) }
-            pending.addAll(0, listing.folders.sortedWith(compareBy(collator) { it.name }).map { it.id }.distinct())
-            onProgress(songs.size)
-        }
-        try {
-            val first = withTransferWork {
-                if (containerId.startsWith(MUSIC_FOLDER_PREFIX)) {
-                    client.getIndexes(credential, containerId.removePrefix(MUSIC_FOLDER_PREFIX))
-                } else {
-                    client.getMusicDirectory(credential, containerId.removePrefix(DIR_PREFIX)).also {
-                        seenDirs.add(containerId.removePrefix(DIR_PREFIX))
+        val songs = try {
+            walkFolderTree(
+                collator = albumCollator(),
+                rootId = if (containerId.startsWith(MUSIC_FOLDER_PREFIX)) null else containerId.removePrefix(DIR_PREFIX),
+                fetchRoot = {
+                    withTransferWork {
+                        if (containerId.startsWith(MUSIC_FOLDER_PREFIX)) {
+                            client.getIndexes(credential, containerId.removePrefix(MUSIC_FOLDER_PREFIX))
+                        } else {
+                            client.getMusicDirectory(credential, containerId.removePrefix(DIR_PREFIX))
+                        }.asFolderListing()
                     }
-                }
-            }
-            take(first)
-            while (pending.isNotEmpty()) {
-                val id = pending.removeFirst()
-                if (!seenDirs.add(id)) continue
-                take(withTransferWork { client.getMusicDirectory(credential, id) })
-            }
+                },
+                fetchDirectory = { id -> withTransferWork { client.getMusicDirectory(credential, id) }.asFolderListing() },
+                songId = { it.id },
+                onProgress = onProgress,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1756,6 +1608,9 @@ public class SubsonicLibrarySource(
         stampWitnesses(songs)
         return FolderTreeResult.Tracks(tracks)
     }
+
+    private fun SubsonicDirectoryListing.asFolderListing(): FolderListing<SubsonicSong> =
+        FolderListing(folders.map { FolderEntry(it.id, it.name) }, songs)
 
     /** The 1-arg form is the songs form, so every id this lane builds is tagged. */
     public override fun searchContainerId(query: String): String = "$SEARCH_PREFIX$SEARCH_TAG_SONGS$query"
@@ -1856,8 +1711,6 @@ public class SubsonicLibrarySource(
         /** The message a tracks sweep that gathered songs ends with when the server stops answering. */
         private const val TRACKS_FAULT_CAUSE: String = "The server stopped answering; only part of the library is shown."
 
-        private const val TRUST_CAUSE_DEPTH: Int = 12
-
         /** The message the tracks root ends with when the paged-search check got no answer. */
         private const val PAGED_CHECK_UNANSWERED_CAUSE: String =
             "This server did not answer; songs are found by search for now."
@@ -1895,14 +1748,14 @@ public class SubsonicLibrarySource(
         /**
          * `endpointClass` of the dossier row that records whether this server marks artist roles
          * ([SubsonicApiClient.probeArtistRoles]); `rangeSupported` carries capable / not capable,
-         * and an absent row is unknown. Written by [readOrProbe] through [settleOffer].
+         * and an absent row is unknown. Written by [ViewCheckRunner.readOrProbe] through [ViewCheckRunner.launchViewCheck].
          */
         public const val ENDPOINT_CLASS_ARTIST_ROLES: String = "subsonic-artist-roles"
 
         /**
          * `endpointClass` of the dossier row that records whether this server has real folders
          * ([SubsonicApiClient.probeRealFolders]); `rangeSupported` carries capable / not capable,
-         * and an absent row is unknown. Written by [readOrProbe] through [settleOffer].
+         * and an absent row is unknown. Written by [ViewCheckRunner.readOrProbe] through [ViewCheckRunner.launchViewCheck].
          */
         public const val ENDPOINT_CLASS_REAL_FOLDERS: String = "subsonic-real-folders"
 
@@ -1958,22 +1811,6 @@ public class SubsonicLibrarySource(
             BrowseSort.ALBUM,
             BrowseSort.ALBUM_ARTIST,
             BrowseSort.RECENT,
-        )
-
-        /**
-         * The folder sort's choices, the local folder sort's own (title, artist, album, file name,
-         * track number, recently added, oldest added). File name, track number and the two
-         * recency orders are pruned on a listing whose songs carry no such field (see
-         * `availableClientSortKeys`).
-         */
-        private val FOLDER_SORTABLE_KEYS: Set<BrowseSort> = setOf(
-            BrowseSort.TITLE,
-            BrowseSort.ARTIST,
-            BrowseSort.ALBUM,
-            BrowseSort.FILENAME,
-            BrowseSort.TRACK,
-            BrowseSort.RECENT,
-            BrowseSort.OLDEST,
         )
 
         /** [BrowseSort] candidate set [clientSortCapabilities] offers for

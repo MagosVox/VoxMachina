@@ -167,6 +167,9 @@ internal class JellyfinLibraryServer : Dispatcher() {
     /** The request this answers with HTTP 500. */
     @Volatile var failWhen: ((RecordedRequest) -> Boolean)? = null
 
+    /** The request this answers with 200 and a body that is not JSON. */
+    @Volatile var garbageWhen: ((RecordedRequest) -> Boolean)? = null
+
     val requests = CopyOnWriteArrayList<RecordedRequest>()
 
     /** The number of rows each answered request was given, in the order answered. */
@@ -210,6 +213,7 @@ internal class JellyfinLibraryServer : Dispatcher() {
             gate.await(30, TimeUnit.SECONDS)
         }
         if (failWhen?.invoke(request) == true) return MockResponse().setResponseCode(500)
+        if (garbageWhen?.invoke(request) == true) return MockResponse().setBody("{\"MediaContainer\": [not json")
         val path = request.pathOnly()
         return when {
             path == "/UserViews" -> userViews(request)

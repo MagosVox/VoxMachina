@@ -206,30 +206,38 @@ class ServerPlaylistsSourceGrepTest {
         val kotlinFiles = plexRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
         assertTrue("source tree walk found no .kt files under network/plex -- test harness is broken", kotlinFiles.isNotEmpty())
 
-        val readSiteRegex = Regex("""playlistItemID""")
-        val suspiciousAssignmentRegex = Regex("""(ratingKey|\.id)\s*=\s*[^,\n]*playlistItemID""")
+        val wireRegex = Regex("""playlistItemID""")
+        val keyRegex = Regex("""playlistItemId""")
+        val suspiciousAssignmentRegex = Regex("""(ratingKey|\.id)\s*=\s*[^,\n]*playlistItemI[dD]""")
 
-        var readCount = 0
+        var wireCount = 0
         var suspiciousCount = 0
-        val perFileReadCounts = mutableMapOf<String, Int>()
+        val perFileWire = mutableMapOf<String, Int>()
+        val keyedFiles = mutableSetOf<String>()
         for (file in kotlinFiles) {
             val src = stripCommentLines(file.readText())
-            val reads = readSiteRegex.findAll(src).count()
-            if (reads > 0) perFileReadCounts[file.relativeTo(plexRoot).path] = reads
-            readCount += reads
+            val reads = wireRegex.findAll(src).count()
+            if (reads > 0) perFileWire[file.relativeTo(plexRoot).path] = reads
+            wireCount += reads
+            if (keyRegex.containsMatchIn(src)) keyedFiles += file.name
             suspiciousCount += suspiciousAssignmentRegex.findAll(src).count()
         }
 
         assertEquals(
-            "playlistItemID must be textually present at exactly ONE site under network/plex " +
-                "(the sole read-and-discard in PlexApiClient.readAndDiscardPlaylistItemId) -- " +
-                "per-file counts: $perFileReadCounts",
+            "the wire name playlistItemID must be read at exactly ONE site under network/plex " +
+                "(PlexApiClient's playlist items parse) -- per-file counts: $perFileWire",
             1,
-            readCount,
+            wireCount,
         )
         assertEquals(
-            "playlistItemID must never appear as the right-hand side of a ratingKey= or .id= " +
-                "assignment anywhere under network/plex (NG-I4)",
+            "the membership id is carried by the model and used as a sweep row key only: " +
+                "PlexApiClient, PlexModels, PlexLibrarySource -- found $keyedFiles",
+            setOf("PlexApiClient.kt", "PlexModels.kt", "PlexLibrarySource.kt"),
+            keyedFiles,
+        )
+        assertEquals(
+            "the playlist membership id must never appear as the right-hand side of a ratingKey= or .id= " +
+                "assignment anywhere under network/plex (a track's identity stays its ratingKey)",
             0,
             suspiciousCount,
         )
@@ -312,8 +320,13 @@ class ServerPlaylistsSourceGrepTest {
     @Test
     fun `each lane's root browse function references the synthetic playlists folder`() {
         val mainRoot = findMainJavaRoot()
-        val cases = listOf(
-            Triple("com/voxmachinaaudio/player/network/plex/PlexLibrarySource.kt", "browseSectionIndex", "PlexLibrarySource"),
+        val cases = emptyList<Triple<String, String, String>>()
+        // Plex collects its view roots and its section roots through the same decorator.
+        val plexSrc = stripCommentLines(File(mainRoot, "com/voxmachinaaudio/player/network/plex/PlexLibrarySource.kt").readText())
+        assertTrue(
+            "Plex must decorate every view root with the playlists folder over PLAYLISTS_FOLDER",
+            Regex("""FirstPageFolderDecorator\(this,\s*PLAYLISTS_FOLDER\)""").containsMatchIn(plexSrc) &&
+                Regex("""with\(withPlaylistsFolder\(\)\)""").findAll(plexSrc).count() == 2,
         )
         // Jellyfin offers five view roots (Albums, Album Artists, Artists, Tracks, Folders); each is collected
         // through the same playlists-folder decorator, as Subsonic's roots are.
@@ -475,16 +488,14 @@ class ServerPlaylistsSourceGrepTest {
             Regex("""listOf\(folder\)\s*\+\s*value\.containers""").containsMatchIn(decoratorWindow),
         )
 
-        // Plex -- located by browseSectionIndex's own brace-balanced function body
-        // (shares the helper the earlier §4.2 census test already uses).
+        // Plex -- its view roots and roots go through the same prepending decorator.
         val plexFile = File(mainRoot, "com/voxmachinaaudio/player/network/plex/PlexLibrarySource.kt")
         assertTrue("PlexLibrarySource.kt not found", plexFile.exists())
         val plexSrc = stripCommentLines(plexFile.readText())
-        val plexBody = braceBalancedFunctionBody(plexSrc, "browseSectionIndex")
-        assertTrue("Plex's root-branch function 'browseSectionIndex' was not found by signature", plexBody != null)
         assertTrue(
-            "Plex's root-emission body must PREPEND PLAYLISTS_FOLDER (`listOf(PLAYLISTS_FOLDER) + ...`), never append it -- found: $plexBody",
-            Regex("""listOf\(PLAYLISTS_FOLDER\)\s*\+""").containsMatchIn(plexBody!!),
+            "Plex's roots must be collected through the playlists-folder decorator, which prepends",
+            Regex("""FirstPageFolderDecorator\(this,\s*PLAYLISTS_FOLDER\)""").containsMatchIn(plexSrc) &&
+                Regex("""with\(withPlaylistsFolder\(\)\)""").findAll(plexSrc).count() == 2,
         )
     }
 

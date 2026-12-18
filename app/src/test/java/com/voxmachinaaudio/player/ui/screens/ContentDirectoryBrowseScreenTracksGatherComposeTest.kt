@@ -311,6 +311,27 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
     }
 
     @Test
+    fun `a list holding one track twice keeps both rows through a sort change and ends in the new order`() {
+        val source = GatherSource(offers)
+        show(source)
+        val zeta = track("Zeta", "A")
+        source.complete(zeta, track("Alpha", "Z"), zeta, track("Mu", "M"))
+        fun rowTops(title: String) = rule.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().map { it.boundsInRoot.top }
+        assertEquals("both Zeta rows in title order", 2, rowTops("Zeta").size)
+        assertTrue(rowTops("Alpha").single() < rowTops("Mu").single() && rowTops("Mu").single() < rowTops("Zeta").min())
+
+        rule.onNodeWithContentDescription("Sort options").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Artist").performClick()
+        rule.waitForIdle()
+
+        rule.waitUntil(5_000) { rowTops("Zeta").max() < rowTops("Alpha").single() }
+        assertEquals("both Zeta rows stay", 2, rowTops("Zeta").size)
+        assertTrue("artist order: A, A, M, Z", rowTops("Zeta").max() < rowTops("Mu").single() && rowTops("Mu").single() < rowTops("Alpha").single())
+        assertEquals("a re-sort never browses again", listOf("tracks"), source.loads)
+    }
+
+    @Test
     fun `the sort menu omits the option the list already opens in`() {
         val source = GatherSource(offers)
         show(source)

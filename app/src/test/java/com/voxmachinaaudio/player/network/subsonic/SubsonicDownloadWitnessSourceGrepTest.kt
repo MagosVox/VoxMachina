@@ -318,26 +318,32 @@ class SubsonicDownloadWitnessSourceGrepTest {
             homeOpenCount,
         )
         assertEquals(
-            "$eagerProbeFileRelativePath must carry exactly two recordWitness(...) calls -- the eager " +
+            "$eagerProbeFileRelativePath must carry exactly one recordWitness(...) call -- the eager " +
                 "download probe's own synchronous both-verdicts persist (NOT the sealed " +
-                "witnessSubsonicDownloadCapability sink, which this file never calls), and the " +
-                "paged-search check's own verdict persist (pagedSweepVerdict)",
-            2,
+                "witnessSubsonicDownloadCapability sink, which this file never calls); every view check's " +
+                "verdict persist is the shared runner's, in ViewCheckRunner.kt",
+            1,
             homeRecordWitnessCount,
         )
         val downloadRecord = Regex("""recordWitness\([^)]*?ENDPOINT_CLASS_DOWNLOAD""", RegexOption.DOT_MATCHES_ALL).findAll(homeSrc).count()
-        val sharedRecord = Regex("""recordWitness\([^)]*?endpointClass = endpointClass""", RegexOption.DOT_MATCHES_ALL).findAll(homeSrc).count()
         assertEquals("exactly one recordWitness( names the download row", 1, downloadRecord)
-        assertEquals("exactly one recordWitness( takes its row from the shared read-or-probe helper's endpointClass", 1, sharedRecord)
+        val runnerFile = File(probeHomeFile.parentFile.parentFile, "library/ViewCheckRunner.kt")
+        assertTrue("ViewCheckRunner.kt not found", runnerFile.exists())
+        val runnerSrc = stripCommentLines(runnerFile.readText())
+        assertEquals(
+            "exactly one recordWitness( in the shared runner, taking its row from the helper's endpointClass",
+            1,
+            Regex("""recordWitness\([^)]*?endpointClass = endpointClass""", RegexOption.DOT_MATCHES_ALL).findAll(runnerSrc).count(),
+        )
         assertEquals(
             "the shared helper is asked for the paged-search row exactly once",
             1,
             Regex("""readOrProbe\(\s*endpointClass = ENDPOINT_CLASS_SEARCH3_PAGED""").findAll(homeSrc).count(),
         )
         assertEquals(
-            "the shared helper is asked for each view check's row through one generic call, exactly once",
+            "the shared runner asks the helper for each view check's row through one generic call, exactly once",
             1,
-            Regex("""readOrProbe\(\s*endpointClass = check\.endpointClass""").findAll(homeSrc).count(),
+            Regex("""readOrProbe\(\s*endpointClass = check\.endpointClass""").findAll(runnerSrc).count(),
         )
         for (row in listOf("ENDPOINT_CLASS_ARTIST_ROLES", "ENDPOINT_CLASS_REAL_FOLDERS")) {
             assertEquals(

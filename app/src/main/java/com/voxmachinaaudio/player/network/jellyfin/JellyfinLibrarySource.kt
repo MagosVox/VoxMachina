@@ -35,14 +35,17 @@ import com.voxmachinaaudio.player.network.library.ViewOffer
 import com.voxmachinaaudio.player.network.library.serverPathBasename
 import com.voxmachinaaudio.player.network.library.serverPathDirectories
 import com.voxmachinaaudio.player.network.library.LibrarySource
+import com.voxmachinaaudio.player.network.library.FOLDER_SORTABLE_KEYS
 import com.voxmachinaaudio.player.network.library.FirstPageFolderDecorator
 import com.voxmachinaaudio.player.network.library.NetworkContainer
 import com.voxmachinaaudio.player.network.library.NetworkTrack
+import com.voxmachinaaudio.player.network.library.RepeatedValueCanon
 import com.voxmachinaaudio.player.network.library.parseIso8601ToEpochMs
 import com.voxmachinaaudio.player.network.library.stampNetworkTracks
 import com.voxmachinaaudio.player.network.library.witnessStampOf
 import com.voxmachinaaudio.player.network.lifecycle.NetworkBrowseSession
 import com.voxmachinaaudio.player.network.trust.TlsRefusalClassifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
@@ -1014,8 +1017,24 @@ public class JellyfinLibrarySource(
         if (!containerId.startsWith(FOLDER_PREFIX)) return null
         val credential = CredentialProviderRegistry.lookup(serverId) as? JellyfinCredentialProvider
             ?: return FolderTreeResult.Failed("This server's credentials are not available.")
-        val headers = credential.currentHeaders()
         val parentId = containerId.removePrefix(FOLDER_PREFIX)
+        return try {
+            gatherFolderTree(credential, parentId, onProgress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = mapFailureToBrowsePageResult(e, credential, Gathered())
+            FolderTreeResult.Failed((failure as? BrowsePageResult.Error)?.cause ?: "The server could not be reached.")
+        }
+    }
+
+    /** The sweep and walk ordering behind [folderTreeTracks]; any exception it throws is that function's to map. */
+    private suspend fun gatherFolderTree(
+        credential: JellyfinCredentialProvider,
+        parentId: String,
+        onProgress: (Int) -> Unit,
+    ): FolderTreeResult {
+        val headers = credential.currentHeaders()
         val gathered = Gathered()
         val directoriesByTrackId = HashMap<String, List<String>>()
         // One instance per distinct directory name, shared by every track's segment list.
@@ -1224,21 +1243,6 @@ public class JellyfinLibrarySource(
             BrowseSort.RECENT,
         )
 
-        /**
-         * The folder sort's choices, the local folder sort's own (title, artist, album, file name,
-         * track number, recently added, oldest added). File name, track number and the two recency
-         * orders are pruned on a listing whose tracks carry no such field.
-         */
-        private val FOLDER_SORTABLE_KEYS: Set<BrowseSort> = setOf(
-            BrowseSort.TITLE,
-            BrowseSort.ARTIST,
-            BrowseSort.ALBUM,
-            BrowseSort.FILENAME,
-            BrowseSort.TRACK,
-            BrowseSort.RECENT,
-            BrowseSort.OLDEST,
-        )
-
         /** [BrowseSort] candidate set [clientSortCapabilities] offers for
          * [PLAYLISTS_CONTAINER_ID]:
          *  TITLE + RECENT (this lane genuinely populates `DateCreated` on
@@ -1284,25 +1288,6 @@ private fun JellyfinItem.toFolderContainer(): NetworkContainer =
 /** The same artist row, opening the artist's page under every credit (`ArtistIds`), performances included. */
 private fun JellyfinItem.toPerformerContainer(): NetworkContainer =
     NetworkContainer(id = "${JellyfinLibrarySource.PERFORMER_PREFIX}$id", title = name ?: "", childCount = childCount)
-
-/**
- * Keeps one instance of each equal artist, album, album artist and advertised-source value across
- * the tracks of one sweep, so a library's many tracks per album and per artist share those values
- * instead of each holding its own parsed copy.
- */
-private class RepeatedValueCanon {
-    private val seen = HashMap<Any, Any>()
-
-    @Suppress("UNCHECKED_CAST")
-    private fun <T : Any> of(value: T?): T? = value?.let { seen.getOrPut(it) { it } as T }
-
-    fun track(track: NetworkTrack): NetworkTrack = track.copy(
-        artist = of(track.artist),
-        album = of(track.album),
-        albumArtist = of(track.albumArtist),
-        advertised = of(track.advertised)!!,
-    )
-}
 
 /**
  * Adapts a [JellyfinItem] (`Audio`) into a lane-neutral [NetworkTrack] — the

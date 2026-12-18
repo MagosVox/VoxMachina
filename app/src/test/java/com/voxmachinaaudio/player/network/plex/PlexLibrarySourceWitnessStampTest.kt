@@ -63,6 +63,8 @@ class PlexLibrarySourceWitnessStampTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
+        // a sweep asks past a page that declares no total; the empty page it is then answered ends it
+        (server.dispatcher as okhttp3.mockwebserver.QueueDispatcher).setFailFast(MockResponse().setBody("""{"MediaContainer":{"Metadata":[]}}"""))
         apiClient = PlexApiClient(server.url("/").toString().removeSuffix("/"), OkHttpClient())
         witnessDao = FakeNetworkTrackWitnessDao()
         CredentialProviderRegistry.register(
@@ -171,13 +173,10 @@ class PlexLibrarySourceWitnessStampTest {
     @Test
     fun `search branch also stamps -- the second track-yielding endpoint`() = runTest {
         val source = PlexLibrarySource(apiClient, serverId, "Test Server", witnessDao = witnessDao)
-        server.enqueue(
-            MockResponse().setBody(
-                """{"MediaContainer":{"Hub":[{"type":"track","Metadata":[${trackJson()}]}]}}""",
-            ),
-        )
+        server.enqueue(MockResponse().setBody("""{"MediaContainer":{"Directory":[{"key":"1","title":"Music","type":"artist"}]}}"""))
+        server.enqueue(MockResponse().setBody("""{"MediaContainer":{"totalSize":1,"Metadata":[${trackJson()}]}}"""))
 
-        source.browseTracks(containerId = "${PlexLibrarySource.SEARCH_PREFIX}psalm").toList()
+        source.browseTracks(containerId = source.searchContainerId("psalm")).toList()
 
         assertEquals(1, witnessDao.touchCalls.size)
     }

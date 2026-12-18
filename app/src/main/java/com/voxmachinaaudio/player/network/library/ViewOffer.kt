@@ -45,6 +45,9 @@ public enum class GreyedReason {
 
     /** The server's folders only repeat its artists and albums. */
     FOLDERS_REPEAT_ARTISTS,
+
+    /** The server refused to list its folders. */
+    NO_FOLDERS_LISTED,
 }
 
 /**

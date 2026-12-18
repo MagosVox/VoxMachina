@@ -186,18 +186,21 @@ class PlexApiClientTest {
     }
 
     @Test
-    fun `search extracts only the track Hub Metadata`() = runBlocking {
+    fun `searchSection asks the section listing for one type with a title filter and reads its rows and total`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
-                """{"MediaContainer":{"Hub":[
-                    {"type":"artist","Metadata":[{"ratingKey":"1","title":"NotATrack"}]},
-                    {"type":"track","Metadata":[{"ratingKey":"77","title":"Found Track"}]}
-                ]}}""",
+                """{"MediaContainer":{"size":1,"offset":0,"totalSize":1,"Metadata":[{"type":"track","ratingKey":"77","title":"Found Track"}]}}""",
             ),
         )
-        val page = client.search(headers, "query")
+        val page = client.searchSection(headers, "3", "10", "query", 0, 50)
+        val recorded = server.takeRequest()
+        assertTrue(recorded.path!!.startsWith("/library/sections/3/all?"))
+        assertTrue(recorded.path!!.contains("type=10"))
+        assertTrue(recorded.path!!.contains("title=query"))
+        assertFalse("never the hub search", recorded.path!!.contains("/hubs"))
         assertEquals(1, page.tracks.size)
         assertEquals("Found Track", page.tracks[0].title)
+        assertEquals(1, page.totalSize)
     }
 
     @Test

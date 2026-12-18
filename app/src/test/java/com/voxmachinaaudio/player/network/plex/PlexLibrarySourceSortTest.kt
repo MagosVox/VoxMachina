@@ -67,7 +67,7 @@ class PlexLibrarySourceSortTest {
     /**
      * TA1 (what tested): For each (`BrowseSort`, expected `sort=` value or
      *   absence) pair, enqueues an empty section-artist-index response,
-     *   collects `browseTracks("${SECTION_PREFIX}1", sort = ...)`, and
+     *   collects `browseTracks("${ARTISTS_SECTION_PREFIX}1", sort = ...)`, and
      *   asserts the recorded request's query string carries — or, for
      *   [BrowseSort.ServerDefault], omits — the expected `sort=` value.
      * TA2 (user-observable): choosing a sort option on a Plex music
@@ -77,111 +77,115 @@ class PlexLibrarySourceSortTest {
      *   [BrowseSort.ServerDefault] omits the param entirely (C-Q2/C-Q3
      *   dormancy), every other value pins its own `sort=` string.
      */
+    private fun sentSort(path: String): String? =
+        java.net.URLDecoder.decode(path.substringAfter("?", ""), "UTF-8").split("&").firstOrNull { it.startsWith("sort=") }?.removePrefix("sort=")
+
     @Test
-    fun `browseTracks section artist index maps every BrowseSort to the ratified sort value`() = runBlocking {
-        val expected = mapOf<BrowseSort, String?>(
-            BrowseSort.ServerDefault to null,
-            BrowseSort.TITLE to "titleSort",
-            BrowseSort.ARTIST to "artist.titleSort",
-            BrowseSort.ALBUM_ARTIST to "artist.titleSort",
-            BrowseSort.ALBUM to "album.titleSort",
-            BrowseSort.RECENT to "addedAt:desc",
+    fun `browseTracks section artist index sends every BrowseSort as its qualified sort ending in the artist id`() = runBlocking {
+        val expected = mapOf(
+            BrowseSort.ServerDefault to "artist.titleSort,artist.id",
+            BrowseSort.TITLE to "artist.titleSort,artist.id",
+            BrowseSort.ARTIST to "artist.titleSort,artist.id",
+            BrowseSort.ALBUM_ARTIST to "artist.titleSort,artist.id",
+            BrowseSort.ALBUM to "album.titleSort,artist.id",
+            BrowseSort.RECENT to "artist.addedAt:desc,artist.id",
         )
-        expected.forEach { (sort, expectedSortValue) ->
+        expected.forEach { (sort, value) ->
             server.enqueue(emptyMetadataResponse())
-            source().browseTracks(containerId = "${PlexLibrarySource.SECTION_PREFIX}1", sort = sort).toList()
+            source().browseTracks(containerId = "${PlexLibrarySource.ARTISTS_SECTION_PREFIX}1", sort = sort).toList()
             val recorded = server.takeRequest()
-            if (expectedSortValue == null) {
-                assertTrue("sort=$sort must omit the sort= param entirely", recorded.path!!.contains("sort=").not())
-            } else {
-                assertTrue(
-                    "sort=$sort must map to sort=$expectedSortValue",
-                    recorded.path!!.contains("sort=$expectedSortValue") ||
-                        recorded.path!!.contains("sort=${expectedSortValue.replace(":", "%3A")}"),
-                )
-            }
+            assertTrue("type=8 asked: ${recorded.path}", recorded.path!!.contains("type=8"))
+            assertEquals("sort=$sort", value, sentSort(recorded.path!!))
+        }
+    }
+
+    /** The Albums view's section sweep sends a sort the same way, asked of the albums listing. */
+    @Test
+    fun `browseTracks section albums listing sends every BrowseSort as its qualified sort ending in the album id`() = runBlocking {
+        val expected = mapOf(
+            BrowseSort.ServerDefault to "album.titleSort,album.id",
+            BrowseSort.TITLE to "album.titleSort,album.id",
+            BrowseSort.ALBUM to "album.titleSort,album.id",
+            BrowseSort.ARTIST to "artist.titleSort,album.titleSort,album.id",
+            BrowseSort.ALBUM_ARTIST to "artist.titleSort,album.titleSort,album.id",
+            BrowseSort.RECENT to "album.addedAt:desc,album.id",
+        )
+        expected.forEach { (sort, value) ->
+            server.enqueue(emptyMetadataResponse())
+            source().browseTracks(containerId = "${PlexLibrarySource.ALBUMS_SECTION_PREFIX}1", sort = sort).toList()
+            val recorded = server.takeRequest()
+            assertTrue("type=9 asked: ${recorded.path}", recorded.path!!.contains("type=9"))
+            assertEquals("sort=$sort", value, sentSort(recorded.path!!))
+        }
+    }
+
+    @Test
+    fun `the tracks listing is swept in one stable id order whatever the screen's sort`() = runBlocking {
+        for (sort in listOf(BrowseSort.ServerDefault, BrowseSort.TITLE)) {
+            server.enqueue(emptyMetadataResponse())
+            source().browseTracks(containerId = "${PlexLibrarySource.TRACKS_SECTION_PREFIX}1", sort = sort).toList()
+            val recorded = server.takeRequest()
+            assertTrue("type=10 asked: ${recorded.path}", recorded.path!!.contains("type=10"))
+            assertEquals("track.id", sentSort(recorded.path!!))
+        }
+    }
+
+    @Test
+    fun `sortCapabilities is server-tier only on the Albums and Album Artists views and their section containers`() {
+        val albums = setOf(BrowseSort.TITLE, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
+        val artists = setOf(BrowseSort.TITLE, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
+        assertEquals(albums, source().sortCapabilities("${PlexLibrarySource.ALBUMS_SECTION_PREFIX}1"))
+        assertEquals(albums, source().sortCapabilities(PlexLibrarySource.ROOT_CONTAINER_ID))
+        assertEquals(artists, source().sortCapabilities("${PlexLibrarySource.ARTISTS_SECTION_PREFIX}1"))
+        assertEquals(artists, source().sortCapabilities(PlexLibrarySource.ALBUM_ARTISTS_CONTAINER_ID))
+        for (id in listOf(
+            PlexLibrarySource.TRACKS_CONTAINER_ID,
+            "${PlexLibrarySource.TRACKS_SECTION_PREFIX}1",
+            "${PlexLibrarySource.ARTIST_PREFIX}artist-1",
+            "${PlexLibrarySource.ALBUM_PREFIX}album-1",
+            source().searchContainerId("query"),
+            PlexLibrarySource.PLAYLISTS_CONTAINER_ID,
+        )) {
+            assertEquals(id, emptySet<BrowseSort>(), source().sortCapabilities(id))
+        }
+    }
+
+    @Test
+    fun `clientSortCapabilities is the full candidate set for Tracks, an artist page and a search, and empty on an album page and the server-tier views`() {
+        val fullCandidate = setOf(BrowseSort.TITLE, BrowseSort.ARTIST, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
+        for (id in listOf(
+            PlexLibrarySource.TRACKS_CONTAINER_ID,
+            "${PlexLibrarySource.TRACKS_SECTION_PREFIX}1",
+            "${PlexLibrarySource.ARTIST_PREFIX}artist-1",
+            source().searchContainerId("query"),
+        )) {
+            assertEquals(id, fullCandidate, source().clientSortCapabilities(id))
+        }
+        for (id in listOf(
+            PlexLibrarySource.ROOT_CONTAINER_ID,
+            PlexLibrarySource.ALBUM_ARTISTS_CONTAINER_ID,
+            "${PlexLibrarySource.ALBUMS_SECTION_PREFIX}1",
+            "${PlexLibrarySource.ARTISTS_SECTION_PREFIX}1",
+            "${PlexLibrarySource.ALBUM_PREFIX}album-1",
+        )) {
+            assertEquals(id, emptySet<BrowseSort>(), source().clientSortCapabilities(id))
         }
     }
 
     /**
-     * TA1 (what tested): Asserts `sortCapabilities` returns the tightened
-     *   distinct-orderings 4-key set (TITLE/ALBUM/ALBUM_ARTIST/RECENT — Gate 3
-     *   cure wave: ARTIST is dropped because it collapses to the same
-     *   `artist.titleSort` ordering as ALBUM_ARTIST at this scope) for a
-     *   `SECTION_PREFIX`-shaped containerId, and [emptySet] for
-     *   [PlexLibrarySource.ROOT_CONTAINER_ID], an `ARTIST_PREFIX`-shaped, an
-     *   `ALBUM_PREFIX`-shaped, and a `SEARCH_PREFIX`-shaped containerId.
-     * TA2 (user-observable): the sort control appears ONLY on a Plex music
-     *   section's own artist index, offering only the ORDERINGS that
-     *   actually differ from one another — the section sweep, an artist's
-     *   albums, an album's tracks, and search results all show no sort
-     *   control, because `/children` and `/hubs/search` do not reliably
-     *   honor `sort=`.
-     * TA3 (semantics): Preserves the honesty-gate contract and the ratified
-     *   "ONLY the section artist index" scoping, and now also never offers a
-     *   REDUNDANT key that produces no observable reordering.
+     * A search is paged to its true total in each section, so a client sort over it is honest:
+     * every search id offers the full candidate set on the phone and none on the server.
      */
     @Test
-    fun `sortCapabilities is the tightened distinct-orderings set only for the section artist index, empty elsewhere`() {
-        val expected = setOf(BrowseSort.TITLE, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
-        assertEquals(expected, source().sortCapabilities("${PlexLibrarySource.SECTION_PREFIX}1"))
-        assertEquals(emptySet<BrowseSort>(), source().sortCapabilities(PlexLibrarySource.ROOT_CONTAINER_ID))
-        assertEquals(emptySet<BrowseSort>(), source().sortCapabilities("${PlexLibrarySource.ARTIST_PREFIX}artist-1"))
-        assertEquals(emptySet<BrowseSort>(), source().sortCapabilities("${PlexLibrarySource.ALBUM_PREFIX}album-1"))
-        assertEquals(emptySet<BrowseSort>(), source().sortCapabilities("${PlexLibrarySource.SEARCH_PREFIX}query"))
-    }
-
-    /**
-     * TA1 (what tested): Asserts `clientSortCapabilities` returns [emptySet]
-     *   for a `SECTION_PREFIX`-shaped containerId (already server-tier
-     *   above), and the full native 5-key candidate set for
-     *   [PlexLibrarySource.ROOT_CONTAINER_ID], an `ARTIST_PREFIX`-shaped, an
-     *   `ALBUM_PREFIX`-shaped, and a `SEARCH_PREFIX`-shaped containerId —
-     *   Rite of the Ordered Hand, Gate 2: the exact COMPLEMENT of
-     *   `sortCapabilities` above.
-     * TA2 (user-observable): the client sort control appears on the root
-     *   section list, an artist's albums, an album's tracks, and search
-     *   results — every container the SERVER tier withholds — while a
-     *   section's own artist index continues to show ONLY the server-tier
-     *   control (never both).
-     * TA3 (semantics): Preserves the two-tier partition contract
-     *   ([LibrarySource.clientSortCapabilities]'s own KDoc).
-     */
-    @Test
-    fun `clientSortCapabilities is the full candidate set for every non-section container, empty at section`() {
+    fun `clientSortCapabilities is the full candidate set for a search containerId of every view`() {
         val fullCandidate = setOf(BrowseSort.TITLE, BrowseSort.ARTIST, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
-        assertEquals(fullCandidate, source().clientSortCapabilities(PlexLibrarySource.ROOT_CONTAINER_ID))
-        assertEquals(emptySet<BrowseSort>(), source().clientSortCapabilities("${PlexLibrarySource.SECTION_PREFIX}1"))
-        assertEquals(fullCandidate, source().clientSortCapabilities("${PlexLibrarySource.ARTIST_PREFIX}artist-1"))
-        assertEquals(fullCandidate, source().clientSortCapabilities("${PlexLibrarySource.ALBUM_PREFIX}album-1"))
+        for (view in listOf(com.voxmachinaaudio.player.data.LibraryViewMode.ALBUMS, com.voxmachinaaudio.player.data.LibraryViewMode.ALBUM_ARTISTS, com.voxmachinaaudio.player.data.LibraryViewMode.TRACKS)) {
+            val id = source().searchContainerId("query", view)
+            assertEquals(fullCandidate, source().clientSortCapabilities(id))
+            assertEquals(emptySet<BrowseSort>(), source().sortCapabilities(id))
+        }
     }
 
-    /**
-     * TA1 (what tested): Asserts `clientSortCapabilities("search:<query>")`
-     *   returns [emptySet] — Ordered Hand G2 Veritas cure (Noosphericus P1),
-     *   overriding what would otherwise be the non-section "full candidate"
-     *   branch above.
-     * TA2 (user-observable): a Plex search result never shows a client sort
-     *   control either — `/hubs/search` returns a relevance-bounded window
-     *   with `totalSize` hardcoded `null`; client-sorting it could silently
-     *   hide a top-sorting match ranked below the window.
-     * TA3 (semantics): Preserves the fidelity-truth floor — a container not
-     *   being section-scoped is necessary but not sufficient for client
-     *   sortability; a search container is withheld on BOTH tiers now.
-     */
-    @Test
-    fun `clientSortCapabilities is empty for a search containerId`() {
-        assertEquals(emptySet<BrowseSort>(), source().clientSortCapabilities("${PlexLibrarySource.SEARCH_PREFIX}query"))
-    }
-
-    /**
-     * TA1 (what tested): Asserts `supportsSearch()` is unconditionally `true`.
-     * TA2 (user-observable): the network browse search field renders for
-     *   every Plex server — `/hubs/search` is already this class's own
-     *   [PlexLibrarySource.browseSearch] branch.
-     * TA3 (semantics): Preserves the Rite of the Mirrored Hand, Gate 5
-     *   capability honesty gate for this lane.
-     */
     @Test
     fun `supportsSearch is unconditionally true`() {
         assertEquals(true, source().supportsSearch())

@@ -224,6 +224,17 @@ public interface LibrarySource {
     public fun browseViews(): StateFlow<Map<LibraryViewMode, ViewOffer>> = NO_VIEWS
 
     /**
+     * A revision the screen keys its remembered reads of this lane's per-container answers on: the sort
+     * capabilities ([sortCapabilities], [clientSortCapabilities]), [gatheredSort], whether the container is an
+     * artists root (which reads [containersHeader] with [gatheredSort]) and [defaultClientSort]. A lane whose
+     * answers for a container change once something is learned while that container loads (a view root that
+     * finds how many sections it lists) changes the value when they do, so the screen reads them again.
+     * [containersHeader] itself is read on every composition, so it follows the new answer when the revision's
+     * change recomposes the screen. The default is a constant: the answers never change after the browse began.
+     */
+    public fun answersRevision(): StateFlow<Int> = STABLE_ANSWERS
+
+    /**
      * The search containerId for [query] issued from [view]. The default
      * ignores [view] and returns [searchContainerId]`(query)`.
      */
@@ -293,6 +304,8 @@ public interface LibrarySource {
         public const val DEFAULT_PAGE_SIZE: Int = 200
 
         private val NO_VIEWS: StateFlow<Map<LibraryViewMode, ViewOffer>> = MutableStateFlow(emptyMap())
+
+        private val STABLE_ANSWERS: StateFlow<Int> = MutableStateFlow(0)
     }
 }
 
