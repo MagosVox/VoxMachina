@@ -66,7 +66,7 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
     @After
     fun tearDown() = cleanups.reversed().forEach { it() }
 
-    private fun show(source: LibrarySource, container: String = "0", onTap: (NetworkTrack, List<NetworkTrack>) -> Unit = { _, _ -> }) {
+    private fun show(source: LibrarySource, container: String = "0", onTap: (NetworkTrack, List<NetworkTrack>, Int) -> Unit = { _, _, _ -> }) {
         rule.setContent {
             ContentDirectoryBrowseScreen(
                 source = source,
@@ -98,13 +98,14 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
 
     private fun count(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
 
-    /** Both Alpha rows and the Beta row are up, and a tap on the second Alpha row plays the list in entry order. */
+    /** Both Alpha rows and the Beta row are up, and a tap on the second Alpha row plays the list in entry order, starting at that row's position. */
     private fun assertBothRowsAndPlayable(tapped: List<Pair<String, List<String>>>) {
         waitFor("the three rows") { count("Alpha Chant") == 2 && count("Beta Chant") == 1 }
         rule.onAllNodesWithText("Alpha Chant", substring = true).assertCountEquals(2)
         rule.onAllNodesWithText("Alpha Chant", substring = true)[1].performClickCompat()
         waitFor("the tap to play") { tapped.isNotEmpty() }
         assertEquals(listOf("Alpha Chant", "Beta Chant", "Alpha Chant"), tapped.single().second)
+        assertEquals("the second Alpha row starts the queue at its own position, not at the first equal copy", "Alpha Chant@2", tapped.single().first)
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.performClickCompat() = performClick()
@@ -122,7 +123,7 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
             ),
         )
         val tapped = mutableListOf<Pair<String, List<String>>>()
-        show(h.source) { t, all -> tapped += t.title to all.map { it.title } }
+        show(h.source) { t, all, at -> tapped += "${t.title}@$at" to all.map { it.title } }
         assertBothRowsAndPlayable(tapped)
     }
 
@@ -139,7 +140,7 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
             ),
         )
         val tapped = mutableListOf<Pair<String, List<String>>>()
-        show(h.source, h.root(LibraryViewMode.ALBUMS)) { t, all -> tapped += t.title to all.map { it.title } }
+        show(h.source, h.root(LibraryViewMode.ALBUMS)) { t, all, at -> tapped += "${t.title}@$at" to all.map { it.title } }
         assertBothRowsAndPlayable(tapped)
     }
 
@@ -169,7 +170,7 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
         cleanups += { CredentialProviderRegistry.resetForTest(); server.shutdown() }
         val source = SubsonicLibrarySource(SubsonicApiClient(host, OkHttpClient()), "sub-repeat", "Sub")
         val tapped = mutableListOf<Pair<String, List<String>>>()
-        show(source, "0") { t, all -> tapped += t.title to all.map { it.title } }
+        show(source, "0") { t, all, at -> tapped += "${t.title}@$at" to all.map { it.title } }
         assertBothRowsAndPlayable(tapped)
     }
 }

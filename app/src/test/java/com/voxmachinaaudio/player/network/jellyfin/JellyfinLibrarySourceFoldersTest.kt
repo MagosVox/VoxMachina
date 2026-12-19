@@ -153,7 +153,7 @@ class JellyfinLibrarySourceFoldersTest {
 
     @Test
     fun `a fault reading the libraries is a typed error, never an empty root`() = runBlocking<Unit> {
-        fake.failWhen = { it.path == "/UserViews" }
+        fake.failWhen = { it.requestUrl!!.encodedPath == "/UserViews" }
 
         val results = open(h.root(LibraryViewMode.FOLDERS))
 
@@ -556,5 +556,17 @@ class JellyfinLibrarySourceFoldersTest {
             assertNull(id, tree(id))
         }
         assertTrue(fake.requests.isEmpty())
+    }
+
+    @Test
+    fun `a music library the user hid from My Media is listed at the Folders root`() = runBlocking<Unit> {
+        fake.views = listOf(View("lib-films", "Films", "movies"))
+        fake.hiddenViews = listOf(View("lib-music", "Music", "music"))
+
+        val results = open(h.root(LibraryViewMode.FOLDERS))
+
+        assertEquals("the hidden library is the one music library, so its contents list directly", listOf("playlists", "folder:f-rock", "folder:f-jazz", "folder:al-1", "folder:ar-1"), results.containers().map { it.id })
+        assertEquals("true", fake.requests.first { it.requestUrl!!.encodedPath == "/UserViews" }.q("includeHidden"))
+        assertEquals("lib-music", listingRequests().single().q("ParentId"))
     }
 }

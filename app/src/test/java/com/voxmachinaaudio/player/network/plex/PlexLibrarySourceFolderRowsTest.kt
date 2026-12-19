@@ -302,6 +302,91 @@ class PlexLibrarySourceFolderRowsTest {
         assertTrue("nothing recorded", dao.recordedCalls.isEmpty())
     }
 
+    private fun noFalseVerdict(dao: FakeServerEndpointDossierDao) =
+        assertTrue("no false verdict: ${dao.recordedCalls}", dao.recordedCalls.none { it.rangeSupported == false })
+
+    @Test
+    fun `a stub-only folder page whose hydration is refused with 403 or 404 is undecided, never a refusal`() = runBlocking<Unit> {
+        for (status in listOf(403, 404)) {
+            val dao = reopen()
+            fake.hydrationStatus = status
+            fake.hydration = mapOf("a" to song("a", "Alpha"))
+            fake.folderTree = mapOf("1" to mapOf("" to listOf(Stub("a", "Alpha"))))
+
+            h.collect("0").completed()
+
+            awaitTrue("Folders greyed after $status") { foldersOffer() == ViewOffer.Greyed(GreyedReason.NO_FOLDERS_LISTED) }
+            assertTrue("the stubs were asked for after $status", fake.hydrationRequests().isNotEmpty())
+            assertTrue("nothing recorded after $status: ${dao.recordedCalls}", dao.recordedCalls.isEmpty())
+        }
+    }
+
+    @Test
+    fun `every section's hydration refused is undecided, not a refusal`() = runBlocking<Unit> {
+        val dao = reopen()
+        twoSections()
+        fake.hydrationStatus = 403
+        fake.hydration = mapOf("a" to song("a", "Alpha"), "b" to song("b", "Bravo"))
+        fake.folderTree = mapOf("1" to mapOf("" to listOf(Stub("a", "Alpha"))), "2" to mapOf("" to listOf(Stub("b", "Bravo"))))
+
+        h.collect("0").completed()
+
+        awaitTrue("Folders greyed") { foldersOffer() == ViewOffer.Greyed(GreyedReason.NO_FOLDERS_LISTED) }
+        assertEquals(2, fake.folderRequests().size)
+        noFalseVerdict(dao)
+        assertTrue(dao.recordedCalls.isEmpty())
+    }
+
+    @Test
+    fun `one section's hydration refused and another showable makes Folders live, recorded`() = runBlocking<Unit> {
+        val dao = reopen()
+        twoSections()
+        fake.hydrationStatus = 403
+        fake.hydration = mapOf("a" to song("a", "Alpha"))
+        fake.folderTree = mapOf("1" to mapOf("" to listOf(Stub("a", "Alpha"))), "2" to mapOf("" to listOf(Dir("/b", "B"))))
+
+        h.collect("0").completed()
+
+        awaitTrue("Folders live") { foldersOffer() is ViewOffer.Live }
+        assertTrue(dao.recordedCalls.any { it.endpointClass == PlexLibrarySource.ENDPOINT_CLASS_FOLDERS && it.rangeSupported == true })
+    }
+
+    @Test
+    fun `a 5xx on hydration is a fault, unanswered and unrecorded, unless a later section lists`() = runBlocking<Unit> {
+        val dao = reopen()
+        fake.hydrationStatus = 500
+        fake.hydration = mapOf("a" to song("a", "Alpha"))
+        fake.folderTree = mapOf("1" to mapOf("" to listOf(Stub("a", "Alpha"))))
+        h.collect("0").completed()
+        awaitTrue("Folders unanswered") { foldersOffer() == ViewOffer.Greyed(GreyedReason.UNANSWERED) }
+        assertTrue(dao.recordedCalls.isEmpty())
+
+        val own = reopen()
+        twoSections()
+        fake.hydrationStatus = 500
+        fake.hydration = mapOf("a" to song("a", "Alpha"))
+        fake.folderTree = mapOf("1" to mapOf("" to listOf(Stub("a", "Alpha"))), "2" to mapOf("" to listOf(Dir("/b", "B"))))
+        h.collect("0").completed()
+        awaitTrue("Folders live from the later section") { foldersOffer() is ViewOffer.Live }
+        assertEquals(2, fake.folderRequests().size)
+        assertTrue(own.recordedCalls.any { it.rangeSupported == true })
+    }
+
+    @Test
+    fun `a rejected credential on the hydration call ends the probe there, the next section never asked`() = runBlocking<Unit> {
+        val dao = reopen()
+        twoSections()
+        fake.hydrationStatus = 401
+        fake.hydration = mapOf("a" to song("a", "Alpha"))
+        fake.folderTree = mapOf("1" to mapOf("" to listOf(Stub("a", "Alpha"))), "2" to mapOf("" to listOf(Dir("/b", "B"))))
+
+        h.collect("0")
+
+        awaitTrue("Folders greyed unanswered") { foldersOffer() == ViewOffer.Greyed(GreyedReason.UNANSWERED) }
+        assertEquals(1, fake.folderRequests().size)
+        assertTrue(dao.recordedCalls.isEmpty())
+    }
+
     // ------------------------------------------------------------ a stub that hydrates to something else
 
     @Test

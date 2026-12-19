@@ -8275,23 +8275,30 @@ class PlaybackViewModel : ViewModel() {
      * every other start or transport entry in this ViewModel cancels it too, so a slower
      * mapping can never start last.
      *
-     * @param track The tapped [NetworkTrack] (determines startIndex).
+     * @param track The tapped [NetworkTrack] (names the server the queue is built for).
      * @param allTracks All tracks in the current container. Production callers MUST pass the
      *   full container track list; this parameter is required and has no default.
+     * @param startIndex The tapped entry's position in [allTracks]. A list can hold equal tracks (a
+     *   playlist that repeats a song), so the position, not a search by equality, picks the start.
      * @param onStarted Called on the main dispatcher once the queue start has been requested;
      *   never called for a tap that was cancelled.
      */
-    fun onNetworkTrackTap(track: NetworkTrack, allTracks: List<NetworkTrack>, onStarted: () -> Unit = {}) {
+    fun onNetworkTrackTap(
+        track: NetworkTrack,
+        allTracks: List<NetworkTrack>,
+        startIndex: Int,
+        onStarted: () -> Unit = {},
+    ) {
         val source = _networkSources.value.firstOrNull { it.serverId == track.serverId }
         val snapshot = ArrayList(allTracks)
         cancelPendingNetworkTap()
         networkTapJob = viewModelScope.launch {
-            val (requests, startIndex) = withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val requests = withContext(kotlinx.coroutines.Dispatchers.Default) {
                 snapshot.map { t ->
                     if (source != null) t.toPlaybackRequest(source) else t.toPlaybackRequest(t.serverId)
-                } to snapshot.indexOf(track).coerceAtLeast(0)
+                }
             }
-            startQueuePlaybackResolved(requests, startIndex)
+            startQueuePlaybackResolved(requests, startIndex.coerceAtLeast(0))
             onStarted()
         }
     }

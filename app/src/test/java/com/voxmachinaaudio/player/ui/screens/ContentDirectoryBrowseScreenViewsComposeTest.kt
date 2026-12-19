@@ -121,7 +121,7 @@ class ContentDirectoryBrowseScreenViewsComposeTest {
                 source = source,
                 rootContainerId = root,
                 onBack = {},
-                onNetworkTrackTap = { _, _ -> },
+                onNetworkTrackTap = { _, _, _ -> },
                 initialViewMode = initial,
                 heldViewMode = held,
                 onViewHeld = { calls.held += it },

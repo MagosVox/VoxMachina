@@ -163,4 +163,15 @@ class JellyfinApiClientViewsTest {
         assertNull(items[1].indexNumber)
         assertNull(items[1].primaryMediaSource?.path)
     }
+
+    @Test
+    fun `getUserViews asks for the libraries the user hid from My Media too`() = runTest {
+        server.enqueue(empty())
+
+        client.getUserViews(headers)
+        val request = server.takeRequest()
+
+        assertEquals("/UserViews", request.requestUrl!!.encodedPath)
+        assertEquals("true", query(request, "includeHidden"))
+    }
 }

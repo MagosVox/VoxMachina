@@ -101,7 +101,7 @@ class ContentDirectoryBrowseScreenSubsonicWireTest {
                 source = source,
                 rootContainerId = "0",
                 onBack = {},
-                onNetworkTrackTap = { _, _ -> },
+                onNetworkTrackTap = { _, _, _ -> },
                 initialViewMode = LibraryViewMode.ALBUMS,
                 heldViewMode = null,
                 onViewHeld = {},

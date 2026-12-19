@@ -304,8 +304,21 @@ class PlexApiClient(
      * the server does not return, or returns as a track with no playable part, stays so the sweep stops on it. An item that has a
      * `type` other than `track` is counted in [PlexItemsPage.rawCount] and dropped. Rows are read from
      * `Directory`, `Metadata` and `Track` alike, since which of them holds a folder or an item is not documented.
+     * It is [getFolderStubs] then [hydrateFolderStubs].
      */
     suspend fun getFolder(
+        headers: Map<String, String>,
+        sectionKey: String,
+        query: String?,
+        start: Int = 0,
+        limit: Int = MAX_PAGE_SIZE,
+    ): PlexItemsPage = hydrateFolderStubs(headers, getFolderStubs(headers, sectionKey, query, start, limit))
+
+    /**
+     * The `/folder` call of [getFolder] alone: the page as the response gave it, stub rows left as they arrived
+     * and no `/library/metadata` call made, so every failure here is the `/folder` response's own.
+     */
+    suspend fun getFolderStubs(
         headers: Map<String, String>,
         sectionKey: String,
         query: String?,
@@ -341,17 +354,27 @@ class PlexApiClient(
                 directories.add(PlexDirectoryRef(ratingKey = folderQuery, title = obj.optString("title"), childCount = null))
             }
         }
-        val stubIds = tracks.filter { it.media?.part?.key == null }.map { it.ratingKey }.distinct()
-        val whole = if (stubIds.isEmpty()) emptyMap() else hydrateTracks(headers, stubIds)
         PlexItemsPage(
             directories = directories,
-            // A stub the server returns as another kind of item is dropped, as a typed non-track row is; one it
-            // does not return, or returns as a track with no playable part, stays for the caller to stop on.
-            tracks = tracks.mapNotNull { if (it.media?.part?.key == null) (if (it.ratingKey in whole) whole[it.ratingKey] else it) else it },
+            tracks = tracks,
             totalSize = if (container.has("totalSize")) container.optInt("totalSize") else null,
             rawCount = rows.size,
             offset = echoedOffset(container),
             size = echoedSize(container),
+        )
+    }
+
+    /**
+     * [page] with its stub tracks replaced by their whole rows ([hydrateTracks]). A stub the server returns as
+     * another kind of item is dropped, as a typed non-track row is; one it does not return, or returns as a
+     * track with no playable part, stays for the caller to stop on.
+     */
+    suspend fun hydrateFolderStubs(headers: Map<String, String>, page: PlexItemsPage): PlexItemsPage = withContext(Dispatchers.IO) {
+        val stubIds = page.tracks.filter { it.media?.part?.key == null }.map { it.ratingKey }.distinct()
+        if (stubIds.isEmpty()) return@withContext page
+        val whole = hydrateTracks(headers, stubIds)
+        page.copy(
+            tracks = page.tracks.mapNotNull { if (it.media?.part?.key == null) (if (it.ratingKey in whole) whole[it.ratingKey] else it) else it },
         )
     }
 

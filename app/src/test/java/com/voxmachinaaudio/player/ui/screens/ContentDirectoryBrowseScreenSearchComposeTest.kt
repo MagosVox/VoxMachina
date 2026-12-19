@@ -109,7 +109,7 @@ class ContentDirectoryBrowseScreenSearchComposeTest {
                 source = source,
                 rootContainerId = root,
                 onBack = {},
-                onNetworkTrackTap = { _, _ -> },
+                onNetworkTrackTap = { _, _, _ -> },
                 initialViewMode = initial,
                 heldViewMode = null,
                 onViewHeld = {},

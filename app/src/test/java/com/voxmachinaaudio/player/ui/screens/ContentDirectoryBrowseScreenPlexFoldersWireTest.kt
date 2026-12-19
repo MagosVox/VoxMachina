@@ -91,7 +91,7 @@ class ContentDirectoryBrowseScreenPlexFoldersWireTest {
                 source = h.source,
                 rootContainerId = "0",
                 onBack = {},
-                onNetworkTrackTap = { track, _ -> tapped += track.title },
+                onNetworkTrackTap = { track, _, _ -> tapped += track.title },
                 onPlayTracks = { _, all: List<NetworkTrack> -> played += all.map { it.title } },
                 initialViewMode = LibraryViewMode.ALBUMS,
                 heldViewMode = null,

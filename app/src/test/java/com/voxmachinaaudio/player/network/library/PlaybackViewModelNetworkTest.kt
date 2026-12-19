@@ -87,7 +87,7 @@ class PlaybackViewModelNetworkTest {
 
     /**
      * Pure-function extraction of the PlaybackViewModel tap-handler decision logic.
-     * Mirrors onNetworkTrackTap exactly (post-repeal: unconditional enqueue).
+     * Mirrors onNetworkTrackTap (post-repeal: unconditional enqueue; the queue starts at the given position).
      * Allows JVM-unit-testable validation without instantiating the Android ViewModel.
      */
     private class TapHandlerSimulator {
@@ -96,9 +96,9 @@ class PlaybackViewModelNetworkTest {
         /** The recorded startIndex passed to startQueuePlayback. */
         var lastStartIndex: Int = 0
 
-        fun onNetworkTrackTap(track: NetworkTrack, allTracks: List<NetworkTrack> = listOf(track)) {
+        fun onNetworkTrackTap(track: NetworkTrack, allTracks: List<NetworkTrack> = listOf(track), startIndex: Int = 0) {
             val requests = allTracks.map { t -> t.toPlaybackRequest(serverId = t.serverId) }
-            lastStartIndex = allTracks.indexOf(track).coerceAtLeast(0)
+            lastStartIndex = startIndex.coerceAtLeast(0)
             enqueuedRequests.addAll(requests)
         }
     }
@@ -262,7 +262,7 @@ class PlaybackViewModelNetworkTest {
         val allTracks = makeNativeTracks(5)
         val tapped = allTracks[2]
 
-        sim.onNetworkTrackTap(tapped, allTracks)
+        sim.onNetworkTrackTap(tapped, allTracks, 2)
 
         assertEquals("All 5 tracks must be enqueued", 5, sim.enqueuedRequests.size)
     }
@@ -273,7 +273,7 @@ class PlaybackViewModelNetworkTest {
         val allTracks = makeNativeTracks(5)
         val tapped = allTracks[3]
 
-        sim.onNetworkTrackTap(tapped, allTracks)
+        sim.onNetworkTrackTap(tapped, allTracks, 3)
 
         assertEquals("startIndex must be 3 (position of tapped track)", 3, sim.lastStartIndex)
     }
@@ -283,7 +283,7 @@ class PlaybackViewModelNetworkTest {
         val sim = TapHandlerSimulator()
         val allTracks = makeNativeTracks(4)
 
-        sim.onNetworkTrackTap(allTracks[0], allTracks)
+        sim.onNetworkTrackTap(allTracks[0], allTracks, 0)
 
         assertEquals("startIndex must be 0 for first track", 0, sim.lastStartIndex)
     }
@@ -293,7 +293,7 @@ class PlaybackViewModelNetworkTest {
         val sim = TapHandlerSimulator()
         val allTracks = makeNativeTracks(4)
 
-        sim.onNetworkTrackTap(allTracks[3], allTracks)
+        sim.onNetworkTrackTap(allTracks[3], allTracks, 3)
 
         assertEquals("startIndex must be 3 for last track in 4-track list", 3, sim.lastStartIndex)
     }
@@ -326,12 +326,25 @@ class PlaybackViewModelNetworkTest {
         }
         val tapped = allTracks[1]
 
-        sim.onNetworkTrackTap(tapped, allTracks)
+        sim.onNetworkTrackTap(tapped, allTracks, 1)
 
         // Wide-tier opt-in repealed (Regent amendment 2026-08-24, Risen Wire Gate 5):
         // no dialog interposes — the full container enqueues at once. The refusal, if
         // the server truly transcodes, is typed and absolute at stream-open.
         assertEquals("All 4 tracks must be enqueued on tap", 4, sim.enqueuedRequests.size)
         assertEquals("startIndex must be 1 (position of tapped track)", 1, sim.lastStartIndex)
+    }
+
+    @Test
+    fun `tap on a repeated track starts at the tapped position, not the first equal copy`() {
+        val sim = TapHandlerSimulator()
+        val a = makeNativeTrack()
+        val b = makeNativeTracks(2)[1]
+        val allTracks = listOf(a, b, a)
+
+        sim.onNetworkTrackTap(a, allTracks, 2)
+        assertEquals(2, sim.lastStartIndex)
+        sim.onNetworkTrackTap(a, allTracks, 0)
+        assertEquals(0, sim.lastStartIndex)
     }
 }

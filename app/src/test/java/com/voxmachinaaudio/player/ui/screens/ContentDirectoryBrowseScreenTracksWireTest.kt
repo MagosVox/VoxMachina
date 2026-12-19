@@ -95,7 +95,7 @@ class ContentDirectoryBrowseScreenTracksWireTest {
             source = source,
             rootContainerId = "tracks",
             onBack = {},
-            onNetworkTrackTap = { _, _ -> },
+            onNetworkTrackTap = { _, _, _ -> },
             initialViewMode = LibraryViewMode.TRACKS,
             heldViewMode = null,
             onViewHeld = {},

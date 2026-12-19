@@ -80,4 +80,13 @@ class NetworkTrackTapSourcePinTest {
         }
         assertTrue(body(src, "private fun cancelPendingNetworkTap(").contains("networkTapJob?.cancel()"))
     }
+
+    @Test
+    fun `a tap starts at the position it is given, never at the first track equal to the tapped one`() {
+        val tap = body(source(), "fun onNetworkTrackTap(")
+        assertTrue("the start position is a parameter", Regex("""fun onNetworkTrackTap\([^)]*startIndex: Int""").containsMatchIn(source()))
+        assertTrue("no search of the list by equality", !tap.contains("indexOf("))
+        val start = tap.substring(tap.indexOf("startQueuePlaybackResolved("))
+        assertTrue("the queue starts at the given position: $start", start.startsWith("startQueuePlaybackResolved(requests, startIndex"))
+    }
 }

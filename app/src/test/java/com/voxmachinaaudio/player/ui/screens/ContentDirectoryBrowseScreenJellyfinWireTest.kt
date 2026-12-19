@@ -85,7 +85,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
 
     private fun show(
         view: LibraryViewMode = LibraryViewMode.ALBUMS,
-        onTap: (com.voxmachinaaudio.player.network.library.NetworkTrack, List<com.voxmachinaaudio.player.network.library.NetworkTrack>) -> Unit = { _, _ -> },
+        onTap: (com.voxmachinaaudio.player.network.library.NetworkTrack, List<com.voxmachinaaudio.player.network.library.NetworkTrack>, Int) -> Unit = { _, _, _ -> },
         onPlayTracks: (com.voxmachinaaudio.player.network.library.NetworkTrack, List<com.voxmachinaaudio.player.network.library.NetworkTrack>) -> Unit = { _, _ -> },
     ) {
         rule.setContent {
@@ -296,7 +296,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
                     source = h.source,
                     rootContainerId = h.root(LibraryViewMode.ARTISTS),
                     onBack = {},
-                    onNetworkTrackTap = { _, _ -> },
+                    onNetworkTrackTap = { _, _, _ -> },
                     initialViewMode = LibraryViewMode.ARTISTS,
                     heldViewMode = null,
                     onViewHeld = {},
@@ -409,7 +409,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
     fun `a search typed in Tracks lists the matching songs, and a tap plays that song`() {
         library()
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Closing") }
 
         submit("clos")
@@ -550,7 +550,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
         fake.setSongs(titles.mapIndexed { i, t -> Song("s$i", t) } + Song("h", "Hymn"))
         fake.maxPerAnswer = 2
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Hymn", merged = true) }
         // the server clamps its pages below the search window, so the search is matched on the device from the view's own listing
         fake.holdWhen = { with(fake) { it.param("searchTerm") == null && it.param("IncludeItemTypes") == "Audio" && it.startIndex() == 4 } }
@@ -587,7 +587,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
         val titles = listOf("Zulu psalm", "alpha psalm", "Beta Psalm", "\u00e9cho psalm", "Mu psalm")
         fake.setSongs(listOf(Song("h0", "Hymn")) + titles.mapIndexed { i, t -> Song("p$i", t) } + Song("h1", "Litany"))
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Litany", merged = true) }
         fake.holdWhen = { with(fake) { it.param("searchTerm") == null && it.param("IncludeItemTypes") == "Audio" && it.startIndex() == 4 } }
 
@@ -715,7 +715,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
     fun `the Folders chip lists the one music library directly, opens a folder of folders and songs, and plays a song, with no search bar`() {
         folderLibrary()
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.ALBUMS, onTap = { t, _ -> tapped += t.title })
+        show(LibraryViewMode.ALBUMS, onTap = { t, _, _ -> tapped += t.title })
         assertTrue("the Albums view carries a search bar", hasSearchBar())
 
         rule.onNodeWithText("Folders").performClick()

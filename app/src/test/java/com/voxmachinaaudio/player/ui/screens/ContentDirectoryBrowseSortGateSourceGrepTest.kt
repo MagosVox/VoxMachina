@@ -304,7 +304,7 @@ class ContentDirectoryBrowseSortGateSourceGrepTest {
 
     /**
      * TA1 (what tested): Asserts the stripped source contains the literal
-     *   `onNetworkTrackTap(track, displayTracks)` call.
+     *   `onNetworkTrackTap(track, displayTracks, index)` call.
      * TA2 (user-observable): tapping a track enqueues the playback queue in
      *   the DISPLAYED (possibly client-reordered) order, not the raw
      *   as-loaded server order underneath it -- the queue must match what
@@ -319,11 +319,11 @@ class ContentDirectoryBrowseSortGateSourceGrepTest {
     fun `the track tap enqueues the displayed (client-sorted) track order`() {
         val src = stripLineComments(readSource())
         assertTrue(
-            "expected the literal `onNetworkTrackTap(track, displayTracks)` in " +
+            "expected the literal `onNetworkTrackTap(track, displayTracks, index)` in " +
                 "ContentDirectoryBrowseScreen.kt -- if this fails, the track-tap enqueue no longer uses " +
                 "the displayed (client-tier-reordered) track list, so the playback queue could diverge " +
                 "from what the listener sees on screen once a client sort is applied",
-            src.contains("onNetworkTrackTap(track, displayTracks)"),
+            src.contains("onNetworkTrackTap(track, displayTracks, index)"),
         )
         assertFalse(
             "ContentDirectoryBrowseScreen.kt must never call onNetworkTrackTap(track, browseState.tracks) " +

@@ -153,6 +153,9 @@ internal class PlexLibraryServer : Dispatcher() {
     /** The offset a page is really served from, given the request path and its start; the library moving between pages. */
     @Volatile var servedFrom: ((path: String, start: Int) -> Int)? = null
 
+    /** The HTTP status the stub hydration call (`/library/metadata/<ids>`) answers with; null answers the rows. */
+    @Volatile var hydrationStatus: Int? = null
+
     /** A request this holds, once recorded, until [release] is called (or 30 seconds pass). */
     @Volatile var holdWhen: ((RecordedRequest) -> Boolean)? = null
     @Volatile private var gate = CountDownLatch(1)
@@ -220,6 +223,8 @@ internal class PlexLibraryServer : Dispatcher() {
                 children(request, path.removePrefix("/library/metadata/").removeSuffix("/children"))
             path.startsWith("/library/sections/") && path.endsWith("/folder") ->
                 folder(request, path.removePrefix("/library/sections/").removeSuffix("/folder"))
+            path.startsWith("/library/metadata/") && !path.endsWith("/children") && hydrationStatus != null ->
+                MockResponse().setResponseCode(hydrationStatus!!)
             path.startsWith("/library/metadata/") && !path.endsWith("/children") -> {
                 val ids = path.removePrefix("/library/metadata/").split(",")
                 val rows = ids.mapNotNull { hydration[it] }.reversed().joinToString(",") {

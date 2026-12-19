@@ -66,7 +66,7 @@ class NetworkTrackTapBehaviourTest {
         val started = CopyOnWriteArrayList<String>()
         val all = listOf(track("a"), track("b"))
 
-        vm.onNetworkTrackTap(all[1], all) { started += "one" }
+        vm.onNetworkTrackTap(all[1], all, 1) { started += "one" }
         awaitUntil { started.isNotEmpty() }
 
         assertEquals(listOf("one"), started.toList())
@@ -78,8 +78,8 @@ class NetworkTrackTapBehaviourTest {
         val started = CopyOnWriteArrayList<String>()
         val all = (1..20_000).map { track("t$it") }
 
-        vm.onNetworkTrackTap(all[0], all) { started += "first" }
-        vm.onNetworkTrackTap(all[1], all) { started += "second" }
+        vm.onNetworkTrackTap(all[0], all, 0) { started += "first" }
+        vm.onNetworkTrackTap(all[1], all, 1) { started += "second" }
         awaitUntil { started.isNotEmpty() }
         Thread.sleep(300)
 
@@ -92,7 +92,7 @@ class NetworkTrackTapBehaviourTest {
         val started = CopyOnWriteArrayList<String>()
         val all = (1..20_000).map { track("t$it") }
 
-        vm.onNetworkTrackTap(all[0], all) { started += "tap" }
+        vm.onNetworkTrackTap(all[0], all, 0) { started += "tap" }
         vm.pause()
         Thread.sleep(500)
 
@@ -105,7 +105,7 @@ class NetworkTrackTapBehaviourTest {
         val started = CopyOnWriteArrayList<String>()
         val all = (1..5_000).map { track("t$it") }.toMutableList()
 
-        vm.onNetworkTrackTap(all[0], all) { started += "tap" }
+        vm.onNetworkTrackTap(all[0], all, 0) { started += "tap" }
         all.clear()
         awaitUntil { started.isNotEmpty() }
 

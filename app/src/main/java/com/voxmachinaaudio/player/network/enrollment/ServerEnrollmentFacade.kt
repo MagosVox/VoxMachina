@@ -2725,6 +2725,10 @@ object ServerEnrollmentFacade {
             // actually works, or cold-start rehydration repeats the failure.
             db.serverEnrollmentDao().updateHostAuthority(serverId, confirmed.hostAuthority)
         }
+        // A re-signed-in server may have changed what it serves (or what this account may see): drop the
+        // Folders verdict, so the next visit checks again. It goes before the new provider is registered, so a
+        // browse under that provider never reads the old row.
+        db.serverEndpointDossierDao().deleteForEndpoint(serverId, PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)
         unwireLiveSitesPlex(serverId)
         wireLiveSitesPlex(context, serverId, confirmed.hostAuthority, identity, shape, reporterScope, httpClient, credentialStore, plexKeyStore)
         db.serverEndpointDossierDao().recordWitness(
@@ -2739,9 +2743,6 @@ object ServerEnrollmentFacade {
         )
         db.serverEnrollmentDao().setNeedsCredentials(serverId, false)
         db.serverEnrollmentDao().setCredentialRejected(serverId, false)
-        // A re-signed-in server may have changed what it serves (or what this account may see): drop the
-        // Folders verdict, so the next visit checks again.
-        db.serverEndpointDossierDao().deleteForEndpoint(serverId, PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)
         return EnrollOutcome.Success(serverId)
     }
 

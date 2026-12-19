@@ -340,9 +340,12 @@ class JellyfinApiClient(
     /**
      * The user's libraries — `GET /UserViews`, one row per library with its `CollectionType`
      * (`"music"` for a music library). Not paged: the server answers every view at once.
+     * `includeHidden=true` is sent because the server otherwise drops the libraries the user hid from
+     * My Media, a Home-screen display setting and not an access rule; a hidden music library still
+     * holds music the other views list, so the folder tree must list it too.
      */
     suspend fun getUserViews(headers: Map<String, String>): JellyfinItemsPage = withContext(Dispatchers.IO) {
-        parseItemsPage(executeAndReadBody(itemsRequest(headers, emptyMap(), "/UserViews")))
+        parseItemsPage(executeAndReadBody(itemsRequest(headers, mapOf("includeHidden" to "true"), "/UserViews")))
     }
 
     /**

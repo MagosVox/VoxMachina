@@ -74,7 +74,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
 
     private fun show(
         view: LibraryViewMode = LibraryViewMode.ALBUMS,
-        onTap: (NetworkTrack, List<NetworkTrack>) -> Unit = { _, _ -> },
+        onTap: (NetworkTrack, List<NetworkTrack>, Int) -> Unit = { _, _, _ -> },
         onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = { _, _ -> },
         onViewChosen: (LibraryViewMode) -> Unit = {},
     ) {
@@ -244,7 +244,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
                 source = h.source,
                 rootContainerId = h.root(LibraryViewMode.ALBUMS),
                 onBack = {},
-                onNetworkTrackTap = { _, _ -> },
+                onNetworkTrackTap = { _, _, _ -> },
                 initialSortMode = BrowseSort.RECENT,
                 initialViewMode = LibraryViewMode.ALBUMS,
                 heldViewMode = null,
@@ -287,7 +287,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         fake.maxPerAnswer = 50
         fake.holdWhen = { it.q("type") == "10" && it.startOffset() >= 100 }
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.ALBUMS, onTap = { t, _ -> tapped += t.id })
+        show(LibraryViewMode.ALBUMS, onTap = { t, _, _ -> tapped += t.id })
         rule.onNodeWithText("Tracks").performClick()
 
         waitFor("the count of the pages in") { shown("Gathering tracks: 100") }
@@ -310,7 +310,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         fake.musicFixture()
         val played = mutableListOf<Pair<String, List<String>>>()
         var tapped = 0
-        show(LibraryViewMode.ALBUMS, onTap = { _, _ -> tapped++ }, onPlayTracks = { first, all -> played += first.title to all.map { it.title } })
+        show(LibraryViewMode.ALBUMS, onTap = { _, _, _ -> tapped++ }, onPlayTracks = { first, all -> played += first.title to all.map { it.title } })
 
         rule.onAllNodesWithText("Artists").onFirst().performClick()
         rule.onNodeWithText("Album Artists").performClick()
@@ -418,7 +418,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
     fun `a search typed in Tracks lists the matching songs, and a tap plays that song`() {
         fake.musicFixture()
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Closing", true) }
 
         submit("clos")
@@ -445,7 +445,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         val titles = listOf("Zulu psalm", "\u00e9cho psalm", "alpha psalm", "Beta Psalm", "\u00c9clair psalm")
         fake.library.setSongs(titles.mapIndexed { i, t -> Song("s$i", t) } + Song("h", "Hymn"))
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Hymn", merged = true) }
         fake.maxPerAnswer = 2
         fake.holdWhen = { it.q("title") != null && it.startOffset() >= 4 }

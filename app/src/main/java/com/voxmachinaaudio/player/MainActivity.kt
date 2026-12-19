@@ -6567,17 +6567,17 @@ private fun LibraryNarrowNav(
                         Screen.ContentDirectoryBrowse.route
                     ) libraryNavController.popBackStack()
                 },
-                onNetworkTrackTap = { track, allTracks ->
+                onNetworkTrackTap = { track, allTracks, startIndex ->
                     // Network
                     // tap now advances to Now Playing to match the local canon
                     // (play, then navigate). Transcoded streams are still
                     // refused at stream-open with a typed reason.
                     // Now Playing opens once the new queue start has been requested, so it
                     // never opens onto the previous track.
-                    playbackVm.onNetworkTrackTap(track, allTracks) { onShowNowPlaying() }
+                    playbackVm.onNetworkTrackTap(track, allTracks, startIndex) { onShowNowPlaying() }
                 },
                 // Play All and Shuffle All start the queue and stay on the page, as local's Play All.
-                onPlayTracks = { track, allTracks -> playbackVm.onNetworkTrackTap(track, allTracks) { } },
+                onPlayTracks = { track, allTracks -> playbackVm.onNetworkTrackTap(track, allTracks, 0) { } },
                 initialContainerStack = containerStack,
                 onPushContainer = { cid, name ->
                     playbackVm.pushNetworkContainer(serverId, cid, name)

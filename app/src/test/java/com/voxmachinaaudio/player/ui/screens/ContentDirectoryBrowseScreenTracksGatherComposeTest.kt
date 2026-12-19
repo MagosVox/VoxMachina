@@ -125,7 +125,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
                 source = source,
                 rootContainerId = root,
                 onBack = {},
-                onNetworkTrackTap = { _, _ -> },
+                onNetworkTrackTap = { _, _, _ -> },
                 initialContainerStack = children,
                 initialSortMode = sortMode,
                 initialViewMode = initial,
@@ -171,7 +171,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
         val source = CountSource()
         rule.setContent {
             ContentDirectoryBrowseScreen(
-                source = source, rootContainerId = "0", onBack = {}, onNetworkTrackTap = { _, _ -> },
+                source = source, rootContainerId = "0", onBack = {}, onNetworkTrackTap = { _, _, _ -> },
                 initialViewMode = LibraryViewMode.ALBUMS, heldViewMode = null, onViewHeld = {}, onViewChosen = {},
             )
         }
@@ -388,7 +388,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
         rule.setContent {
             if (shown) {
                 ContentDirectoryBrowseScreen(
-                    source = source, rootContainerId = "tracks", onBack = {}, onNetworkTrackTap = { _, _ -> },
+                    source = source, rootContainerId = "tracks", onBack = {}, onNetworkTrackTap = { _, _, _ -> },
                     initialViewMode = LibraryViewMode.TRACKS, heldViewMode = null, onViewHeld = {}, onViewChosen = {},
                 )
             }

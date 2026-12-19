@@ -139,8 +139,9 @@ import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
  *   the lane offers no views; otherwise the root comes from the lane's resolved view.
  * @param onBack Called when the user navigates back past the root container.
  * @param onNetworkTrackTap Called when the user taps a track row. Receives the tapped
- *   [NetworkTrack] and the full list of tracks in the current container so that the
- *   ViewModel can enqueue the entire container with the tapped track as start position.
+ *   [NetworkTrack], the full list of tracks in the current container and the tapped row's
+ *   position in that list, so that the ViewModel can enqueue the entire container with the
+ *   tapped row as start position (a list can hold the same track twice).
  * @param initialContainerStack The container breadcrumb stack to restore on entry.
  *   Pass [emptyList] for a fresh navigation session; pass the ViewModel's persisted stack
  *   to restore after a tab switch. Each entry is a [NetworkContainerCrumb].
@@ -184,7 +185,7 @@ fun ContentDirectoryBrowseScreen(
     source: LibrarySource,
     rootContainerId: String,
     onBack: () -> Unit,
-    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>) -> Unit,
+    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>, Int) -> Unit,
     initialContainerStack: List<NetworkContainerCrumb> = emptyList(),
     onPushContainer: (containerId: String, displayName: String) -> Unit = { _, _ -> },
     onPopContainer: () -> Unit = {},
@@ -198,7 +199,7 @@ fun ContentDirectoryBrowseScreen(
     heldViewMode: LibraryViewMode? = null,
     onViewHeld: (LibraryViewMode) -> Unit = {},
     onViewChosen: (LibraryViewMode) -> Unit = {},
-    onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = onNetworkTrackTap,
+    onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = { first, queue -> onNetworkTrackTap(first, queue, 0) },
 ) {
     val voxDims = LocalVoxDimensions.current
     // The views this lane offers (empty for a lane with no view selector). Collected live
@@ -1330,7 +1331,7 @@ fun ContentDirectoryBrowseScreen(
                         // Renders
                         // [displayTracks] (the client-tier-reordered list),
                         // not `browseState.tracks` directly.
-                        itemsIndexed(displayTracks, key = { index, _ -> trackRowKeys[index] }) { _, track ->
+                        itemsIndexed(displayTracks, key = { index, _ -> trackRowKeys[index] }) { index, track ->
                             // Shared TrackRow over the
                             // LOCAL canon. The
                             // explicit 48dp heightIn floor (Geometric Canon II.5, defense in
@@ -1350,7 +1351,7 @@ fun ContentDirectoryBrowseScreen(
                             // server order underneath a client reorder.
                             TrackRow(
                                 model = track.toTrackRowModel(isPlaying = track.uri == currentPlayingUri),
-                                onClick = { onNetworkTrackTap(track, displayTracks) },
+                                onClick = { onNetworkTrackTap(track, displayTracks, index) },
                                 onLongClick = null,
                                 marqueeActive = marqueeActive,
                                 modifier = Modifier.heightIn(min = 48.dp),
@@ -1591,7 +1592,7 @@ fun ContentDirectoryBrowseWaiting(onBack: () -> Unit) {
  * @param containerId Initial container ID from the NavHost route argument.
  * @param onBack NavController pop-back callback.
  * @param onNetworkTrackTap Forwards to ViewModel's [onNetworkTrackTap]. Receives the tapped
- *   track and the full container track list.
+ *   track, the full container track list and the tapped row's position in it.
  * @param initialContainerStack Persisted container breadcrumb stack from the ViewModel.
  *   Passed on entry to restore the drill-in position after a tab switch.
  * @param onPushContainer Called when the user drills into a container; ViewModel persists the crumb.
@@ -1618,7 +1619,7 @@ fun ContentDirectoryBrowseRoute(
     serverId: String,
     containerId: String,
     onBack: () -> Unit,
-    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>) -> Unit,
+    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>, Int) -> Unit,
     initialContainerStack: List<NetworkContainerCrumb> = emptyList(),
     onPushContainer: (containerId: String, displayName: String) -> Unit = { _, _ -> },
     onPopContainer: () -> Unit = {},
@@ -1632,7 +1633,7 @@ fun ContentDirectoryBrowseRoute(
     heldViewMode: LibraryViewMode? = null,
     onViewHeld: (LibraryViewMode) -> Unit = {},
     onViewChosen: (LibraryViewMode) -> Unit = {},
-    onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = onNetworkTrackTap,
+    onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = { first, queue -> onNetworkTrackTap(first, queue, 0) },
 ) {
     val voxDims = LocalVoxDimensions.current
     val source = networkSources.find { it.serverId == serverId }

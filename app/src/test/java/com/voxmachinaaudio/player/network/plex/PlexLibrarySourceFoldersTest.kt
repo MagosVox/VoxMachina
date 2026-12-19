@@ -202,6 +202,78 @@ class PlexLibrarySourceFoldersTest {
         assertEquals("no probe was asked", 0, fake.folderRequests().size)
     }
 
+    private fun registerNewSignIn() = com.voxmachinaaudio.player.network.credential.CredentialProviderRegistry.register(
+        "plex-views-server",
+        PlexCredentialProvider(PlexAccountApiClient(), PlexClientIdentity("device-1", "Pixel", "14", "1.0"), PlexCredentialShape.Opaque("tok-2")),
+    )
+
+    @Test
+    fun `after a re-sign-in clears the recorded row, a live Folders is checked again and an empty listing greys it`() = runBlocking<Unit> {
+        tree()
+        openRoot()
+        awaitTrue("Folders live") { foldersOffer() is ViewOffer.Live }
+
+        dao.deleteForEndpoint("plex-views-server", PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)
+        registerNewSignIn()
+        fake.folderTree = mapOf("1" to mapOf("" to emptyList()))
+        openRoot()
+
+        awaitTrue("Folders greyed by the fresh check") { foldersOffer() == ViewOffer.Greyed(GreyedReason.NO_FOLDERS_LISTED) }
+        assertTrue("an undecided check records nothing", dao.recordedCalls.none { it.endpointClass == PlexLibrarySource.ENDPOINT_CLASS_FOLDERS && it.rangeSupported == false })
+    }
+
+    @Test
+    fun `a re-sign-in whose listing answers makes Folders live again and records it`() = runBlocking<Unit> {
+        tree()
+        openRoot()
+        awaitTrue("Folders live") { foldersOffer() is ViewOffer.Live }
+        val before = fake.folderRequests().size
+
+        dao.deleteForEndpoint("plex-views-server", PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)
+        registerNewSignIn()
+        openRoot()
+
+        awaitTrue("a fresh /folder ask") { fake.folderRequests().size > before }
+        awaitTrue("Folders live again") { foldersOffer() is ViewOffer.Live }
+        awaitTrue("recorded again") { runBlocking { dao.byKey("plex-views-server", PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)?.rangeSupported == true } }
+    }
+
+    @Test
+    fun `with no re-sign-in a live Folders stays live through an undecided check`() = runBlocking<Unit> {
+        tree()
+        openRoot()
+        awaitTrue("Folders live") { foldersOffer() is ViewOffer.Live }
+
+        dao.deleteForEndpoint("plex-views-server", PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)
+        fake.folderTree = mapOf("1" to mapOf("" to emptyList()))
+        val before = fake.folderRequests().size
+        openRoot()
+        awaitTrue("the check asked again") { fake.folderRequests().size > before }
+        Thread.sleep(300)
+
+        assertTrue("still live: ${foldersOffer()}", foldersOffer() is ViewOffer.Live)
+    }
+
+    @Test
+    fun `a browse after the row is cleared under the old provider, then one under the new provider, still settles fresh`() = runBlocking<Unit> {
+        tree()
+        openRoot()
+        awaitTrue("Folders live") { foldersOffer() is ViewOffer.Live }
+
+        dao.deleteForEndpoint("plex-views-server", PlexLibrarySource.ENDPOINT_CLASS_FOLDERS)
+        fake.folderTree = mapOf("1" to mapOf("" to emptyList()))
+        val asked = fake.folderRequests().size
+        openRoot()
+        awaitTrue("the old provider's browse asked again") { fake.folderRequests().size > asked }
+        Thread.sleep(200)
+        assertTrue("an undecided check keeps a live offer under the same provider", foldersOffer() is ViewOffer.Live)
+
+        registerNewSignIn()
+        openRoot()
+
+        awaitTrue("Folders greyed by the fresh check") { foldersOffer() == ViewOffer.Greyed(GreyedReason.NO_FOLDERS_LISTED) }
+    }
+
     // ------------------------------------------------------------ one section against several
 
     @Test

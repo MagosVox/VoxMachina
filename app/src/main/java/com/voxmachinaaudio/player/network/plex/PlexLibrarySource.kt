@@ -233,6 +233,7 @@ public class PlexLibrarySource(
             return@flow
         }
         val headers = credential.currentHeaders()
+        returnFoldersToUnchecked(credential)
 
         val view = viewOf(containerId)
         if (view != null && containerId == view.rootId) viewCheckRunner.launchViewCheck(foldersCheck, credential)
@@ -833,7 +834,8 @@ public class PlexLibrarySource(
     )
 
     /**
-     * `/folder` asked of the music sections in turn, one size-1 call each, stopping at the first that lists a
+     * `/folder` asked of the music sections in turn, one size-1 call each (a 403 or 404 counts as a refusal only when
+     * the `/folder` response itself gave it; one from hydrating its stub rows adds nothing showable and no refusal), stopping at the first that lists a
      * folder or track (true). A section that parses but lists nothing we can show (no rows, or only rows that are
      * neither a folder nor a track) is not an answer: a server answers an account with
      * content restrictions an empty folder view. A credential rejection or a trust fault is thrown at once; any
@@ -849,7 +851,20 @@ public class PlexLibrarySource(
         var refused = 0
         for (section in sections) {
             try {
-                val page = client.getFolder(headers, section.key, null, 0, 1)
+                val stubs = client.getFolderStubs(headers, section.key, null, 0, 1)
+                val page = try {
+                    client.hydrateFolderStubs(headers, stubs)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (e is PlexApiException.OpsFailure && (e.httpCode == 403 || e.httpCode == 404) && !isTrustFault(e)) {
+                        // The hydrate call's refusal is not the section's: its stubs show nothing and refuse
+                        // nothing; its folder rows still count.
+                        stubs.copy(tracks = emptyList())
+                    } else {
+                        throw e
+                    }
+                }
                 if (page.directories.size + page.tracks.size > 0) return true
             } catch (e: CancellationException) {
                 throw e
@@ -861,6 +876,22 @@ public class PlexLibrarySource(
         }
         fault?.let { throw it }
         return if (refused == sections.size) false else null
+    }
+
+    /** The credential provider the last browse call ran under; a re-sign-in registers a new one. */
+    private val lastBrowseCredential = java.util.concurrent.atomic.AtomicReference<PlexCredentialProvider?>(null)
+
+    /**
+     * A re-sign-in registers a new [PlexCredentialProvider] and clears the recorded Folders row; this source
+     * outlives it, so a Folders offer settled before it is returned to [ViewOffer.Checking] when a browse call
+     * first runs under the new provider, and the next view-root visit settles it fresh (a live offer would
+     * otherwise be kept through an undecided check). Without a dossier the offer is never checked, so it stays.
+     */
+    private fun returnFoldersToUnchecked(credential: PlexCredentialProvider) {
+        val previous = lastBrowseCredential.getAndSet(credential)
+        if (previous != null && previous !== credential && dossierDao != null) {
+            viewCheckRunner.setOffer(LibraryViewMode.FOLDERS, ViewOffer.Checking)
+        }
     }
 
     /** The read-or-probe of this server's Folders row and the offer settled from it (see [ViewCheckRunner]). */

@@ -77,7 +77,7 @@ class MainActivityNetworkBrowseWiringSourcePinTest {
 
     @Test
     fun `a track tap opens Now Playing from the started callback, not right after the call`() {
-        assertTrue(src.contains("playbackVm.onNetworkTrackTap(track, allTracks) { onShowNowPlaying() }"))
-        assertTrue(!Regex("""onNetworkTrackTap\(track, allTracks\)\s*\n\s*onShowNowPlaying\(\)""").containsMatchIn(src))
+        assertTrue(src.contains("playbackVm.onNetworkTrackTap(track, allTracks, startIndex) { onShowNowPlaying() }"))
+        assertTrue(!Regex("""onNetworkTrackTap\(track, allTracks, startIndex\)\s*\n\s*onShowNowPlaying\(\)""").containsMatchIn(src))
     }
 }

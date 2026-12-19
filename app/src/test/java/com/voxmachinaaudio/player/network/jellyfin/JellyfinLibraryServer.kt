@@ -113,6 +113,9 @@ internal class JellyfinLibraryServer : Dispatcher() {
     /** The libraries `/UserViews` lists, in order. */
     @Volatile var views: List<View> = emptyList()
 
+    /** Libraries the user hid from My Media: `/UserViews` lists them only when the request carries `includeHidden=true`. */
+    @Volatile var hiddenViews: List<View> = emptyList()
+
     /**
      * The folder tree: a folder or library id to its entries, in the order the server sends them.
      * A `ParentId` found here is answered from the tree (the requested `IncludeItemTypes` list
@@ -264,8 +267,10 @@ internal class JellyfinLibraryServer : Dispatcher() {
         }
     }
 
-    private fun userViews(request: RecordedRequest): MockResponse =
-        page(request, "View", views.size, { viewJson(views[it]) })
+    private fun userViews(request: RecordedRequest): MockResponse {
+        val shown = if (request.param("includeHidden") == "true") views + hiddenViews else views
+        return page(request, "View", shown.size, { viewJson(shown[it]) })
+    }
 
     /** The entries under [parent] that the request's `IncludeItemTypes` names; the whole subtree, pre-order, when `Recursive=true`. */
     private fun treeItems(request: RecordedRequest, parent: String): MockResponse {
