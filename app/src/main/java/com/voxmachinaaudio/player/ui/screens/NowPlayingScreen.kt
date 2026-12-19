@@ -43,7 +43,23 @@ import com.voxmachinaaudio.player.ui.util.deriveProcessionWindow
 import com.voxmachinaaudio.player.ui.util.isLandscapeShaped
 import com.voxmachinaaudio.player.ui.util.settleAction
 import com.voxmachinaaudio.player.engine.queue.RepeatMode
+import com.voxmachinaaudio.player.ui.util.HEADER_TOP_INSET_DP
+import com.voxmachinaaudio.player.ui.util.INLINE_HEADER_DP
+import com.voxmachinaaudio.player.ui.util.VoxDimensions
 import com.voxmachinaaudio.player.ui.util.LANDSCAPE_TOP_BREATH_DP
+import com.voxmachinaaudio.player.ui.util.NowPlayingTextHeights
+import com.voxmachinaaudio.player.ui.util.OUTER_BOTTOM_PAD_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_LINE_GAP_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_MIN_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_TOP_SPACER_DP
+import com.voxmachinaaudio.player.ui.util.TIMES_ROW_GAP_DP
+import com.voxmachinaaudio.player.ui.util.TITLE_ARTIST_GAP_DP
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.material3.Typography
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import com.voxmachinaaudio.player.ui.util.QUEUE_OPEN_ART_SCALE_FLOOR
 import com.voxmachinaaudio.player.ui.util.queueOpenArtScale
 import com.voxmachinaaudio.player.ui.util.queueOpenRailHeightDp
@@ -153,6 +169,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -182,7 +199,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -213,6 +229,7 @@ import com.voxmachinaaudio.player.engine.queue.TransitionPolicy
 import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
+import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -225,6 +242,9 @@ import com.voxmachinaaudio.player.data.normalizedDiscNumber
 import com.voxmachinaaudio.player.audio.scrobble.ScrobbleMetadata
 import com.voxmachinaaudio.player.data.AlbumSummary
 import com.voxmachinaaudio.player.ui.components.AlbumArtVignette
+import com.voxmachinaaudio.player.ui.components.cantorModernLayerAlphas
+import com.voxmachinaaudio.player.ui.components.rememberCantorProgress
+import com.voxmachinaaudio.player.ui.components.groupFadeAlphas
 import com.voxmachinaaudio.player.ui.components.ARTWORK_PANEL_CORNER_RADIUS_DP
 import com.voxmachinaaudio.player.ui.components.CantorDissolution
 import com.voxmachinaaudio.player.ui.components.blurredAlphaLayer
@@ -287,7 +307,6 @@ import com.voxmachinaaudio.player.ui.components.rememberCogKinematics
 import com.voxmachinaaudio.player.ui.components.CHEVRON_GLYPH_SIZE
 import com.voxmachinaaudio.player.ui.components.ChevronBelowSeekbar
 import com.voxmachinaaudio.player.ui.components.LANDSCAPE_TRANSPORT_DROP
-import com.voxmachinaaudio.player.ui.components.NOW_PLAYING_BOTTOM_PAD
 import com.voxmachinaaudio.player.ui.components.floatBelowContentInHost
 import com.voxmachinaaudio.player.ui.components.NO_VERSE_HOST
 import com.voxmachinaaudio.player.ui.components.stageZoneBottomPx
@@ -530,8 +549,9 @@ internal fun isArtistTapSuppressed(artist: String): Boolean =
  *    Filament centres on the screen below the status bar and the Emblem keeps its 0.46 of that height;
  *  - the ART'S SOLVE is unchanged: `canvasHeightDp` is the taller `maxHeight` minus [bottomReach], which is exactly
  *    the height the solve saw before; the Column's trailing `Spacer(bottomReach)` takes the same height out of the
- *    weighted pager container, so the container, the art, the chevron's anchor (`pageContentBottomPx`) and the
- *    seekbar and transport at rest are placed exactly as before; the ambient background keeps its old box too;
+ *    weighted pager container, so the container, the art, the title block, the chevron's anchor (the seekbar's and
+ *    the transport's measured rests) and the seekbar and transport at rest are placed exactly as before; the ambient
+ *    background keeps its old box too;
  *  - the Column's own bounds reach the screen's bottom, so the seekbar and the transport wrapper (with the Closing
  *    Vigil countdown and the verse band that live in it) DESCEND by an `offset { }` placement within them: the
  *    footprint above the navigation inset, times `luminousProgress`, so they glide with the fade and never
@@ -979,9 +999,7 @@ fun NowPlayingScreen(
     val descentNowPx: () -> Int = { (descendPx * luminousProgress).roundToInt() }
     // The chevron's host. It lives at the BoxWithConstraints level (whose bounds reach the screen's bottom), not in
     // the weighted pager container, whose bounds end above the descended chevron. These record the container's root top
-    // and height and the host's root top (written from placement callbacks, read only in the chevron's layout phase), and
-    // the page-bottom anchor (the readout's bottom, container-relative).
-    var pageContentBottomPx by remember { mutableIntStateOf(0) }
+    // and height and the host's root top (written from placement callbacks, read only in the layout phase).
     var chevronContainerRootTopPx by remember { mutableIntStateOf(0) }
     var chevronContainerHeightPx by remember { mutableIntStateOf(0) }
     var chevronHostRootTopPx by remember { mutableIntStateOf(0) }
@@ -1604,10 +1622,9 @@ fun NowPlayingScreen(
         // BoxWithConstraints reads post-inset canvas (insets are consumed UPSTREAM at
         // Scaffold.innerPadding in MainActivity.kt:1403; do NOT add windowInsetsPadding
         // here — would double-consume). Typography line heights are sp-derived (fontScale-
-        // correct via LocalDensity); diag panel uses doctrinal default until Sub-Pass C
-        // measurement wire-up lands. resolveNowPlayingBudget returns scaled play-button-
-        // cluster + scrubber + computed artworkFraction; consumed by helpers via
-        // LocalNowPlayingBudget.
+        // correct via LocalDensity); the title block and times row are measured below by the text measurer.
+        // resolveNowPlayingBudget returns scaled play-button-cluster + scrubber + computed artworkFraction;
+        // consumed by helpers via LocalNowPlayingBudget.
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize().onPlaced { chevronHostRootTopPx = it.positionInRoot().y.roundToInt() },
         ) {
@@ -1615,29 +1632,33 @@ fun NowPlayingScreen(
             // taller by `reachDp`, which is 0 at rest and in the embedded pane).
             val canvasHeightDp = maxHeight.value - reachDp.value
             val contentWidthDp = maxWidth.value - 2f * voxDims.horizontalPadding.value
-            val titleLineHeightDp = with(LocalDensity.current) {
-                MaterialTheme.typography.headlineSmall.lineHeight.toDp().value
-            }
-            val artistLineHeightDp = with(LocalDensity.current) {
-                // Production uses titleMedium for artist (TrackTitleArtistPanel.kt:892);
-                // budget must read from the same style so lineHeight matches.
-                MaterialTheme.typography.titleMedium.lineHeight.toDp().value
-            }
+            // The queue rail's label line (a nominal labelSmall figure; the budget reads the measured lines below).
             val timesRowHeightDp = with(LocalDensity.current) {
                 MaterialTheme.typography.labelSmall.lineHeight.toDp().value
             }
-            // Diag panel arrangement (TrackDiagnosticsPanel):
-            //   spacer 8dp + diag-line (labelSmall) + spacer 4dp + badge (labelSmall + 8dp vpad) + safety 2dp
-            // Both sp-text lines derive from the same labelSmall lineHeight; fontScale-aware.
-            val diagPanelHeightDp = 8f + timesRowHeightDp + 4f + 8f + timesRowHeightDp + 2f
+            // The real rendered height of each line of the title block and of the times row, measured in this
+            // composition by one text measurer with the exact styles the lines draw with, single line each, against the
+            // content width. No layout-phase state: the budget below sees the final heights in the first frame.
+            val textMeasurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val typography = MaterialTheme.typography
+            val measuredText = remember(
+                textMeasurer, density, typography, voxDims.trackTitleDeltaSp, voxDims.artistNameDeltaSp, contentWidthDp,
+            ) {
+                measureNowPlayingText(textMeasurer, density, typography, voxDims, contentWidthDp)
+            }
             val resolved = resolveNowPlayingBudget(
                 canvasHeightDp = canvasHeightDp,
                 contentWidthDp = contentWidthDp,
                 dims = voxDims,
-                titleLineHeightDp = titleLineHeightDp,
-                artistLineHeightDp = artistLineHeightDp,
-                timesRowHeightDp = timesRowHeightDp,
-                diagPanelHeightDp = diagPanelHeightDp,
+                text = measuredText,
+                // The embedded pane draws no header row (its buttons are not composed), so its strip is the top inset, the lux
+                // and the art gap alone.
+                headerHeightDp = if (embedded) 0f else INLINE_HEADER_DP,
+                // While the sleep-timer countdown row shows under the transport only the cover's room loses it (the tier and
+                // the control scale are judged without it), and the cover takes it back when the timer ends (the same
+                // composition state that shows the row).
+                sleepTimerActive = sleepTimerState is SleepTimerState.Active,
                 embedded = embedded,
             )
             // The Player Visualizer band: the stage's own thread, bloom and trails, drawn small in a full-width
@@ -1660,7 +1681,7 @@ fun NowPlayingScreen(
             // Canvas-aspect predicate: the minimal gate the queue-open derived clamp
             // (`queueOpenArtScaleTarget` below) needs.
             val landscapeShaped = isLandscapeShaped(canvasHeightDp = canvasHeightDp, contentWidthDp = contentWidthDp)
-            // On the landscape-shaped canvas (more space for the chevron) the TRANSPORT wrapper descends [LANDSCAPE_TRANSPORT_DROP] further than the seekbar,
+            // On the landscape-shaped canvas (more space for the chevron under the seekbar) the TRANSPORT wrapper descends [LANDSCAPE_TRANSPORT_DROP] further than the seekbar,
             // times `luminousProgress` (seamless), bounded by the navigation inset the screen already reads (the wrapper's
             // bottom at full descent sits at the host's bottom less that inset, so it never leaves the host; insets are read,
             // never consumed). The seekbar, its floors and the Emblem do not move; the chevron's touch limit follows this top.
@@ -1674,14 +1695,17 @@ fun NowPlayingScreen(
             // by the wrapper's offset and by the Emblem's floor, which cancels the live term and adds the full one.
             val transportDescentNowPx: () -> Int = { descentNowPx() + transportDropNowPx() }
             val transportDescentFullPx = descendPx + transportDropPx
-            // `honestArtDp` recovers the height-derived dp art size from
-            // the SHARED `resolved` (`solveArtworkFraction`'s `maxArtworkHeight`
-            // is a pure function of canvas HEIGHT, never of `contentWidthDp`).
-            // Sole consumer: the queue-open derived clamp.
+            // `honestArtDp` recovers the height-derived dp art size from the SHARED `resolved` (the cover is
+            // `coverFraction` of the room the measured block leaves, a pure function of canvas HEIGHT and the measured
+            // lines, clamped by the width). Sole consumer: the queue-open derived clamp.
             val honestArtDp = resolved.artworkFraction * contentWidthDp
             CompositionLocalProvider(LocalNowPlayingBudget provides resolved) {
-        // vertical = 16.dp is intentional fixed vertical edge padding — not a spacer between
-        // elements and not keyed to screen class. No VoxDimensions field needed.
+        // The column's vertical edge padding (HEADER_TOP_INSET_DP on top, OUTER_BOTTOM_PAD_DP below) is intentional
+        // fixed edge padding — not a spacer between elements and not keyed to screen class; the budget reads the same
+        // two constants. The column has NO side padding: each child that sits at the content margin takes
+        // `padding(horizontal = voxDims.horizontalPadding)` itself (first in its chain, so its measured roots and hit
+        // regions are the same as under a padded column), and the header row takes 8dp, so the header buttons sit 8dp from
+        // the screen side with their whole boxes inside their parents' bounds.
         //
         // The centre page's swipe-down branch reads the active overlay LIVE
         // (`rememberUpdatedState`): a read captured at the handler's last restart would be stale —
@@ -1711,18 +1735,21 @@ fun NowPlayingScreen(
         } else {
             null
         }
+        // The content margin, as a modifier, for the column's children (the column has no side padding). The pager
+        // container is never side-padded (on tablet landscape its corner pair sits 8dp from the screen sides inside
+        // it); the pager, the stage's gesture box and the error bubbles each take this margin, so each spans the
+        // content width on every layout.
+        val contentMargin = Modifier.padding(horizontal = voxDims.horizontalPadding)
         Column(
             // On tabletLandscape
             // the header strip is not reserved — the top padding is the LANDSCAPE_TOP_BREATH_DP
-            // band alone ("flush is no-good"; bottom 16 unchanged), no header row, no lux, no
+            // band alone ("flush is no-good"), no header row, no lux, no
             // header→pager spacer; the chevron and the overflow button float in the pager Box's
-            // top corners below. Off the predicate: 16/16 verbatim (INV-RT-1). The band is the
-            // same figure `headerStripDp` reserves in the solve — they move together.
+            // top corners below. Off the predicate: HEADER_TOP_INSET_DP on top. The bottom is OUTER_BOTTOM_PAD_DP
+            // either way. The top is the same figure `headerStripDp` reserves in the solve — they move together.
             modifier = Modifier.fillMaxSize().padding(
-                start = voxDims.horizontalPadding,
-                end = voxDims.horizontalPadding,
-                top = if (resolved.tabletLandscape) LANDSCAPE_TOP_BREATH_DP.dp else 16.dp,
-                bottom = NOW_PLAYING_BOTTOM_PAD,
+                top = if (resolved.tabletLandscape) LANDSCAPE_TOP_BREATH_DP.dp else HEADER_TOP_INSET_DP.dp,
+                bottom = OUTER_BOTTOM_PAD_DP.dp,
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1747,7 +1774,9 @@ fun NowPlayingScreen(
             // underline as sibling Box. Total header height ~28dp, in-line buttons
             // and text glyphs centered at the same y-axis. This 28dp posture, not VoxScreenHeader's 37/42/48dp, keeps the fidelity badge
             // from clipping into the seekbar.
-            Box(modifier = Modifier.fillMaxWidth()) {
+            // The row spans the screen less 8dp a side, so the chevron and the picker (28dp boxes) sit 8dp from the top (the
+            // column's top inset) and 8dp from their screen side, whole inside the row's bounds.
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = HEADER_TOP_INSET_DP.dp)) {
                 // registry.B2 narrow exception per registry.H1 hero-framing clause:
                 // .size(28.dp) preserved on hero-row IconButtons because the row's
                 // vertical budget is doctrinally constrained. Touch target accepted
@@ -1844,7 +1873,7 @@ fun NowPlayingScreen(
             // Lux underline as sibling Box (registry.H1 hero-framing exception:
             // inline lux instead of VoxScreenHeader-internal lux).
             Box(
-                modifier = Modifier
+                modifier = contentMargin
                     .fillMaxWidth(0.3f)
                     .height(1.dp)
                     .luminousFadeOut(luminousFading) { luminousProgress }
@@ -1858,9 +1887,8 @@ fun NowPlayingScreen(
                         ),
                     ),
             )
-            // Reads the RESOLVED spacer
-            // (trimmed on tabletLandscape, dims.spacerSm verbatim otherwise — INV-RT-1).
-            Spacer(modifier = Modifier.height(resolved.spacerSm))
+            // Header→art gap: the budget's artGap (8dp), the same term the solve reserves.
+            Spacer(modifier = Modifier.height(resolved.artGap))
             } // end Lever G `if (!resolved.tabletLandscape)` — header row + lux + spacer
 
             // Queue mode overlay container — wraps pager + queue rail.
@@ -1873,10 +1901,6 @@ fun NowPlayingScreen(
             ) {
             // Carousel — gesture surface + edge peek. Reads live queueSnapshot.
             // Rubber-band fling with slight overshoot for natural feel.
-            // `pageContentBottomPx` (declared with the chevron's host state above) is the bottom of the centre page's
-            // last line (the fidelity readout), in px from the container's top, as laid out (never the page's scale
-            // transform). Written from the readout's placement, read only in the floating chevron's layout phase. 0 while
-            // no readout is composed.
             HorizontalPager(
                 state = pagerState,
                 // PINNED = 2: the settle-await invisibility argument requires pages 0/4 composed at recenter
@@ -1896,6 +1920,7 @@ fun NowPlayingScreen(
                 // COMPOSED: it is the one skip path (the stage drives it).
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(contentMargin)
                     .luminousFadeOut(luminousFading) { luminousProgress }
                     .then(
                         // The exit window: the stage layer is already gone and the pager is fading back in; a press while it is
@@ -2107,7 +2132,7 @@ fun NowPlayingScreen(
                             } else {
                                 0.55f
                             }
-                            // Vignette is hidden whenever the obscura is open (dissolutionProgress
+                            // Vignette is hidden whenever the obscura is open (cantorProgress
                             // gates it via rackFocusMiddleAlpha/legacyCurtainScrimAlpha below).
                             // Antiphon — continuous handoff between vignette and scrim on a shared
                             // dimming budget. Both paths use the Antiphon mapping fed by their
@@ -2115,14 +2140,59 @@ fun NowPlayingScreen(
                             //   API 31+: resolveVignetteAlphaFromScrim(rackFocusMiddleAlpha(progress))
                             //   API 29–30: resolveVignetteAlphaFromScrim(legacyCurtainScrimAlpha(progress))
                             // The legacy path has a real scrim layer, so no Suppression fallback is needed.
-                            var dissolutionProgress by remember { mutableFloatStateOf(0f) }
+                            // ONE live progress for the Cantor rite: the dissolution takes this same State
+                            // (its guard is `visible || progress > 0`), so the card's draw-phase reads below
+                            // and the dissolution's composition see the same value in the same frame, on the
+                            // open's first frame, the close's last, interruptions and the reduce-motion snap.
+                            val cantorProgress = rememberCantorProgress(showingObscura)
+                            // The modern dissolution is drawing exactly while this holds (its own guard is
+                            // `visible || progress > 0`). The legacy curtain composes when its progress is
+                            // above 0; at progress 0 (the one frame this holds and it does not) the card's
+                            // share on that route is lerp(COVER_CARD_ALPHA, 1, 0) = COVER_CARD_ALPHA, the
+                            // same as not drawing, so the two predicates never disagree about what shows.
+                            val cantorDrawing = { showingObscura || cantorProgress.value > 0f }
+                            // Modern route (API 31+) with real art (the painter's request has
+                            // succeeded): the dissolution's bottom art and tint cover the card, and the
+                            // card/dissolution shares come from cantorModernLayerAlphas. Otherwise
+                            // (legacy API 29-30, an artless track, or art not yet loaded) the dissolution
+                            // draws no art over the card, so the card itself rises from COVER_CARD_ALPHA to
+                            // opaque with the live progress and the dissolution's layers stay unfaded.
+                            val artPainterState by asyncPainter.state.collectAsStateWithLifecycle()
+                            // The route is LATCHED on the frame the dissolution starts drawing
+                            // (`remember(drawingNow)` recomputes only on the false -> true and
+                            // true -> false edges), so a Coil Success arriving mid-dissolve changes
+                            // nothing until the next open. It is also read against the LIVE painter
+                            // state: if the art is lost mid-dissolve (a track advance to a cold-cache
+                            // cover) the route falls back to the card-rises route, so the card (never
+                            // below COVER_CARD_ALPHA there) is still the cover: a shift, never a hole.
+                            // The card's share, the vignette, CantorDissolution's coverAlpha and its
+                            // painter all read this ONE effective value.
+                            val drawingNow = cantorDrawing()
+                            val latchedCovers = remember(drawingNow) {
+                                drawingNow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                    albumArtPainter != null &&
+                                    artPainterState is AsyncImagePainter.State.Success
+                            }
+                            val dissolutionCoversCard = latchedCovers &&
+                                artPainterState is AsyncImagePainter.State.Success
+                            // The cover card's share of the stack right now, whichever form the card
+                            // takes (the centre card, or RackFocusArt as its group factor).
+                            val cardShare = {
+                                if (!cantorDrawing()) {
+                                    COVER_CARD_ALPHA
+                                } else if (dissolutionCoversCard) {
+                                    cantorModernLayerAlphas(COVER_CARD_ALPHA, cantorProgress.value).card
+                                } else {
+                                    lerp(COVER_CARD_ALPHA, 1f, cantorProgress.value)
+                                }
+                            }
                             val vignetteAlpha by animateFloatAsState(
                                 targetValue =
                                     resolveVignetteAlphaFromScrim(
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                                            rackFocusMiddleAlpha(dissolutionProgress)
+                                            rackFocusMiddleAlpha(cantorProgress.value)
                                         else
-                                            legacyCurtainScrimAlpha(dissolutionProgress)
+                                            legacyCurtainScrimAlpha(cantorProgress.value)
                                     ),
                                 animationSpec = if (reduceMotion) snap() else tween(150, easing = EaseInOutCubic),
                                 label = "vignetteAlpha",
@@ -2284,6 +2354,7 @@ fun NowPlayingScreen(
                                         incomingArtworkUri = rackFocusIncomingUri,
                                         reduceMotion = reduceMotion,
                                         onSettled = { rackFocusActive = false },
+                                        groupFade = cardShare,
                                         modifier = Modifier
                                             .fillMaxWidth(resolved.artworkFraction)
                                         .aspectRatio(1f)
@@ -2473,6 +2544,7 @@ fun NowPlayingScreen(
                                                 val s = lerp(1f, queueOpenArtScaleTarget, queueTransition)
                                                 scaleX = s; scaleY = s
                                                 transformOrigin = TransformOrigin(0.5f, 0f)
+                                                alpha = cardShare()
                                             },
                                         spinPeriodMs = vinylSpinPeriodMs,
                                     )
@@ -2488,7 +2560,11 @@ fun NowPlayingScreen(
                                     modifier = Modifier
                                         .fillMaxWidth(resolved.artworkFraction)
                                         .aspectRatio(1f),
-                                    targetAlpha = vignetteAlpha,
+                                    // Hidden (set directly, not through vignetteAlpha's tween) on the very
+                                    // frame the dissolution is composed, where the dissolution's own tint
+                                    // stands in for it; otherwise at the card's share.
+                                    targetAlpha = if (cantorDrawing() && dissolutionCoversCard) 0f
+                                    else vignetteAlpha * cardShare(),
                                     queueTransitionScale = lerp(1f, queueOpenArtScaleTarget, queueTransition),
                                     scaleTransformOrigin = TransformOrigin(0.5f, 0f),
                                 )
@@ -2552,8 +2628,14 @@ fun NowPlayingScreen(
                                     modifier = Modifier
                                         .fillMaxWidth(resolved.artworkFraction)
                                         .aspectRatio(1f),
-                                    albumArtPainter = albumArtPainter,
-                                    onProgress = { dissolutionProgress = it },
+                                    // On the modern route the art layers are drawn only when the card
+                                    // route covers (the dissolution then matches the artless route exactly).
+                                    // The legacy curtain keeps its art backdrop (it starts at 0).
+                                    albumArtPainter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                        !dissolutionCoversCard
+                                    ) null else albumArtPainter,
+                                    progress = cantorProgress,
+                                    coverAlpha = if (dissolutionCoversCard) COVER_CARD_ALPHA else 1f,
                                 ) {
                                     CantorObscuraPanel(
                                         mode = cantorMode,
@@ -2766,7 +2848,10 @@ fun NowPlayingScreen(
                                 //       a shared-clock derivation; out of scope.
                                 TrackArtworkCard(
                                     display = display,
-                                    modifier = Modifier.fillMaxWidth(resolved.artworkFraction).aspectRatio(1f),
+                                    modifier = Modifier
+                                        .fillMaxWidth(resolved.artworkFraction)
+                                        .aspectRatio(1f)
+                                        .graphicsLayer { alpha = COVER_CARD_ALPHA },
                                     spinPeriodMs = vinylSpinPeriodMs,
                                     spinning = displayedCurrent?.artworkUri == null,
                                 )
@@ -2774,7 +2859,7 @@ fun NowPlayingScreen(
                                     modifier = Modifier
                                         .fillMaxWidth(resolved.artworkFraction)
                                         .aspectRatio(1f),
-                                    targetAlpha = 1f,
+                                    targetAlpha = COVER_CARD_ALPHA,
                                 )
                             }
                         }
@@ -2812,11 +2897,12 @@ fun NowPlayingScreen(
                         if (page == PROCESSION_CENTER_PAGE) {
                             // Center page — title, artist, diagnostics inside pager
                             // so swipe gesture surface covers the full metadata area.
-                            // voxDims.spacerSm: artwork-to-metadata breathing room
-                            // (bucket-aware 8/12/16dp C/R/L).
-                            // Resolved (trimmed
-                            // on tabletLandscape; INV-RT-1 preserves it verbatim otherwise).
-                            Spacer(modifier = Modifier.height(resolved.spacerSm))
+                            // The cover unit is pinned at the top of the page; resolved.artGap is the MINIMUM
+                            // artwork-to-metadata gap (8dp), the same term the solve reserves; the weighted spacer
+                            // under it takes whatever room the content width leaves, and the block below sits on the
+                            // seek bar. The edge page below takes the same gap and the same weighted spacer.
+                            Spacer(modifier = Modifier.height(resolved.artGap))
+                            Spacer(modifier = Modifier.weight(1f))
                             // Format change detection — flash fidelity badge on any diagnostic change
                             // eqStatus is not part of formatKey: render.fidelity
                             // updates reactively via diagnosticsPublisher.updateRenderFidelity,
@@ -2952,10 +3038,8 @@ fun NowPlayingScreen(
                                 diagAlpha.snapTo(0f)
                                 diagAlpha.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
                             }
-                            DisposableEffect(Unit) { onDispose { pageContentBottomPx = 0 } }
                             Box(
                                 modifier = Modifier
-                                    .onPlaced { pageContentBottomPx = (it.positionInParent().y + it.size.height).roundToInt() }
                                     .graphicsLayer { alpha = diagAlpha.value },
                             ) {
                                 TrackDiagnosticsPanel(
@@ -2972,14 +3056,17 @@ fun NowPlayingScreen(
                             // Edge page — identical layout to center so the
                             // instant pager recenter on track change is seamless.
                             // graphicsLayer scale/alpha provides visual differentiation.
-                            // voxDims.spacerSm: mirrors center-page artwork-to-metadata gap.
+                            // resolved.artGap and the weighted spacer mirror the center page's.
                             //
                             // Metadata stack differentiated ONLY by the shared whole-page M2 ramp above (0.4 alpha floor).
-                            // Mirrors the center-page
-                            // spacer above — MUST trim together (trimming one without the
-                            // other pops the gap on swipe).
-                            Spacer(modifier = Modifier.height(resolved.spacerSm))
+                            // Mirrors the center-page spacers above — MUST trim together (trimming one without the
+                            // other pops the gap on swipe). The title panel reserves the artist line's room, and a
+                            // transparent spacer of the readout's height (the budget's own figure) stands where the
+                            // centre page's readout is, so the title sits exactly where the centre page's does.
+                            Spacer(modifier = Modifier.height(resolved.artGap))
+                            Spacer(modifier = Modifier.weight(1f))
                             TrackTitleArtistPanel(display = display, titleScrollEnabled = false)
+                            Spacer(modifier = Modifier.height(measuredText.readoutDp.dp))
                         }
                     }
                 }
@@ -3009,20 +3096,22 @@ fun NowPlayingScreen(
             // hidden: summons); a swipe up summons them; swipe down does nothing.
             // What is stage, and what is not (INV-RT-4). Stage: the header row, the pager container, the gap the descended
             // controls leave, and the hidden seekbar and transport (the lower zone lies over them). NOT stage (a stated limit):
-            // the side gutters of the Column (20 / 24 / 28 dp), the 16 dp above the header (8 dp on
-            // tablet landscape), and the rule and spacer under the header; the lyric footprint while the verse host composes
+            // the content margins beside the pager container and the seekbar (20 / 24 / 28 dp), the 8 dp strips at the screen sides beside
+            // the header row, the 8 dp above the header (the same on tablet landscape), and the rule and spacer under the header;
+            // the lyric footprint while the verse host composes
             // (the band takes no swipe, and a tap on it does not summon); and, with the controls up, the control block, which
             // keeps its own touches. Two fingers in two hosts both drive the one pager state: stated, accepted.
             if (stageGestures != null) {
-                Box(modifier = Modifier.fillMaxSize().then(stageGestures))
+                Box(modifier = Modifier.fillMaxSize().then(contentMargin).then(stageGestures))
             }
 
             // Engine error/notification banners (charter.§I.1: truth — errors must not be silenced).
             // Overlayed at the bottom of the queue/album-art Box rather than inserted into the
             // main Column flow — stacking bubbles would consume vertical space and push
             // the album art up. This anchor keeps the carousel layout stable; bubbles float over
-            // the bottom edge of the album art with their existing 92%-opaque MatteBlack panel
-            // providing readable contrast.
+            // the bottom of the pager container, which is where the fidelity badge sits (the title block is
+            // bottom-anchored, so there is no slack under it), for as long as they are shown, with their existing
+            // 92%-opaque MatteBlack panel providing readable contrast.
             //
             // Typed-reason network errors flow through the
             // same bubble pipeline. Engine sets EngineError.summary = "<userVisibleCopy()> [E15]"
@@ -3055,6 +3144,7 @@ fun NowPlayingScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .then(contentMargin)
                         .fillMaxWidth(0.9f)
                         .padding(bottom = voxDims.spacerXs),
                     verticalArrangement = Arrangement.spacedBy(voxDims.spacerXs),
@@ -3085,7 +3175,7 @@ fun NowPlayingScreen(
                         rotation = chevronRotation,
                         isCollapsed = isCollapsed,
                         onClick = { viewModel.stepChevron() },
-                        modifier = Modifier.align(Alignment.TopStart),
+                        modifier = Modifier.align(Alignment.TopStart).padding(horizontal = HEADER_TOP_INSET_DP.dp),
                     )
                 }
                 AmbientStyleMenu(
@@ -3093,7 +3183,7 @@ fun NowPlayingScreen(
                     onStyleSelected = onAmbientStylePicked,
                     sleepTimerState = sleepTimerState,
                     onSleepTimerClick = { showSleepTimerDialog = true },
-                    modifier = Modifier.align(Alignment.TopEnd),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = HEADER_TOP_INSET_DP.dp),
                     luminous = luminous,
                     luminousVariant = luminousVariant,
                     onVariantSelected = { viewModel.setLuminousVariant(it) },
@@ -3195,8 +3285,8 @@ fun NowPlayingScreen(
             val seekCoverColours = rememberCoverThreadColours(displayedCurrent?.artworkUri, displayedCurrent?.artist ?: "")
             ElegantSlider(positionMs = positionMs, durationMs = durationMs,
                 seekDisplay = seekDisplay,
-                modifier = descendInLuminous.onGloballyPositioned {
-                    seekbarRestTopPx = it.positionInRoot().y.roundToInt() - descentNowPx()   // The tablet chevron sits below this seekbar
+                modifier = contentMargin.then(descendInLuminous).onGloballyPositioned {
+                    seekbarRestTopPx = it.positionInRoot().y.roundToInt() - descentNowPx()   // The chevron sits below this seekbar
                 }
                     // In LUMINOUS the seekbar, its timestamps and its scope label are the controls' own group,
                     // on the controls' fade; elsewhere it is exactly as it was (alpha 1; its timestamps fade by `isCollapsed`). The
@@ -3262,7 +3352,10 @@ fun NowPlayingScreen(
                 onTimestampToggle = { if (luminous && controls.up) controls.summon() },
                 coverColours = seekCoverColours,
                 threadLight = luminousLight,
-                threadBlend = { luminousProgress })
+                threadBlend = { luminousProgress },
+                // The scope label yields to the chevron under the seek bar while it shows (it is drawn only in COLLAPSED
+                // and LUMINOUS, never in the embedded pane): the label's alpha is scaled by what the chevron leaves.
+                scopeLabelAlphaFactor = { if (!embedded && isCollapsed) 1f - chevronAlpha() else 1f })
 
             // Collapse zone: spacer + TransportControls + spacer fade out together.
             // graphicsLayer keeps TransportControls in composition so cog animation
@@ -3316,7 +3409,7 @@ fun NowPlayingScreen(
             // The swallow consumes at the Initial pass, parent first, so the row's clickable children receive only
             // consumed events and stay dead in every phase but "up".
             Box(
-                modifier = Modifier
+                modifier = contentMargin
                     .fillMaxWidth()
                     .then(transportDescend)
                     .onGloballyPositioned {
@@ -3416,14 +3509,15 @@ fun NowPlayingScreen(
                     // NTP wall-clock adjustments cannot affect the fire time, but may transiently
                     // desynchronize the display countdown.
                     //
-                    // **Touch-target note:** 48dp minimumInteractiveComponentSize()
-                    // padding may overlap the transport row above and the nav bar below on
-                    // Compact-Short (320×600). Acceptable per canon — touch-target padding may
-                    // overlap when visual footprint is correct.
+                    // **Budget:** while the row shows, the budget takes its height from the cover alone (`sleepTimerActive`,
+                    // the same composition state as `visible` below; `sleepTimerRowDp`: its label line between two
+                    // `spacerXs` paddings, never under the 48dp `minimumInteractiveComponentSize` floor). The tier and the
+                    // control scale are judged without it, so the controls are the same with and without a timer; the cover
+                    // shrinks by what its slack cannot absorb and takes it back when the timer ends. Measured from this
+                    // row's code, never from its layout.
                     //
-                    // **Screen-edge clearance when timer active:** spacerXs (~6/8/10dp C/R/L)
-                    // + countdown row height (~24dp labelSmall) + spacerXs again + outer Column
-                    // padding(16dp) = ~52-56dp total when active vs. ~22-26dp at baseline.
+                    // **Edge clearance when timer active:** the transport, this row, one more spacerXs and the outer
+                    // Column's bottom padding (16dp) sit under the seek bar; the row is the extra height over the baseline.
                     val currentTimerState = sleepTimerState  // capture for smart cast
                     val timerActive = currentTimerState is SleepTimerState.Active
                     AnimatedVisibility(
@@ -3487,11 +3581,11 @@ fun NowPlayingScreen(
             // are summoned (`controls.up`, from the first frame of the fade-in: the zone never covers a summoned control block) it
             // ends at the seekbar's top less its widened ring; else the verse host's top whenever that host composes (no cut-out
             // around the lyric toggle: the band takes no swipe and a tap on it does not summon); else the host's bottom. It is composed BEFORE the floating chevron
-            // below, which is therefore hit first where they overlap (on the landscape-shaped canvas the chevron's below-seekbar
-            // target lies inside this rectangle during the fade-out, so the order is load-bearing). Being a later sibling of the
+            // below, which is therefore hit first where they overlap (on every layout the chevron's below-seekbar
+            // target lies inside this rectangle while it is summoned or fading out, so the order is load-bearing). Being a later sibling of the
             // Column, the hidden seekbar and transport beneath it receive nothing. It stays composed for the whole LUMINOUS stay
             // and ONLY its bottom edge moves, through the layout phase: no conditional modifier and no gate that flips mid-stay
-            // (`controls.up`, `chevronTouchLive`, `belowMeasured`) may touch the chain, for a zone that left composition or
+            // (`controls.up`, `chevronTouchLive`, the chevron's measured condition) may touch the chain, for a zone that left composition or
             // swapped a pointer node when a summon landed would drop a pager drag in progress. From the instant the controls
             // start to hide it has its hidden extent again, so a fading row never fires a button and a tap on it goes to the
             // stage (hidden: it summons). Measured rests are
@@ -3527,38 +3621,34 @@ fun NowPlayingScreen(
                         .then(stageGestures),
                 )
             }
-            // The chevron is hosted HERE, at the
-            // BoxWithConstraints level, after the Column (so it still draws over the pager, the banners and the corner pair), because
-            // the weighted pager container's bounds end above the descended target (an unclipped parent would not stop a touch
-            // on a child outside it, only a clip would, and among overlapping siblings the hit order decides: proven by test;
-            // hosting it here keeps it in bounds, lawful either way). The host layout fills the BoxWithConstraints (whose bounds reach the screen's bottom), places
-            // the target lifted off the seekbar's track and adds `descentNowPx`, the seekbar's own
-            // descent; on the landscape-shaped canvas it is placed below the seekbar's scrubber instead, from two measured
-            // rests with each one's descent added back by its own lambda (the host adds none).
-            // The glowing double chevron FLOATS, centred, over the pager container, in this host, so it draws and
-            // takes touches over the pager, the gesture layer, the banners and the corner pair. It takes no layout space:
-            // the pager solves the whole canvas. Its 48 dp target sits at the LOWER of
-            // the container's bottom edge and the bottom of the page's last line (`floatBelowContentInHost`, from the readout's
-            // measured placement), so it never covers the readout. Geometry: the 48 dp touch floor at every screen class
-            // (Compact, Regular, Large). In COLLAPSED it points down and enters LUMINOUS (an open overlay closes
-            // first); in LUMINOUS the same chevron, inverted, returns to COLLAPSED. The glyph exists on the immediate
-            // `isCollapsed` boolean, never in the embedded pane, and its pointer node only once it is visible. It may lie
-            // over an error bubble, and below the container's bottom when the content runs past it.
+            // The chevron is hosted HERE, at the BoxWithConstraints level, after the Column (so it still draws over the
+            // pager, the banners and the corner pair), because the weighted pager container's bounds end above the target,
+            // which lies below the seekbar's scrubber (an unclipped parent would not stop a touch on a child outside it,
+            // only a clip would, and among overlapping siblings the hit order decides). The host layout fills the
+            // BoxWithConstraints (whose bounds reach the screen's bottom) and places the 48 dp box with its top on the
+            // scrubber's bottom, from two measured rests with each one's descent added back by its own lambda (the host
+            // adds none). The glowing double chevron takes no layout space: the pager solves the whole canvas.
+            // The 20 dp glyph is centred in the span between the scrubber's bottom and the transport row's top with
+            // everything at rest (26-30 dp), at the same place on every level and every frame, so no part of it is dead
+            // and it never draws over the transport row. The touch is that span on every level (it ends at the transport
+            // row's top, so it never covers the verse band below the times row); it never extends above the scrubber's
+            // bottom. Until the seekbar, the transport row and the container are measured it is not placed
+            // (`ChevronBelowSeekbar.measured`, read in the placement phase), so it is never drawn at a dead anchor. In
+            // COLLAPSED it points down and enters LUMINOUS (an open overlay closes first); in LUMINOUS the same chevron,
+            // inverted, returns to COLLAPSED. The glyph exists on the immediate `isCollapsed` boolean, never in the embedded
+            // pane, and its pointer node only once it is visible. In COLLAPSED the times row and its source label are
+            // hidden, so nothing meets it; in LUMINOUS, while the summoned controls show the times, the scope label fades
+            // out as the chevron fades in (`scopeLabelAlphaFactor`).
             if (!embedded && isCollapsed) {
-                // On the landscape-shaped canvas (the predicate the
-                // budget's Lever A and the header strip use) the target sits below the seekbar's scrubber, between the time
-                // labels, bounded above the transport; until both the seekbar and the transport row are measured it keeps the
-                // anchor above.
-                val belowMeasured by remember { derivedStateOf { seekbarRestTopPx > 0 && transportRowRestTopPx > 0 } }
-                val belowSeekbar = remember(landscapeShaped, belowMeasured, scrubberPx) {
-                    if (landscapeShaped && belowMeasured) {
-                        ChevronBelowSeekbar(
-                            topPx = { seekbarRestTopPx + descentNowPx() + scrubberPx - chevronHostRootTopPx },
-                            limitPx = { transportRowRestTopPx + transportDescentNowPx() - chevronHostRootTopPx },
-                        )
-                    } else {
-                        null
-                    }
+                val belowSeekbar = remember(scrubberPx) {
+                    ChevronBelowSeekbar(
+                        topPx = { seekbarRestTopPx + descentNowPx() + scrubberPx - chevronHostRootTopPx },
+                        limitPx = { transportRowRestTopPx + transportDescentNowPx() - chevronHostRootTopPx },
+                        // The span under the scrubber with everything at rest, without the transport's drop: one figure
+                        // on every level and every frame, so the glyph holds one place.
+                        glyphSpanPx = { transportRowRestTopPx - seekbarRestTopPx - scrubberPx },
+                        measured = { seekbarRestTopPx > 0 && transportRowRestTopPx > 0 && chevronContainerHeightPx > 0 },
+                    )
                 }
                 LuminousChevron(
                     inverted = luminous,
@@ -3572,13 +3662,7 @@ fun NowPlayingScreen(
                         }
                     },
                     modifier = Modifier
-                        .floatBelowContentInHost(
-                            containerTopPx = { chevronContainerRootTopPx - chevronHostRootTopPx },
-                            containerHeightPx = { chevronContainerHeightPx },
-                            contentBottomPx = { pageContentBottomPx },
-                            descentPx = descentNowPx,
-                            below = belowSeekbar,
-                        )
+                        .floatBelowContentInHost(belowSeekbar)
                         .graphicsLayer { alpha = chevronAlpha() },   // it fades with the summoned controls in LUMINOUS, and cross-fades at the edges
                 )
             }
@@ -3698,7 +3782,7 @@ fun NowPlayingScreen(
  *   reveal itself (the Adreno `vkBeginCommandBuffer` RenderEffect-stacking crash class).
  *
  * **Cantor vignette stays inert:** the tile's
- * `AlbumArtVignette` is gated only on `dissolutionProgress`/`rackFocusMiddleAlpha` and is not
+ * `AlbumArtVignette` is gated only on `cantorProgress`/`rackFocusMiddleAlpha` and is not
  * touched here — the Charta carries its own scrim.
  *
  * **reduceMotion:** collapses the reveal to an instant `snap()` — no travel.
@@ -3750,7 +3834,7 @@ private fun ChartaReveal(
     // fallback via AssayReveal's own `progress = null` default.
     assayProgressFlow: kotlinx.coroutines.flow.StateFlow<Float?>? = null,
 ) {
-    // Own Transition<Boolean> — never shares CantorDissolution's dissolutionProgress.
+    // Own Transition<Boolean> — never shares CantorDissolution's cantorProgress.
     // Same shape as CantorDissolution's own updateTransition usage,
     // deliberately NOT the same instance.
     val transition = androidx.compose.animation.core.updateTransition(
@@ -4540,6 +4624,15 @@ private fun ChartaTagColumnProvenanceAbsentPreview() {
 
 // ---- Artwork Card ----
 
+/**
+ * Opacity of the whole Now Playing cover card (the art and its 80% black plate as one), so
+ * the ambient shows faintly through it. Applied ONLY at the caller `graphicsLayer`s: the
+ * rack-focus art, the centre card and the peek card (the vignettes take the same factor).
+ * Never inside [TrackArtworkCard]: its placeholder and error branches inherit the caller's
+ * layer, and a second alpha would compound to 0.81.
+ */
+internal const val COVER_CARD_ALPHA = 0.90f
+
 @Composable
 private fun TrackArtworkCard(
     display: TrackDisplay,
@@ -4641,7 +4734,7 @@ internal fun shouldFireRackFocus(
  * [AlbumArtVignette] is mounted by the caller as page-1's next sibling AFTER this composable
  * in source order (Compose Box z-stacks by composition order — later = higher z), exactly as
  * it already does after [TrackArtworkCard] — so the vignette gradient paints ABOVE both art
- * layers here, same as it paints above the plain card at rest. No shared-`dissolutionProgress`
+ * layers here, same as it paints above the plain card at rest. No shared-`cantorProgress`
  * coupling with the Cantor path (own local progress only).
  *
  * **Cancel-restart.** `LaunchedEffect(committedKey)` — a new [committedKey] (a fresh
@@ -4672,6 +4765,9 @@ internal fun shouldFireRackFocus(
  * @param modifier Applied to the outermost clipped [BoxWithConstraints]. Callers mirror
  *   [TrackArtworkCard]'s modifier exactly (sibling-modifier-mirror posture) so the pull shares
  *   the tile's exact bounds, rounded-corner clip, and gesture/scale modifiers.
+ * @param groupFade The cover card's share of the stack, read in draw/layer lambdas: the factor the
+ *   whole pull is faded by (see [groupFadeAlphas]). [COVER_CARD_ALPHA] at rest; while a Cantor
+ *   dissolution is drawing, the caller passes the same share the centre card would take.
  */
 @Composable
 private fun RackFocusArt(
@@ -4681,11 +4777,29 @@ private fun RackFocusArt(
     reduceMotion: Boolean,
     onSettled: () -> Unit,
     modifier: Modifier = Modifier,
+    groupFade: () -> Float = { COVER_CARD_ALPHA },
 ) {
     // One-shot progress, keyed on committedKey: a new key discards this Animatable
     // (and any painter state built off the old one) rather than retargeting an existing
     // instance (a new sibling per commit), so no stale outgoing painter can survive.
     val progressAnim = remember(committedKey) { Animatable(0f) }
+    // The cover card's translucency (groupFade(), COVER_CARD_ALPHA at rest; the card's share while
+    // a Cantor dissolution is drawing) is carried by the layers themselves, not by
+    // a group layer around them: each drawn layer's alpha is its HEAD alpha reshaped by
+    // [groupFadeAlphas] so the stack reads exactly as a group fade would, and at rest (progress 1)
+    // it is the incoming art alone at COVER_CARD_ALPHA, identical to TrackArtworkCard's layer.
+    // Stack, bottom first: outgoing plate (0.8), outgoing art (1 - p) [both only with an outgoing
+    // art], incoming layer (p; its own 0.8 plate and art are one unit inside it).
+    // Read only inside draw/layer lambdas (deferred), never at composition scope.
+    val hasOutgoing = outgoingArtworkUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    fun fadedAlphas(): List<Float> {
+        val p = progressAnim.value
+        return if (hasOutgoing) {
+            groupFadeAlphas(groupFade(), listOf(0.8f, 1f - p, p))
+        } else {
+            groupFadeAlphas(groupFade(), listOf(p))
+        }
+    }
     LaunchedEffect(committedKey) {
         if (reduceMotion) {
             progressAnim.snapTo(1f)
@@ -4743,7 +4857,7 @@ private fun RackFocusArt(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MatteBlack.copy(alpha = 0.8f)),
+                    .drawBehind { drawRect(MatteBlack, alpha = fadedAlphas()[0]) },
             ) {
                 Image(
                     painter = outgoingPainter,
@@ -4753,7 +4867,7 @@ private fun RackFocusArt(
                         .fillMaxSize()
                         .blurredAlphaLayer(
                             blurRadiusPx = { lerp(0f, maxBlurPx, progressAnim.value) },
-                            alpha = { 1f - progressAnim.value },
+                            alpha = { fadedAlphas()[1] },
                         ),
                 )
             }
@@ -4778,10 +4892,10 @@ private fun RackFocusArt(
             val incomingBlur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Modifier.blurredAlphaLayer(
                     blurRadiusPx = { lerp(maxBlurPx, 0f, progressAnim.value) },
-                    alpha = { progressAnim.value },
+                    alpha = { fadedAlphas().last() },
                 )
             } else {
-                Modifier.graphicsLayer { alpha = progressAnim.value }
+                Modifier.graphicsLayer { alpha = fadedAlphas().last() }
             }
             Box(
                 modifier = Modifier
@@ -4830,7 +4944,7 @@ private fun RackFocusArt(
             // has no blur-worthy bitmap; fade its alpha in directly, no blurredAlphaLayer.
             // Deferred read: alpha is read inside the graphicsLayer lambda, same discipline
             // as the two art layers above.
-            Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = progressAnim.value }) {
+            Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = fadedAlphas().last() }) {
                 VinylGroovePlaceholder(modifier = Modifier.fillMaxSize(), spinning = true)
             }
         }
@@ -4915,21 +5029,17 @@ private fun TrackTitleArtistPanel(
         }
         ScrollableTitleText(
             text = titleString,
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontFamily = OutfitFontFamily,
-                fontWeight = FontWeight.Normal,
-                fontSize = (23 + voxDims.trackTitleDeltaSp).sp,
-                letterSpacing = 0.035.em,
-                textAlign = TextAlign.Center,
-            ),
+            style = nowPlayingTitleStyle(MaterialTheme.typography, voxDims),
             color = WarmWhiteAccent,
             modifier = titleModifier,
             enabled = titleScrollEnabled,
         )
 
+        // The artist line's room is always reserved: with no artist the slot is a transparent line of the same
+        // style (and so the same height), so the title, and the cover above it, never move between tracks.
+        Spacer(modifier = Modifier.height(TITLE_ARTIST_GAP_DP.dp))
         val artist = display?.artist ?: ""
         if (artist.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(4.dp))
             // Artist-name tap entry point.
             // Sentinel suppression: clickable modifier is conditionally absent
             // when the artist string matches any ARTIST_TAP_SENTINELS entry case-insensitively.
@@ -4950,17 +5060,79 @@ private fun TrackTitleArtistPanel(
             }
             Text(
                 text = artist,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Medium,
-                    fontSize = (17 + voxDims.artistNameDeltaSp).sp,
-                ),
+                style = nowPlayingArtistStyle(MaterialTheme.typography, voxDims),
                 color = SoftWhite.copy(alpha = 0.85f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = artistModifier,
             )
+        } else {
+            Text(
+                text = " ",
+                style = nowPlayingArtistStyle(MaterialTheme.typography, voxDims),
+                color = Color.Transparent,
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics { },
+            )
         }
     }
+}
+
+/** The title's style: the one the title line draws with and the budget's measurement reads. */
+internal fun nowPlayingTitleStyle(typography: Typography, voxDims: VoxDimensions): TextStyle =
+    typography.headlineSmall.copy(
+        fontFamily = OutfitFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = (23 + voxDims.trackTitleDeltaSp).sp,
+        letterSpacing = 0.035.em,
+        textAlign = TextAlign.Center,
+    )
+
+/** The artist line's style: the one the artist line (and its reserved empty slot) draws with and the budget reads. */
+internal fun nowPlayingArtistStyle(typography: Typography, voxDims: VoxDimensions): TextStyle =
+    typography.titleMedium.copy(
+        fontWeight = FontWeight.Medium,
+        fontSize = (17 + voxDims.artistNameDeltaSp).sp,
+    )
+
+/** The times row's style (`ElegantSlider`'s two time labels). */
+internal fun nowPlayingTimesStyle(typography: Typography): TextStyle =
+    typography.bodySmall.copy(fontFeatureSettings = "tnum")
+
+/**
+ * The real rendered height of each line in the title block and of the times row, in dp: one single line of a constant
+ * sample (never the track's text, so the figures do not change between tracks) laid out against [contentWidthDp] with the
+ * exact style the line draws with, Material3's `Trim.None` padding included. The readout's lines are `labelSmall`; its
+ * badge is the larger of the plain `labelSmall` line and the monospace one (`BitPerfectBadge`).
+ */
+internal fun measureNowPlayingText(
+    measurer: TextMeasurer,
+    density: Density,
+    typography: Typography,
+    voxDims: VoxDimensions,
+    contentWidthDp: Float,
+): NowPlayingTextHeights {
+    val constraints = Constraints(maxWidth = (contentWidthDp * density.density).toInt().coerceAtLeast(0))
+    fun lineDp(style: TextStyle): Float {
+        val heightPx = measurer.measure(
+            text = "Ag",
+            style = style,
+            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            maxLines = 1,
+            constraints = constraints,
+            density = density,
+        ).size.height
+        return heightPx / density.density
+    }
+    val label = typography.labelSmall
+    return NowPlayingTextHeights(
+        titleDp = lineDp(nowPlayingTitleStyle(typography, voxDims)),
+        artistDp = lineDp(nowPlayingArtistStyle(typography, voxDims)),
+        readoutLineDp = lineDp(label),
+        badgeDp = maxOf(lineDp(label), lineDp(label.copy(fontFamily = FontFamily.Monospace))),
+        timesRowDp = lineDp(nowPlayingTimesStyle(typography)),
+    )
 }
 
 /**
@@ -5226,10 +5398,10 @@ internal fun TrackDiagnosticsPanel(source: SourceMetadata?,
         if (shareMode) base.copy(fontWeight = base.fontWeight?.shareLifted()) else base
     }
 
-    Column(modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+    Column(modifier = Modifier.fillMaxWidth().heightIn(min = READOUT_MIN_DP.dp)
         .graphicsLayer { alpha = flashAnim.value },
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(READOUT_TOP_SPACER_DP.dp))
         val dsdRender = render as? com.voxmachinaaudio.player.audio.diagnostics.RenderTruth.DsdRender
         // A modulated render is a SIBLING of DsdRender, so the
         // `as? DsdRender` above does not match it. It is named here, first, and draws the source
@@ -5307,10 +5479,10 @@ internal fun TrackDiagnosticsPanel(source: SourceMetadata?,
             )
             // No ReplayGain-yield line is drawn here and the Pipeline Card has no matching native DSD row:
             // the yield to native DSD is engine behaviour, recorded in the diagnostics snapshot and drawn on no surface.
-            // The layout budget (`diagPanelHeightDp` at the budget call site) models exactly two lines above the badge.
-            // This panel is two lines on every route — do not add a third without amending the budget formula.
+            // The layout budget (`NowPlayingTextHeights.readoutDp`) models exactly one format line and the badge, under the
+            // top spacer and over the gap. This panel is two lines on every route — do not add a third without amending it.
             // 4dp spacer AFTER provenance line, BEFORE badge — mirrors the USB path.
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(READOUT_LINE_GAP_DP.dp))
             // Badge is route-type only — "HERETICAL · <ROUTE TYPE>".
             // Codec detail lives in the BT LINK stage of the pipeline card.
             // Driven by outputRoute (the witnessed AudioTrack routed device type).
@@ -5338,7 +5510,7 @@ internal fun TrackDiagnosticsPanel(source: SourceMetadata?,
                 overflow = if (shareMode) androidx.compose.ui.text.style.TextOverflow.Clip else androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         } else if (render != null) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(READOUT_LINE_GAP_DP.dp))
             // Fidelity badge — clean, no DSD suffix. Transport info is in the
             // format line above ("DSD64 · DoP"). Badge stays pure signal integrity.
             //
@@ -5762,7 +5934,10 @@ private fun ElegantSlider(positionMs: Long, durationMs: Long,
     onTimestampToggle: () -> Unit = {},
     coverColours: IntArray? = null,
     threadLight: LuminousLight? = null,
-    threadBlend: () -> Float = { 0f }) {
+    threadBlend: () -> Float = { 0f },
+    // A factor on the queue scope label's colour alpha, read in the label's own composition scope: the label yields to the chevron that sits
+    // under the seek bar between the two times, so the screen passes `1 - chevronAlpha` while that chevron shows.
+    scopeLabelAlphaFactor: () -> Float = { 1f }) {
     val voxDims = LocalVoxDimensions.current
     val budget = LocalNowPlayingBudget.current
     val threadHsl = remember { DoubleArray(3) }
@@ -5910,7 +6085,7 @@ private fun ElegantSlider(positionMs: Long, durationMs: Long,
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(TIMES_ROW_GAP_DP.dp))
 
         var showTotalDuration by remember { mutableStateOf(false) }
         val displayMs = seekDisplay.displayMs(positionMs, durationMs)
@@ -5936,14 +6111,14 @@ private fun ElegantSlider(positionMs: Long, durationMs: Long,
         ) {
             // Timestamps at edges — independent of scope label.
             Text(text = if (durationMs > 0) formatTrackDuration(displayMs) else "--:--",
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = DimWhite,
+                style = nowPlayingTimesStyle(MaterialTheme.typography), color = DimWhite,
                 modifier = Modifier.align(Alignment.CenterStart))
             val rightText = if (durationMs > 0) {
                 if (showTotalDuration) formatTrackDuration(durationMs)
                 else "−${formatTrackDuration(remainingMs.coerceAtLeast(0L))}"
             } else "--:--"
             Text(text = rightText,
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = DimWhite,
+                style = nowPlayingTimesStyle(MaterialTheme.typography), color = DimWhite,
                 modifier = Modifier.align(Alignment.CenterEnd)
                     .clickable {
                         showTotalDuration = !showTotalDuration
@@ -5951,30 +6126,43 @@ private fun ElegantSlider(positionMs: Long, durationMs: Long,
                     })
 
             // Queue scope label — absolutely centered, independent of timestamp width.
-            // Single fade-in on appearance/change, then static.
             if (scopeLabel != null) {
-                var scopeAlpha by remember(scopeLabel) { mutableFloatStateOf(0f) }
-                val animatedAlpha by animateFloatAsState(
-                    targetValue = scopeAlpha,
-                    animationSpec = tween(800, easing = EaseInOutCubic),
-                    label = "scopeFade",
-                )
-                LaunchedEffect(scopeLabel) { scopeAlpha = 1f }
-                Text(
-                    text = "·  $scopeLabel  ·",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.2.sp,
-                        fontSize = 11.sp,
-                    ),
-                    color = DimWhite.copy(alpha = animatedAlpha),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 44.dp),
+                QueueScopeLabel(
+                    scopeLabel = scopeLabel,
+                    alphaFactor = scopeLabelAlphaFactor,
+                    modifier = Modifier.align(Alignment.Center),
                 )
             }
         }
     }
+}
+
+/**
+ * The seek bar's queue scope label. It fades in once on appearance or change, then is static; its colour alpha is that
+ * fade times [alphaFactor] (the screen's yield to the chevron), so the fade needs no layer of its own. The factor is read
+ * in this composable's scope alone, so only the label recomposes while it moves.
+ */
+@Composable
+private fun QueueScopeLabel(scopeLabel: String, alphaFactor: () -> Float, modifier: Modifier = Modifier) {
+    var scopeAlpha by remember(scopeLabel) { mutableFloatStateOf(0f) }
+    val animatedAlpha by animateFloatAsState(
+        targetValue = scopeAlpha,
+        animationSpec = tween(800, easing = EaseInOutCubic),
+        label = "scopeFade",
+    )
+    LaunchedEffect(scopeLabel) { scopeAlpha = 1f }
+    Text(
+        text = "·  $scopeLabel  ·",
+        style = MaterialTheme.typography.bodySmall.copy(
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            fontSize = 11.sp,
+        ),
+        color = DimWhite.copy(alpha = animatedAlpha * alphaFactor().coerceIn(0f, 1f)),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.padding(horizontal = 44.dp),
+    )
 }
 
 // ---- Transport Controls ----

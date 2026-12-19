@@ -67,7 +67,7 @@ import com.voxmachinaaudio.player.ui.util.ResolvedBudget
  *
  * **Multi-fixture budgets (blocking close criterion (d)).** Two representative
  * [ResolvedBudget.artworkFraction] values, both portrait: [ARTWORK_FLOOR] (0.55 — the
- * Tier-3 deficit floor) and [ARTWORK_CEILING] (0.86 — the Tier-1 comfortable/solved
+ * Tier-3 deficit floor) and [ARTWORK_CEILING] (1.0, the full content width: the Tier-1 solved
  * ceiling), so the golden set is not scoped to the deficit case alone.
  *
  * **Landscape golden dropped (Geometricus P2, campaign §6 Gate 2 — "scope-or-drop the
@@ -160,7 +160,7 @@ private fun representativeBudget(artworkFraction: Float): ResolvedBudget = Resol
     skipButtonSize = 0.dp,
     skipIconSize = 0.dp,
     deficitWarning = false,
-    spacerSm = 0.dp,
+    artGap = 0.dp,
     spacerXs = 0.dp,
     tabletLandscape = false,
 )
@@ -211,7 +211,7 @@ private fun VersoImagePhonePortraitFloorPreview() = VersoImageFrame(artworkFract
 
 @PreviewTest
 @Preview(
-    name = "VersoImage — Phone Portrait, ARTWORK_CEILING (0.86) solved-tier, Fit-letterboxed (411×914)",
+    name = "VersoImage — Phone Portrait, ARTWORK_CEILING (1.0) solved-tier, Fit-letterboxed (411×914)",
     widthDp = 411, heightDp = 914,
 )
 @Composable
@@ -219,7 +219,7 @@ private fun VersoImagePhonePortraitCeilingPreview() = VersoImageFrame(artworkFra
 
 @PreviewTest
 @Preview(
-    name = "VersoImage — Tablet Portrait, ARTWORK_CEILING (0.86) solved-tier, Fit-letterboxed (800×1280)",
+    name = "VersoImage — Tablet Portrait, ARTWORK_CEILING (1.0) solved-tier, Fit-letterboxed (800×1280)",
     widthDp = 800, heightDp = 1280,
 )
 @Composable

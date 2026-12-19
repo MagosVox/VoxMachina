@@ -119,7 +119,7 @@ the OS "Font size" setting; its text keeps its designed size.
 ### Amendment II — The Enthroned Procession (E1): the artwork floor
 
 - **`ARTWORK_FLOOR` (0.55, doctrinal) is AXIS-AWARE.** The floor is a WIDTH fraction and is doctrinal for **portrait-shaped canvases** (canvas aspect `contentWidth ≤ height × 1.3`, classified by the canvas's OWN measurement — `isLandscapeShaped()`, `NowPlayingBudget.kt` — never by device orientation, per the three-width doctrine, II.1). Portrait-shaped canvases execute the arithmetic without this amendment (INV-E1a), with ONE structural exception: the embedded Library pane at Tier 3 derives to fit instead of pinning (Amendment VI).
-- **Landscape-shaped canvases (ruling E12):** the width-anchored floor is SUPPRESSED. Artwork renders at the maximum the height-derived Tier-1/Tier-2 solve honestly permits, ceiling-clamped (`ARTWORK_CEILING` unmodified). The interaction floor on these canvases is II.5's (Deficit canvases).
+- **Landscape-shaped canvases (ruling E12):** the width-anchored floor is SUPPRESSED. Artwork renders at the maximum the height-derived Tier-1/Tier-2 solve honestly permits, ceiling-clamped (`ARTWORK_CEILING` unmodified by this amendment; raised to 1.0 by Amendment IX, 2026-12-19). The interaction floor on these canvases is II.5's (Deficit canvases).
 - **Envelope note:** portrait-classified panes WIDER than the pane envelope (>720dp, II.1) retain the width-anchored floor and its overflow potential on squat heights **when standalone** (aspect band ~1.0–1.3). That overflow is a cut-off under `registry.L9`, never accepted. These widths lie **outside the pane envelope** by that envelope's own terms. Any change that widens pane envelopes past 720dp must disposition this corridor at that time. An EMBEDDED pane of that width derives to fit at Tier 3, where Amendment VI governs.
 
 ### Amendment IV — Tablet landscape
@@ -129,37 +129,38 @@ The predicate and the levers below govern the tablet-landscape canvas, where Ame
 - **Predicate (composite, three terms — `isTabletLandscape`, `NowPlayingBudget.kt`):** `isLandscapeShaped(canvasHeightDp, contentWidthDp)` (Amendment II's aspect classification, unchanged) **AND** `dims.screenClass ∈ {XLarge, XXLarge}` (a WIDTH bucket, not orientation — E8 honored) **AND `!embedded`.** All three are required. Off this predicate — every portrait-shaped canvas (phone and tablet), the phone split-screen squat cohort, sub-600dp landscape windows, and the embedded Library two-pane player — the budget function's output is byte-identical to its output without the levers below (INV-RT-1, the hard portrait/non-tablet-landscape no-touch constraint, R4).
 - **The `!embedded` term is STRUCTURAL, not geometric (F5).** A geometry-only predicate (the first two terms alone) is breakable: a sufficiently wide-short two-pane Library window (e.g. a ~720dp right pane under deep tablet-chrome insets) satisfies BOTH geometric halves while composing inside the SAME `Scaffold`/`innerPadding` as the standalone route. The embedded pane's exclusion from tablet-landscape treatment therefore rests on the explicit `embedded` flag threaded from `NowPlayingScreen(embedded = true)` (the Library two-pane call site, `MainActivity.kt`), not on any aspect/width computation — proven by INV-RT-7, a byte-identity grid driven with `embedded = true` across both the portrait-shaped embedded band AND the wide-short geometric-hole cells. **Declared:** the Library two-pane is the SOLE two-pane host of `NowPlayingScreen` (exactly two call sites in `MainActivity.kt` — the Library right pane, `embedded = true`; the standalone route, default `false`). A future host that embeds the screen must pass `embedded = true`, or it inherits the standalone tablet-landscape budget.
 - **Canvas height counts the true chrome.** The predicate's SHAPE is as above; the canvas height it is evaluated against is the one the standalone route really gets. That route does not sit directly on the raw window: it composes inside `MainActivity`'s `Scaffold(bottomBar = VoxBottomBar)`, and `VoxBottomBar`'s Material3 `NavigationBar` (80dp, absorbing the system nav inset, always space-reserving) is chrome the OS-only inset figures (registry.L7's advisory 48dp gesture / 72dp 3-button) do not model. Device-measured true tablet chrome (`VoxTablet` 1280×800 @ 160dpi): **137dp gesture-nav, 161dp 3-button-nav** — `TABLET_CHROME_GESTURE_DP` / `TABLET_CHROME_3BUTTON_DP`, `NowPlayingBudget.kt`. A real listener's nav-mode *setting alone* can flip a near-boundary canvas's classification (e.g. a nominal 850×750 canvas classifies portrait-shaped under gesture-nav chrome but tablet-landscape under 3-button-nav chrome) — disclosed, not hidden; every classification claim in the test suite is evaluated at BOTH the OS-only advisory depths and the true Scaffold-chrome depths.
-- **Lever A — fixed tablet-landscape control co-scale.** A branch inside `resolveNowPlayingBudget`, tried BEFORE the Tier-1 early return, fires only when the composite predicate is true: it solves at a single fixed `LANDSCAPE_CONTROL_SCALE` (**0.60**, ruled, F2; it equals the existing `SCALE_FLOOR`, so controls never go below what the Tier-2 cascade already permits on any bucket; play 120→72dp, scrubber box 40→24dp) co-scaling the play cluster and scrubber, and returns that solve directly, ceiling-clamped (`ARTWORK_CEILING` unmodified), if it clears `effectiveFloor`. A deficit canvas (the fixed scale does not clear the floor) falls through UNCHANGED to the existing Tier-2 chase loop and Tier-3 deficit fallback — one branch in the one function, not a second cascade. **Lever-A monotonicity:** shrinking controls only ever subtracts chrome from the vertical budget, so the recovered artwork fraction can only be **≥** what the cascade without Lever A would solve for the same canvas — never a regression, never a new overflow (INV-RT-2).
-- **Lever B — NowPlaying-local tablet-landscape spacer trim.** On the SAME composite predicate, the two spacer terms the budget's own vertical solve consumes (`spacerSm` 16→12dp, `spacerXs` 10→6dp) are trimmed; off the predicate they are `VoxDimensions`' own values, VERBATIM. This trim is **NowPlaying-local** — `VoxDimensions` itself is NOT amended (a landscape override inside `VoxDimensions.from` would reach every file under `app/src/main` that reads `spacerSm`/`spacerXs`, far outside this surface). The six physical `Spacer()` sites in `NowPlayingScreen.kt` (header→pager, center/edge-page artwork→title ×2, pager→scrubber, scrubber→transport, transport→bottom) read the RESOLVED spacer fields (`ResolvedBudget.spacerSm`/`spacerXs`) instead of `voxDims.spacerSm`/`spacerXs` directly; every other spacer read in that screen is untouched.
-- **Lever C — tablet-landscape budget slack (F2, ruled 2026-09-28).** On the SAME composite predicate the artwork solve subtracts `LANDSCAPE_SAFETY_MARGIN_DP` (8dp) instead of `SAFETY_MARGIN_DP` (20dp). Off the predicate `SAFETY_MARGIN_DP` applies verbatim.
+- **Lever A — fixed tablet-landscape control co-scale.** A branch inside `resolveNowPlayingBudget`, tried BEFORE the Tier-1 early return, fires only when the composite predicate is true: it solves at a single fixed `LANDSCAPE_CONTROL_SCALE` (**0.60**, ruled, F2; it equals the existing `SCALE_FLOOR`, so controls never go below what the Tier-2 cascade already permits on any bucket; play 120→72dp, scrubber box 40→24dp) co-scaling the play cluster and scrubber, and returns that solve directly, ceiling-clamped (`ARTWORK_CEILING` unmodified by this amendment; raised to 1.0 by Amendment IX, 2026-12-19), if it clears `effectiveFloor`. A deficit canvas (the fixed scale does not clear the floor) falls through UNCHANGED to the existing Tier-2 chase loop and Tier-3 deficit fallback — one branch in the one function, not a second cascade. **Lever-A monotonicity:** shrinking controls only ever subtracts chrome from the vertical budget, so the recovered artwork fraction can only be **≥** what the cascade without Lever A would solve for the same canvas — never a regression, never a new overflow (INV-RT-2).
+- **Lever B — NowPlaying-local tablet-landscape spacer trim.** On the SAME composite predicate, the two spacer terms the budget's own vertical solve consumes (`spacerSm` 16→12dp, `spacerXs` 10→6dp) are trimmed; off the predicate they are `VoxDimensions`' own values, VERBATIM. This trim is **NowPlaying-local** — `VoxDimensions` itself is NOT amended (a landscape override inside `VoxDimensions.from` would reach every file under `app/src/main` that reads `spacerSm`/`spacerXs`, far outside this surface). The six physical `Spacer()` sites in `NowPlayingScreen.kt` (header→pager, center/edge-page artwork→title ×2, pager→scrubber, scrubber→transport, transport→bottom) read the RESOLVED spacer fields (`ResolvedBudget.spacerSm`/`spacerXs`) instead of `voxDims.spacerSm`/`spacerXs` directly; every other spacer read in that screen is untouched. **Superseded in part by Amendment IX (2026-12-19):** the `spacerSm` half of this trim is retired. The three artwork-flanking sites (header→pager, centre- and edge-page artwork→title) and the solve's two matching terms read `ResolvedBudget.artGap` (8dp) on every route, on and off the predicate; `LANDSCAPE_SPACER_SM_DP` and `ResolvedBudget.spacerSm` no longer exist. The `spacerXs` trim stands, and the other three sites read `ResolvedBudget.spacerXs` as before.
+- **Lever C — tablet-landscape budget slack (F2, ruled 2026-09-28).** On the SAME composite predicate the tier and control-scale decisions subtract `LANDSCAPE_SAFETY_MARGIN_DP` (8dp) instead of `SAFETY_MARGIN_DP` (20dp). Off the predicate `SAFETY_MARGIN_DP` applies verbatim. Since the 2026-12-20 extension of Amendment IX the margin governs those decisions only; it no longer sizes the cover.
 - **Lever D — tablet-landscape queue-open floor (ruled 2026-09-28).** The E3 queue-open clamp (`queueOpenArtScale`, `ProcessionLogic.kt`) derives the art's shrink so the freed gap clears the queue rail + margin. On `ResolvedBudget.tabletLandscape` (the same composite predicate, surfaced on the budget because the UI reads it) its floor is DERIVED — `LANDSCAPE_QUEUE_OPEN_ART_MIN_DP (24) / honestArtDp`, capped at `QUEUE_OPEN_ART_SCALE_FLOOR` (0.35) so it only ever releases — and the art concedes exactly what the rail needs. Off the predicate the constant `QUEUE_OPEN_ART_SCALE_FLOOR` (0.35) passes verbatim; portrait never calls the function. Stated boundary: a canvas so squat that `honestArtDp − 116 < 24` lands on the minimum and overlaps again — no matrix cell does at font scale 1.0, and in every window of the Engine font scale IS 1.0 (Amendment V — the font-scale pin).
-- **Lever G — the header strip yielded on tablet landscape (ruled 2026-09-29).** On `ResolvedBudget.tabletLandscape` the Now Playing screen reserves NO header strip: the outer top padding (16), the inline header row (28) with its wordmark, the lux underline (1) and the header→pager spacer (12) are neither drawn nor budgeted — `headerStripDp` (`NowPlayingBudget.kt`) resolves to the breathing band alone, `LANDSCAPE_TOP_BREATH_DP` (8, ruled), and the other 49dp goes to the artwork. The collapse chevron and the overflow button (`AmbientStyleMenu`) REMAIN, floated in the top corners of the pager Box at zero reserved height over the registry.H12 top scrim, 28dp each (registry.B2 exception 1 applies unchanged). Off the predicate the strip is the full sum and the header row renders (INV-RT-1, R4). This is the registry.H1 hero-framing exception carried to its end on the one posture where the canvas is shortest: the hero keeps the row's height, the affordances keep their corners.
-- **The Now Playing fidelity readout is two lines on every route.** ReplayGain is not a fidelity-surface fact: the yield to native DSD is engine behaviour, recorded in the diagnostics snapshot and drawn nowhere — neither on the readout nor as a Pipeline Card row. The layout budget's diag-panel formula models two lines and the panel draws two (INV-RT-10).
+- **Lever G — the header strip yielded on tablet landscape (ruled 2026-09-29).** On `ResolvedBudget.tabletLandscape` the Now Playing screen reserves NO header strip: the outer top padding (`HEADER_TOP_INSET_DP`, 8; 16 before the 2026-12-20 extension of Amendment IX), the inline header row (28) with its wordmark, the lux underline (1) and the header→pager gap (`artGap`, 8; 12 before Amendment IX) are neither drawn nor budgeted — `headerStripDp` (`NowPlayingBudget.kt`) resolves to the breathing band alone, `LANDSCAPE_TOP_BREATH_DP` (8, ruled), and the other 37dp (45 before the 2026-12-20 extension of Amendment IX, 49 before the first) goes to the artwork. The collapse chevron and the overflow button (`AmbientStyleMenu`) REMAIN, floated in the top corners of the pager Box at zero reserved height over the registry.H12 top scrim, 28dp each (registry.B2 exception 1 applies unchanged). Off the predicate the strip is the full sum and the header row renders (INV-RT-1, R4). This is the registry.H1 hero-framing exception carried to its end on the one posture where the canvas is shortest: the hero keeps the row's height, the affordances keep their corners.
+- **The Now Playing fidelity readout is two lines on every route.** ReplayGain is not a fidelity-surface fact: the yield to native DSD is engine behaviour, recorded in the diagnostics snapshot and drawn nowhere — neither on the readout nor as a Pipeline Card row. The layout budget reads the readout's measured format line and the badge (`NowPlayingTextHeights.readoutDp`: one `labelSmall` format line plus the badge) and the panel draws the same (INV-RT-10).
 - **Font scale:** pinned (II.3, Amendment V).
 - **The centre page's swipe-down reads the active overlay LIVE** (accepted 2026-09-29): `rememberUpdatedState` carries the active overlay into the handler, so a long-press (Pipeline card) then a swipe-down past 80dp never opens the Charta OVER the card. The handler's keys, node and shape are unchanged.
 - **Invariants:**
-  - **INV-RT-1** — portrait/non-tablet-landscape byte-identity (R4).
+  - **INV-RT-1** — portrait/non-tablet-landscape byte-identity (R4): off the predicate the levers above add nothing. Since Amendment IX (2026-12-19) the identity is measured against the budget as that amendment defines it; the art gap and the ceiling change every route by design, and the frozen oracle is re-baselined to them. The 2026-12-20 extension of Amendment IX re-states the baseline again: the top inset, the measured text and the cover clamp change every route by design.
   - **INV-RT-2** — no forced overflow / Lever-A monotonicity.
   - **INV-RT-3** — touch floor: the play control keeps a ≥48dp point target (72dp at the ruled scale); the scrubber, a full-width continuous control, is exempt from the point-target floor (II.5) and stays at or above its existing Tier-2 floor.
   - **INV-RT-4** — structure untouched: no composable added, removed or reordered, and every gesture handler attaches to the same node. The centre page's swipe-down branch reads the active overlay live — a value read, not a structural change. The sanctioned structural changes, each stated whole where it lives:
     - *Lever G, on `tabletLandscape` only:* the inline header row, lux and header→pager spacer are not composed, and the collapse chevron and `AmbientStyleMenu` are composed last in the pager container Box. Every gesture handler still attaches to its pre-change node; off the predicate INV-RT-4 stands whole.
+    - *The bottom-anchored title block (Amendment IX, 2026-12-20):* a weighted spacer between the cover and the title block on the centre page and the edge page, the artist line's reserved empty slot when a track has no artist, and a transparent spacer of the readout's height under the edge page's title. Every gesture handler still attaches to its pre-change node.
     - *The verse band (Amendment VII, "INV-RT-4 for the verse band").*
     - *The Luminous state (Amendment VIII, "INV-RT-4 in LUMINOUS" and "What is and is not identical outside LUMINOUS").*
   - **INV-RT-5** — queue-open: `queueOpenArtScale` derives from `honestArtDp` and adapts; on tablet landscape the squat-canvas overlap is governed by Lever D (INV-RT-8).
-  - **INV-RT-6** — queue-open whole-canvas fit measured at every matrix size, not worsened.
-  - **INV-RT-7** — embedded-pane byte-identity at every geometry, including the geometric-hole cells, via the structural `!embedded` lock: identical outside Tier 3, and identical in every field but `artworkFraction` at Tier 3 (Amendment VI). Its LUMINOUS node list and its named exceptions (a)–(f) are in Amendment VIII.
+  - **INV-RT-6** — queue-open whole-canvas fit measured at every matrix size, not worsened. Re-proved on the measured grid by the 2026-12-20 extension of Amendment IX: `honestArtDp` is now taken from the cover as measured text sizes it.
+  - **INV-RT-7** — embedded-pane byte-identity at every geometry, including the geometric-hole cells, via the structural `!embedded` lock: identical outside Tier 3, and identical in every field but `artworkFraction` at Tier 3 (Amendment VI). Its LUMINOUS node list and its named exceptions (a)–(f) are in Amendment VIII. Amendment IX (2026-12-19) changes the standalone and embedded players alike, so the identity holds against the re-baselined oracle. Its 2026-12-20 extension adds, outside LUMINOUS: the queue scope label's colour alpha takes a factor that is 1 wherever the chevron is not shown (no layer is added), and the column's side padding moves onto its children (every child spans the same width and sits at the same place). The embedded pane draws no header row and so budgets none.
   - **INV-RT-8** — tablet-landscape queue-open: the freed gap clears rail + margin wherever `honestArtDp − (rail + margin) ≥ LANDSCAPE_QUEUE_OPEN_ART_MIN_DP`; device-witnessed at 1024×640 under both nav modes.
-  - **INV-RT-9** — off `tabletLandscape` the queue-open call passes `QUEUE_OPEN_ART_SCALE_FLOOR` verbatim; portrait keeps its literal 0.55.
-  - **INV-RT-10** — the fidelity readout draws at most two `labelSmall` lines above the badge on every route; pinned by `UndecimatedVoiceWitnessTest`.
+  - **INV-RT-9** — off `tabletLandscape` the queue-open call passes `QUEUE_OPEN_ART_SCALE_FLOOR` verbatim; portrait keeps its literal 0.55 (re-proved on the same measured grid, 2026-12-20).
+  - **INV-RT-10** — the fidelity readout draws at most two `labelSmall` lines above the badge on every route, and the budget reads those lines as measured (no hand-built formula); pinned by `UndecimatedVoiceWitnessTest`.
   - **INV-RT-11** — stated in Amendment V (II.3).
-- **Out of scope:** sideways reflow of any row, side-by-side art/controls, header/metadata/fidelity-line/times-row/outer-padding, `ARTWORK_FLOOR`/`ARTWORK_CEILING`/`LANDSCAPE_ASPECT_THRESHOLD`/`TOUCH_FLOOR_DP` values, `VoxDimensions` tables themselves, every portrait-shaped canvas, every screen other than Now Playing.
+- **Out of scope:** sideways reflow of any row, side-by-side art/controls, header/metadata/fidelity-line/times-row/outer-padding (the outer padding and the header inset are superseded by the 2026-12-20 extension of Amendment IX), `ARTWORK_FLOOR`/`ARTWORK_CEILING`/`LANDSCAPE_ASPECT_THRESHOLD`/`TOUCH_FLOOR_DP` values, `VoxDimensions` tables themselves, every portrait-shaped canvas, every screen other than Now Playing. (History: the ceiling's value was outside this amendment's scope; Amendment IX, 2026-12-19, raises it.)
 
 ### Amendment VI — The Whole Pane
 
 The embedded Library-pane Now Playing (`NowPlayingScreen(embedded = true)`) is portrait-shaped by aspect, so on a squat window the width-anchored `ARTWORK_FLOOR` and Amendment II's Tier 3 pin would overflow it. This clause narrows Amendment II's INV-E1a by ONE structural exception, and nothing else: it reaches no further than that pane.
 
 - **The rule:** on `embedded == true` ONLY, at Tier 3 ONLY, `artworkFraction` is the largest art that FITS with every control at `SCALE_FLOOR` (the figure Tier 2's last step computed and rejected), raised to the 48dp-equivalent `touchFloorFraction` where even that is under the touch floor — Amendment II's own landscape-shaped Tier 3 rule, applied through the structural `embedded` predicate instead of the aspect one. `deficitWarning` stays `true`; control sizes stay at `SCALE_FLOOR`.
-- **What does not move (R2):** Tier 1 and Tier 2 are untouched, so the pane still tries for 0.55 first and every embedded cell that fits is byte-identical (INV-WP-3; INV-RT-7 as narrowed). Off `embedded` the Tier 3 expression is verbatim (INV-WP-2): standalone portrait keeps the 0.55 pin (INV-E1a holds there unchanged), standalone landscape keeps the touch-floor raise, tablet-landscape (Amendment IV) is not read by the clause at all (R4 orthogonal).
+- **What does not move (R2):** Tier 1 and Tier 2 are untouched, so the pane still tries for 0.55 first and every embedded cell that fits is byte-identical (INV-WP-3; INV-RT-7 as narrowed), measured against the budget as Amendment IX (2026-12-19) defines it. Off `embedded` the Tier 3 expression is verbatim (INV-WP-2): standalone portrait keeps the 0.55 pin (INV-E1a holds there unchanged), standalone landscape keeps the touch-floor raise, tablet-landscape (Amendment IV) is not read by the clause at all (R4 orthogonal).
 - **geometric.VI.1 — The fidelity readout is never cut (Foundational).** The format line and the fidelity badge beneath the artist line on Now Playing are the fidelity readout. It is never cut, on any pane or window shape, to recover height; space is recovered from the artwork, the controls, the spacing or the header strip. The one exception is the LUMINOUS state, where the readout fades out with the rest of the player apparatus. In every other state the readout is never cut.
 - **Envelope:** Amendment II's envelope note covers panes WIDER than 720dp standalone; this clause covers the SQUAT embedded pane of any width the two-pane host admits (≥ 320dp). The two overlap on a wide squat EMBEDDED pane, where this clause governs at Tier 3.
 
@@ -196,15 +197,18 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
     target: the target lies within its parent's bounds. In LUMINOUS it descends by the same amount and on the same
     curve as the seekbar (R42, below), and never covers it. A behavioural tap test pins the host
     (`LuminousChevronHostComposeTest`).
-  - **R38:** the target's top sits at the LOWER of two places: the container's bottom
-    edge, lifted by `CHEVRON_SEEKBAR_CLEARANCE` (8dp; R70),
-    and the bottom of the centre page's last line (the fidelity readout), measured from the page's own layout
-    (`floatBelowContentInHost`), so it never covers the readout. Where the content runs low it may lie below the
-    container, and it may lie over an error bubble.
-  - **Its touch is bounded (R43, R68 B6):** the live part of the target ends at the descended seekbar's top.
-    At rest (COLLAPSED) the part of the target below the container's bottom takes no touch, so the seekbar's top zone
-    keeps its own; a scrub that starts at the seekbar's edge stays a scrub. Where the readout runs to the container's
-    bottom the live height may therefore fall below 48dp in COLLAPSED (**a ruled limit**, 2026-11-13: the seekbar's top zone keeps its own touch).
+  - **R38:** the target's top is the seekbar's scrubber bottom as measured now, on every layout (2026-12-20 extension of
+    Amendment IX). The 20dp glyph is centred between the two times in the span from the scrubber's bottom to the
+    transport row's top with everything at rest (the span without the landscape-shaped transport drop), so the glyph
+    holds one place on every level and every frame, no part of it is dead and it never draws over the transport row. It is not drawn until the seekbar and the transport are measured. In COLLAPSED the times row and
+    its source label are hidden, so nothing meets it; in LUMINOUS, while the summoned controls show the times, the
+    source label fades out as the chevron fades in and the times stay.
+  - **Its touch is bounded (R43, R68 B6, ruled 2026-12-20):** the target never extends above the scrubber's bottom, so a
+    scrub that starts at the seekbar's edge stays a scrub. In LUMINOUS with the controls summoned the live touch ends at
+    the transport row's measured top, so it never covers the play cluster: it keeps the span between the scrubber and the
+    transport (26 to 30dp), below the 48dp floor, accepted as a ruled limit. The touch is that span on every level,
+    COLLAPSED included: there is no 48dp downward extension, so it never covers the verse band that is live just below
+    the times row.
   - **In LUMINOUS only:** the chevron shows only with the summoned controls. Its alpha is a
     cross-fade by the LUMINOUS progress between its two homes, the rest-state fade (`1 − transportAlpha`, shown in
     COLLAPSED) and the controls' fade (`lerp(1 − transportAlpha, controlsAlpha, luminousProgress)`, R68 C6), and its
@@ -219,8 +223,8 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
   - **The summon over the chevron's footprint (R67, R77):** the lower stage zone (R77, below)
     covers the hidden chevron's descended footprint and the hidden control area down to the verse host's top (the whole of it when no verse
     host composes); a TAP there summons the controls, a press alone does not. No separate summon square exists.
-    The zone is composed before the chevron, so the chevron, when it is live, is hit first where the two overlap (on the
-    landscape-shaped canvas its below-seekbar target lies inside the zone's rectangle during the controls' fade-out).
+    The zone is composed before the chevron, so the chevron, when it is live, is hit first where the two overlap (on every layout the
+    chevron's target lies inside the zone's rectangle while the controls are summoned or fading out).
 - **INV-RT-4 in LUMINOUS:** in LUMINOUS only (the Player Visualizer's band, INV-RT-7 (f), is the one
   named behind-content layer outside LUMINOUS, the content host's first child; it is not the stage):
   - the stage is a root sibling over the whole screen (R35), between the scrim and the content column, so the
@@ -249,11 +253,11 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
   hosts of R77 (the pager container's layer, the header row's host and the lower zone, which exist in LUMINOUS alone),
   the fade layers, the seekbar's alpha layer and observers, which exist only while the fade or LUMINOUS is live and
   never in the embedded pane). NOT identical, by name:
-  - (a) **Six layout observers** (`onPlaced` / `onGloballyPositioned`) exist in every state, the embedded pane
+  - (a) **Five layout observers** (`onPlaced` / `onGloballyPositioned`) exist in every state, the embedded pane
     included: on the screen's `BoxWithConstraints` (the chevron host's root top), on the pager container (its root top
-    and height), on the fidelity readout (its bottom, R38), on the seekbar (its live top), on the transport wrapper
+    and height), on the seekbar (its live top), on the transport wrapper
     (its top, written to the light only while the light exists) and on the wrapper's first spacer (the transport row's
-    top, the chevron's touch limit, R70b). **A seventh (R77)** sits on the verse host's own Box and exists only where
+    top, the chevron's touch limit, R70b). **A sixth (R77)** sits on the verse host's own Box and exists only where
     that host composes (the standalone screen in COLLAPSED and LUMINOUS; never NORMAL, never the embedded pane): it
     writes the host's root top at rest, and a disposal effect beside it clears the value when the host leaves
     composition. They draw nothing and add no
@@ -262,8 +266,8 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
     R40).
   - (c) **The chevron** is this state's own addition in COLLAPSED (R36), hosted as above. Its alpha and touch read
     `luminousProgress` and `controlsAlpha`, both 0 outside LUMINOUS, so in COLLAPSED they are `1 − transportAlpha`
-    (R68 C6). On the landscape-shaped canvas only, the COLLAPSED chevron lies below the seekbar's scrubber by design
-    (R70b): the one R70–R73 change that is not inert outside LUMINOUS.
+    (R68 C6). The COLLAPSED chevron lies below the seekbar's scrubber on every layout (R38, R70b): the one R70–R73
+    change that is not inert outside LUMINOUS.
   - (d) **Two derived values** read the controls' state: the transport wrapper's alpha is `max(transportAlpha,
     controlsAlpha)` and the seekbar's timestamps collapse on `collapsed && !controlsVisible`; each equals its
     value without this state wherever `controlsAlpha` is 0 and `controlsVisible` false.
@@ -368,9 +372,10 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
     hidden seekbar and transport are stage (down to the verse host's top when that host composes). Controls up: each control keeps its own touch; the header row, the
     container and the gap above the seekbar are stage. The picker is a live button in every state.
   - **Stated limits (ruled 2026-11-15):**
-    - *The gutters and top seams are not stage*: the Column's side gutters (20 / 24 / 28 dp,
-      Compact / Regular / Large) beside the header and the art, the 16 dp above the header (8 dp on tablet landscape),
-      and the rule and spacer between header and art (9 / 13 / 17 dp; 9 dp on a Regular or Large screen under 700 dp
+    - *The gutters and top seams are not stage*: the content margins (20 / 24 / 28 dp,
+      Compact / Regular / Large) beside the art and the seekbar, the 8 dp strips at the screen sides beside the header
+      row (the row spans the screen less 8 dp a side, so the margins beside the header are stage), the 8 dp above the header
+      (also on tablet landscape), and the rule and spacer between header and art (9 / 13 / 17 dp; 9 dp on a Regular or Large screen under 700 dp
       tall). To be reopened only if they are felt on the device. These figures are upper bounds on what is felt: the
       header host is 28 dp tall, and the framework's widening of a small target toward 48 dp may let it answer a few dp
       into the seams above and below (unwitnessed).
@@ -408,8 +413,9 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
         `spacerXs` (6 to 10 dp) lies between the pager container and the seekbar, and where the ring is taller
         than that spacer plus the descent of the frame (the 24 dp and 21.6 dp scrubbers, in the first dp of the
         glide) the zone has no height and the part of the ring above the container's bottom is taken by the
-        container's own layer. The chevron, a direct hit composed later, outranks the ring wherever
-        the two overlap.
+        container's own layer. The chevron takes the seek bar's lower widened ring: its target begins at the scrubber's
+        bottom and, a direct hit composed later, outranks the ring wherever the two overlap, so the lower ring
+        answers as the chevron while the chevron is live, never as a seek.
       - *While the zone is shorter than 48 dp* (the first part of the glide in, never at rest) its own touch is
         widened too and the nearer edge wins, so the upper part of the seekbar's ring may answer as stage then
         (unwitnessed).
@@ -419,10 +425,12 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
       not restart the hide timer (a scrub holds the timer itself and a tap-seek summons), and during the 150 ms
       of the fade-in, when the seekbar's own bounds swallow, a drag or a tap begun in the ring still scrubs or
       seeks. Where seeking is disabled the ring answers nothing.
-    - *The header host* is 28 dp tall and so answers about 10 dp above and below the header row: about 10 of
-      the 16 dp above it, and 9 to 10 dp of the rule and spacer below (read from the layout, unwitnessed).
+    - *The header host* is 28 dp tall and so answers about 10 dp above and below the header row: the 8 dp above it
+      are within that reach (the widened ring now meets the screen's top and, at the side, the edge and the system
+      back-gesture strip), and 9 to 10 dp of the rule and spacer below (read from the layout, unwitnessed).
       The "not stage" figures above are therefore upper bounds.
-    - The 10 dp of the 28 dp picker's widened ring to its left answers as stage.
+    - The 10 dp of the 28 dp picker's widened ring to its left answers as stage; to its right the ring meets the screen
+      edge, 8 dp away, and the system back-gesture strip.
     - On the frame a verse host composes (its first, or again after a track change) the zone still has its previous
       extent, because the host's top is measured in that frame's layout and read in the next; the host is at the first
       frame of its own fade-in then.
@@ -437,10 +445,10 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
   its unfitted top, and where the floor binds the Emblem is centred between the stage top and the floor (R70, R70c,
   R70d, R73). Its side margin is the content gutter plus 4dp, so the ears never touch the gutter; the thread may
   bleed past it (R73). The exact
-  fit is in "The Emblem's geometry", below. On the landscape-shaped canvas only, the chevron floats below the
-  seekbar's scrubber, in COLLAPSED and LUMINOUS alike (R70b), and the transport descends a further 16dp, capped by the
-  navigation inset and scaled by the LUMINOUS progress (R72). **A ruled limit:** in that placement
-  the chevron's live touch may fall below 48dp where the drop is short.
+  fit is in "The Emblem's geometry", below. The chevron floats below the
+  seekbar's scrubber on every layout, in COLLAPSED and LUMINOUS alike (R70b, 2026-12-20), and on the landscape-shaped canvas only the transport descends a further 16dp, capped by the
+  navigation inset and scaled by the LUMINOUS progress (R72). The chevron's glyph is centred in the span to the transport at rest
+  (R38), without the drop, so it holds one place on every level and every frame; while the drop is present the live touch span below it is the drop longer.
 - **The lit background, by name (R55):** the veil and the lit cover
   are plain draws in the root box, the screen's box and never taller (in LUMINOUS the root box reaches the screen's
   bottom, R41). The lit background makes no offscreen layer, runs no live blur and no `renderEffect`, and uses no
@@ -606,6 +614,19 @@ A third Now Playing state beyond the Immersive Collapse, ruled 2026-11-11: a sta
 
   Each section's heading labels the choice it edits.
 
+### Amendment IX — The cover fills its room (2026-12-19)
+
+The Now Playing cover takes the room between the header and the title, and the ambient shows faintly through it.
+
+- **The ceiling.** `ARTWORK_CEILING` is **1.0**: the cover may reach the full content width. `ARTWORK_FLOOR` (0.55), the tier cascade, Levers A, C, D and G, and the safety margins are unchanged; the safety margins keep the tier and control-scale decisions, and no longer absorb text overhang: the 2026-12-20 extension below sizes the cover from measured text (`registry.L9`).
+- **The art gap.** `ART_GAP_DP` (**8dp**, bucket-invariant), carried on the budget as `ResolvedBudget.artGap`, is the gap above the artwork (the header→pager spacer, off tablet landscape, where Lever G's breathing band holds) and below it (the artwork→title spacer, on the centre page and the edge page alike). The solve reserves exactly these two gaps. It supersedes the `spacerSm` half of Lever B (Amendment IV). Superseded in part by the 2026-12-20 extension below: the title block no longer follows the cover; it sits on the seek bar.
+- **The cover card's opacity.** The cover card, the artwork with its plate, draws at `COVER_CARD_ALPHA` (**0.90**) as one layer in every form it takes on the page (cover, no-art placeholder, edge-page card, rack-focus art), and the artwork vignette takes the same factor. Where nothing blurred lies beneath, the fade is set on the caller's `graphicsLayer`, never inside the card. Where it would wrap a blurred layer (the rack-focus pull, the Cantor dissolution), no group layer is used (`§ui.U2`): each layer takes its own alpha, computed from the layers above it (`groupFadeAlphas`) so the stack composites as one layer faded to 0.90: exactly for opaque art in the rack-focus pull and for the Cantor card, art and scrim, within about 2.5% of ambient for the Cantor tint and panel. The Cantor dissolution fades from 0.90 at its first and last frames to its own open values, which are unchanged. Text, the fidelity readout, the idle aphorism and the controls are not faded.
+- **Extension (2026-12-20): the cover fills the middle; the header sits 8 dp from the top.**
+  - **The header inset.** The Now Playing column's top inset is `HEADER_TOP_INSET_DP` (**8dp**, was 16), off tablet landscape (where `LANDSCAPE_TOP_BREATH_DP` holds); the bottom is `OUTER_BOTTOM_PAD_DP` (16). The collapse chevron and the ambient picker (their 28 dp boxes) sit 8 dp from the top and 8 dp from their screen side; on tablet landscape the floating pair sits 8 dp from the top and from the screen sides. Every button's whole box lies within its parents' bounds, so it is tappable end to end. The wordmark stays centred and the lux is unchanged. Pager, stage gesture box and error bubbles span the content width on every layout.
+  - **The cover.** The cover sits `artGap` under the lux (or in the breathing band on tablet landscape), never centred. The title block (title, artist, fidelity readout and badge) sits on the seek bar; the art gap is the MINIMUM gap from cover to title, and where the content width stops the cover first the room left opens between the cover and the title. The cover side is `clamp(room, floor, contentWidth)`, where room is the pager height less the measured block and `artGap`, and the floor is `ARTWORK_FLOOR` of the content width (the touch floor on landscape-shaped canvases).
+  - **Measured text.** The cover is sized from the real rendered height of each line (title, artist, the readout's format line and badge, the times row), not from nominal line heights. `SAFETY_MARGIN_DP` and `LANDSCAPE_SAFETY_MARGIN_DP` keep only the tier and control-scale decisions; they no longer size the cover. A track with no artist keeps the artist line's room, the readout keeps a 44 dp minimum, and the edge page reserves the same readout height, so the title never moves between tracks or pages and the cover never changes size between tracks. While the sleep-timer countdown row shows under the transport it reduces only the cover's room: the tier cascade and the control scale are judged without it, so the controls are identical with and without a timer. The cover is then the room less the row, clamped to the width ceiling and to zero, and may go below its floor rather than let the block clip; it gives up the row's whole height where the room limits it, and only what the width ceiling's slack cannot absorb where the width caps it, and it takes the height back when the timer ends. The embedded pane draws no header row and budgets none. `registry.L9` (the badge clip) is held by the measurement outside the Tier 3 deficit cells, where the title block can still clip; the timer row is counted against the cover alone.
+  - **The chevron.** The Luminous chevron sits under the seek bar between the two times, above the transport, on every layout (R38, R70b), with its glyph centred in the span down to the transport; it takes the seek bar's lower widened ring, and the queue scope label yields to it while it shows. Its touch is the ruled span (R38).
+
 ---
 
 ## ID index
@@ -626,4 +647,5 @@ Legacy IDs and the clause that now holds each. Labels not listed resolve in plac
 | INV-RT-3's "footnote ²" | II.5 (the full-width continuous-control exemption) |
 | R44 | Retired; "The stage's metal, its trails and their lifecycle", with its return condition |
 | R67; R71's press-summon clause | "The controls", "Summon on TAP, not on press"; "The summon over the chevron's footprint" |
+| `ART_GAP_DP`, `COVER_CARD_ALPHA`, `HEADER_TOP_INSET_DP`, `OUTER_BOTTOM_PAD_DP` | Amendment IX |
 | INV-RT-4's Luminous and verse amendments | Amendment VIII, "INV-RT-4 in LUMINOUS"; Amendment VII, "INV-RT-4 for the verse band" |

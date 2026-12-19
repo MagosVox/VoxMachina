@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import org.robolectric.RuntimeEnvironment
 import com.voxmachinaaudio.player.audio.diagnostics.TransitionActivityState
 import com.voxmachinaaudio.player.ui.util.LocalNowPlayingBudget
+import com.voxmachinaaudio.player.ui.util.NowPlayingTextHeights
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
 import com.voxmachinaaudio.player.ui.util.VoxDimensions
 import com.voxmachinaaudio.player.ui.util.resolveNowPlayingBudget
@@ -99,7 +100,7 @@ class CogRig(private val scope: TestScope, initial: CogInputs) {
         scope.launch(clock) { recomposer.runRecomposeAndApplyChanges() }
         val view = View(RuntimeEnvironment.getApplication())
         val dims = VoxDimensions.Default
-        val budget = resolveNowPlayingBudget(900f, 360f, dims, 32f, 24f, 16f)
+        val budget = resolveNowPlayingBudget(900f, 360f, dims, NowPlayingTextHeights(32f, 24f, 16f, 16f, 16f))
         val density = Density(2f)
         val viewConfig = object : ViewConfiguration {
             override val longPressTimeoutMillis = 500L

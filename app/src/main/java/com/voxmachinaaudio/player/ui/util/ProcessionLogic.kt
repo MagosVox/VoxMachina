@@ -322,7 +322,9 @@ const val LANDSCAPE_QUEUE_OPEN_ART_MIN_DP = 24f
  * [QUEUE_OPEN_ART_SCALE_FLOOR] so a roomy cell can never receive a HIGHER floor
  * than the flat floor (Lever D only ever releases; it never binds where 0.35 did not).
  *
- * Arithmetic at the matrix cells the flat floor bound (rail 108 + margin 8 = 116):
+ * Arithmetic at the matrix cells the flat floor bound (rail 108 + margin 8 = 116).
+ * These figures predate the 1.0 artwork ceiling and the 8dp art gap: they illustrate the
+ * method, not current figures.
  *  - 1024×640 gesture, `honestArtDp=166`: floor 24/166=0.145; derived 0.301 wins →
  *    freed 116, art 50dp, rail clear (vs 8dp overlap at 0.35).
  *  - 1024×640 3-button, `honestArtDp=142`: floor 24/142=0.169; derived 0.183 wins →
@@ -369,7 +371,8 @@ fun tabletLandscapeQueueOpenArtScaleFloor(honestArtDp: Float): Float =
  * when `ResolvedBudget.tabletLandscape` is true and the constant verbatim
  * elsewhere — see that function's KDoc for the per-cell arithmetic.
  *
- * **Numeric witnesses (contentWidthDp=1224,
+ * **Numeric witnesses (predate the 1.0 artwork ceiling and the 8dp art gap: they illustrate
+ * the method, not current figures; contentWidthDp=1224,
  * railHeightDp≈108 — see [queueOpenRailHeightDp]):**
  *  - 1280×800 (`honestArtDp=367.0`): `1 - (108+8)/367 = 0.684` →
  *    `coerceIn(0.35, 0.55) = 0.55` — CLAMP INERT, the fixed value

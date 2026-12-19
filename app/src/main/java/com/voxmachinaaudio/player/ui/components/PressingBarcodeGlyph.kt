@@ -210,7 +210,7 @@ internal fun isBarcodeWidthScannable(measuredWidthDp: Int): Boolean = measuredWi
  * it only encodes whatever guarded string it is handed.
  *
  * **Width-adaptive.** The Charta tile is a runtime-solved
- * fraction of content width (0.55–0.86, [com.voxmachinaaudio.player.ui.util.NowPlayingBudget]);
+ * fraction of content width (0.55–1.0, [com.voxmachinaaudio.player.ui.util.NowPlayingBudget]);
  * a fixed-pixel Bitmap wider than its container clips (unscannable on Compact-short with a
  * fully-tagged track). This composable wraps itself in [BoxWithConstraints] and renders the
  * bars to the MEASURED available width (scaling ZXing's own output dimensions to fit,
@@ -337,7 +337,7 @@ private fun BarcodeDegradeText(rawBarcode: String, voxDims: com.voxmachinaaudio.
 // render-proof only — NOT wired to the screenshot-test / @PreviewTest golden-recording
 // harness.
 // Widths are illustrative tile sizes at each bucket, not exact NowPlayingBudget output —
-// see that util's ARTWORK_FLOOR/ARTWORK_CEILING (0.55–0.86 of content width) for the real
+// see that util's ARTWORK_FLOOR/ARTWORK_CEILING (0.55–1.0 of content width) for the real
 // runtime-solved fraction this simulates.
 
 private const val PREVIEW_BARCODE_EAN13 = "0028947793281"

@@ -65,10 +65,10 @@ import com.voxmachinaaudio.player.ui.theme.VoxMachinaSecundusTheme
  * - Every cell renders at font scale 1.0 — the only scale the Engine has since the
  *   2026-09-29 pin (registry.L8, Geometric Canon Amendment V); the former 2.0 regression
  *   locks witnessed a state that no longer exists and were retired with the ruling.
- * - The `[ARTWORK_FLOOR=0.55, ARTWORK_CEILING=0.86]` invariant from `Doctrine/geometric_canon.md`
+ * - The `[ARTWORK_FLOOR=0.55, ARTWORK_CEILING=1.0]` invariant from `Doctrine/geometric_canon.md`
  *   Phase II Gate 7 is honored: each preview cell simulates the panel inside
  *   `fillMaxWidth(fraction).aspectRatio(1f)` at the floor (Compact-Short ≈ 0.55) and
- *   ceiling (Regular/Large ≈ 0.86) fraction values. The panel inherits inset-correctness
+ *   ceiling (the full content width, 1.0) fraction values. The panel inherits inset-correctness
  *   from upstream resolution via `resolved.artworkFraction` in Phase 3; no separate
  *   `WindowInsets` accounting is needed inside the panel itself (`registry.L7`).
  *
@@ -130,12 +130,12 @@ private val singleTrackAlbum: List<Song> = listOf(
  * `Modifier.fillMaxWidth(artworkFraction).aspectRatio(1f)`.
  *
  * @param artworkFraction Simulates `resolved.artworkFraction` — 0.55f for floor
- *   (Compact-Short) and 0.86f for ceiling (Regular/Large).
+ *   (Compact-Short) and 1.0f for ceiling (the full content width).
  * @param content The [CantorObscuraPanel] invocation.
  */
 @Composable
 private fun PanelPreviewScaffold(
-    artworkFraction: Float = 0.86f,
+    artworkFraction: Float = 1.0f,
     content: @Composable () -> Unit,
 ) {
     VoxMachinaSecundusTheme {
@@ -188,7 +188,7 @@ private fun CompactShortFs1Preview() {
 )
 @Composable
 private fun RegularFs1Preview() {
-    PanelPreviewScaffold(artworkFraction = 0.86f) {
+    PanelPreviewScaffold(artworkFraction = 1.0f) {
         CantorObscuraPanel(
             albumName = "Regular Album — The Complete Works",
             albumTracks = longAlbum,
@@ -210,7 +210,7 @@ private fun RegularFs1Preview() {
 )
 @Composable
 private fun LargeFs1Preview() {
-    PanelPreviewScaffold(artworkFraction = 0.86f) {
+    PanelPreviewScaffold(artworkFraction = 1.0f) {
         CantorObscuraPanel(
             albumName = "Large — Thirty Movements for String Quartet",
             albumTracks = longAlbum,
@@ -232,7 +232,7 @@ private fun LargeFs1Preview() {
 )
 @Composable
 private fun SingleTrackPreview() {
-    PanelPreviewScaffold(artworkFraction = 0.86f) {
+    PanelPreviewScaffold(artworkFraction = 1.0f) {
         CantorObscuraPanel(
             albumName = "Opus Unum",
             albumTracks = singleTrackAlbum,
@@ -305,7 +305,7 @@ private fun ArtistModeCompactShortPreview() {
 )
 @Composable
 private fun ArtistModeRegularPreview() {
-    PanelPreviewScaffold(artworkFraction = 0.86f) {
+    PanelPreviewScaffold(artworkFraction = 1.0f) {
         CantorObscuraPanel(
             albumName = "The Dark Side of the Moon",
             albumTracks = emptyList(),
@@ -329,7 +329,7 @@ private fun ArtistModeRegularPreview() {
 )
 @Composable
 private fun ArtistModeLargePreview() {
-    PanelPreviewScaffold(artworkFraction = 0.86f) {
+    PanelPreviewScaffold(artworkFraction = 1.0f) {
         CantorObscuraPanel(
             albumName = "The Dark Side of the Moon",
             albumTracks = emptyList(),

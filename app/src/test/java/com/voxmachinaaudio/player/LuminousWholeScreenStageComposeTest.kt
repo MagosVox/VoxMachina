@@ -118,7 +118,7 @@ import kotlin.math.roundToInt
  * weighted remainder) 190 -> y 40..230, seekbar stand-in 60 (rest 230..290), wrapper 64 (rest 290..354), reach spacer 116 (the
  * descent 100 and the wrapper's extra drop 16). At progress p the seekbar descends by `round(100 p)` and the wrapper by
  * `round(100 p) + round(16 p)`: p = 1 -> seekbar 330..390, wrapper (and the verse host, which fills it) 406..470; p = 0.5 ->
- * seekbar 280..340, wrapper 348..412. The chevron (R38 anchor with no readout) sits 48 px tall at `174 + descent`, x 136..184. The
+ * seekbar 280..340, wrapper 348..412. The chevron sits under the scrubber, at `254 + descent`, x 136..184. The
  * play button is 48 x 48 at the wrapper's centre (x 136..184); the lyric toggle is 48 x 48 at its end (x 272..320); the band is
  * x 60..260. The picker is x 280..320, the header chevron stand-in x 0..40, both y 0..40.
  */
@@ -156,7 +156,6 @@ class LuminousWholeScreenStageComposeTest {
     private val fadeIn = mutableStateOf(false)          // up, but the touch-live derive is still false
     private val fadeOut = mutableStateOf(false)         // hidden, still drawn (raised), not touch-live
     private val chevronLiveOverride = mutableStateOf<Boolean?>(null)
-    private val belowSeekbar = mutableStateOf(false)
     private val verseHost = mutableStateOf(false)
     private val lyricsOn = mutableStateOf(false)
     private val verseHostRestTop = mutableIntStateOf(NO_VERSE_HOST)
@@ -371,26 +370,18 @@ class LuminousWholeScreenStageComposeTest {
                 )
             }
             if (lux) {
-                val below = if (belowSeekbar.value) {
-                    ChevronBelowSeekbar(
-                        topPx = { seekRestTop.intValue + SCRUBBER_H + descent() - hostTopRoot.intValue },
-                        limitPx = { wrapperRestTop.intValue + TRANSPORT_ROW_INSET + transportDescent() - hostTopRoot.intValue },
-                    )
-                } else {
-                    null
-                }
+                val below = ChevronBelowSeekbar(
+                    topPx = { seekRestTop.intValue + SCRUBBER_H + descent() - hostTopRoot.intValue },
+                    limitPx = { wrapperRestTop.intValue + TRANSPORT_ROW_INSET + transportDescent() - hostTopRoot.intValue },
+                    glyphSpanPx = { TRANSPORT_ROW_INSET + 18 },
+                    measured = { true },
+                )
                 LuminousChevron(
                     inverted = true,
                     interactive = chevronLiveOverride.value ?: touchLive,
                     onClick = { chevronTaps++ },
                     modifier = Modifier
-                        .floatBelowContentInHost(
-                            containerTopPx = { containerTopRoot.intValue - hostTopRoot.intValue },
-                            containerHeightPx = { containerHeight.intValue },
-                            contentBottomPx = { 0 },
-                            descentPx = { descent() },
-                            below = below,
-                        )
+                        .floatBelowContentInHost(below)
                         .onGloballyPositioned { chevronTopRoot = it.positionInRoot().y.roundToInt() },
                 )
             }
@@ -614,7 +605,7 @@ class LuminousWholeScreenStageComposeTest {
 
     /**
      * TA1 (what tested): case 4 (live controls). Controls up and touch-live, p = 1: a tap on the scrub fires the scrub, on the play
-     *   button fires play, on the floating chevron (where it sits, 136..184 x 274..322) fires the chevron; none of them hides the
+     *   button fires play, on the floating chevron (where it sits, 136..184 x 354..) fires the chevron; none of them hides the
      *   controls.
      * TA2 (user-observable): with the controls up every control keeps its own touch, exactly as before.
      * TA3 (semantics): F4 (the control block stays as it is), R77 11.2 (the zone ends at the seekbar's top; the chevron is composed
@@ -624,12 +615,12 @@ class LuminousWholeScreenStageComposeTest {
     fun controlsUp_theControlsAndTheChevronKeepTheirOwnTouch() {
         start(p = 1f)
         summonControls()
-        assertEquals("the chevron's target at full descent", 174 + REACH_DESCENT, chevronTopRoot)
+        assertEquals("the chevron's target at full descent: the scrubber's bottom", SEEK_REST_TOP + SCRUBBER_H + REACH_DESCENT, chevronTopRoot)
         tap(250f, 360f)
         assertEquals("the scrub fires", 1, scrubTaps)
         tap(160f, 438f)
         assertEquals("play fires", 1, playTaps)
-        tap(160f, 298f)
+        tap(160f, 364f)
         assertEquals("the chevron fires where it sits", 1, chevronTaps)
         assertTrue("none of them hid the controls", controls.up)
         assertEquals(0, contentTaps)
@@ -916,7 +907,7 @@ class LuminousWholeScreenStageComposeTest {
     }
 
     /**
-     * TA1 (what tested): case 11 (tablet-landscape anchor). `ChevronBelowSeekbar` on, p = 0, controls hidden, the chevron still interactive (the
+     * TA1 (what tested): case 11 (tablet-landscape anchor). the chevron under the seekbar, p = 0, controls hidden, the chevron still interactive (the
      *   fade-out: chevron live, controls not): the chevron's target is at 254..298, inside the zone's rectangle (230..470); a tap on the chevron
      *   fires the chevron and does not summon; a tap beside it in the zone summons.
      * TA2 (user-observable): on tablets the chevron under the seekbar keeps working while the controls fade away; the stage does not take
@@ -926,7 +917,6 @@ class LuminousWholeScreenStageComposeTest {
      */
     @Test
     fun tabletLandscapeAnchor_theChevronFiresInsideTheZonesRectangle() {
-        belowSeekbar.value = true
         chevronLiveOverride.value = true   // the fade-out: the chevron is still interactive...
         fadeOut.value = true               // ...while the controls are not touch-live
         start(p = 0f)

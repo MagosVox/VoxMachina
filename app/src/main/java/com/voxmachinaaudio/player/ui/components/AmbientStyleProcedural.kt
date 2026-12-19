@@ -169,7 +169,7 @@ internal fun ChromaticDriftAmbient(palette: AmbientPalette, bottomExtension: Flo
         drawRect(MatteBlack)
 
         // Orb centers biased to edges/corners — visible around the artwork card.
-        // Art card occupies roughly center 86% width, upper-mid vertical zone.
+        // Art card occupies up to the full content width, upper-mid vertical zone.
         // Bottom-center orb drifts further down with bottomExtension; two floor
         // orbs fade in to populate the newly exposed zone.
         // Top-left corner

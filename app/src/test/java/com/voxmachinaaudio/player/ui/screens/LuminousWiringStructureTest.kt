@@ -172,7 +172,7 @@ class LuminousWiringStructureTest {
         assertFalse(s.contains("playerLevel.chevronStep()"))
         assertTrue(
             "the corner chevron is not composed in LUMINOUS (a disabled clickable would swallow taps)",
-            s.contains("if (!luminous) {\n                    CollapseChevron(\n                        rotation = chevronRotation,\n                        isCollapsed = isCollapsed,\n                        onClick = { viewModel.stepChevron() },\n                        modifier = Modifier.align(Alignment.TopStart),"),
+            s.contains("if (!luminous) {\n                    CollapseChevron(\n                        rotation = chevronRotation,\n                        isCollapsed = isCollapsed,\n                        onClick = { viewModel.stepChevron() },\n                        modifier = Modifier.align(Alignment.TopStart).padding(horizontal = HEADER_TOP_INSET_DP.dp),"),
         )
 
         val vm = MainSource.read("ui/viewmodel/PlaybackViewModel.kt").lf().codeOnly()
@@ -190,15 +190,23 @@ class LuminousWiringStructureTest {
         assertTrue("no pointer node until visible (R68 C6: one derive, live at half or more of the chevron's own alpha)", band.contains("interactive = chevronTouchLive,"))
         assertTrue("leaving returns to COLLAPSED", band.contains("if (luminous) {\n                            viewModel.setPlayerLevel(PlayerLevel.COLLAPSED)"))
         assertTrue("entering closes an open overlay first", band.indexOf("dismissActiveOverlay()") in 0 until band.indexOf("setPlayerLevel(PlayerLevel.LUMINOUS)"))
-        // R43: the same R38 anchor (`contentBottomPx = { pageContentBottomPx }`), hosted above the container and descended by the
-        // seekbar's own lambda (`descentPx = descentNowPx`); it still fades with the transport. (Was: `.floatBelowContent { pageContentBottomPx }`.)
-        assertTrue("the chevron fades with the transport, floated below the page's content (R38), descended with the seekbar (R43)",
+        // The chevron is hosted above the pager container and placed by the one anchor under the seek bar; it fades with the transport.
+        assertTrue("the chevron fades with the transport, placed by the one anchor under the seek bar",
             band.replace(Regex("""\s+"""), " ").contains(
-                "modifier = Modifier .floatBelowContentInHost( containerTopPx = { chevronContainerRootTopPx - chevronHostRootTopPx }, " +
-                    "containerHeightPx = { chevronContainerHeightPx }, contentBottomPx = { pageContentBottomPx }, descentPx = descentNowPx, " +
-                    "below = belowSeekbar, ) " +
+                "modifier = Modifier .floatBelowContentInHost(belowSeekbar) " +
                     ".graphicsLayer { alpha = chevronAlpha() },",
             ))
+
+        // The anchor is the one under the seek bar on EVERY layout (no landscape-shaped gate): the scrubber's bottom to the
+        // transport's top, nothing placed until the seek bar, the transport and the container are measured.
+        val anchor = s.substringAfter("val belowSeekbar = remember(").substringBefore("LuminousChevron(").replace(Regex("""\s+"""), " ")
+        assertTrue(anchor, anchor.contains("topPx = { seekbarRestTopPx + descentNowPx() + scrubberPx - chevronHostRootTopPx }"))
+        assertTrue(anchor, anchor.contains("limitPx = { transportRowRestTopPx + transportDescentNowPx() - chevronHostRootTopPx }"))
+        assertTrue(anchor, anchor.contains("glyphSpanPx = { transportRowRestTopPx - seekbarRestTopPx - scrubberPx }"))
+        assertFalse("no touch extension", anchor.contains("touchExtended"))
+        assertTrue(anchor, anchor.contains("measured = { seekbarRestTopPx > 0 && transportRowRestTopPx > 0 && chevronContainerHeightPx > 0 }"))
+        assertFalse("no layout gate on the anchor", anchor.contains("landscapeShaped") || anchor.contains("null"))
+        assertFalse(s.contains("belowMeasured"))
 
         val calls = s.lines().filter { it.contains("setPlayerLevel(") }.map { it.trim() }
         assertEquals(
@@ -257,7 +265,7 @@ class LuminousWiringStructureTest {
         for (at in thenAts) assertTrue("each host is composed only under `if (stageGestures != null) {`", guardedByStageGate(s, at))
         assertTrue("the container host is inside the pager container: after the pager, before the container's end",
             s.indexOf("HorizontalPager(") in 1 until thenAts[1] && thenAts[1] < containerEnd)
-        assertTrue("the container host is the full-size Box", s.substring(thenAts[1] - 60, thenAts[1]).squash().endsWith("Box(modifier = Modifier.fillMaxSize()"))
+        assertTrue("the container host is the full-size Box", s.substring(thenAts[1] - 60, thenAts[1]).squash().endsWith("Box(modifier = Modifier.fillMaxSize().then(contentMargin)"))
         for (banned in listOf("skipNext", "skipPrevious", "animateScrollToPage", "scrollToPage", "viewModel.", "SkipNext", "SkipPrevious", "settleAction", "setPlayerLevel")) {
             assertFalse("the gesture definition has no second skip path or level write ($banned)", definition.contains(banned))
         }
@@ -287,7 +295,7 @@ class LuminousWiringStructureTest {
         )
         val predicateAt = s.indexOf("val pagerScrollEnabled = ")
         val stageAt = s.indexOf("val stageGestures: Modifier? = ")
-        val columnAt = Regex("""Modifier\.fillMaxSize\(\)\.padding\(\s*start = voxDims\.horizontalPadding""").find(s)?.range?.first ?: -1
+        val columnAt = Regex("""Modifier\.fillMaxSize\(\)\.padding\(\s*top = if \(resolved\.tabletLandscape\) LANDSCAPE_TOP_BREATH_DP\.dp else HEADER_TOP_INSET_DP\.dp""").find(s)?.range?.first ?: -1
         assertTrue(
             "hoisted: inside the budget provider, then the stage definition, then the content Column, then the pager",
             s.indexOf("CompositionLocalProvider(LocalNowPlayingBudget provides resolved) {") in 1 until predicateAt &&
@@ -314,7 +322,7 @@ class LuminousWiringStructureTest {
         assertEquals("one dispatch of previous", 1, Regex(Regex.escape("viewModel.skipPrevious()")).findAll(s).count())
         assertEquals("hoisted next and previous, plus the recenter", 3, Regex(Regex.escape("pagerState.animateScrollToPage(")).findAll(s).count())
 
-        assertEquals("the pager fades on its own modifier; pass 7: the exit swallow follows in the same chain", 1, Regex("""modifier = Modifier\s*\.fillMaxSize\(\)\s*\.luminousFadeOut\(luminousFading\) \{ luminousProgress \}\s*\.then\(""").findAll(s).count())
+        assertEquals("the pager fades on its own modifier; pass 7: the exit swallow follows in the same chain", 1, Regex("""modifier = Modifier\s*\.fillMaxSize\(\)\s*\.then\(contentMargin\)\s*\.luminousFadeOut\(luminousFading\) \{ luminousProgress \}\s*\.then\(""").findAll(s).count())
         assertTrue(s.contains("animationSpec = tween(300, easing = EaseInOutCubic),\n        label = \"luminousProgress\","))
         assertTrue(s.contains("targetValue = if (luminous) 1f else 0f,"))
     }
@@ -483,8 +491,12 @@ class LuminousWiringStructureTest {
     @Test
     fun theHeaderCarriesTheStageHost_andNoSummon_r77() {
         val s = screen.codeOnly()
-        assertEquals("the header Box is the one", 1, Regex(Regex.escape("Box(modifier = Modifier.fillMaxWidth()) {")).findAll(s).count())
-        val header = s.substringAfter("Box(modifier = Modifier.fillMaxWidth()) {").substringBefore("fillMaxWidth(0.3f)")
+        // The header row spans the screen less 8dp a side (its two 28dp buttons sit 8dp from the top and the sides, whole
+        // inside the row), so the Box carries that padding; it is still the one header Box, its closing at the lux rule.
+        val headerOpen = "Box(modifier = Modifier.fillMaxWidth().padding(horizontal = HEADER_TOP_INSET_DP.dp)) {"
+        assertEquals("the header Box is the one", 1, Regex(Regex.escape(headerOpen)).findAll(s).count())
+        assertEquals("and no plain full-width Box opener remains", 0, Regex(Regex.escape("Box(modifier = Modifier.fillMaxWidth()) {")).findAll(s).count())
+        val header = s.substringAfter(headerOpen).substringBefore("fillMaxWidth(0.3f)")
         assertTrue("the header carries the stage host, gated", header.squash().contains("if (stageGestures != null) { Box(modifier = Modifier.matchParentSize().then(stageGestures)) }"))
         assertFalse("no summonOnDown anywhere in the header Box", header.contains("summonOnDown"))
         assertEquals("no conditional summon is left in the screen", 0, Regex("""if \(luminous\) Modifier\.summonOnDown\(controls\) else Modifier""").findAll(s).count())
@@ -646,7 +658,7 @@ class LuminousWiringStructureTest {
         val gateAt = s.indexOf(CHEVRON_GATE)
         assertTrue("the chevron is gated on the immediate collapsed boolean", gateAt > 0)
         // R77: the gesture layer in the container is the container host `Box(modifier = Modifier.fillMaxSize().then(stageGestures))`.
-        val gestureAt = s.indexOf("Box(modifier = Modifier.fillMaxSize().then(stageGestures))")
+        val gestureAt = s.indexOf("Box(modifier = Modifier.fillMaxSize().then(contentMargin).then(stageGestures))")
         assertTrue("after the pager and the container's gesture layer", s.indexOf("HorizontalPager(") in 1 until gestureAt && gestureAt in 1 until gateAt)
         assertTrue("R43: a sibling AFTER the pager container, inside the content host", containerEnd in 1 until gateAt && gateAt < hostEnd)
         assertTrue("and after the Column's own trailing spacer, so it draws over the Column", s.indexOf("if (reachDp > 0.dp) Spacer(modifier = Modifier.height(reachDp))") in 1 until gateAt)
@@ -658,7 +670,7 @@ class LuminousWiringStructureTest {
         assertEquals("nothing follows the chevron call before the host closes", emptyList<String>(), Regex("""\b[A-Z]\w*\(""").findAll(afterChevron).map { it.value }.toList())
         assertFalse("the summon square is retired", s.contains("floatSummonZoneInHost") || afterChevron.contains("summonOnDown"))
         assertTrue("the lower stage zone is a sibling BEFORE the chevron's gate (the order is load-bearing, the chevron stays on top)", s.indexOf(".stageZoneInHost(") in 1 until gateAt)
-        assertTrue("R38: floated below the readout, not aligned to the bottom edge", tail.contains(".floatBelowContentInHost(") && tail.contains("contentBottomPx = { pageContentBottomPx },") && !tail.contains("Alignment.BottomCenter"))
+        assertTrue("placed by the anchor under the seek bar, not aligned to the bottom edge", tail.contains(".floatBelowContentInHost(belowSeekbar)") && !tail.contains("Alignment.BottomCenter"))
         assertFalse("the in-container form is not used by the screen", s.contains(".floatBelowContent {"))
         assertFalse("not a band Box", s.contains("height(chevronBandDp.dp)"))
 
@@ -778,51 +790,37 @@ class LuminousWiringStructureTest {
     }
 
     /**
-     * TA1 (what tested): (structural, R38, "Float it below the readout") the chevron's anchor. In `LuminousChrome.kt`
-     *   `Modifier.floatBelowContent(contentBottomPx: () -> Int)` is declared once as a `layout` modifier that measures the
-     *   chevron at min 0, reports the container's full `constraints.maxWidth` by `constraints.maxHeight` (no layout space
-     *   of its own), and places it CENTRED (`(maxWidth - width) / 2`) at `y = maxOf(contentBottomPx(), maxHeight -
-     *   height)`: the LOWER of the content's bottom and the container's bottom minus the target, so the 48 dp target never
-     *   starts above the readout; the lambda is called inside the placement block (read in the placement phase, no
-     *   recomposition). In `NowPlayingScreen.kt` `pageContentBottomPx` is declared once as an Int state in the pager
-     *   container, before the pager; it is written in exactly two places: the centre page's readout Box's `onPlaced`
-     *   (`positionInParent().y + size.height`, rounded) and the reset to 0 in that page's `DisposableEffect(Unit)
-     *   { onDispose { ... } }`; and the chevron reads it only through the lambda `contentBottomPx = { pageContentBottomPx }` of
-     *   `floatBelowContentInHost` (R43: the same anchor, hosted above the container; `LuminousChevronHostComposeTest` runs the
-     *   rule, and drives the real host modifier in a Compose host).
-     * TA2 (user-observable): the chevron sits just below the fidelity readout, or at the bottom of the pager area when
-     *   the readout is higher, and never covers it; it stays put when the page scales during a swipe (the measure is the
-     *   laid-out position, not the transform).
-     * TA3 (semantics): R38. The in-container `floatBelowContent` is pinned in source (the screen no longer uses it); its
-     *   anchor arithmetic, restated by the host, is RUN by `LuminousChevronHostComposeTest` (R43).
+     * TA1 (what tested): (structural) the chevron's anchor. In `LuminousChrome.kt` `Modifier.floatBelowContentInHost(below)` is
+     *   declared once, takes the one anchor [below] and nothing else, and is a `layout` modifier that measures the chevron at
+     *   min 0, reports the host's full `constraints.maxWidth` by `constraints.maxHeight` (no layout space of its own), and
+     *   places it CENTRED (`(maxWidth - width) / 2`) at `below.topPx()` only once `below.measured()` holds (read in the
+     *   placement phase, no recomposition). It provides the `ChevronHost` figures: the touch is the span to the transport's
+     *   top (`limitPx() - topPx()`, within the box) on every level, and the glyph's top is centred in
+     *   `glyphSpanPx()` within the box. In `NowPlayingScreen.kt` there is one use of the host modifier.
+     * TA2 (user-observable): the chevron sits under the seek bar's scrubber, whole in the span above the transport, and is
+     *   not drawn at an anchor that is not yet measured.
+     * TA3 (semantics): the anchor arithmetic is RUN by `LuminousChevronHostComposeTest`. NOT covered: the measured geometry
+     *   (device).
      */
     @Test
-    fun chevronFloatsBelowTheReadout_r38() {
+    fun chevronIsPlacedByTheOneAnchorUnderTheSeekbar() {
         val chrome = MainSource.read("ui/components/LuminousChrome.kt").lf().codeOnly()
-        assertEquals("declared once (the in-container form is deleted: R43 hosted it, R68 retired the old one)", 1, Regex("""internal fun Modifier\.floatBelowContentInHost\(""").findAll(chrome).count())
+        assertEquals("declared once", 1, Regex("""internal fun Modifier\.floatBelowContentInHost\(""").findAll(chrome).count())
+        assertTrue("takes the anchor alone", chrome.contains("internal fun Modifier.floatBelowContentInHost(below: ChevronBelowSeekbar): Modifier ="))
         assertFalse("the in-container floatBelowContent is gone", chrome.contains("fun Modifier.floatBelowContent("))
         val rule = chrome.substringAfter("internal fun Modifier.floatBelowContentInHost(").substringBefore("\n}\n")
         assertTrue("measured unconstrained from below", rule.contains("measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))"))
-        assertTrue("takes the container's size, no space of its own", rule.contains("layout(constraints.maxWidth, constraints.maxHeight) {"))
-        assertTrue("centred", rule.contains("(constraints.maxWidth - placeable.width) / 2,"))
-        assertTrue("placed at the one anchor function", rule.contains("top(placeable.height)"))
-        assertTrue("the lower of the content's bottom and the container's bottom minus the target and the R70 clearance", chrome.contains("containerTop + maxOf(contentBottom, containerHeight - targetHeight - clearance) + descent"))
-        assertTrue("the lambdas are read inside the placement block", rule.indexOf("placeable.place(") in 0 until rule.indexOf("top(placeable.height)"))
+        assertTrue("takes the host's size, no space of its own", rule.contains("layout(constraints.maxWidth, constraints.maxHeight) {"))
+        assertTrue("centred", rule.contains("(constraints.maxWidth - placeable.width) / 2"))
+        assertTrue("placed at the anchor's top, only once measured", rule.squash().contains("if (below.measured()) { placeable.place((constraints.maxWidth - placeable.width) / 2, below.topPx()) }"))
+        assertTrue("the touch is the span to the transport on every level",
+            rule.squash().contains("(below.limitPx() - below.topPx()).coerceIn(0, box)") && !rule.contains("touchExtended"))
+        assertTrue("the glyph is centred in the span, within the box",
+            rule.squash().contains("((below.glyphSpanPx() - glyph) / 2).coerceIn(0, (box - glyph).coerceAtLeast(0))"))
 
         val s = screen.codeOnly()
-        assertEquals("one state, declared once", 1, Regex(Regex.escape("var pageContentBottomPx by remember { mutableIntStateOf(0) }")).findAll(s).count())
-        assertTrue("declared in the pager container, before the pager", s.indexOf("var pageContentBottomPx") in 1 until s.indexOf("HorizontalPager("))
-        assertEquals("exactly two writers", 2, Regex("""pageContentBottomPx = """).findAll(s).count())
-        assertEquals("the onPlaced writer", 1, Regex(Regex.escape(".onPlaced { pageContentBottomPx = (it.positionInParent().y + it.size.height).roundToInt() }")).findAll(s).count())
-        assertEquals("the reset on dispose", 1, Regex(Regex.escape("DisposableEffect(Unit) { onDispose { pageContentBottomPx = 0 } }")).findAll(s).count())
-        val writer = s.indexOf(".onPlaced { pageContentBottomPx")
-        val reset = s.indexOf("DisposableEffect(Unit) { onDispose { pageContentBottomPx = 0 } }")
-        assertTrue("the reset belongs to the same page as the readout it measures, just before it", reset in 1 until writer && writer - reset < 200)
-        assertEquals("read only through the placement lambda, by the chevron alone (R77 retired the summon square, its second reader)", 1, Regex(Regex.escape("contentBottomPx = { pageContentBottomPx },")).findAll(s).count())
-        assertEquals("every mention: the declaration, the reset, the writer, the one lambda", 4, Regex("""\bpageContentBottomPx\b""").findAll(s).count())
         assertEquals("one use of the host modifier in the screen", 1, Regex("""\.floatBelowContentInHost\s*\(""").findAll(s).count())
         assertEquals("and none of the in-container one", 0, Regex("""\.floatBelowContent\s*\{""").findAll(s).count())
-        // R43: the host's rule keeps the R38 anchor (the lower of the content's bottom and the container's bottom minus the target).
     }
 
     /**
@@ -896,7 +894,7 @@ class LuminousWiringStructureTest {
     @Test
     fun r77_headerHost_isAfterTheChevronAndWordmark_beforeThePicker_andIsMatchParentSize() {
         val s = screen.codeOnly()
-        val header = s.substringAfter("Box(modifier = Modifier.fillMaxWidth()) {").substringBefore("fillMaxWidth(0.3f)")
+        val header = s.substringAfter("Box(modifier = Modifier.fillMaxWidth().padding(horizontal = HEADER_TOP_INSET_DP.dp)) {").substringBefore("fillMaxWidth(0.3f)")
         val chevronAt = header.indexOf("CollapseChevron(")
         val wordmarkAt = header.indexOf("\"+ VOX MACHINA +\",")
         val hostAt = header.indexOf("Modifier.matchParentSize().then(stageGestures)")
@@ -906,7 +904,7 @@ class LuminousWiringStructureTest {
         assertTrue("the header chevron is still composed, inert in LUMINOUS", header.contains("enabled = !luminous && pagerExitLive,"))
         assertEquals("one header host, matchParentSize", 1, Regex(Regex.escape("Modifier.matchParentSize().then(stageGestures)")).findAll(s).count())
         assertFalse("never fillMaxSize in the header", header.contains("fillMaxSize"))
-        assertEquals("the one fillMaxSize stage host is the container's", 1, Regex(Regex.escape("fillMaxSize().then(stageGestures)")).findAll(s).count())
+        assertEquals("the one fillMaxSize stage host is the container's", 1, Regex(Regex.escape("fillMaxSize().then(contentMargin).then(stageGestures)")).findAll(s).count())
     }
 
     /**
@@ -1154,7 +1152,7 @@ class LuminousWiringStructureTest {
     @Test
     fun r77_containerHost_isBeforeTheErrorBubblesAndTheTabletCornerPair() {
         val s = screen.codeOnly()
-        val hostAt = s.indexOf("Box(modifier = Modifier.fillMaxSize().then(stageGestures))")
+        val hostAt = s.indexOf("Box(modifier = Modifier.fillMaxSize().then(contentMargin).then(stageGestures))")
         val mimeAt = s.indexOf("val mimeUnverifiableError = errors.firstOrNull {")
         val bubbleAt = s.indexOf("if (bubbleErrors.isNotEmpty()) {")
         val cornerGateAt = s.indexOf("if (resolved.tabletLandscape && !embedded) {")

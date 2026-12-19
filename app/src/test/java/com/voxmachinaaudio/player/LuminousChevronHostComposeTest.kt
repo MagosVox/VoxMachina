@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -39,6 +40,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntOffset
@@ -56,16 +58,16 @@ import org.robolectric.annotation.Config
 import kotlin.math.roundToInt
 
 /**
- * Rite of the Luminous Immersion R43, proved behaviourally: the REAL [LuminousChevron] placed by the REAL
- * [floatBelowContentInHost] (no production change; both are `internal`, reachable from the test source set), in a host
- * shaped like NowPlayingScreen's: a full-size host Box holding a Column (a weighted container, a seekbar stand-in that
- * descends by the one descent value, a trailing spacer the size of the reach) and the chevron as a sibling AFTER the
- * Column. Taps are root touch coordinates, so the proof is about hit-testing and placement, not semantics lookup.
+ * The REAL [LuminousChevron] placed by the REAL [floatBelowContentInHost] (both are `internal`, reachable from the test
+ * source set), in a host shaped like NowPlayingScreen's: a full-size host Box holding a Column (a weighted container, a
+ * seekbar stand-in that descends by the one descent value, a trailing spacer the size of the reach) and the chevron as a
+ * sibling AFTER the Column. Taps are root touch coordinates, so the proof is about hit-testing and placement, not semantics
+ * lookup.
  *
  * Geometry (Robolectric's default display, 1 px = 1 dp): the container is the Column's remainder, 290 px tall from y 0; the
- * seekbar stand-in is 80 px tall just below it; the reach spacer is 100 px, which is also the full descent. The page's last
- * line ends 20 px above the container's bottom, so the 48 px chevron target hangs 28 px below the container at rest and
- * overlaps the seekbar stand-in's top zone (the R43 "seekbar keeps the overlap" case).
+ * seekbar stand-in is 80 px tall just below it (its scrubber is the top 24 px); the transport's rest top is 340, so the
+ * span under the scrubber is 26 px; the reach spacer is 100 px, which is also the full descent; the transport drops a
+ * further 16 px over the glide.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -79,9 +81,9 @@ class LuminousChevronHostComposeTest {
     private var contentTaps = 0
 
     private val progress = mutableFloatStateOf(0f)
-    private val containerTopRoot = mutableIntStateOf(0)
     private val containerHeight = mutableIntStateOf(0)
     private val hostTopRoot = mutableIntStateOf(0)
+    private val belowReady = mutableStateOf(true)
 
     private var chevronTopRoot = Int.MIN_VALUE
     private var seekTopRoot = Int.MIN_VALUE
@@ -89,30 +91,27 @@ class LuminousChevronHostComposeTest {
     private fun descent(): Int = (REACH * progress.floatValue).roundToInt()
 
     @Composable
-    private fun Chevron(modifier: Modifier) {
+    private fun Chevron(modifier: Modifier, interactive: Boolean = true) {
         LuminousChevron(
             inverted = false,
-            interactive = true,
+            interactive = interactive,
             onClick = { chevronTaps++ },
             modifier = modifier.onGloballyPositioned { chevronTopRoot = it.positionInRoot().y.roundToInt() },
         )
     }
 
     @Composable
-    private fun Host(chevronInContainer: Boolean, containerClips: Boolean = false, below: Boolean = false, belowMeasured: Boolean = true) {
+    private fun Host(chevronInContainer: Boolean, containerClips: Boolean = false, interactive: Boolean = true) {
         Box(Modifier.fillMaxSize().onPlaced { hostTopRoot.intValue = it.positionInRoot().y.roundToInt() }) {
             Column(Modifier.fillMaxSize()) {
                 Box(
-                    Modifier.fillMaxWidth().weight(1f).onPlaced {
-                        containerTopRoot.intValue = it.positionInRoot().y.roundToInt()
-                        containerHeight.intValue = it.size.height
-                    }
+                    Modifier.fillMaxWidth().weight(1f).onPlaced { containerHeight.intValue = it.size.height }
                         // Compose bounds a child's touches to its parent only where the parent CLIPS (a layer clip bounds the
                         // hit test; a plain Box, or a pointer-input parent, does not: measured, see the control below).
                         .then(if (containerClips) Modifier.clipToBounds() else Modifier),
                 ) {
                     Box(Modifier.fillMaxSize().background(Color.DarkGray).clickable { contentTaps++ })
-                    // The pre-R43 placement, as a CONTROL: the chevron inside the container, offset by the descent.
+                    // The placement inside the container, as a CONTROL: the chevron inside the container, offset by the descent.
                     if (chevronInContainer) {
                         Chevron(Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, descent()) })
                     }
@@ -127,22 +126,19 @@ class LuminousChevronHostComposeTest {
                 Spacer(Modifier.height(REACH.dp))
             }
             if (!chevronInContainer) {
+                // The anchor under the seek bar: every figure is live (descent included; the host adds none): the scrubber's
+                // bottom, the transport row's top with its drop, and the span the glyph is centred in. `measured` is the
+                // screen's "seek bar and transport measured": until it holds the host places nothing.
                 Chevron(
                     Modifier.floatBelowContentInHost(
-                        containerTopPx = { containerTopRoot.intValue - hostTopRoot.intValue },
-                        containerHeightPx = { containerHeight.intValue },
-                        contentBottomPx = { containerHeight.intValue - LAST_LINE_ABOVE_BOTTOM },
-                        descentPx = { descent() },
-                        // R70b: the landscape-shaped canvas's anchor, one value (null until both are measured: the R38 anchor stands). Both
-                        // lambdas are LIVE, descent included (the host adds none): the scrubber's bottom, and the transport row's top with
-                        // the R72 drop (stand-ins with fixed rest figures).
-                        below = if (below && belowMeasured) {
-                            ChevronBelowSeekbar(
-                                topPx = { SEEK_REST_TOP + SCRUBBER_H + descent() - hostTopRoot.intValue },
-                                limitPx = { TRANSPORT_REST_TOP + descent() + (DROP * progress.floatValue).roundToInt() - hostTopRoot.intValue },
-                            )
-                        } else null,
+                        ChevronBelowSeekbar(
+                            topPx = { SEEK_REST_TOP + SCRUBBER_H + descent() - hostTopRoot.intValue },
+                            limitPx = { TRANSPORT_REST_TOP + descent() + (DROP * progress.floatValue).roundToInt() - hostTopRoot.intValue },
+                            glyphSpanPx = { SPAN },
+                            measured = { belowReady.value },
+                        ),
                     ),
+                    interactive = interactive,
                 )
             }
         }
@@ -153,9 +149,16 @@ class LuminousChevronHostComposeTest {
         rule.waitForIdle()
     }
 
-    private fun start(p: Float, inContainer: Boolean = false, containerClips: Boolean = false, below: Boolean = false, belowMeasured: Boolean = true) {
+    private fun start(
+        p: Float,
+        inContainer: Boolean = false,
+        containerClips: Boolean = false,
+        measured: Boolean = true,
+        interactive: Boolean = true,
+    ) {
         progress.floatValue = p
-        rule.setContent { Host(inContainer, containerClips, below, belowMeasured) }
+        belowReady.value = measured
+        rule.setContent { Host(inContainer, containerClips, interactive) }
         rule.waitForIdle()
         assertEquals("the container is the Column's remainder", 290, containerHeight.intValue)
     }
@@ -166,78 +169,69 @@ class LuminousChevronHostComposeTest {
         assertEquals("$why: content", content, contentTaps)
     }
 
+    /** The drawn glyph's vertical centre in the root (the breath scales about the centre, so it does not move it). */
+    private fun glyphCentreY(): Float {
+        val b = rule.onNodeWithContentDescription("Enter immersive view").fetchSemanticsNode().boundsInRoot
+        return (b.top + b.bottom) / 2f
+    }
+
     @Test
-    fun control_blankContentTapReachesContent_andTheChevronTargetIsWhereTheRuleSaysAtRest() {
+    fun control_blankContentTapReachesContent_andTheHarnessHitTestsTheChevronAndTheSeekbar() {
         start(0f)
-        assertEquals("R38 anchor at rest: the lower of the page's last line (270) and the container's bottom minus 48 (242)", 270, chevronTopRoot)
+        assertEquals("the target's top is the scrubber's bottom (290 + 24)", 314, chevronTopRoot)
         assertEquals(290, seekTopRoot)
         tap(100, x = 20f)
         assertTaps(chevron = 0, seek = 0, content = 1, why = "the harness hit-tests content")
-        tap(280)
-        assertTaps(chevron = 1, seek = 0, content = 1, why = "the harness hit-tests the chevron")
         tap(330)
+        assertTaps(chevron = 1, seek = 0, content = 1, why = "the harness hit-tests the chevron")
+        tap(350)
         assertTaps(chevron = 1, seek = 1, content = 1, why = "the harness hit-tests the seekbar stand-in")
     }
 
-    // R68 B6: the target's touch region ends at the descended seekbar's top (container bottom + descent) at EVERY descent, so
-    // its live part is the same 20 px (the page's last line to the container's bottom) however far it has descended, and below
-    // that the seekbar owns the touch: a scrub that starts at the seekbar's edge stays a scrub.
+    // The target's touch region ends at the transport row's top plus the descent, so its live part is the same 26 px however
+    // far it has descended (plus the drop), and past that the seekbar owns the touch: a scrub that starts at the seekbar's
+    // edge stays a scrub.
     @Test
-    fun luminous_descended_theLivePartFiresTheChevron_theRestBelongsToTheSeekbar() {
+    fun descended_theLivePartFiresTheChevron_theRestBelongsToTheSeekbar_underAClippingContainer() {
         start(1f, containerClips = true)   // the stricter parent: its touch bounds end at 290
         assertEquals(100, descent())
-        assertEquals("descended by the full reach", 370, chevronTopRoot)
+        assertEquals("descended by the full reach", 414, chevronTopRoot)
         assertEquals("the seekbar descended with it", 390, seekTopRoot)
         tap(chevronTopRoot + 10)
         assertTaps(chevron = 1, seek = 0, content = 0, why = "descended, live part")
-        tap(chevronTopRoot + 19)
-        assertTaps(chevron = 2, seek = 0, content = 0, why = "descended, last live pixel")
-        tap(chevronTopRoot + 24)
-        assertTaps(chevron = 2, seek = 1, content = 0, why = "descended centre: the seekbar's edge stays a scrub")
-        tap(chevronTopRoot + 80)
-        assertTaps(chevron = 2, seek = 2, content = 0, why = "below the target")
+        tap(chevronTopRoot + 41)
+        assertTaps(chevron = 2, seek = 0, content = 0, why = "descended, last live pixel (limit 456 with the drop)")
+        tap(chevronTopRoot + 44)
+        assertTaps(chevron = 2, seek = 1, content = 0, why = "past the limit the press is the seekbar's")
     }
 
     @Test
-    fun luminous_descendedLivePartFiresTheChevron_underAPlainContainerToo() {
+    fun descended_theLivePartFiresTheChevron_underAPlainContainerToo() {
         start(1f)
         tap(chevronTopRoot + 10)
         assertTaps(chevron = 1, seek = 0, content = 0, why = "plain container parent")
     }
 
     @Test
-    fun luminous_midDescent_theLivePartEndsAtTheSeekbarsTop() {
+    fun midDescent_theLivePartEndsAtTheTransportsTopPlusTheDrop() {
         start(0.5f)
         assertEquals(50, descent())
-        assertEquals(320, chevronTopRoot)
-        tap(chevronTopRoot + 10)   // 330: live (320..340)
-        assertTaps(chevron = 1, seek = 0, content = 0, why = "mid-descent, live part")
-        tap(chevronTopRoot + 30)   // 350: the seekbar stand-in's span (it starts at 340)
-        assertTaps(chevron = 1, seek = 1, content = 0, why = "mid-descent, past the seekbar's top")
+        assertEquals("314 + 50", 364, chevronTopRoot)
+        tap(396)   // live: 364..398 (limit 340 + 8 + 50)
+        assertTaps(chevron = 1, seek = 0, content = 0, why = "inside the limit")
+        tap(400)
+        assertTaps(chevron = 1, seek = 1, content = 0, why = "outside the limit")
     }
 
     @Test
-    fun collapsed_tapInTheOverlapZoneBelowTheContainer_goesToTheSeekbar_notTheChevron() {
+    fun theScrubbersOwnZoneIsUntouched_theChevronStartsAtItsBottom() {
         start(0f)
-        // 290..318 is the chevron's drawn overhang below the container; the seekbar stand-in's top zone is placed there.
         tap(300)
-        assertTaps(chevron = 0, seek = 1, content = 0, why = "overlap zone, mid")
-        tap(317)
-        assertTaps(chevron = 0, seek = 2, content = 0, why = "overlap zone, last pixel of the target")
-        tap(291)
-        assertTaps(chevron = 0, seek = 3, content = 0, why = "overlap zone, first pixel below the container")
-    }
-
-    @Test
-    fun collapsed_tapInTheInContainerPartOfTheTarget_firesTheChevron() {
-        start(0f)
-        tap(275)
-        assertTaps(chevron = 1, seek = 0, content = 0, why = "in-container part, top")
-        tap(288)
-        assertTaps(chevron = 2, seek = 0, content = 0, why = "in-container part, last pixel")
-        // Above the target's top (270) the page's content is not covered.
-        tap(265)
-        assertTaps(chevron = 2, seek = 0, content = 1, why = "above the target")
+        assertTaps(chevron = 0, seek = 1, content = 0, why = "the scrubber's own zone")
+        tap(313)
+        assertTaps(chevron = 0, seek = 2, content = 0, why = "the last pixel above the target")
+        tap(320)
+        assertTaps(chevron = 1, seek = 2, content = 0, why = "inside the target")
     }
 
     @Test
@@ -251,13 +245,12 @@ class LuminousChevronHostComposeTest {
             val d = (REACH * p).roundToInt()
             assertEquals("seekbar descent at $p", d, seekTopRoot - seek0)
             assertEquals("chevron descent at $p", d, chevronTopRoot - chevron0)
-            assertEquals("the chevron keeps its place against the seekbar at $p (the 20 px overlap)", seekTopRoot - chevronTopRoot, seek0 - chevron0)
         }
         assertEquals(listOf(0, 50, 100), listOf(0f, 0.5f, 1f).map { (REACH * it).roundToInt() })
     }
 
     @Test
-    fun control_theOldInContainerPlacement_underAClippingParent_isDeadWhenDescended_whichIsWhatTheHostCures() {
+    fun control_aChevronInsideAClippingContainer_isDeadWhenDescended_whichIsWhatTheHostCures() {
         start(1f, inContainer = true, containerClips = true)
         // At rest the in-container chevron takes its tap (so the harness does hit-test it): progress 0.
         progress.floatValue = 0f
@@ -268,55 +261,33 @@ class LuminousChevronHostComposeTest {
         progress.floatValue = 1f
         rule.waitForIdle()
         tap(chevronTopRoot + 24)
-        assertTaps(chevron = 1, seek = 0, content = 0, why = "in-container, descended centre is dead under a clipping parent (pre-R43)")
-    }
-
-    // R70b (I7, below-the-seekbar mode): the target's top is the scrubber's bottom (290 + 24 = 314) plus the descent; its touch ends at
-    // the transport's rest top (here 340) plus the R72 drop and the descent, so it never reaches the play cluster. The seekbar
-    // stand-in (290..370, the whole seekbar with its labels) lies under it: where the chevron is live the chevron wins (it is the
-    // later sibling), and above and past its limit the seekbar's own zone takes the press.
-    @Test
-    fun belowSeekbar_atRest_theTargetSitsUnderTheScrubber_andItsTouchStopsAtTheTransportTop() {
-        start(0f, below = true)
-        assertEquals("the scrubber's bottom, not the R38 anchor (270)", 314, chevronTopRoot)
-        tap(300)
-        assertTaps(chevron = 0, seek = 1, content = 0, why = "the scrubber's own zone is untouched")
-        tap(330)
-        assertTaps(chevron = 1, seek = 1, content = 0, why = "live part (314..340)")
-        tap(339)
-        assertTaps(chevron = 2, seek = 1, content = 0, why = "last live pixel")
-        tap(345)
-        assertTaps(chevron = 2, seek = 2, content = 0, why = "past the limit the press is the seekbar's, never the chevron's")
+        assertTaps(chevron = 1, seek = 0, content = 0, why = "in-container, descended centre is dead under a clipping parent")
     }
 
     @Test
-    fun belowSeekbar_descended_ridesTheDescent_andItsLimitFollowsTheTransportDrop() {
-        start(1f, below = true)
+    fun hosted_theTargetStaysTappableBelowAClippingParent_whereTheInContainerOneIsDead() {
+        start(1f, containerClips = true)
+        assertTrue("the target lies wholly below the clipping parent", chevronTopRoot > containerHeight.intValue)
+        tap(chevronTopRoot + 10)
+        assertTaps(chevron = 1, seek = 0, content = 0, why = "hosted under a clipping parent")
+    }
+
+    @Test
+    fun descended_ridesTheDescent_andItsLimitFollowsTheTransportDrop() {
+        start(1f)
         assertEquals("scrubber bottom 314 + the full descent 100", 414, chevronTopRoot)
-        // limit = 340 + the R72 drop (16) + the descent (100) = 456; live part 414..456 (42 px of the 48 px target).
+        // limit = 340 + the drop (16) + the descent (100) = 456; live part 414..456 (42 px of the 48 px target).
         tap(454)
         assertTaps(chevron = 1, seek = 0, content = 0, why = "last live pixel, descended, with the drop")
         tap(458)
         assertTaps(chevron = 1, seek = 1, content = 0, why = "just past the limit: the seekbar stand-in's span (390..470)")
     }
 
+    // The screen publishes REST anchors and the lambdas add the live descent in placement, so on the very frame the progress
+    // changes the target and its limit already stand at rest + descent.
     @Test
-    fun belowSeekbar_midGlide_theTopRidesTheDescentOnly_theLimitAddsTheDropTimesProgress() {
-        start(0.5f, below = true)
-        assertEquals("314 + 50", 364, chevronTopRoot)
-        // limit = 340 + 8 + 50 = 398, so 364..398 is live.
-        tap(396)
-        assertTaps(chevron = 1, seek = 0, content = 0, why = "inside the limit")
-        tap(400)
-        assertTaps(chevron = 1, seek = 1, content = 0, why = "outside the limit")
-    }
-
-    // Cure of the one-frame glide lag: the screen publishes REST anchors and the lambdas add the live descent in placement, so on the very
-    // frame the progress changes the target and its limit already stand at rest + descent. The harness lambdas are that form (rest figure
-    // plus the live state); the chevron is asserted on the same idle, and its touch limit by a tap on either side.
-    @Test
-    fun belowSeekbar_restAnchorsPlusTheLiveDescent_areExactOnTheSameFrame() {
-        start(0f, below = true)
+    fun restAnchorsPlusTheLiveDescent_areExactOnTheSameFrame() {
+        start(0f)
         for (p in floatArrayOf(0.25f, 0.6f, 1f, 0.4f, 0f)) {
             progress.floatValue = p
             rule.waitForIdle()
@@ -331,22 +302,78 @@ class LuminousChevronHostComposeTest {
         }
     }
 
+    // Until the seek bar and the transport are measured the chevron is not placed at all (no dead anchor, no first-frame
+    // guess): nothing is drawn, and a press where it will stand falls through to what lies beneath. Once both are measured it
+    // appears at the anchor, with no recomposition of the host needed (the read is in the placement phase).
     @Test
-    fun belowSeekbar_untilBothAreMeasured_theR38AnchorStands() {
-        start(0f, below = true, belowMeasured = false)
-        assertEquals("null (not measured): the lower of the last line (270) and the container's bottom less the target and the clearance", 270, chevronTopRoot)
-        tap(280)
-        assertTaps(chevron = 1, seek = 0, content = 0, why = "the unmeasured fallback takes the R38 anchor's own touch")
+    fun untilBothAreMeasured_theChevronIsNotPlaced_thenAppearsAtTheAnchor() {
+        start(0f, measured = false)
+        assertEquals("never placed, so never positioned", Int.MIN_VALUE, chevronTopRoot)
+        tap(330)
+        assertTaps(chevron = 0, seek = 1, content = 0, why = "unmeasured: the press is the seekbar stand-in's, not a chevron's")
+        belowReady.value = true
+        rule.waitForIdle()
+        assertEquals("measured: the scrubber's bottom (290 + 24)", 314, chevronTopRoot)
+        tap(330)
+        assertTaps(chevron = 1, seek = 1, content = 0, why = "measured: the chevron takes the live part")
+    }
+
+    // Not extended, the live part is the span from the scrubber's bottom to the transport's top (26 px here, 314..340), shorter
+    // than the 48 px box: the touch is clipped at the transport.
+    @Test
+    fun notExtended_theTouchIsTheSpanToTheTransport_notTheWhole48() {
+        start(0f)
+        val live = TRANSPORT_REST_TOP - (SEEK_REST_TOP + SCRUBBER_H)
+        assertEquals(26, live)
+        assertTrue("the live part is under the 48 box", live < 48)
+        tap(chevronTopRoot + live - 1)
+        assertTaps(chevron = 1, seek = 0, content = 0, why = "last live pixel: the chevron, the later sibling, wins")
+        tap(chevronTopRoot + live + 1)
+        assertTaps(chevron = 1, seek = 1, content = 0, why = "one past the span is the seekbar stand-in's")
+    }
+
+    // The touch is the span on every level, with no extension below the transport's top: a press past the span belongs to what
+    // lies beneath, whether the controls are up or the chevron is the only thing showing.
+    @Test
+    fun theTouchEqualsTheSpanOnEveryLevel_neverTheFull48() {
+        for (p in floatArrayOf(0f, 0.5f, 1f)) {
+            progress.floatValue = p
+            if (p == 0f) start(0f) else rule.waitForIdle()
+            val top = chevronTopRoot
+            val limit = TRANSPORT_REST_TOP + descent() + (DROP * p).roundToInt()
+            val before = chevronTaps
+            tap(top - 1)
+            assertEquals("above the box top is never the chevron's at $p", before, chevronTaps)
+            tap(limit - 1)
+            assertEquals("the span's last pixel at $p", before + 1, chevronTaps)
+            tap(limit + 6)
+            assertEquals("below the span at $p", before + 1, chevronTaps)
+        }
+    }
+
+    // The glyph is centred in the rest span ((26 - 20) / 2 = 3 px below the box top, so its centre is 13 px below it) and holds
+    // that place against the box when the transport drops (the drop is 0 at rest and 16 px when descended).
+    @Test
+    fun theGlyphIsCentredInTheRestSpan_andDoesNotMoveWhenTheTransportDrops() {
+        start(0f, interactive = false)
+        assertEquals("centred in the 26 px span", chevronTopRoot + SPAN / 2f, glyphCentreY() , 1f)
+        val atRest = glyphCentreY() - chevronTopRoot
+        progress.floatValue = 1f
+        rule.waitForIdle()
+        assertEquals("the same offset from the box top with the drop at 16 px", atRest, glyphCentreY() - chevronTopRoot, 0.5f)
+        progress.floatValue = 0.5f
+        rule.waitForIdle()
+        assertEquals("and mid-drop", atRest, glyphCentreY() - chevronTopRoot, 0.5f)
     }
 
     private companion object {
         const val SEEK_REST_TOP = 290
         const val SCRUBBER_H = 24
         const val TRANSPORT_REST_TOP = 340
+        const val SPAN = TRANSPORT_REST_TOP - (SEEK_REST_TOP + SCRUBBER_H)
         const val DROP = 16
         const val SEEK_H = 80
         const val REACH = 100
-        const val LAST_LINE_ABOVE_BOTTOM = 20
         const val CENTRE_X = 160f
     }
 }

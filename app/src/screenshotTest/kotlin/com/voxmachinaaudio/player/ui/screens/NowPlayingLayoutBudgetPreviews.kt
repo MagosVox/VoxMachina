@@ -58,7 +58,16 @@ import com.voxmachinaaudio.player.ui.util.TABLET_CHROME_GESTURE_DP
 import com.voxmachinaaudio.player.ui.util.VoxDimensions
 import com.voxmachinaaudio.player.ui.util.VoxOrientation
 import com.voxmachinaaudio.player.ui.theme.BadgeLosslessProcessing
+import com.voxmachinaaudio.player.ui.util.HEADER_TOP_INSET_DP
+import com.voxmachinaaudio.player.ui.util.INLINE_HEADER_DP
 import com.voxmachinaaudio.player.ui.util.LANDSCAPE_TOP_BREATH_DP
+import com.voxmachinaaudio.player.ui.util.LUX_UNDERLINE_DP
+import com.voxmachinaaudio.player.ui.util.OUTER_BOTTOM_PAD_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_LINE_GAP_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_MIN_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_TOP_SPACER_DP
+import com.voxmachinaaudio.player.ui.util.TIMES_ROW_GAP_DP
+import com.voxmachinaaudio.player.ui.util.TITLE_ARTIST_GAP_DP
 import com.voxmachinaaudio.player.ui.util.resolveNowPlayingBudget
 
 /**
@@ -533,88 +542,69 @@ private fun LayoutBudgetPreview(
 /**
  * Skeleton that calls [resolveNowPlayingBudget] and renders artworkFraction + scaled
  * controls per the resolved budget. Mirrors production NowPlayingScreen layout
- * structure faithfully (header → pager Box (artwork + title + artist + diag) →
- * scrubber → transport).
+ * structure faithfully, in the BOTTOM-ANCHORED, measured model:
+ * the column pads [HEADER_TOP_INSET_DP] on top (the breathing band on tabletLandscape) and
+ * [OUTER_BOTTOM_PAD_DP] below with NO side padding; the header row takes 8dp sides (its two 28dp
+ * corner boxes sit 8dp from the top and the sides); the lux, the pager container, the seek bar and
+ * the transport take the content margin themselves; the pager page is the cover at the top, the art
+ * gap, a weighted spacer, then the title block (title, the artist slot, the readout at its 44dp
+ * minimum) sitting on the seek bar. The text heights the budget reads are MEASURED
+ * ([rememberMirrorTextHeights]), never nominal line heights.
  */
 @Composable
 private fun LayoutBudgetSkeleton(dims: VoxDimensions, embedded: Boolean = false) {
+    // The canvas the skeleton has: the preview's height less the harness's own caption band ([LABEL_BAND_DP]).
+    // (The band is not part of the canvas; with no safety margin
+    // on the cover any unsubtracted band would now overflow, so it is subtracted exactly.)
+    val totalHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat() - LABEL_BAND_DP
+    val contentWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat() -
+        2f * dims.horizontalPadding.value
+    val text = rememberMirrorTextHeights(dims, contentWidthDp)
+    val resolved = resolveNowPlayingBudget(
+        canvasHeightDp = totalHeightDp,
+        contentWidthDp = contentWidthDp,
+        dims = dims,
+        text = text,
+        // The embedded pane draws no header row, as the screen passes none.
+        headerHeightDp = if (embedded) 0f else INLINE_HEADER_DP,
+        embedded = embedded,
+    )
+    val contentMargin = Modifier.padding(horizontal = dims.horizontalPadding)
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = dims.horizontalPadding, vertical = 16.dp),
+        modifier = Modifier.fillMaxSize().padding(
+            top = if (resolved.tabletLandscape) LANDSCAPE_TOP_BREATH_DP.dp else HEADER_TOP_INSET_DP.dp,
+            bottom = OUTER_BOTTOM_PAD_DP.dp,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Compute resolved budget against the rendered canvas. Hoisted ABOVE the header
-        // (Rite of the Raised Throne, Gate 1, Lever B) so every spacer in this skeleton,
-        // including the header→pager one immediately below, can read the RESOLVED
-        // (Lever-B-trimmed-on-tabletLandscape) spacer instead of `dims`' verbatim one.
-        val totalHeightDp = with(LocalDensity.current) {
-            // The Compose Preview canvas is widthDp × heightDp (heightDp already accounts
-            // for the −72 inset subtraction at the @Preview annotation). The skeleton's
-            // inner BoxWithConstraints isn't viable here (we'd be inside it already).
-            // We pass the canvas height directly, which is heightDp from the @Preview.
-            // In production, BoxWithConstraints.maxHeight gives this directly.
-            // For the skeleton, we approximate using available height ≈ heightDp.
-            // (A true canvas measure would require another BoxWithConstraints; the
-            // approximation is exact at this layer because nothing above us shrinks it.)
-            // We compute via Configuration heightDp at composition time, MINUS the
-            // harness's own caption band ([LABEL_BAND_DP]) that sits above this skeleton
-            // and is not part of the canvas the skeleton actually has. Rite of the Raised
-            // Throne, Gate 1 Fixup 2 (Regent ruling 2026-09-28): the old 20dp
-            // SAFETY_MARGIN_DP masked the unsubtracted band exactly; Lever C's 8dp
-            // tablet-landscape margin unmasked ~6dp of overflow the device does not show.
-            androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat() - LABEL_BAND_DP
-        }
-        val titleLineHeightDp = with(LocalDensity.current) {
-            MaterialTheme.typography.headlineSmall.lineHeight.toDp().value
-        }
-        val artistLineHeightDp = with(LocalDensity.current) {
-            MaterialTheme.typography.titleMedium.lineHeight.toDp().value
-        }
-        val timesRowHeightDp = with(LocalDensity.current) {
-            MaterialTheme.typography.labelSmall.lineHeight.toDp().value
-        }
-        val diagPanelHeightDp = 8f + timesRowHeightDp + 4f + 8f + timesRowHeightDp + 2f
-        val contentWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat() -
-            2f * dims.horizontalPadding.value
-        val resolved = resolveNowPlayingBudget(
-            canvasHeightDp = totalHeightDp,
-            contentWidthDp = contentWidthDp,
-            dims = dims,
-            titleLineHeightDp = titleLineHeightDp,
-            artistLineHeightDp = artistLineHeightDp,
-            timesRowHeightDp = timesRowHeightDp,
-            diagPanelHeightDp = diagPanelHeightDp,
-            embedded = embedded,
-        )
-
-        // Header (inline 28dp, registry.H1 narrow exception). Rite of the Raised Throne,
-        // Lever G: on tabletLandscape the production screen reserves only the
-        // LANDSCAPE_TOP_BREATH_DP band above the pager (row, lux, header→pager spacer all
-        // absent; the chevron/overflow float over the pager) — the skeleton mirrors that.
-        if (resolved.tabletLandscape) {
-            Spacer(modifier = Modifier.height(LANDSCAPE_TOP_BREATH_DP.dp))
-        } else {
+        // Header (inline 28dp, registry.H1 narrow exception). On tabletLandscape the production screen
+        // reserves only the breathing band above the pager (row, lux, header-to-pager spacer all absent;
+        // the chevron and the overflow button float over the pager) — the skeleton mirrors that.
+        if (!resolved.tabletLandscape) {
             Box(
-                modifier = Modifier.fillMaxWidth().height(28.dp).background(Color(0xFF1A1A1A)),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(if (embedded) 0.dp else INLINE_HEADER_DP.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                // The two 28dp corner buttons: 8dp from the top (the column's inset) and 8dp from their sides.
+                Box(Modifier.align(Alignment.CenterStart).size(28.dp).background(Color(0xFF1A1A1A)))
+                Box(Modifier.align(Alignment.CenterEnd).size(28.dp).background(Color(0xFF1A1A1A)))
                 Text("+ VOX MACHINA +", color = Color(0xFFAA9966), fontSize = 11.sp)
             }
-            Box(modifier = Modifier.fillMaxWidth(0.3f).height(1.dp).background(Color(0xFF666666)))
-
-            // Rite of the Raised Throne, Gate 1, Lever B: RESOLVED spacer (trimmed on
-            // tabletLandscape, dims.spacerSm verbatim otherwise — INV-RT-1).
-            Spacer(modifier = Modifier.height(resolved.spacerSm))
+            Box(modifier = contentMargin.fillMaxWidth(0.3f).height(LUX_UNDERLINE_DP.dp).background(Color(0xFF666666)))
+            // The cover sits artGap under the lux.
+            Spacer(modifier = Modifier.height(resolved.artGap))
         }
 
-        // ── Pager weight(1f) box ──
+        // ── Pager weight(1f) box (the content margin on its container; on tabletLandscape on the page) ──
         Box(
-            modifier = Modifier.weight(1f).fillMaxWidth().border(1.dp, Color(0xFF444444)),
+            modifier = Modifier.weight(1f).fillMaxWidth().then(contentMargin).border(1.dp, Color(0xFF444444)),
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Artwork — uses RESOLVED fraction, not voxDims.
+                // Artwork — the cover unit, pinned at the top; uses the RESOLVED fraction, not voxDims.
                 Box(
                     modifier = Modifier.fillMaxWidth(resolved.artworkFraction).aspectRatio(1f).background(Color(0xFF2A2A2A)),
                     contentAlignment = Alignment.Center,
@@ -622,37 +612,30 @@ private fun LayoutBudgetSkeleton(dims: VoxDimensions, embedded: Boolean = false)
                     Text("ARTWORK\n${(resolved.artworkFraction * 100).toInt()}%",
                         color = Color.DarkGray, textAlign = TextAlign.Center, fontSize = 11.sp)
                 }
-                Spacer(modifier = Modifier.height(resolved.spacerSm))
+                // The art gap is the MINIMUM cover-to-title distance; the weighted spacer takes the slack the
+                // content width leaves, so the title block sits on the seek bar.
+                Spacer(modifier = Modifier.height(resolved.artGap))
+                Spacer(modifier = Modifier.weight(1f))
                 Text("Track Title",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = OutfitFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = (23 + dims.trackTitleDeltaSp).sp,
-                        letterSpacing = 0.035.em,
-                    ),
+                    style = nowPlayingTitleStyle(MaterialTheme.typography, dims),
                     color = WarmWhiteAccent)
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(TITLE_ARTIST_GAP_DP.dp))
+                // The artist slot is always reserved (a track with no artist draws a transparent line of the same style).
                 Text("Artist",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = (17 + dims.artistNameDeltaSp).sp,
-                    ),
+                    style = nowPlayingArtistStyle(MaterialTheme.typography, dims),
                     color = Color.White.copy(alpha = 0.85f))
 
-                // Diag panel — renders the structural shape (line + badge).
+                // Readout — the format line and the badge, at the 44dp minimum.
                 Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = READOUT_MIN_DP.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(READOUT_TOP_SPACER_DP.dp))
                     Text("FLAC · 24-bit · 96 kHz",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.Gray)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    // Rite of the Raised Throne, Gate 1 Fixup 2 (Regent ruling 2026-09-28): the badge is
-                    // production's plain labelSmall line (`NowPlayingScreen.kt` diag panel, "LOSSLESS
-                    // PROCESSING" in `BadgeLosslessProcessing`), not the former padded green box, which
-                    // modeled a badge 8dp taller than the real screen draws.
+                    Spacer(modifier = Modifier.height(READOUT_LINE_GAP_DP.dp))
+                    // The badge is production's plain labelSmall line ("LOSSLESS PROCESSING" in `BadgeLosslessProcessing`).
                     Text("LOSSLESS PROCESSING",
                         style = MaterialTheme.typography.labelSmall,
                         color = BadgeLosslessProcessing)
@@ -664,24 +647,26 @@ private fun LayoutBudgetSkeleton(dims: VoxDimensions, embedded: Boolean = false)
 
         // Scrubber zone — uses RESOLVED scrubberHeight (Tier 2 may shrink it).
         Box(
-            modifier = Modifier.fillMaxWidth().height(resolved.scrubberHeight).background(Color(0xFF1A0000)),
+            modifier = contentMargin.fillMaxWidth().height(resolved.scrubberHeight).background(Color(0xFF1A0000)),
             contentAlignment = Alignment.Center,
         ) {
             Box(modifier = Modifier.fillMaxWidth(0.9f).height(2.dp).background(Color(0xFF888888)))
         }
+        Spacer(modifier = Modifier.height(TIMES_ROW_GAP_DP.dp))
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = contentMargin.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("1:23", color = Color.Gray, fontSize = 11.sp)
-            Text("−2:45", color = Color.Gray, fontSize = 11.sp)
+            Text("1:23", style = nowPlayingTimesStyle(MaterialTheme.typography), color = Color.Gray)
+            // The chevron's target sits between the two times, under the seek bar, above the transport.
+            Text("−2:45", style = nowPlayingTimesStyle(MaterialTheme.typography), color = Color.Gray)
         }
 
         Spacer(modifier = Modifier.height(resolved.spacerXs))
 
         // Transport — uses RESOLVED play button (Tier 2 may shrink it).
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = contentMargin.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {

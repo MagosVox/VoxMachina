@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,7 +86,16 @@ import com.voxmachinaaudio.player.engine.dsp.FilterType
 import com.voxmachinaaudio.player.engine.gain.RgSink
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.VoxMachinaSecundusTheme
+import com.voxmachinaaudio.player.ui.util.HEADER_TOP_INSET_DP
+import com.voxmachinaaudio.player.ui.util.INLINE_HEADER_DP
+import com.voxmachinaaudio.player.ui.util.LUX_UNDERLINE_DP
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
+import com.voxmachinaaudio.player.ui.util.OUTER_BOTTOM_PAD_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_LINE_GAP_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_MIN_DP
+import com.voxmachinaaudio.player.ui.util.READOUT_TOP_SPACER_DP
+import com.voxmachinaaudio.player.ui.util.TIMES_ROW_GAP_DP
+import com.voxmachinaaudio.player.ui.util.TITLE_ARTIST_GAP_DP
 import com.voxmachinaaudio.player.ui.util.ResolvedBudget
 import com.voxmachinaaudio.player.ui.util.SYSTEM_INSET_DP_3BUTTON
 import com.voxmachinaaudio.player.ui.util.VoxDimensions
@@ -424,24 +434,13 @@ private fun NowPlayingProjection(song: Song, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val canvasHeightDp = maxHeight.value
         val contentWidthDp = maxWidth.value - 2f * voxDims.horizontalPadding.value
-        val titleLineHeightDp = with(LocalDensity.current) {
-            MaterialTheme.typography.headlineSmall.lineHeight.toDp().value
-        }
-        val artistLineHeightDp = with(LocalDensity.current) {
-            MaterialTheme.typography.titleMedium.lineHeight.toDp().value
-        }
-        val timesRowHeightDp = with(LocalDensity.current) {
-            MaterialTheme.typography.labelSmall.lineHeight.toDp().value
-        }
-        val diagPanelHeightDp = 8f + timesRowHeightDp + 4f + 8f + timesRowHeightDp + 2f
+        // The text heights are MEASURED the way the screen measures them.
+        val text = rememberMirrorTextHeights(voxDims, contentWidthDp)
         val resolved = resolveNowPlayingBudget(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = voxDims,
-            titleLineHeightDp = titleLineHeightDp,
-            artistLineHeightDp = artistLineHeightDp,
-            timesRowHeightDp = timesRowHeightDp,
-            diagPanelHeightDp = diagPanelHeightDp,
+            text = text,
             embedded = false,
         )
         NowPlayingProjectionContent(song = song, resolved = resolved)
@@ -450,81 +449,94 @@ private fun NowPlayingProjection(song: Song, modifier: Modifier = Modifier) {
 
 @Composable
 private fun NowPlayingProjectionContent(song: Song, resolved: ResolvedBudget) {
+    val voxDims = LocalVoxDimensions.current
+    val contentMargin = Modifier.padding(horizontal = voxDims.horizontalPadding)
+    // The bottom-anchored model of the screen: the column pads the top inset and the
+    // bottom pad with no sides; the cover is pinned under the (here blank: the pane has no wordmark) header
+    // strip the budget reserves; the art gap is the minimum to the title; a weighted spacer takes the slack so the
+    // title block sits on the seek bar; the seek bar, times and transport keep the budget's spacers.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 20.dp),
+            .padding(top = HEADER_TOP_INSET_DP.dp, bottom = OUTER_BOTTOM_PAD_DP.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        // Artwork — the visual anchor. RESOLVED fraction (Rite of the Raised Throne),
-        // not the old hardcoded 0.82f.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(resolved.artworkFraction)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF242424))
-                .border(1.dp, Color(0xFF333333), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("♪", color = Color(0xFF3C3C3C), fontSize = 72.sp)
+        Spacer(Modifier.height((INLINE_HEADER_DP + LUX_UNDERLINE_DP).dp + resolved.artGap))
+        Column(modifier = Modifier.weight(1f).fillMaxWidth().then(contentMargin), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Artwork — the visual anchor. RESOLVED fraction,
+            // not the old hardcoded 0.82f.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(resolved.artworkFraction)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF242424))
+                    .border(1.dp, Color(0xFF333333), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("♪", color = Color(0xFF3C3C3C), fontSize = 72.sp)
+            }
+
+            Spacer(Modifier.height(resolved.artGap))
+            Spacer(Modifier.weight(1f))
+
+            Text(
+                song.title,
+                style = nowPlayingTitleStyle(MaterialTheme.typography, voxDims),
+                color = WarmWhiteAccent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(TITLE_ARTIST_GAP_DP.dp))
+            Text(
+                song.artist,
+                style = nowPlayingArtistStyle(MaterialTheme.typography, voxDims),
+                color = SoftWhite.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            // The readout: source provenance line (muted metadata) + fidelity badge (colored text, not a pill),
+            // at its 44dp minimum.
+            Column(Modifier.fillMaxWidth().heightIn(min = READOUT_MIN_DP.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(READOUT_TOP_SPACER_DP.dp))
+                val khz = (song.sampleRate ?: 44100) / 1000
+                Text(
+                    "FLAC · ${song.bitDepth ?: 16}-bit · $khz kHz",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SoftWhite.copy(alpha = 0.5f),
+                )
+                Spacer(Modifier.height(READOUT_LINE_GAP_DP.dp))
+                Text(
+                    "BIT PERFECT",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = BadgeBitPerfect,
+                )
+            }
         }
 
-        Spacer(Modifier.height(22.dp))
-
-        Text(
-            song.title,
-            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = OutfitFontFamily, fontWeight = FontWeight.Normal, letterSpacing = 0.035.em),
-            color = WarmWhiteAccent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            song.artist,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-            color = SoftWhite.copy(alpha = 0.85f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        // Source provenance line (muted metadata) + fidelity badge (colored text, not a pill).
-        val khz = (song.sampleRate ?: 44100) / 1000
-        Text(
-            "FLAC · ${song.bitDepth ?: 16}-bit · $khz kHz",
-            style = MaterialTheme.typography.labelSmall,
-            color = SoftWhite.copy(alpha = 0.5f),
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "BIT PERFECT",
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Medium,
-            color = BadgeBitPerfect,
-        )
-
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(resolved.spacerXs))
 
         // Scrubber + times
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(SoftWhite.copy(alpha = 0.18f))) {
-            Box(Modifier.fillMaxWidth(0.42f).fillMaxHeight().background(WarmWhiteAccent))
+        Box(contentMargin.fillMaxWidth().height(resolved.scrubberHeight), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(SoftWhite.copy(alpha = 0.18f))) {
+                Box(Modifier.fillMaxWidth(0.42f).fillMaxHeight().background(WarmWhiteAccent))
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("1:37", color = SoftWhite.copy(alpha = 0.5f), fontSize = 11.sp)
-            Text("−2:31", color = SoftWhite.copy(alpha = 0.5f), fontSize = 11.sp)
+        Spacer(Modifier.height(TIMES_ROW_GAP_DP.dp))
+        Row(contentMargin.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("1:37", style = nowPlayingTimesStyle(MaterialTheme.typography), color = SoftWhite.copy(alpha = 0.5f))
+            Text("−2:31", style = nowPlayingTimesStyle(MaterialTheme.typography), color = SoftWhite.copy(alpha = 0.5f))
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(resolved.spacerXs))
 
         // Transport cluster — faithful: shuffle · prev · cog-play · next · repeat.
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = contentMargin.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -546,6 +558,8 @@ private fun NowPlayingProjectionContent(song: Song, resolved: ResolvedBudget) {
                     tint = SoftWhite.copy(alpha = 0.35f), modifier = Modifier.size(SkipIconSize))
             }
         }
+
+        Spacer(Modifier.height(resolved.spacerXs))
     }
 }
 
@@ -1096,7 +1110,7 @@ private val SpicedWidePlayCluster = ResolvedBudget(
     skipButtonSize = 48.dp,
     skipIconSize = SkipIconSize,
     deficitWarning = false,
-    spacerSm = 16.dp,
+    artGap = 8.dp,
     spacerXs = 10.dp,
     tabletLandscape = false, // hand-mirrored constant, unsolved — see KDoc above
 )

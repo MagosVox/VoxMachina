@@ -41,7 +41,7 @@ import org.junit.runners.Parameterized
  * renders fully visible above the seekbar zone with non-negative clearance below the pager
  * bottom border on every supported (bucket, inset) tuple. Layout never clips.
  *
- * **TA3 (what semantics are preserved):** doctrinal `[ARTWORK_FLOOR=0.55, ARTWORK_CEILING=0.86]`
+ * **TA3 (what semantics are preserved):** fixed `[ARTWORK_FLOOR=0.55, ARTWORK_CEILING=1.0]`
  * envelope and control-scale floors are invariants of the function across the matrix.
  *
  * Compact-Short-72 is the canary — the Geometricus preflight showed it reaching
@@ -62,28 +62,13 @@ class NowPlayingBudgetTest(
         val canvasHeightDp = (heightDp - insetDp).toFloat()
         val contentWidthDp = (widthDp - 2 * dims.horizontalPadding.value)
 
-        // Typography lineHeights at Material3 defaults — Vox does not accommodate
-        // user fontScale variation; layout calibration is fixed at fontScale 1.0
-        // (Regent ruling 2026-05-02: respecting OS fontScale would force the cascade
-        // into the Neutron/UAPP visual chaos territory; outside Vox's aesthetic scope).
-        //   headlineSmall.lineHeight = 32sp (title)
-        //   titleMedium.lineHeight   = 24sp (artist — production uses titleMedium, not bodyMedium)
-        //   labelSmall.lineHeight    = 16sp (times row + diag panel)
-        val titleLineHeightDp = 32f
-        val artistLineHeightDp = 24f
-        val timesRowHeightDp = 16f
-        // Diag panel mirrors NowPlayingScreen.kt budget computation:
-        //   spacer 8dp + diag-line (labelSmall) + spacer 4dp + badge (labelSmall + 8dp vpad) + safety 2dp
-        val diagPanelHeightDp = 8f + timesRowHeightDp + 4f + 8f + timesRowHeightDp + 2f
-
+        // The measured text: the Material3 default line heights at fontScale 1.0 (the app pins the font scale to 1.0), standing in for what the screen
+        // measures: title 32, artist 24, readout format line 16, badge line 16, times row 16.
         val resolved = resolveNowPlayingBudget(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = titleLineHeightDp,
-            artistLineHeightDp = artistLineHeightDp,
-            timesRowHeightDp = timesRowHeightDp,
-            diagPanelHeightDp = diagPanelHeightDp,
+            text = E1_TEXT,
         )
 
         // Hard invariant: no Tier 3 on any cell of the bucket × inset matrix.
@@ -131,10 +116,7 @@ class NowPlayingBudgetTest(
                 canvasHeightDp = canvasHeightDp,
                 contentWidthDp = contentWidthDp,
                 dims = dims,
-                titleLineHeightDp = 32f,
-                artistLineHeightDp = 24f,
-                timesRowHeightDp = 16f,
-                diagPanelHeightDp = 50f,
+                text = E1_TEXT,
             )
             assertTrue(
                 "Tall-slack device should hit ceiling, got ${resolved.artworkFraction}",
@@ -183,8 +165,34 @@ class NowPlayingBudgetTest(
 private const val E1_TITLE_LINE_HEIGHT_DP = 32f
 private const val E1_ARTIST_LINE_HEIGHT_DP = 24f
 private const val E1_TIMES_ROW_HEIGHT_DP = 16f
-private const val E1_DIAG_PANEL_HEIGHT_DP =
-    8f + E1_TIMES_ROW_HEIGHT_DP + 4f + 8f + E1_TIMES_ROW_HEIGHT_DP + 2f
+private const val E1_READOUT_LINE_HEIGHT_DP = 16f
+private const val E1_BADGE_HEIGHT_DP = 16f
+
+/**
+ * The measured text of the fixture: what the screen would hand the budget at Material3's nominal line
+ * heights. Hand figures: readout = max(44, 8 + 16 + 4 + 16) = 44; block = title 32 + gap 4 + artist 24
+ * + readout 44 = 104; with the 8dp art gap the pager holds 112dp besides the cover.
+ */
+private const val E1_BLOCK_DP = 32f + 4f + 24f + 44f
+private const val E1_TIMES_ROW_DP_WITH_GAP = 4f + E1_TIMES_ROW_HEIGHT_DP
+
+private val E1_TEXT = NowPlayingTextHeights(
+    titleDp = E1_TITLE_LINE_HEIGHT_DP,
+    artistDp = E1_ARTIST_LINE_HEIGHT_DP,
+    readoutLineDp = E1_READOUT_LINE_HEIGHT_DP,
+    badgeDp = E1_BADGE_HEIGHT_DP,
+    timesRowDp = E1_TIMES_ROW_HEIGHT_DP,
+)
+
+/**
+ * Field-for-field equality of two budgets with a 1e-4 tolerance on the cover fraction only (the oracle and
+ * production sum the same terms in a different order); every other field, the tier's controls and the
+ * deficit flag included, is exact.
+ */
+private fun assertBudgetMatches(message: String, expected: ResolvedBudget, actual: ResolvedBudget) {
+    assertEquals(message + " [cover fraction]", expected.artworkFraction, actual.artworkFraction, 0.0001f)
+    assertEquals(message, expected.copy(artworkFraction = actual.artworkFraction), actual)
+}
 
 // The pre-Gate-E1 reference oracle (`legacyResolveNowPlayingBudget` /
 // `legacySolveArtworkFraction`) was RETIRED at Rite of the Raised Throne, Gate 1
@@ -262,23 +270,17 @@ class NowPlayingBudgetPortraitEquivalenceGridTest(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
         val oracle = preRaisedThroneResolveNowPlayingBudget(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
 
-        assertEquals(
-            "$description — Gate E1 amendment diverged from pre-amendment behavior on a " +
+        assertBudgetMatches(
+            "$description — the cascade diverged from the frozen tier oracle on a " +
                 "portrait-shaped canvas (INV-E1a-EXT violation)",
             oracle,
             amended,
@@ -319,7 +321,7 @@ class NowPlayingBudgetPortraitEquivalenceGridTest(
  * squat 650dp fixture — a configuration production never runs on a landscape
  * canvas. With the correct orientation, `shortScreen` is always `false` for a
  * landscape-shaped canvas regardless of height, so both canvases here use
- * identical un-collapsed spacers (`spacerSm = 16dp`, `spacerXs = 10dp`) —
+ * identical un-collapsed spacers (`spacerXs = 10dp`; the art gaps are `artGap`, 8dp) —
  * confirmed by `assertFitsCanvas` reading the actual resolved `dims` fields
  * rather than hardcoded numbers.
  *
@@ -351,22 +353,22 @@ class NowPlayingBudgetLandscapeInvE1bTest {
         val chromeAbovePager = headerStripDp(
             tabletLandscape = resolved.tabletLandscape,
             headerHeightDp = INLINE_HEADER_DP,
-            spacerSmDp = resolved.spacerSm.value,
+            artGapDp = resolved.artGap.value,
         )
         val chromeBelowPager =
-            resolved.spacerXs.value + resolved.scrubberHeight.value + E1_TIMES_ROW_HEIGHT_DP +
+            resolved.spacerXs.value + resolved.scrubberHeight.value + TIMES_ROW_GAP_DP + E1_TIMES_ROW_HEIGHT_DP +
                 resolved.spacerXs.value + resolved.playButtonSize.value + resolved.spacerXs.value +
-                OUTER_VPAD_DP / 2f
-        val pagerNonArtworkNoArt =
-            resolved.spacerSm.value + E1_TITLE_LINE_HEIGHT_DP + 4f + E1_ARTIST_LINE_HEIGHT_DP + E1_DIAG_PANEL_HEIGHT_DP
-        // Lever C: the live solve uses the tablet-landscape margin on these (tabletLandscape) cells.
-        val totalDp = chromeAbovePager + chromeBelowPager + pagerNonArtworkNoArt + LANDSCAPE_SAFETY_MARGIN_DP + artHeightDp
+                OUTER_BOTTOM_PAD_DP
+        val pagerNonArtworkNoArt = resolved.artGap.value + E1_BLOCK_DP
+        // The cover takes the room the measured block leaves, with no safety margin: the column sums to the canvas.
+        val totalDp = chromeAbovePager + chromeBelowPager + pagerNonArtworkNoArt + artHeightDp
 
         assertTrue(
             "$description: total content height ${totalDp}dp exceeds canvas ${canvasHeightDp}dp " +
                 "(art=${artHeightDp}dp, chromeAbove=${chromeAbovePager}dp, chromeBelow=${chromeBelowPager}dp)",
             totalDp <= canvasHeightDp + 0.5f,
         )
+        assertEquals("$description: the cover fills the room exactly (no margin)", canvasHeightDp, totalDp, 0.5f)
     }
 
     @Test
@@ -381,25 +383,16 @@ class NowPlayingBudgetLandscapeInvE1bTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
 
         assertFalse("1280x800 must not deficit", resolved.deficitWarning)
-        // Pre-Raised-Throne hand-verified figure was 0.29985 (chromeAbove=61,
-        // chromeBelow=222, dims-verbatim spacers 16/10). Rite of the Raised
-        // Throne, Gate 1: this cell is `tabletLandscape` — Lever A wins at
-        // controlScale=0.60 with Lever-B-trimmed spacers (spacerSm=12,
-        // spacerXs=6) and the Lever C margin (8): chromeAbove was 16+28+1+12 = 57
-        // until Lever G (2026-09-29) yielded the header strip on tabletLandscape, keeping
-        // only the 8dp breathing band — chromeAbove = 8; chromeBelow = 6+24+16+6+72+6+16
-        // = 146, pagerBudget = 800-8-146 = 646, pagerNonArtwork = 12+32+4+24+54 = 126,
-        // maxArtworkHeight = 646-126-8 = 512 -> 512/1224 ≈ 0.41830 — strictly
-        // more than the pre-rite figure (INV-RT-2 / Lever-A monotonicity) and
-        // exactly 49/1224 ≈ 0.04003 more than the pre-Lever-G 0.37827.
-        assertEquals(0.41830f, resolved.artworkFraction, 0.001f)
+        // Hand figure (measured text, no margin): tabletLandscape, so Lever A wins at controlScale 0.60
+        // with the trimmed spacerXs 6: play 72, scrubber 24. chromeAbove = 8 (the breathing band);
+        // chromeBelow = 6 + 24 + 4 + 16 + 6 + 72 + 6 + 16 = 150; the block = 32 + 4 + 24 + 44 = 104 and the
+        // art gap 8 -> 112; room = 800 - 8 - 150 - 112 = 530 -> 530/1224 = 0.43301.
+        // (History: 0.42157 with the 20dp-class margin and the nominal 54dp diag formula.)
+        assertEquals(530f / 1224f, resolved.artworkFraction, 0.0001f)
         assertTrue(
             "artworkFraction ${resolved.artworkFraction} should be honest-height-derived, below the suppressed floor",
             resolved.artworkFraction < ARTWORK_FLOOR,
@@ -423,26 +416,13 @@ class NowPlayingBudgetLandscapeInvE1bTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
 
         assertFalse("1280x650 must not deficit", resolved.deficitWarning)
-        // Pre-Raised-Throne hand-verified figure was 0.17729 (Logis P1 corrected
-        // arithmetic, dims-verbatim spacers 16/10, full-size Tier-1 controls).
-        // Rite of the Raised Throne, Gate 1: this cell is `tabletLandscape` —
-        // Lever A wins at controlScale=0.60 with Lever-B-trimmed spacers
-        // (spacerSm=12, spacerXs=6) and the Lever C margin (8),
-        // chromeAbove/chromeBelow height-independent (same as the 800dp case
-        // above: 8/146 since Lever G kept only the breathing band):
-        //   pagerBudget = 650 − 8 − 146 = 496
-        //   pagerNonArtwork = 12 + 32 + 4 + 24 + 54 = 126
-        //   maxArtworkHeight = 496 − 126 − 8 = 362
-        //   artworkFraction = 362 / 1224 ≈ 0.29575 — strictly more than the
-        //   pre-rite figure (INV-RT-2 / Lever-A monotonicity); was 0.25572 before Lever G.
-        assertEquals(0.29575f, resolved.artworkFraction, 0.001f)
+        // Hand figure: same chrome as the 800dp case (8 above, 150 below, 112 of block and gap):
+        // room = 650 - 8 - 150 - 112 = 380 -> 380/1224 = 0.31046.
+        assertEquals(380f / 1224f, resolved.artworkFraction, 0.0001f)
         assertTrue(
             "artworkFraction ${resolved.artworkFraction} should be honest-height-derived, below the suppressed floor",
             resolved.artworkFraction < ARTWORK_FLOOR,
@@ -475,10 +455,7 @@ class NowPlayingBudgetInvE1cDeficitCounterexampleTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
 
         assertTrue("150dp landscape canvas must fire deficitWarning", resolved.deficitWarning)
@@ -515,10 +492,7 @@ class NowPlayingBudgetTouchFloorSplitScreenTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
 
         assertTrue("split-screen-class canvas must fire deficitWarning", resolved.deficitWarning)
@@ -541,129 +515,105 @@ class NowPlayingBudgetTouchFloorSplitScreenTest {
 // lands the tabletLandscape-only Lever A/B branches.
 
 /**
- * Frozen PRE-RAISED-THRONE oracle (INV-RT-1, campaign §4) — a verbatim
- * hand-transcription of [resolveNowPlayingBudget] and its private
- * `solveArtworkFraction`, AS THEY STAND TODAY at Gate 0 open (2026-09-28):
- * every prior amendment (Gate E1 axis-aware floor, Juris P1 touch-floor
- * fixup) included, but BEFORE Lever A (tabletLandscape-only control co-scale
- * branch) or Lever B (NowPlaying-local landscape spacers) exist.
+ * Frozen tier oracle (INV-RT-1 and its descendants) — an independent hand-transcription of the cascade's
+ * DECISIONS and of the cover rule, written without calling any production helper, RE-BASELINED for the measured layout.
+ * The changes made by design: the column's top inset is [HEADER_TOP_INSET_DP] (8dp,
+ * was 16), the bottom pad is [OUTER_BOTTOM_PAD_DP] (16dp), the text is MEASURED ([NowPlayingTextHeights]) in
+ * place of nominal line heights, the times row carries its 4dp gap, and the cover is no longer the margin-
+ * bearing solve but `clamp(room, floor, content width)` where room is the pager height less the measured
+ * block and the art gap, WITHOUT the 20dp safety margin. What stays frozen is every decision: which tier
+ * fires and which control scale wins are still judged on `room - SAFETY_MARGIN_DP`, against the same floors,
+ * and Levers A/B are NOT modeled (so the oracle is only ever compared on non-tabletLandscape cells).
+ * It was frozen on 2026-12-20 against the hand figures in [NowPlayingBudgetFilledFrameTest].
  *
- * Since Gate 1 it is also the baseline for [NowPlayingBudgetPortraitEquivalenceGridTest]
- * (INV-E1a-EXT), whose pre-Gate-E1 oracle was retired onto this one. This oracle
- * answers the Raised Throne question (INV-RT-1: does the Gate 1 amendment leak OUTSIDE tabletLandscape,
- * R4's hard portrait/non-tablet-landscape no-touch constraint?).
- *
- * At Gate 0 the live function and this oracle are the SAME algorithm — every
- * cell of [NowPlayingBudgetRaisedThroneInvRt1Test] and of the Gate-0
- * pre-Gate-1 tabletLandscape baseline passed trivially. The first grid remains
- * the INV-RT-1 guard after Gate 1; the baseline, the named "before" witness,
- * was RETIRED at Gate 1 and succeeded by [NowPlayingBudgetGate1LeverARecoveryTest]
- * and [NowPlayingBudgetInvRt7EmbeddedByteIdentityTest] — see the retirement
- * KDoc above the first of those.
+ * The retired pre-rite oracle's byte-identity claim (the old margin-bearing cover) is deliberately gone: the
+ * margin-less cover is a change by design, so the equivalence grids now pin "same decisions, same controls,
+ * cover = the clamp" instead.
  */
-private fun preRaisedThroneSolveArtworkFraction(
+private fun frozenRoomDp(
     canvasHeightDp: Float,
-    contentWidthDp: Float,
     dims: VoxDimensions,
-    titleLineHeightDp: Float,
-    artistLineHeightDp: Float,
-    timesRowHeightDp: Float,
-    diagPanelHeightDp: Float,
+    text: NowPlayingTextHeights,
     headerHeightDp: Float,
     controlScale: Float,
 ): Float {
-    val spacerSm = dims.spacerSm.value
-    val spacerXs = dims.spacerXs.value
+    val artGap = ART_GAP_DP
+    val xs = dims.spacerXs.value
     val playButton = dims.playButtonSize.value * controlScale
     val scrubber = dims.scrubberHeight.value * controlScale
-    val titleArtistGap = 4f
-    val chromeAbovePager =
-        OUTER_VPAD_DP / 2f + headerHeightDp + LUX_UNDERLINE_DP + spacerSm
-    val chromeBelowPager =
-        spacerXs + scrubber + timesRowHeightDp + spacerXs + playButton +
-            spacerXs + OUTER_VPAD_DP / 2f
-    val pagerBudget = canvasHeightDp - chromeAbovePager - chromeBelowPager
-    val pagerNonArtwork =
-        spacerSm + titleLineHeightDp + titleArtistGap + artistLineHeightDp + diagPanelHeightDp
-    val maxArtworkHeight = pagerBudget - pagerNonArtwork - SAFETY_MARGIN_DP
-    if (maxArtworkHeight <= 0f) return -1f
-    return maxArtworkHeight / contentWidthDp
+    val readout = maxOf(44f, 8f + text.readoutLineDp + 4f + text.badgeDp)
+    val block = text.titleDp + 4f + text.artistDp + readout
+    val above = 8f + headerHeightDp + LUX_UNDERLINE_DP + artGap
+    val below = xs + scrubber + 4f + text.timesRowDp + xs + playButton + xs + 16f
+    return canvasHeightDp - above - below - (artGap + block)
+}
+
+private fun frozenSolve(
+    canvasHeightDp: Float,
+    contentWidthDp: Float,
+    dims: VoxDimensions,
+    text: NowPlayingTextHeights,
+    headerHeightDp: Float,
+    controlScale: Float,
+): Float {
+    val maxArt = frozenRoomDp(canvasHeightDp, dims, text, headerHeightDp, controlScale) - SAFETY_MARGIN_DP
+    return if (maxArt <= 0f) -1f else maxArt / contentWidthDp
+}
+
+private fun frozenCover(
+    canvasHeightDp: Float,
+    contentWidthDp: Float,
+    dims: VoxDimensions,
+    text: NowPlayingTextHeights,
+    headerHeightDp: Float,
+    controlScale: Float,
+    floorFraction: Float,
+): Float {
+    val room = frozenRoomDp(canvasHeightDp, dims, text, headerHeightDp, controlScale)
+    return maxOf(room / contentWidthDp, floorFraction).coerceAtMost(ARTWORK_CEILING)
 }
 
 private fun preRaisedThroneResolveNowPlayingBudget(
     canvasHeightDp: Float,
     contentWidthDp: Float,
     dims: VoxDimensions,
-    titleLineHeightDp: Float,
-    artistLineHeightDp: Float,
-    timesRowHeightDp: Float,
-    diagPanelHeightDp: Float = DIAG_PANEL_HEIGHT_DEFAULT_DP,
+    text: NowPlayingTextHeights,
     headerHeightDp: Float = INLINE_HEADER_DP,
+    embedded: Boolean = false,
 ): ResolvedBudget {
     val landscapeShaped = isLandscapeShaped(canvasHeightDp = canvasHeightDp, contentWidthDp = contentWidthDp)
     val touchFloorFraction = if (contentWidthDp > 0f) TOUCH_FLOOR_DP / contentWidthDp else ARTWORK_FLOOR
     val effectiveFloor = if (landscapeShaped) touchFloorFraction else ARTWORK_FLOOR
 
-    val tier1Fraction = preRaisedThroneSolveArtworkFraction(
-        canvasHeightDp = canvasHeightDp,
-        contentWidthDp = contentWidthDp,
-        dims = dims,
-        titleLineHeightDp = titleLineHeightDp,
-        artistLineHeightDp = artistLineHeightDp,
-        timesRowHeightDp = timesRowHeightDp,
-        diagPanelHeightDp = diagPanelHeightDp,
-        headerHeightDp = headerHeightDp,
-        controlScale = 1.0f,
+    fun budget(scale: Float, cover: Float, deficit: Boolean) = ResolvedBudget(
+        artworkFraction = cover,
+        playButtonSize = (dims.playButtonSize.value * scale).dp,
+        innerRingSize = (dims.innerRingSize.value * scale).dp,
+        cogOrnamentSize = (dims.cogOrnamentSize.value * scale).dp,
+        progressRingSize = (dims.progressRingSize.value * scale).dp,
+        playIconSize = (dims.playIconSize.value * scale).dp,
+        scrubberHeight = (dims.scrubberHeight.value * scale).dp,
+        skipButtonSize = dims.skipButtonSize,
+        skipIconSize = dims.skipIconSize,
+        deficitWarning = deficit,
+        artGap = ART_GAP_DP.dp,
+        spacerXs = dims.spacerXs,
+        tabletLandscape = false, // no lever is modeled: only compared on non-tabletLandscape cells
     )
 
-    if (tier1Fraction >= effectiveFloor) {
-        return ResolvedBudget(
-            artworkFraction = tier1Fraction.coerceAtMost(ARTWORK_CEILING),
-            playButtonSize = dims.playButtonSize,
-            innerRingSize = dims.innerRingSize,
-            cogOrnamentSize = dims.cogOrnamentSize,
-            progressRingSize = dims.progressRingSize,
-            playIconSize = dims.playIconSize,
-            scrubberHeight = dims.scrubberHeight,
-            skipButtonSize = dims.skipButtonSize,
-            skipIconSize = dims.skipIconSize,
-            deficitWarning = false,
-            spacerSm = dims.spacerSm,
-            spacerXs = dims.spacerXs,
-            tabletLandscape = false, // pre-rite: no such cohort existed (Lever D field, reopen)
-        )
+    if (frozenSolve(canvasHeightDp, contentWidthDp, dims, text, headerHeightDp, 1.0f) >= effectiveFloor) {
+        return budget(1.0f, frozenCover(canvasHeightDp, contentWidthDp, dims, text, headerHeightDp, 1.0f, effectiveFloor), false)
     }
 
     var s = 1.0f
     while (s > SCALE_FLOOR) {
         s -= 0.05f
         val controlScale = s.coerceAtLeast(SCALE_FLOOR)
-        val tier2Fraction = preRaisedThroneSolveArtworkFraction(
-            canvasHeightDp = canvasHeightDp,
-            contentWidthDp = contentWidthDp,
-            dims = dims,
-            titleLineHeightDp = titleLineHeightDp,
-            artistLineHeightDp = artistLineHeightDp,
-            timesRowHeightDp = timesRowHeightDp,
-            diagPanelHeightDp = diagPanelHeightDp,
-            headerHeightDp = headerHeightDp,
-            controlScale = controlScale,
-        )
-        if (tier2Fraction >= effectiveFloor) {
-            return ResolvedBudget(
-                artworkFraction = tier2Fraction.coerceAtMost(ARTWORK_CEILING),
-                playButtonSize = (dims.playButtonSize.value * controlScale).dp,
-                innerRingSize = (dims.innerRingSize.value * controlScale).dp,
-                cogOrnamentSize = (dims.cogOrnamentSize.value * controlScale).dp,
-                progressRingSize = (dims.progressRingSize.value * controlScale).dp,
-                playIconSize = (dims.playIconSize.value * controlScale).dp,
-                scrubberHeight = (dims.scrubberHeight.value * controlScale).dp,
-                skipButtonSize = dims.skipButtonSize,
-                skipIconSize = dims.skipIconSize,
-                deficitWarning = false,
-                spacerSm = dims.spacerSm,
-                spacerXs = dims.spacerXs,
-                tabletLandscape = false,
+        if (frozenSolve(canvasHeightDp, contentWidthDp, dims, text, headerHeightDp, controlScale) >= effectiveFloor) {
+            return budget(
+                controlScale,
+                frozenCover(canvasHeightDp, contentWidthDp, dims, text, headerHeightDp, controlScale, effectiveFloor),
+                false,
             )
         }
         if (controlScale == SCALE_FLOOR) break
@@ -671,25 +621,14 @@ private fun preRaisedThroneResolveNowPlayingBudget(
 
     Log.w(
         "NowPlayingBudget",
-        "Tier 3 deficit (preRaisedThrone oracle): canvas=${canvasHeightDp}dp width=${contentWidthDp}dp " +
-            "screenClass=${dims.screenClass} title=${titleLineHeightDp}dp " +
-            "artist=${artistLineHeightDp}dp diag=${diagPanelHeightDp}dp header=${headerHeightDp}dp " +
-            "landscapeShaped=$landscapeShaped",
+        "Tier 3 deficit (frozen oracle): canvas=${canvasHeightDp}dp width=${contentWidthDp}dp " +
+            "screenClass=${dims.screenClass} landscapeShaped=$landscapeShaped",
     )
-    return ResolvedBudget(
-        artworkFraction = effectiveFloor.coerceAtMost(ARTWORK_CEILING),
-        playButtonSize = (dims.playButtonSize.value * SCALE_FLOOR).dp,
-        innerRingSize = (dims.innerRingSize.value * SCALE_FLOOR).dp,
-        cogOrnamentSize = (dims.cogOrnamentSize.value * SCALE_FLOOR).dp,
-        progressRingSize = (dims.progressRingSize.value * SCALE_FLOOR).dp,
-        playIconSize = (dims.playIconSize.value * SCALE_FLOOR).dp,
-        scrubberHeight = (dims.scrubberHeight.value * SCALE_FLOOR).dp,
-        skipButtonSize = dims.skipButtonSize,
-        skipIconSize = dims.skipIconSize,
-        deficitWarning = true,
-        spacerSm = dims.spacerSm,
-        spacerXs = dims.spacerXs,
-        tabletLandscape = false,
+    val tier3Floor = if (embedded) touchFloorFraction else effectiveFloor
+    return budget(
+        SCALE_FLOOR,
+        frozenCover(canvasHeightDp, contentWidthDp, dims, text, headerHeightDp, SCALE_FLOOR, tier3Floor),
+        true,
     )
 }
 
@@ -708,7 +647,17 @@ enum class LineHeightProfile(
     val timesRowHeightDp: Float,
 ) {
     NORMAL(32f, 24f, 16f),
-    WIDE(40f, 30f, 20f),
+    WIDE(40f, 30f, 20f);
+
+    /** The profile as measured text: the readout's two lines and the times row take the third figure. */
+    val text: NowPlayingTextHeights
+        get() = NowPlayingTextHeights(
+            titleDp = titleLineHeightDp,
+            artistDp = artistLineHeightDp,
+            readoutLineDp = timesRowHeightDp,
+            badgeDp = timesRowHeightDp,
+            timesRowDp = timesRowHeightDp,
+        )
 }
 
 private const val RT_INSET_ZERO_DP = 0
@@ -869,29 +818,20 @@ class NowPlayingBudgetRaisedThroneInvRt1Test(
             tabletLandscape,
         )
 
-        val diagPanelHeightDp =
-            8f + profile.timesRowHeightDp + 4f + 8f + profile.timesRowHeightDp + 2f
-
         val live = resolveNowPlayingBudget(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = profile.titleLineHeightDp,
-            artistLineHeightDp = profile.artistLineHeightDp,
-            timesRowHeightDp = profile.timesRowHeightDp,
-            diagPanelHeightDp = diagPanelHeightDp,
+            text = profile.text,
         )
         val oracle = preRaisedThroneResolveNowPlayingBudget(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = profile.titleLineHeightDp,
-            artistLineHeightDp = profile.artistLineHeightDp,
-            timesRowHeightDp = profile.timesRowHeightDp,
-            diagPanelHeightDp = diagPanelHeightDp,
+            text = profile.text,
         )
-        assertEquals(
-            "$description inset=${insetDp}dp [${profile.name}] — INV-RT-1 violation (live diverged from the frozen pre-rite oracle)",
+        assertBudgetMatches(
+            "$description inset=${insetDp}dp [${profile.name}] — INV-RT-1 violation (live diverged from the frozen tier oracle)",
             oracle,
             live,
         )
@@ -1105,19 +1045,13 @@ class NowPlayingBudgetGate1LeverARecoveryTest(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
         val oracle = preRaisedThroneResolveNowPlayingBudget(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
 
         // Lever-A monotonicity (campaign §9, Logis P1): shrinking controls only ever
@@ -1246,10 +1180,9 @@ class NowPlayingBudgetGate1LeverARecoveryTest(
  * predicate would have pulled into scope — R4's no-touch promise extends to the
  * pane by construction, not by luck.
  *
- * **TA2 — NARROWED BY NAME by the Rite of the Whole Pane (Regent ruling 2026-09-29,
- * Geometric Canon Amendment VI):** byte-identity holds at every geometry that does
+ * **TA2 — NARROWED BY NAME for the whole pane:** byte-identity holds at every geometry that does
  * NOT reach Tier 3 (INV-WP-3). At a Tier 3 deficit cell the pane is identical to the
- * frozen oracle in every field EXCEPT `artworkFraction`, which is the Whole Pane
+ * frozen oracle in every field EXCEPT `artworkFraction`, which is the whole-pane
  * fit (largest art that fits at `SCALE_FLOOR`, raised to the touch floor) instead of
  * the oracle's overflowing 0.55 pin. The assertion body implements exactly that
  * (`expected = if (!oracle.deficitWarning) oracle else oracle.copy(...)`). The
@@ -1280,41 +1213,33 @@ class NowPlayingBudgetInvRt7EmbeddedByteIdentityTest(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
             embedded = true,
         )
         val oracle = preRaisedThroneResolveNowPlayingBudget(
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
+            embedded = true,
         )
-        // Rite of the Whole Pane (2026-09-29) — INV-RT-7 narrowed BY NAME, not silently:
-        // at every geometry that does NOT reach Tier 3 the embedded pane is byte-identical
-        // to the frozen oracle (INV-WP-3). At a Tier 3 cell it is identical in every field
-        // except `artworkFraction`, which is the Whole Pane derivation (fit at SCALE_FLOOR,
-        // raised to the touch floor) instead of the overflowing 0.55 pin the oracle keeps.
-        // The expected figure is recomputed HERE from the oracle's own resolved chrome, so
-        // this test still pins the value independently of the production solver.
-        val expected = if (!oracle.deficitWarning) oracle else oracle.copy(
-            artworkFraction = wholePaneFractionFor(
-                canvasHeightDp = canvasHeightDp,
-                contentWidthDp = contentWidthDp,
-                resolved = oracle,
-            ),
-        )
-        assertEquals(
-            "$description inset=${insetDp}dp — INV-RT-7 violation (embedded pane diverged from the frozen pre-rite oracle" +
-                if (oracle.deficitWarning) " outside the Whole Pane artworkFraction)" else ")",
-            expected,
+        // INV-RT-7: the embedded pane takes the same decisions and controls as the frozen tier oracle, and
+        // the cover is the clamp (the Tier 3 floor on `embedded` is the touch floor).
+        // At a Tier 3 cell the cover is ALSO recomputed here from the oracle's own resolved chrome
+        // ([wholePaneFractionFor]), so the figure is pinned twice, independently of the production solver.
+        assertBudgetMatches(
+            "$description inset=${insetDp}dp — INV-RT-7 violation (embedded pane diverged from the frozen tier oracle)",
+            oracle,
             live,
         )
+        if (oracle.deficitWarning) {
+            assertEquals(
+                "$description inset=${insetDp}dp — the Tier 3 pane cover is the whole-pane figure",
+                wholePaneFractionFor(canvasHeightDp = canvasHeightDp, contentWidthDp = contentWidthDp, resolved = oracle),
+                live.artworkFraction,
+                0.0001f,
+            )
+        }
     }
 
     companion object {
@@ -1354,6 +1279,10 @@ class NowPlayingBudgetInvRt7EmbeddedByteIdentityTest(
  *    maxArtworkHeight=54 -> 54/1224 ≈ 0.04412 — at/above the touch floor. Tier 2
  *    succeeds honestly at controlScale=0.85.
  *
+ * Current (art gaps 8dp, header strip 53, pagerNonArtwork 122): Tier 1 gives 46/1224 ≈ 0.03758
+ * (still below the floor); the first Tier-2 step, s=0.95 (playButton 114), gives 54/1224 ≈ 0.04412
+ * and wins. The 0.85 walk above is history.
+ *
  * **Rite of the Raised Throne, Gate 1 (retrued):** this exact standalone geometry
  * (1280×463, XXLarge, `embedded = false`) is now `tabletLandscape` — Lever A
  * intercepts BEFORE Tier 1/2 even run and wins outright at `controlScale = 0.60`
@@ -1374,9 +1303,9 @@ class NowPlayingBudgetRegimeBTierTwoRecoveryTest {
 
     @Test
     fun `Tier-2 co-scaling recovers above the touch floor honestly, not via the deficit raise (embedded, Lever AB inert)`() {
-        val canvasHeightDp = 463f
+        val canvasHeightDp = 450f
         val contentWidthDp = 1224f
-        val dims = VoxDimensions.from(widthDp = 1280, heightDp = 463, orientation = VoxOrientation.Landscape)
+        val dims = VoxDimensions.from(widthDp = 1280, heightDp = 450, orientation = VoxOrientation.Landscape)
         assertTrue(isLandscapeShaped(canvasHeightDp, contentWidthDp))
         assertFalse(
             "embedded=true must structurally exclude this cell from tabletLandscape (F5) despite satisfying C3's geometric halves",
@@ -1388,10 +1317,7 @@ class NowPlayingBudgetRegimeBTierTwoRecoveryTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
             embedded = true,
         )
 
@@ -1399,7 +1325,7 @@ class NowPlayingBudgetRegimeBTierTwoRecoveryTest {
             "Tier-2 honest recovery must not be flagged as a deficit",
             resolved.deficitWarning,
         )
-        assertEquals(0.04412f, resolved.artworkFraction, 0.001f)
+        assertEquals(75f / 1224f, resolved.artworkFraction, 0.0001f)
         assertTrue(
             "recovered fraction ${resolved.artworkFraction} must strictly clear the touch floor $touchFloorFraction",
             resolved.artworkFraction > touchFloorFraction,
@@ -1412,20 +1338,24 @@ class NowPlayingBudgetRegimeBTierTwoRecoveryTest {
             "controls must be Tier-2-scaled: playButtonSize ${resolved.playButtonSize} should be below unscaled ${dims.playButtonSize}",
             resolved.playButtonSize.value < dims.playButtonSize.value,
         )
-        // controlScale = 0.85 -> playButtonSize = 120 * 0.85 = 102dp.
-        assertEquals(102f, resolved.playButtonSize.value, 0.01f)
+        // Hand figures (canvas 450, measured text, strip 45, embedded so the 20dp margin judges the tiers):
+        // Tier 1: below = 10+40+4+16+10+120+10+16 = 226, room = 450-45-226-112 = 67, 67-20 = 47 < 48: fails.
+        // Tier 2 first step, controlScale = 0.95: play 114, scrubber 38, below = 10+38+4+16+10+114+10+16 = 218,
+        // room = 450-45-218-112 = 75, 75-20 = 55 >= 48: wins, and the cover is the room itself, 75/1224
+        // (the margin only judged the tier). (The 463 canvas now passes Tier 1: room 80.)
+        assertEquals(114f, resolved.playButtonSize.value, 0.01f)
         assertEquals(
-            "embedded=true must resolve spacers to dims-verbatim, not the Lever-B trim",
-            dims.spacerSm,
-            resolved.spacerSm,
+            "embedded=true must resolve spacerXs to dims-verbatim, not the Lever-B trim",
+            dims.spacerXs,
+            resolved.spacerXs,
         )
     }
 
     @Test
     fun `same geometry standalone (embedded=false) now recovers via Lever A, strictly more than the pre-rite Tier-2 figure`() {
-        val canvasHeightDp = 463f
+        val canvasHeightDp = 450f
         val contentWidthDp = 1224f
-        val dims = VoxDimensions.from(widthDp = 1280, heightDp = 463, orientation = VoxOrientation.Landscape)
+        val dims = VoxDimensions.from(widthDp = 1280, heightDp = 450, orientation = VoxOrientation.Landscape)
         assertTrue(
             isTabletLandscape(canvasHeightDp = canvasHeightDp, contentWidthDp = contentWidthDp, dims = dims, embedded = false),
         )
@@ -1434,20 +1364,17 @@ class NowPlayingBudgetRegimeBTierTwoRecoveryTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
 
         assertFalse("Lever A must not deficit this cell", resolved.deficitWarning)
-        // Lever G (2026-09-29): chromeAbove 8 (the breathing band) on this tabletLandscape
-        // cell — pagerBudget = 463 − 8 − 146 = 309, maxArtworkHeight = 309 − 126 − 8 = 175
-        // -> 175/1224 ≈ 0.14297 (was 0.10294 with the 57dp strip).
-        assertEquals(0.14297f, resolved.artworkFraction, 0.001f)
+        // Hand figure: tabletLandscape, chromeAbove 8 (the breathing band), Lever A at 0.60:
+        // chromeBelow = 6+24+4+16+6+72+6+16 = 150, art gap + block = 112: room = 450 - 8 - 150 - 112 = 180
+        // -> 180/1224 (the 8dp Lever C margin only judges the tier: 172 >= 48).
+        assertEquals(180f / 1224f, resolved.artworkFraction, 0.0001f)
         assertTrue(
-            "Lever A must recover MORE art than the pre-rite Tier-2 figure (0.04412)",
-            resolved.artworkFraction > 0.04412f,
+            "Lever A must recover MORE art than the embedded Tier-2 figure (75/1224)",
+            resolved.artworkFraction > 75f / 1224f,
         )
         // Lever A controlScale = 0.60 -> playButtonSize = 120 * 0.60 = 72dp.
         assertEquals(72f, resolved.playButtonSize.value, 0.01f)
@@ -1455,10 +1382,9 @@ class NowPlayingBudgetRegimeBTierTwoRecoveryTest {
 }
 
 /**
- * Rite of the Raised Throne, Lever G (Regent rulings 2026-09-29: "Well leave the chevron and
- * overflow menu there."; "Hm, we need breathing room up top still, flush is no-good."). Pins [headerStripDp]'s
+ * Lever G: the chevron and overflow menu stay in the pane's top corners, over a breathing band up top. Pins [headerStripDp]'s
  * two arms by name and the exact hand-off: on a tabletLandscape cell the live solve recovers
- * precisely the strip's 57dp less the 8dp breathing band over a solve that still reserves the
+ * precisely the strip's 53dp less the 8dp breathing band over a solve that still reserves the
  * strip; off the predicate the strip is the pre-rite sum verbatim (INV-RT-1).
  */
 class NowPlayingBudgetLeverGHeaderStripTest {
@@ -1466,16 +1392,18 @@ class NowPlayingBudgetLeverGHeaderStripTest {
     @Test
     fun `header strip is the breathing band on tabletLandscape and the pre-rite sum off it`() {
         assertEquals(8f, LANDSCAPE_TOP_BREATH_DP, 0f)
-        assertEquals(LANDSCAPE_TOP_BREATH_DP, headerStripDp(tabletLandscape = true, headerHeightDp = INLINE_HEADER_DP, spacerSmDp = LANDSCAPE_SPACER_SM_DP), 0f)
-        // 16 + 28 + 1 + 16 (dims-verbatim spacerSm on a Large phone) = 61 — the pre-rite figure
-        // the InvE1b KDoc cites for portrait-class chrome.
-        assertEquals(61f, headerStripDp(tabletLandscape = false, headerHeightDp = INLINE_HEADER_DP, spacerSmDp = 16f), 0f)
-        // 16 + 28 + 1 + 12 = 57 — what a tabletLandscape cell reserved before Lever G.
-        assertEquals(57f, headerStripDp(tabletLandscape = false, headerHeightDp = INLINE_HEADER_DP, spacerSmDp = LANDSCAPE_SPACER_SM_DP), 0f)
+        assertEquals(LANDSCAPE_TOP_BREATH_DP, headerStripDp(tabletLandscape = true, headerHeightDp = INLINE_HEADER_DP, artGapDp = ART_GAP_DP), 0f)
+        // The gap term is a parameter: a 16dp gap gives 8 + 28 + 1 + 16 = 53 (the top inset is HEADER_TOP_INSET_DP,
+        // 8dp now; it was 16, which gave 61 and 53 for the two gaps); the live ART_GAP_DP (8) gives
+        // 8 + 28 + 1 + 8 = 45.
+        assertEquals(8f, HEADER_TOP_INSET_DP, 0f)
+        assertEquals(53f, headerStripDp(tabletLandscape = false, headerHeightDp = INLINE_HEADER_DP, artGapDp = 16f), 0f)
+        assertEquals(8f, ART_GAP_DP, 0f)
+        assertEquals(45f, headerStripDp(tabletLandscape = false, headerHeightDp = INLINE_HEADER_DP, artGapDp = ART_GAP_DP), 0f)
     }
 
     @Test
-    fun `1024x600 tabletLandscape recovers exactly the 57dp strip less the breathing band into the artwork`() {
+    fun `1024x600 tabletLandscape recovers exactly the 45dp strip less the breathing band into the artwork`() {
         // The cell the Regent viewed (VoxTablet, 160dpi, 3-button chrome 161): canvas 439dp.
         val dims = VoxDimensions.from(widthDp = 1024, heightDp = 600, orientation = VoxOrientation.Landscape)
         val canvasHeightDp = 600f - TABLET_CHROME_3BUTTON_DP
@@ -1486,29 +1414,23 @@ class NowPlayingBudgetLeverGHeaderStripTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
         assertFalse("1024x600 must not deficit", live.deficitWarning)
         assertTrue("Lever G cell resolves tabletLandscape", live.tabletLandscape)
 
         // The same solve with the strip still reserved: re-run the production arithmetic by
         // handing the solver a canvas shorter by the strip's pre-Lever-G cost on a
-        // tabletLandscape cell (16 + 28 + 1 + LANDSCAPE_SPACER_SM_DP 12 = 57) LESS the breathing
+        // tabletLandscape cell (8 + 28 + 1 + ART_GAP_DP 8 = 45) LESS the breathing
         // band the control solve reserves anyway (it is still tabletLandscape) — so the control
-        // reserves 8 + 49 = 57, exactly the old strip, and the difference is the hand-off.
-        val strip = OUTER_VPAD_DP / 2f + INLINE_HEADER_DP + LUX_UNDERLINE_DP + LANDSCAPE_SPACER_SM_DP
-        assertEquals(57f, strip, 0f)
+        // reserves 8 + 37 = 45, the full strip, and the difference is the hand-off.
+        val strip = HEADER_TOP_INSET_DP + INLINE_HEADER_DP + LUX_UNDERLINE_DP + ART_GAP_DP
+        assertEquals(45f, strip, 0f)
         val withStrip = resolveNowPlayingBudget(
             canvasHeightDp = canvasHeightDp - (strip - LANDSCAPE_TOP_BREATH_DP),
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
         assertFalse(withStrip.deficitWarning)
         assertEquals(
@@ -1523,11 +1445,10 @@ class NowPlayingBudgetLeverGHeaderStripTest {
 }
 
 
-// ── Rite of the Whole Pane (Regent ruling 2026-09-29) ────────────────────────
-// "Do it, just make sure nothing else breaks. Confined just to this."
+// ── The whole pane ────────────────────────
 
 /**
- * The Whole Pane derivation, recomputed from a RESOLVED budget's own chrome so the
+ * The whole-pane derivation, recomputed from a RESOLVED budget's own chrome so the
  * expected value is independent of the production solver: the largest artwork
  * fraction that fits `canvasHeightDp` with the resolved (SCALE_FLOOR) controls and the
  * portrait-class chrome (header strip via [headerStripDp], `SAFETY_MARGIN_DP`), raised
@@ -1542,17 +1463,15 @@ private fun wholePaneFractionFor(
     val chromeAbovePager = headerStripDp(
         tabletLandscape = false,
         headerHeightDp = INLINE_HEADER_DP,
-        spacerSmDp = resolved.spacerSm.value,
+        artGapDp = resolved.artGap.value,
     )
     val chromeBelowPager =
-        resolved.spacerXs.value + resolved.scrubberHeight.value + E1_TIMES_ROW_HEIGHT_DP +
+        resolved.spacerXs.value + resolved.scrubberHeight.value + E1_TIMES_ROW_DP_WITH_GAP +
             resolved.spacerXs.value + resolved.playButtonSize.value + resolved.spacerXs.value +
-            OUTER_VPAD_DP / 2f
-    val pagerNonArtwork =
-        resolved.spacerSm.value + E1_TITLE_LINE_HEIGHT_DP + 4f + E1_ARTIST_LINE_HEIGHT_DP + E1_DIAG_PANEL_HEIGHT_DP
-    val maxArtworkHeight = canvasHeightDp - chromeAbovePager - chromeBelowPager - pagerNonArtwork - SAFETY_MARGIN_DP
-    val fit = if (maxArtworkHeight <= 0f) -1f else maxArtworkHeight / contentWidthDp
-    return fit.coerceAtLeast(TOUCH_FLOOR_DP / contentWidthDp).coerceAtMost(ARTWORK_CEILING)
+            OUTER_BOTTOM_PAD_DP
+    val pagerNonArtwork = resolved.artGap.value + E1_BLOCK_DP
+    val room = canvasHeightDp - chromeAbovePager - chromeBelowPager - pagerNonArtwork
+    return (room / contentWidthDp).coerceAtLeast(TOUCH_FLOOR_DP / contentWidthDp).coerceAtMost(ARTWORK_CEILING)
 }
 
 /**
@@ -1572,7 +1491,7 @@ private fun wholePaneFractionFor(
  * Canvas = window height − chrome (600 − 137, 640 − 137) because nothing sits between
  * the two-pane host's right-pane Box and `NowPlayingScreen`'s own `BoxWithConstraints`
  * (`TwoPaneHost.kt` ~:354-361 → `MainActivity.kt` ~:6282 → `NowPlayingScreen.kt`
- * ~:1604); that coupling is implicit in production (Scrutator, Whole Pane gate close,
+ * ~:1604); that coupling is implicit in production (Scrutator, whole-pane gate close,
  * P2) — if a host-level inset is ever inserted there, these canvas literals go stale.
  */
 class NowPlayingBudgetWholePaneTest {
@@ -1587,10 +1506,7 @@ class NowPlayingBudgetWholePaneTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
             embedded = true,
         )
 
@@ -1606,35 +1522,32 @@ class NowPlayingBudgetWholePaneTest {
             canvasHeightDp = canvasHeightDp,
             contentWidthDp = contentWidthDp,
             dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-            artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-            diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
         // The cell IS a Tier 3 deficit, before and after — the rite does not pretend otherwise.
         assertTrue("$label: pre-rite oracle deficits", oracle.deficitWarning)
         assertTrue("$label: live still reports the deficit", live.deficitWarning)
         assertEquals("$label: the oracle pinned the overflowing 0.55 floor", ARTWORK_FLOOR, oracle.artworkFraction, 0f)
 
-        // Amendment VI, "The rule": the art now FITS — art + chrome + safety ≤ canvas — and is exactly the
-        // hand-recomputed Whole Pane figure, strictly under the old pin and above 48dp.
+        // Amendment VI, "The rule": the art now FITS — art + chrome ≤ canvas (no margin: the block is measured) — and is exactly the
+        // hand-recomputed whole-pane figure, strictly under the old pin and above 48dp.
         val expected = wholePaneFractionFor(canvasHeightDp, contentWidthDp, oracle)
-        assertEquals("$label: Whole Pane artworkFraction", expected, live.artworkFraction, 0.0001f)
+        assertEquals("$label: whole-pane artworkFraction", expected, live.artworkFraction, 0.0001f)
         assertTrue("$label: strictly less art than the overflowing pin", live.artworkFraction < ARTWORK_FLOOR)
         assertTrue("$label: at or above the 48dp touch floor", live.artworkFraction * contentWidthDp >= TOUCH_FLOOR_DP - 0.001f)
         val artHeightDp = live.artworkFraction * contentWidthDp
-        val chromeAbove = headerStripDp(tabletLandscape = false, headerHeightDp = INLINE_HEADER_DP, spacerSmDp = live.spacerSm.value)
-        val chromeBelow = live.spacerXs.value + live.scrubberHeight.value + E1_TIMES_ROW_HEIGHT_DP +
-            live.spacerXs.value + live.playButtonSize.value + live.spacerXs.value + OUTER_VPAD_DP / 2f
-        val nonArt = live.spacerSm.value + E1_TITLE_LINE_HEIGHT_DP + 4f + E1_ARTIST_LINE_HEIGHT_DP + E1_DIAG_PANEL_HEIGHT_DP
+        val chromeAbove = headerStripDp(tabletLandscape = false, headerHeightDp = INLINE_HEADER_DP, artGapDp = live.artGap.value)
+        val chromeBelow = live.spacerXs.value + live.scrubberHeight.value + E1_TIMES_ROW_DP_WITH_GAP +
+            live.spacerXs.value + live.playButtonSize.value + live.spacerXs.value + OUTER_BOTTOM_PAD_DP
+        val nonArt = live.artGap.value + E1_BLOCK_DP
         assertTrue(
-            "$label: whole column ${chromeAbove + chromeBelow + nonArt + SAFETY_MARGIN_DP + artHeightDp}dp must fit canvas ${canvasHeightDp}dp",
-            chromeAbove + chromeBelow + nonArt + SAFETY_MARGIN_DP + artHeightDp <= canvasHeightDp + 0.5f,
+            "$label: whole column ${chromeAbove + chromeBelow + nonArt + artHeightDp}dp must fit canvas ${canvasHeightDp}dp",
+            chromeAbove + chromeBelow + nonArt + artHeightDp <= canvasHeightDp + 0.5f,
         )
         // The pre-rite column did NOT fit — this is the clip the Regent saw.
         assertTrue(
             "$label: the oracle's column overflowed the canvas",
-            chromeAbove + chromeBelow + nonArt + SAFETY_MARGIN_DP + oracle.artworkFraction * contentWidthDp > canvasHeightDp,
+            chromeAbove + chromeBelow + nonArt + oracle.artworkFraction * contentWidthDp > canvasHeightDp,
         )
         // Every other field is the Tier 3 output verbatim (controls at SCALE_FLOOR etc.).
         assertEquals("$label: only artworkFraction moved", oracle.copy(artworkFraction = live.artworkFraction), live)
@@ -1649,23 +1562,23 @@ class NowPlayingBudgetWholePaneTest {
         assertWholePaneCell("1024x640 pane", 503f)
 
     @Test
-    fun `1024x600 pane hand figure — exactly 94dp of art at the control floor`() {
-        // Large, Landscape (not shortScreen): spacerSm 16 / spacerXs 10, play 120 → 72 at 0.60,
-        // scrubber 40 → 24. chromeAbove = 16+28+1+16 = 61; chromeBelow = 10+24+16+10+72+10+16 = 158;
-        // nonArt = 16+32+4+24+54 = 130; 463 − 61 − 158 − 130 − 20 = 94 → 94/394 ≈ 0.2386.
-        // (The pre-rite pin was 0.55 → 217dp: 123dp of overflow.) Pinned as literals so the
-        // derivation helper above is not the only oracle. At 1024×640 (503) the same chain gives 134dp.
+    fun `1024x600 pane hand figure — exactly 144dp of art at the control floor`() {
+        // Large, Landscape (not shortScreen): artGap 8 / spacerXs 10, play 120 → 72 at 0.60,
+        // scrubber 40 → 24. chromeAbove = 8+28+1+8 = 45; chromeBelow = 10+24+4+16+10+72+10+16 = 162;
+        // gap + block = 8 + 104 = 112; 463 − 45 − 162 − 112 = 144 → 144/394 ≈ 0.3655 (no margin: the
+        // block is measured). (The pre-rite pin was 0.55 → 217dp: 73dp of overflow.) Pinned as literals so the
+        // derivation helper above is not the only oracle. At 1024×640 (503) the same chain gives 184dp.
         val live = resolveEmbedded(463f, paneDims(463f), 394f)
-        assertEquals(16f, live.spacerSm.value, 0f)
+        assertEquals(ART_GAP_DP, live.artGap.value, 0f)
         assertEquals(10f, live.spacerXs.value, 0f)
         assertEquals(72f, live.playButtonSize.value, 0.001f)
         assertEquals(24f, live.scrubberHeight.value, 0.001f)
-        assertEquals(94f / 394f, live.artworkFraction, 0.0001f)
-        assertEquals(134f / 394f, resolveEmbedded(503f, paneDims(503f), 394f).artworkFraction, 0.0001f)
+        assertEquals(144f / 394f, live.artworkFraction, 0.0001f)
+        assertEquals(184f / 394f, resolveEmbedded(503f, paneDims(503f), 394f).artworkFraction, 0.0001f)
     }
 
     @Test
-    fun `INV-WP-2 — the same geometries standalone are byte-identical to the frozen pre-rite oracle`() {
+    fun `the same geometries standalone match the frozen tier oracle and keep the 0_55 pin`() {
         for (canvas in listOf(463f, 503f)) {
             val dims = paneDims(canvas)
             val contentWidthDp = paneWidthDp.toFloat() - 2f * dims.horizontalPadding.value
@@ -1673,23 +1586,18 @@ class NowPlayingBudgetWholePaneTest {
                 canvasHeightDp = canvas,
                 contentWidthDp = contentWidthDp,
                 dims = dims,
-                titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-                artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-                timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-                diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+                text = E1_TEXT,
                 embedded = false,
             )
             val oracle = preRaisedThroneResolveNowPlayingBudget(
                 canvasHeightDp = canvas,
                 contentWidthDp = contentWidthDp,
                 dims = dims,
-                titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP,
-                artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-                timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP,
-                diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+                text = E1_TEXT,
             )
             assertTrue("standalone $canvas still deficits (Lever A inert: portrait-shaped)", oracle.deficitWarning)
-            assertEquals("standalone $canvas: the 0.55 pin stands verbatim (INV-E1a)", oracle, live)
+            assertEquals("standalone $canvas: the room is under the 0.55 pin, which stands (INV-E1a)", ARTWORK_FLOOR, live.artworkFraction, 0f)
+            assertBudgetMatches("standalone $canvas: the frozen tier oracle (INV-E1a)", oracle, live)
         }
     }
 
@@ -1703,11 +1611,10 @@ class NowPlayingBudgetWholePaneTest {
         assertFalse(isLandscapeShaped(canvasHeightDp = 340f, contentWidthDp = contentWidthDp))
         val live = resolveNowPlayingBudget(
             canvasHeightDp = 340f, contentWidthDp = contentWidthDp, dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP, artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP, diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
         assertTrue("phone squat portrait deficits", live.deficitWarning)
-        assertEquals("phone squat portrait keeps the 0.55 pin (INV-E1a, untouched by the Whole Pane)", ARTWORK_FLOOR, live.artworkFraction, 0f)
+        assertEquals("phone squat portrait keeps the 0.55 pin (INV-E1a, untouched by the whole-pane)", ARTWORK_FLOOR, live.artworkFraction, 0f)
     }
 
     @Test
@@ -1719,21 +1626,20 @@ class NowPlayingBudgetWholePaneTest {
         val live = resolveEmbedded(663f, dims, contentWidthDp)
         val oracle = preRaisedThroneResolveNowPlayingBudget(
             canvasHeightDp = 663f, contentWidthDp = contentWidthDp, dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP, artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP, diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
         assertFalse("1280x800 pane fits without deficit", oracle.deficitWarning)
-        assertEquals("fitting embedded pane byte-identical to the pre-rite oracle", oracle, live)
+        assertBudgetMatches("fitting embedded pane matches the frozen tier oracle", oracle, live)
     }
 
     @Test
-    fun `1280x800 pane under 3-BUTTON chrome (canvas 639, width 507, Large) is ALSO Tier 3 and moves 279 to 270dp`() {
+    fun `1280x800 pane under 3-BUTTON chrome (canvas 639, width 507, Large) no longer reaches Tier 3 once the art gaps are 8dp`() {
         // Errant P1-A (Fixup 2): the house 1280×800 slate with 3-button navigation
         // (TABLET_CHROME_3BUTTON_DP = 161 → canvas 639) and the Library open is IN the cohort.
-        // Same chain as the 463 cell: 61 + 158 + 130 + 20 = 369 of chrome → 639 − 369 = 270dp of
-        // art; the 0.55 pin demanded 278.85dp (a 9dp overflow, never witnessed on the device —
-        // the witness ran under gesture chrome, canvas 663, Tier 1, INV-WP-3 above). Pinned as a
-        // literal so the record carries the flagship posture by name, not "as before the rite".
+        // Hand figures: header strip 45, gap + block 112. Tier 1 (below 226): room 256, less the
+        // 20dp margin 236 < the 0.55 pin's 278.85: fails. Tier 2 wins at the first scale whose room less the
+        // margin clears 278.85: below(s) = 66 + 160 s, room = 416 - 160 s >= 298.85 -> s <= 0.732, so s = 0.70
+        // (below 178, room 304, cover 304/507 = 0.5996): the pane recovers honestly with no deficit.
         val dims = VoxDimensions.from(widthDp = 563, heightDp = 639, orientation = VoxOrientation.Landscape)
         val contentWidthDp = 563f - 2f * dims.horizontalPadding.value
         assertEquals(507f, contentWidthDp, 0f)
@@ -1742,14 +1648,389 @@ class NowPlayingBudgetWholePaneTest {
         val live = resolveEmbedded(639f, dims, contentWidthDp)
         val oracle = preRaisedThroneResolveNowPlayingBudget(
             canvasHeightDp = 639f, contentWidthDp = contentWidthDp, dims = dims,
-            titleLineHeightDp = E1_TITLE_LINE_HEIGHT_DP, artistLineHeightDp = E1_ARTIST_LINE_HEIGHT_DP,
-            timesRowHeightDp = E1_TIMES_ROW_HEIGHT_DP, diagPanelHeightDp = E1_DIAG_PANEL_HEIGHT_DP,
+            text = E1_TEXT,
         )
-        assertTrue("1280x800 3-button pane is a Tier 3 deficit before the rite", oracle.deficitWarning)
-        assertEquals("the oracle pinned 0.55 (278.85dp on a 270dp budget)", ARTWORK_FLOOR, oracle.artworkFraction, 0f)
-        assertTrue("still reports the deficit", live.deficitWarning)
-        assertEquals("Whole Pane fit: 270/507", 270f / 507f, live.artworkFraction, 0.0001f)
-        assertEquals(wholePaneFractionFor(639f, contentWidthDp, oracle), live.artworkFraction, 0.0001f)
-        assertEquals("only artworkFraction moved", oracle.copy(artworkFraction = live.artworkFraction), live)
+        assertFalse("the re-baselined oracle fits the pane without a deficit", oracle.deficitWarning)
+        assertFalse("no deficit reported", live.deficitWarning)
+        assertTrue("the recovered art clears the 0.55 pin", live.artworkFraction >= ARTWORK_FLOOR)
+        assertBudgetMatches("fitting embedded pane matches the frozen tier oracle", oracle, live)
+        assertEquals("Tier 2 at controlScale 0.70: play 120 x 0.70", 84f, live.playButtonSize.value, 0.01f)
+        assertEquals("the cover is the room, 304dp", 304f / 507f, live.artworkFraction, 0.0001f)
+    }
+}
+
+// ── The cover fills its room (2026-12-19) ─────────────────────────────────────
+// The cover fills its room: ARTWORK_CEILING is the full content width and the two gaps that
+// flank the art are the budget's own ART_GAP_DP (8dp), carried on ResolvedBudget as `artGap`.
+
+/**
+ * **TA1:** [ART_GAP_DP] is 8dp, [ARTWORK_CEILING] is 1.0, and `artGap` is the same 8dp on every tier and
+ * every cohort (Tier 1, Tier 2, Tier 3, Lever A, embedded); the Lever B `spacerXs` trim stands.
+ * **TA2:** the art is the largest square the canvas holds between the two 8dp gaps, to the full content
+ * width: on phones the cover reaches the content margins, and the whole column still sums to the canvas.
+ * **TA3:** the 20dp safety margin and the 48dp-equivalent floor are untouched.
+ */
+class NowPlayingBudgetCoverFillTest {
+
+    private fun resolve(
+        widthDp: Int,
+        heightDp: Int,
+        insetDp: Int,
+        orientation: VoxOrientation = VoxOrientation.Portrait,
+        embedded: Boolean = false,
+    ): Triple<VoxDimensions, Float, ResolvedBudget> {
+        val dims = VoxDimensions.from(widthDp = widthDp, heightDp = heightDp, orientation = orientation)
+        val canvas = (heightDp - insetDp).toFloat()
+        val contentWidth = widthDp.toFloat() - 2f * dims.horizontalPadding.value
+        val resolved = resolveNowPlayingBudget(
+            canvasHeightDp = canvas,
+            contentWidthDp = contentWidth,
+            dims = dims,
+            text = E1_TEXT,
+            embedded = embedded,
+        )
+        return Triple(dims, contentWidth, resolved)
+    }
+
+    @Test
+    fun `artGap is 8dp on every tier and cohort`() {
+        val cells = listOf(
+            "Tier 1 phone 412x915" to resolve(412, 915, 128),
+            "Tier 2 phone 360x640" to resolve(360, 640, 128),
+            "Tier 3 phone 340x560" to resolve(340, 560, 128),
+            "Lever A tablet landscape 1280x800" to resolve(1280, 800, 0, VoxOrientation.Landscape),
+            "embedded Tier 3 1024x600 pane" to resolve(563, 463, 0, VoxOrientation.Landscape, embedded = true),
+        )
+        for ((label, cell) in cells) {
+            assertEquals("$label artGap", ART_GAP_DP, cell.third.artGap.value, 0f)
+        }
+        assertTrue("the Tier 3 cell really is Tier 3", cells[2].second.third.deficitWarning)
+        assertTrue("the Lever A cell really is tabletLandscape", cells[3].second.third.tabletLandscape)
+    }
+
+    @Test
+    fun `the Lever B spacerXs trim stands and only on tabletLandscape`() {
+        val (_, _, land) = resolve(1280, 800, 0, VoxOrientation.Landscape)
+        assertTrue(land.tabletLandscape)
+        assertEquals(LANDSCAPE_SPACER_XS_DP, land.spacerXs.value, 0f)
+        val (phoneDims, _, phone) = resolve(412, 915, 128)
+        assertEquals(phoneDims.spacerXs, phone.spacerXs)
+    }
+
+    @Test
+    fun `phone covers fill the room the measured block leaves, to the full content width`() {
+        // Assumed 128dp of system and bottom-bar insets on phones. Hand figures (strip 45, gap + block 112):
+        // 412x915: canvas 787, content 356, below 226 -> room 404 -> full width (ceiling-bound).
+        // 411x891 and 393x852 are width-bound too; 360x780 is height-bound (room 285 of 312).
+        val full = resolve(412, 915, 128)
+        assertEquals("412x915 reaches the content margins", 1.0f, full.third.artworkFraction, 0f)
+        assertEquals(356f, full.third.artworkFraction * full.second, 0.01f)
+
+        for ((w, h) in listOf(360 to 780, 393 to 852, 411 to 891, 412 to 915)) {
+            val (_, cw, r) = resolve(w, h, 128)
+            assertFalse("${w}x$h no deficit", r.deficitWarning)
+            val art = r.artworkFraction * cw
+            val chromeAbove = headerStripDp(tabletLandscape = false, headerHeightDp = INLINE_HEADER_DP, artGapDp = r.artGap.value)
+            val chromeBelow = r.spacerXs.value + r.scrubberHeight.value + E1_TIMES_ROW_DP_WITH_GAP +
+                r.spacerXs.value + r.playButtonSize.value + r.spacerXs.value + OUTER_BOTTOM_PAD_DP
+            val nonArt = r.artGap.value + E1_BLOCK_DP
+            val column = chromeAbove + art + nonArt + chromeBelow
+            val canvas = (h - 128).toFloat()
+            assertTrue("${w}x$h column ${column}dp must fit canvas ${canvas}dp", column <= canvas + 0.01f)
+            if (r.artworkFraction < ARTWORK_CEILING) {
+                assertEquals("${w}x$h height-bound: the column fills the canvas exactly, no margin", canvas, column, 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun `hand figures at the assumed 128dp of insets`() {
+        // These pin the budget arithmetic by hand; the screen's measured layout is witnessed on the device (the Compose rule harness cannot compose it).
+        // Regular (hp 24, xs 8, play 110, scrubber 40): below = 24 + 40 + 20 + 110 + 16 = 210.
+        //   360x780: cw 312, canvas 652, room 652-45-210-112 = 285 (height-bound).
+        //   393x852: cw 345, canvas 724, room 357 > 345: the width stops it (gap opens to 8 + 12).
+        // Large (hp 28, xs 10, play 120, scrubber 40): below = 226.
+        //   411x891: cw 355, canvas 763, room 380 > 355: width-bound. 412x915: cw 356, room 404: width-bound.
+        // Compact (hp 20, xs 6, play 96, scrubber 36, below = 18+36+20+96+16 = 186):
+        //   340x720: cw 300, canvas 592, room 249 (height-bound).
+        val expect = listOf(
+            Triple(360, 780, 285f),
+            Triple(393, 852, 345f),
+            Triple(411, 891, 355f),
+            Triple(412, 915, 356f),
+            Triple(340, 720, 249f),
+        )
+        for ((w, h, dp) in expect) {
+            val (_, cw, r) = resolve(w, h, 128)
+            assertEquals("${w}x$h cover dp", dp, r.artworkFraction * cw, 0.5f)
+        }
+    }
+}
+
+// ── The measured text and the bottom-anchored column ─────────────────────────────────────
+// The 8dp top, the constants split, the measured text and the cover clamp.
+
+/**
+ * **TA1:** the constants split (the top inset and the bottom pad, 8 and 16, replacing the 32dp shadow), the
+ * measured-text model ([NowPlayingTextHeights]), and the cover clamp [coverFraction] as a pure function with
+ * hand figures: height-limited, width-limited, below the floor, the landscape-shaped 48dp floor.
+ * **TA2:** the cover takes the room the measured block leaves (no margin); the tiers and the control scale are
+ * still decided with [SAFETY_MARGIN_DP]; the cover is never centred (it is the pager's top; the slack opens
+ * between the cover and the title).
+ * **TA3:** I1, I2 (a minimum, not a fixed gap), I9, I10, I11 at the budget level.
+ */
+class NowPlayingBudgetFilledFrameTest {
+
+    @Test
+    fun `the 32dp shadow is split into an 8dp top inset and a 16dp bottom pad`() {
+        assertEquals(8f, HEADER_TOP_INSET_DP, 0f)
+        assertEquals(16f, OUTER_BOTTOM_PAD_DP, 0f)
+        assertEquals("the pair still models the column's two paddings", 24f, HEADER_TOP_INSET_DP + OUTER_BOTTOM_PAD_DP, 0f)
+        assertEquals(HEADER_TOP_INSET_DP, LANDSCAPE_TOP_BREATH_DP, 0f)
+    }
+
+    @Test
+    fun `measured text arithmetic - the readout is never under 44dp and the block sums the lines`() {
+        // Nominal: 8 + 16 + 4 + 16 = 44 = the floor; block = 32 + 4 + 24 + 44 = 104.
+        assertEquals(44f, E1_TEXT.readoutDp, 0f)
+        assertEquals(104f, E1_TEXT.blockDp, 0f)
+        // Short measured lines: the 44dp minimum holds (8 + 12 + 4 + 14 = 38 -> 44).
+        assertEquals(44f, NowPlayingTextHeights(30f, 20f, 12f, 14f, 12f).readoutDp, 0f)
+        // Tall measured lines (the Trim.None padding): 8 + 20 + 4 + 22 = 54 wins over the minimum.
+        val tall = NowPlayingTextHeights(titleDp = 40f, artistDp = 30f, readoutLineDp = 20f, badgeDp = 22f, timesRowDp = 18f)
+        assertEquals(54f, tall.readoutDp, 0f)
+        assertEquals(40f + 4f + 30f + 54f, tall.blockDp, 0f)
+    }
+
+    @Test
+    fun `cover clamp, height-limited - the room itself, hand figure`() {
+        // room 280 on a 360dp-wide content, floor 0.55 (198dp): 280/360 = 0.77778.
+        assertEquals(280f / 360f, coverFraction(roomDp = 280f, floorFraction = ARTWORK_FLOOR, contentWidthDp = 360f), 0.00001f)
+    }
+
+    @Test
+    fun `cover clamp, width-limited - the full content width, never over`() {
+        assertEquals(1.0f, coverFraction(roomDp = 404f, floorFraction = ARTWORK_FLOOR, contentWidthDp = 356f), 0f)
+        // Exactly at the width: room = width -> 1.0.
+        assertEquals(1.0f, coverFraction(roomDp = 356f, floorFraction = ARTWORK_FLOOR, contentWidthDp = 356f), 0f)
+    }
+
+    @Test
+    fun `cover clamp, below the floor - the floor, whatever the room`() {
+        // floor 0.55 x 360 = 198dp; a 100dp room, a zero room and a negative room all give 0.55.
+        for (room in listOf(100f, 0f, -30f)) {
+            assertEquals("room $room", ARTWORK_FLOOR, coverFraction(roomDp = room, floorFraction = ARTWORK_FLOOR, contentWidthDp = 360f), 0f)
+        }
+        // At the floor exactly: unchanged.
+        assertEquals(ARTWORK_FLOOR, coverFraction(roomDp = 198f, floorFraction = ARTWORK_FLOOR, contentWidthDp = 360f), 0.00001f)
+    }
+
+    @Test
+    fun `cover clamp, landscape-shaped - the 48dp touch floor`() {
+        val width = 1224f
+        val floor = TOUCH_FLOOR_DP / width // 0.039216
+        assertEquals(48f / 1224f, floor, 0.00001f)
+        assertEquals("room 30 is under 48: the floor", floor, coverFraction(30f, floor, width), 0.00001f)
+        assertEquals("room 530: the room, 0.43301", 530f / 1224f, coverFraction(530f, floor, width), 0.00001f)
+        assertEquals("room 48: the floor either way", floor, coverFraction(48f, floor, width), 0.00001f)
+    }
+
+    @Test
+    fun `cover clamp degenerate content width gives the floor under the ceiling`() {
+        assertEquals(ARTWORK_FLOOR, coverFraction(roomDp = 200f, floorFraction = ARTWORK_FLOOR, contentWidthDp = 0f), 0f)
+    }
+
+    @Test
+    fun `a height-limited phone - cover is the room, the column sums to the canvas, and the slack is none`() {
+        // 360x780, inset 128: Regular, hp 24, content 312, canvas 652; xs 8, play 110, scrubber 40.
+        // strip 8+28+1+8 = 45; below 8+40+4+16+8+110+8+16 = 210; gap + block 112 -> room 285 (< 312).
+        val dims = VoxDimensions.from(360, 780)
+        val resolved = resolveNowPlayingBudget(652f, 312f, dims, E1_TEXT)
+        assertFalse(resolved.deficitWarning)
+        assertEquals(285f, resolved.artworkFraction * 312f, 0.01f)
+        assertEquals("Tier 1: controls untouched", dims.playButtonSize, resolved.playButtonSize)
+        // Height-limited: the cover-to-title gap is exactly the art gap (no slack).
+        val pager = 652f - 45f - 210f
+        assertEquals(ART_GAP_DP, pager - E1_TEXT.blockDp - resolved.artworkFraction * 312f, 0.01f)
+    }
+
+    @Test
+    fun `a width-limited phone - 411x891 - the cover stops at the width and the room left opens under it`() {
+        // 411x891, inset 128: Large, hp 28, content 355, canvas 763; xs 10, play 120, scrubber 40.
+        // strip 45; below 10+40+4+16+10+120+10+16 = 226; room = 763 - 45 - 226 - 112 = 380 > 355 -> 355.
+        val dims = VoxDimensions.from(411, 891)
+        val resolved = resolveNowPlayingBudget(763f, 355f, dims, E1_TEXT)
+        assertFalse(resolved.deficitWarning)
+        assertEquals(1.0f, resolved.artworkFraction, 0f)
+        // The slack (380 - 355 = 25) opens between cover and title: the gap is 8 + 25 = 33 (I2: a minimum).
+        val pager = 763f - 45f - 226f
+        assertEquals(ART_GAP_DP + 25f, pager - E1_TEXT.blockDp - 355f, 0.01f)
+    }
+
+    @Test
+    fun `below the floor - a deficit canvas takes the floor, the cascade shrinks the controls first`() {
+        // 340x560, inset 128: Compact, content 300, canvas 432. At SCALE_FLOOR: play 57.6, scrubber 21.6,
+        // xs 6: below = 6+21.6+4+16+6+57.6+6+16 = 133.2; room = 432 - 45 - 133.2 - 112 = 141.8 < 165 (0.55 x 300):
+        // the room less the 20 margin (121.8) is under the floor at every scale: Tier 3, cover = the floor.
+        val dims = VoxDimensions.from(340, 560)
+        val resolved = resolveNowPlayingBudget(432f, 300f, dims, E1_TEXT)
+        assertTrue(resolved.deficitWarning)
+        assertEquals(ARTWORK_FLOOR, resolved.artworkFraction, 0.0001f)
+        assertEquals(dims.playButtonSize.value * SCALE_FLOOR, resolved.playButtonSize.value, 0.01f)
+    }
+
+    @Test
+    fun `the tier decision keeps the 20dp margin while the cover does not take it`() {
+        // 360x640 (CompactShort class, inset 128): Regular, content 312, canvas 512, short -> xs 6.
+        // Tier 1: below 6+40+4+16+6+110+6+16 = 204, room 512-45-204-112 = 151, less margin 131 < 171.6 (0.55x312): fails.
+        // Tier 2 steps down; the first scale whose room less the margin clears 171.6 wins:
+        // below(s) = 6+6+6+16+4+16 + 150 s = 54 + 150 s -> room = 512-45-112-54-150 s = 301 - 150 s;
+        // 301 - 150 s - 20 >= 171.6 -> s <= 0.7293 -> s = 0.70: room 196, cover = 196/312, NOT 176/312.
+        val dims = VoxDimensions.from(360, 640)
+        val resolved = resolveNowPlayingBudget(512f, 312f, dims, E1_TEXT)
+        assertFalse(resolved.deficitWarning)
+        assertEquals("Tier 2 control scale 0.70 (play 110 x 0.70)", 77f, resolved.playButtonSize.value, 0.01f)
+        assertEquals("the cover is the whole room, the margin only judged the tier", 196f, resolved.artworkFraction * 312f, 0.05f)
+    }
+
+    @Test
+    fun `the artist slot is reserved - a bigger measured block shrinks the cover, an empty artist does not change it`() {
+        // The slot is part of the measured text, not of the track: the budget has no artist-present input.
+        val dims = VoxDimensions.from(360, 780)
+        val base = resolveNowPlayingBudget(652f, 312f, dims, E1_TEXT)
+        val taller = resolveNowPlayingBudget(652f, 312f, dims, E1_TEXT.copy(artistDp = E1_TEXT.artistDp + 10f))
+        assertEquals("10dp more artist line = 10dp less cover", 10f, (base.artworkFraction - taller.artworkFraction) * 312f, 0.01f)
+    }
+
+    @Test
+    fun `the 8dp top inset is the column's top, off tablet landscape, and the breathing band on it`() {
+        assertEquals(45f, headerStripDp(false, INLINE_HEADER_DP, ART_GAP_DP), 0f)
+        assertEquals(8f, headerStripDp(true, INLINE_HEADER_DP, ART_GAP_DP), 0f)
+        // One more dp of top inset would cost the cover one dp: the strip is in the room arithmetic once.
+        val dims = VoxDimensions.from(360, 780)
+        val tall = resolveNowPlayingBudget(652f, 312f, dims, E1_TEXT)
+        val taller = resolveNowPlayingBudget(651f, 312f, dims, E1_TEXT)
+        assertEquals(1f, (tall.artworkFraction - taller.artworkFraction) * 312f, 0.01f)
+    }
+
+    // ── The grid (I9, I11, I13): one printout per canvas ──────────────────────────────
+
+    private class GridCell(val w: Int, val h: Int, val inset: Int, val landscape: Boolean = false)
+
+    private val grid = listOf(
+        GridCell(340, 720, 128), GridCell(360, 640, 128), GridCell(360, 780, 128), GridCell(393, 852, 128),
+        GridCell(411, 891, 128), GridCell(412, 915, 128), GridCell(673, 841, TABLET_CHROME_GESTURE_DP),
+        GridCell(800, 1280, TABLET_CHROME_GESTURE_DP),
+        GridCell(1280, 800, TABLET_CHROME_GESTURE_DP, landscape = true),
+        GridCell(1024, 640, TABLET_CHROME_GESTURE_DP, landscape = true),
+    )
+
+    @Test
+    fun `grid - cover top, cover to title, badge to seek bar, chevron span - printed and bounded`() {
+        val out = StringBuilder()
+        out.appendLine("GRID canvas(inset) | cls | cover | lux->cover | cover->title | badge->seek | scrubber h | chev span(live of 48) | tier | cover with timer")
+        for (c in grid) {
+            val dims = VoxDimensions.from(c.w, c.h, if (c.landscape) VoxOrientation.Landscape else VoxOrientation.Portrait)
+            val canvas = (c.h - c.inset).toFloat()
+            val cw = c.w - 2f * dims.horizontalPadding.value
+            val r = resolveNowPlayingBudget(canvas, cw, dims, E1_TEXT)
+            val strip = headerStripDp(r.tabletLandscape, INLINE_HEADER_DP, r.artGap.value)
+            val below = r.spacerXs.value + r.scrubberHeight.value + TIMES_ROW_GAP_DP + E1_TEXT.timesRowDp +
+                r.spacerXs.value + r.playButtonSize.value + r.spacerXs.value + OUTER_BOTTOM_PAD_DP
+            val pager = canvas - strip - below
+            val cover = r.artworkFraction * cw
+            val luxToCover = if (r.tabletLandscape) LANDSCAPE_TOP_BREATH_DP else r.artGap.value
+            val coverToTitle = pager - E1_TEXT.blockDp - cover
+            val badgeToSeek = r.spacerXs.value
+            val chevSpan = TIMES_ROW_GAP_DP + E1_TEXT.timesRowDp + r.spacerXs.value
+            val atFloor = r.deficitWarning
+            val timerCover = resolveNowPlayingBudget(canvas, cw, dims, E1_TEXT, sleepTimerActive = true).let { it.artworkFraction * cw }
+            assertTrue("${c.w}x${c.h}: the timer row never grows the cover", timerCover <= cover + 0.01f)
+            out.appendLine(
+                "GRID %dx%d(%d) | %s | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f of 48 | %s | %.1f".format(
+                    c.w, c.h, c.inset, dims.screenClass, cover, luxToCover, coverToTitle, badgeToSeek, r.scrubberHeight.value, chevSpan,
+                    if (r.deficitWarning) "T3" else if (r.playButtonSize.value < dims.playButtonSize.value) "scaled ${r.playButtonSize.value / dims.playButtonSize.value}" else "full",
+                    timerCover,
+                ),
+            )
+            // I9 / I2: the art-to-title gap is a minimum of artGap unless the cover rides its floor in deficit.
+            if (!atFloor) {
+                assertTrue("${c.w}x${c.h}: cover->title $coverToTitle under the art gap", coverToTitle >= r.artGap.value - 0.01f)
+                assertTrue("${c.w}x${c.h}: cover wider than the content", cover <= cw + 0.01f)
+            }
+            // I11: nothing is cut off - no deficit anywhere on the grid.
+            assertFalse("${c.w}x${c.h} must not deficit", r.deficitWarning)
+        }
+        println(out)
+    }
+}
+
+
+/**
+ * **TA1:** the sleep-timer countdown row ([sleepTimerRowDp]) is part of the chrome below the pager while it shows, and
+ * an embedded pane has no header row of its own.
+ * **TA2:** with the timer active the cover is smaller by exactly the row's height on a height-limited canvas, and
+ * unchanged on a width-limited canvas that has the slack; an embedded pane's cover gains the 28dp header.
+ * **TA3:** hand figures below.
+ */
+class NowPlayingBudgetSleepTimerEmbeddedTest {
+
+    @Test
+    fun `the timer row is one label line between two spacerXs, never under the 48dp touch floor`() {
+        assertEquals(48f, sleepTimerRowDp(16f, 8f), 0f)       // 16 + 16 = 32 -> 48
+        assertEquals(48f, sleepTimerRowDp(16f, 10f), 0f)      // 36 -> 48
+        assertEquals(52f, sleepTimerRowDp(32f, 10f), 0f)      // 32 + 20 = 52
+    }
+
+    @Test
+    fun `height-limited 360x780 - the timer row takes exactly its height off the cover`() {
+        // Regular: xs 8, label line 16 -> row max(48, 32) = 48. Room 285 without the timer (hand figure), 237 with it.
+        val dims = VoxDimensions.from(360, 780)
+        val row = sleepTimerRowDp(E1_TEXT.readoutLineDp, dims.spacerXs.value)
+        assertEquals(48f, row, 0f)
+        val without = resolveNowPlayingBudget(652f, 312f, dims, E1_TEXT)
+        val with = resolveNowPlayingBudget(652f, 312f, dims, E1_TEXT, sleepTimerActive = true)
+        assertEquals(285f, without.artworkFraction * 312f, 0.01f)
+        assertEquals(237f, with.artworkFraction * 312f, 0.01f)
+        assertEquals(row, (without.artworkFraction - with.artworkFraction) * 312f, 0.01f)
+    }
+
+    @Test
+    fun `the timer only shrinks the cover - tier and controls are identical with and without it`() {
+        // 360x640 under gesture navigation: canvas 592, content 312, Regular short (xs 6). Tier 1 holds either way.
+        val dims = VoxDimensions.from(360, 640)
+        val without = resolveNowPlayingBudget(592f, 312f, dims, E1_TEXT)
+        val with = resolveNowPlayingBudget(592f, 312f, dims, E1_TEXT, sleepTimerActive = true)
+        assertEquals(231f, without.artworkFraction * 312f, 0.01f)
+        assertEquals("the cover gives up the row, below the floor while the timer runs", 231f - 48f, with.artworkFraction * 312f, 0.01f)
+        assertEquals(without.playButtonSize, with.playButtonSize)
+        assertEquals(without.scrubberHeight, with.scrubberHeight)
+        assertEquals(without.spacerXs, with.spacerXs)
+        assertEquals(without.artGap, with.artGap)
+        assertEquals(without.deficitWarning, with.deficitWarning)
+        assertEquals(without.tabletLandscape, with.tabletLandscape)
+        assertFalse("Tier 1 still holds", with.deficitWarning)
+        assertEquals("controls untouched", dims.playButtonSize, with.playButtonSize)
+    }
+
+    @Test
+    fun `width-limited 412x915 - the cover stays the full width when the slack takes the row`() {
+        // Large, hp 28, content 356, canvas 787: strip 45, below 226, block gap 112 -> room 404 (48 over the width).
+        val dims = VoxDimensions.from(412, 915)
+        val without = resolveNowPlayingBudget(787f, 356f, dims, E1_TEXT)
+        val with = resolveNowPlayingBudget(787f, 356f, dims, E1_TEXT, sleepTimerActive = true)
+        assertEquals(1.0f, without.artworkFraction, 0f)
+        assertEquals(1.0f, with.artworkFraction, 0f)
+    }
+
+    @Test
+    fun `an embedded pane passes no header row - its cover gains the 28dp`() {
+        // 360x780 Regular, canvas 600, content 312: strip with the header 45 -> room 233; with none 17 -> room 261.
+        val dims = VoxDimensions.from(360, 780)
+        val withHeader = resolveNowPlayingBudget(600f, 312f, dims, E1_TEXT, embedded = true)
+        val noHeader = resolveNowPlayingBudget(600f, 312f, dims, E1_TEXT, headerHeightDp = 0f, embedded = true)
+        assertEquals(233f, withHeader.artworkFraction * 312f, 0.01f)
+        assertEquals(261f, noHeader.artworkFraction * 312f, 0.01f)
+        assertEquals(INLINE_HEADER_DP, (noHeader.artworkFraction - withHeader.artworkFraction) * 312f, 0.01f)
     }
 }

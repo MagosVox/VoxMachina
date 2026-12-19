@@ -339,12 +339,13 @@ class LuminousBottomReachStructureTest {
         assertEquals("the one descent value, defined once", 1, Regex(Regex.escape("val descentNowPx: () -> Int = { (descendPx * luminousProgress).roundToInt() }")).findAll(s).count())
         assertTrue(sq.contains("val descendInLuminous = if (descendPx > 0) { Modifier.offset { IntOffset(0, descentNowPx()) } } else { Modifier }"))
         assertEquals("definition + the slider (R71/R72: the wrapper now takes `transportDescend`)", 2, Regex("""\bdescendInLuminous\b""").findAll(s).count())
-        assertEquals("R77: the chevron alone places by the descent lambda (the summon zone that shared it is retired; the lower stage zone reads the descent inside its bottom lambda)", 1, Regex(Regex.escape("descentPx = descentNowPx,")).findAll(s).count())
-        assertTrue("the slider takes it and reports its rest top (R70b; R73 moved the floors to the wrapper)", sq.contains("modifier = descendInLuminous.onGloballyPositioned { seekbarRestTopPx = it.positionInRoot().y.roundToInt() - descentNowPx()"))
+        assertEquals("the chevron's anchor adds the live descent in its own top lambda; no descent parameter is handed to the host", 0, Regex(Regex.escape("descentPx = descentNowPx,")).findAll(s).count())
+        assertEquals("the anchor's top lambda reads the one descent value", 1, Regex(Regex.escape("topPx = { seekbarRestTopPx + descentNowPx() + scrubberPx - chevronHostRootTopPx },")).findAll(s).count())
+        assertTrue("the slider takes it and reports its rest top (R70b; R73 moved the floors to the wrapper)", sq.contains("modifier = contentMargin.then(descendInLuminous).onGloballyPositioned { seekbarRestTopPx = it.positionInRoot().y.roundToInt() - descentNowPx()"))
         assertTrue("R72: the wrapper's own descent is the seekbar's plus the landscape drop, in the same placement-phase lambda form", sq.contains("val transportDescentNowPx: () -> Int = { descentNowPx() + transportDropNowPx() } val transportDescentFullPx = descendPx + transportDropPx") && sq.contains("val transportDescend = if (descendPx > 0) { Modifier.offset { IntOffset(0, transportDescentNowPx()) } } else { Modifier }"))
         assertTrue("the transport row publishes its REST bottom (the live descent taken out)", sq.contains("transportRowRestTopPx = (it.positionInRoot().y + it.size.height).roundToInt() - transportDescentNowPx()"))
         assertTrue("the chevron's below anchor adds the live descent back in placement, so it never lags a frame", sq.contains("topPx = { seekbarRestTopPx + descentNowPx() + scrubberPx - chevronHostRootTopPx }") && sq.contains("limitPx = { transportRowRestTopPx + transportDescentNowPx() - chevronHostRootTopPx }"))
-        assertTrue("R72: the wrapper takes it", sq.contains("Modifier .fillMaxWidth() .then(transportDescend) .onGloballyPositioned {"))
+        assertTrue("R72: the wrapper takes it", sq.contains("contentMargin .fillMaxWidth() .then(transportDescend) .onGloballyPositioned {"))
         assertEquals("R72: the drop is defined once, progress times a whole-pixel figure", 1, Regex(Regex.escape("val transportDropNowPx: () -> Int = { (transportDropPx * luminousProgress).roundToInt() }")).findAll(s).count())
         assertTrue("R72: capped by the navigation inset; the landscape-shaped canvas only, never embedded", sq.contains("val transportDropPx = if (landscapeShaped && !embedded) { minOf(with(LocalDensity.current) { LANDSCAPE_TRANSPORT_DROP.roundToPx() }, navInsetPx) } else { 0 }"))
         assertEquals("R73: the floors are written once each, from the wrapper (never the seekbar)", 1, Regex("""controlsRestTop\s*=""").findAll(s).count())
@@ -353,7 +354,7 @@ class LuminousBottomReachStructureTest {
         assertTrue("R71: the seekbar's alpha is 1 outside LUMINOUS (no dip: Juris P2-1)", sq.contains(".graphicsLayer { alpha = minOf(1f, controlsAlpha + 1f - luminousProgress) }"))
         // C2: the R71 modifiers are attached only while `luminousFading` (the chrome fade's own pattern, ui.U2/INV-RT-7): the lerp,
         // the summon observer, the consume-all swallow and the disabled() semantics live inside that branch alone; the else is plain.
-        val seek = sq.substringAfter("modifier = descendInLuminous.onGloballyPositioned {").substringBefore("onSeekMs = {")
+        val seek = sq.substringAfter("modifier = contentMargin.then(descendInLuminous).onGloballyPositioned {").substringBefore("onSeekMs = {")
         val gated = seek.substringAfter(".then( if (luminousFading) {").substringBefore("} else { Modifier }, ),")
         assertTrue("the gate and its plain else exist", seek.contains(".then( if (luminousFading) {") && seek.contains("} else { Modifier }, ),"))
         for (needle in listOf("alpha = minOf(1f, controlsAlpha + 1f - luminousProgress)", "disabled()")) {

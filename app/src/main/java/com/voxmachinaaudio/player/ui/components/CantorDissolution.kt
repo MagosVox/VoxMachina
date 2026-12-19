@@ -32,7 +32,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -183,6 +183,74 @@ internal fun rackFocusTopAlpha(progress: Float): Float = progress
 internal fun rackFocusMiddleAlpha(progress: Float): Float =
     ((progress - 0.5f) * 2f * restOpenScrimAlpha).coerceIn(0f, restOpenScrimAlpha)
 
+/**
+ * Per-layer alphas that, drawn source-over bottom to top, give what fading the whole stack as
+ * one group by [g] would. [alphas] holds the stack's own alphas, bottom first (a plate, then
+ * each art). Used by `RackFocusArt` and the modern Cantor dissolution (see
+ * [cantorModernLayerAlphas]); neither may wrap its blurred layers in a group layer (an offscreen
+ * buffer around a RenderEffect layer is the forbidden shape, laws_compendium §ui.U2), so each
+ * layer carries its share of the fade itself. `g >= 1` returns the alphas unchanged.
+ *
+ * Top-down: `a'[n] = g * a[n]`; for each lower layer `i`,
+ * `a'[i] = g * a[i] * prod(1 - a[j]) / prod(1 - a'[j])` over `j > i`. The denominator is
+ * `1 - g * coverage(layers above i)`, never below `1 - g`, so it is positive for any `g < 1`
+ * and the division is safe. Exact where every layer paints opaque pixels (the art does); for
+ * art with transparent pixels it departs by at most the transparent share of that art.
+ */
+internal fun groupFadeAlphas(g: Float, alphas: List<Float>): List<Float> {
+    if (g >= 1f) return alphas.toList() // no fade: the stack as drawn (and no 0/0 where a layer is opaque)
+    val out = FloatArray(alphas.size)
+    var keep = 1f // prod(1 - a[j]) over the layers above
+    var keepFaded = 1f // prod(1 - a'[j]) over the layers above
+    for (i in alphas.indices.reversed()) {
+        out[i] = g * alphas[i] * keep / keepFaded
+        keep *= 1f - alphas[i]
+        keepFaded *= 1f - out[i]
+    }
+    return out.toList()
+}
+
+/**
+ * The modern (API 31+) dissolution's stack over the cover box, with each layer's alpha reshaped by
+ * [groupFadeAlphas] so that at every progress it reads as the pre-translucency stack
+ * (opaque card, then bottom art, then scrim, at the formula alphas) faded as one group by
+ * `g(p) = lerp(coverAlpha, 1, p)`: `coverAlpha` at open and close, 1 (the old look, untouched)
+ * at rest open. The screen's centre card takes [CantorModernAlphas.card]; the dissolution draws
+ * the rest, so both read this one function. Exact for the card, the bottom art and the scrim
+ * (opaque art). The catalog [content] is faded by `g` on its own and the [tint] (a gradient
+ * whose pixels are mostly clear) is derived beside the list rather than in it, so each departs
+ * from a true group fade: by at most about 2.5% ambient near p = 0.5 (the content at its text
+ * pixels; the tint at most 0.18 at the corners).
+ * `coverAlpha >= 1` is the identity (the unfaded formulas), which also keeps the division in
+ * [groupFadeAlphas] on `g < 1`.
+ */
+internal data class CantorModernAlphas(
+    val card: Float,
+    val bottomArt: Float,
+    val tint: Float,
+    val scrim: Float,
+    val content: Float,
+)
+
+internal fun cantorModernLayerAlphas(coverAlpha: Float, progress: Float): CantorModernAlphas {
+    val bottom = rackFocusBottomAlpha(progress)
+    val middle = rackFocusMiddleAlpha(progress)
+    val tint = resolveVignetteAlphaFromScrim(middle)
+    val top = rackFocusTopAlpha(progress)
+    val g = lerp(coverAlpha, 1f, progress)
+    if (g >= 1f) return CantorModernAlphas(card = 1f, bottomArt = bottom, tint = tint, scrim = middle, content = top)
+    val faded = groupFadeAlphas(g, listOf(1f, bottom, middle))
+    // The tint sits between the bottom art and the scrim: same top-down rule, scrim above it.
+    val tintFaded = g * tint * (1f - middle) / (1f - faded[2])
+    return CantorModernAlphas(
+        card = faded[0],
+        bottomArt = faded[1],
+        tint = tintFaded,
+        scrim = faded[2],
+        content = g * top,
+    )
+}
+
 
 /**
  * Album-art backdrop alpha for the legacy-curtain dissolution rite (API 29–30 path).
@@ -282,7 +350,7 @@ internal fun legacyCurtainScrimAlpha(progress: Float): Float =
  *   content dissolves away (exit).
  * @param modifier Applied to the outermost [Box].
  * @param durationMs Duration of a single dissolve pass in milliseconds. Default 500ms
- *   Tunable.
+ *   Tunable. Ignored when [progress] is supplied (the host's [rememberCantorProgress] owns it).
  * @param albumArtPainter Painter for the artwork snapshot used by both dissolution rites.
  *   Constructed via `rememberAsyncImagePainter(uri)` in `NowPlayingScreen`
  *   with no crossfade (Coil 3 default). Must be `null` when `artworkUri` is null — the
@@ -290,9 +358,15 @@ internal fun legacyCurtainScrimAlpha(progress: Float): Float =
  *   the bottom art layer is omitted on both paths; the rite degrades gracefully to a
  *   scrim + catalog fade. Consumed by both the modern rack-focus path (API 31+) and
  *   the legacy curtain path (API 29–30).
- * @param onProgress Fires every successful recomposition during transition; receives
- *   current eased progress in [0,1]. Default no-op preserves callers that do not observe
- *   the antiphon.
+ * @param progress The eased progress in [0,1] ([rememberCantorProgress]). Defaults to this
+ *   composable's own; a host that must draw in step with the dissolution (the Now Playing card)
+ *   creates it and passes the same state, so the dissolution's guard and the host read one value.
+ * @param coverAlpha The cover card's opacity on the modern path (API 31+). The dissolution's
+ *   layers take the alphas of [cantorModernLayerAlphas], so the whole stack reads as the old
+ *   opaque stack faded by `lerp(coverAlpha, 1, progress)`: the card's opacity at open and
+ *   close, the unchanged panel at rest open. The caller draws its card at the same function's
+ *   `card` alpha and hides its vignette while this rite is composed. Default `1f` leaves
+ *   other callers unchanged; the legacy curtain ignores it.
  * @param content The composable slot whose visibility is controlled by the dissolve.
  */
 @Composable
@@ -301,9 +375,40 @@ fun CantorDissolution(
     modifier: Modifier = Modifier,
     durationMs: Int = 500,
     albumArtPainter: Painter? = null,
-    onProgress: (Float) -> Unit = {},
+    progress: State<Float> = rememberCantorProgress(visible, durationMs),
+    coverAlpha: Float = 1f,
     content: @Composable () -> Unit,
 ) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        CantorDissolutionRackFocus(
+            visible = visible,
+            progressState = progress,
+            albumArtPainter = albumArtPainter,
+            coverAlpha = coverAlpha,
+            modifier = modifier,
+            content = content,
+        )
+    } else {
+        CantorDissolutionLegacyCurtain(
+            progressState = progress,
+            albumArtPainter = albumArtPainter,
+            modifier = modifier,
+            content = content,
+        )
+    }
+}
+
+/**
+ * The dissolution's eased progress: 0.0 when [visible] is false, 1.0 when true, animated
+ * through one `Transition<Boolean>` (reduce-motion collapses it to `snap()`; the modern path
+ * eases with EaseInOutCubic, the legacy curtain with the default tween). This is the single
+ * source of truth for "is the dissolution drawing, and at what progress": the dissolution's own
+ * guard (`visible || progress > 0f`) and a caller that must draw its cover in step with it (the
+ * Now Playing card) read the SAME `State`, so both see the same value in the same frame.
+ * Call it once per host and pass the state to [CantorDissolution].
+ */
+@Composable
+internal fun rememberCantorProgress(visible: Boolean, durationMs: Int = 500): State<Float> {
     // ── Reduce-motion read — registry.H4-rm ───────────────────────────────────
     // Compose runs its own coroutine clock; Settings.Global.TRANSITION_ANIMATION_SCALE
     // governs only the View-system Animator class. Must be read explicitly.
@@ -315,35 +420,24 @@ fun CantorDissolution(
             1f,
         ) == 0f
     }
-
-    // ── Shared progress transition ─────────────────────────────────────────────
-    // A single Transition<Boolean> drives progress from 0 → 1. Both rites derive
-    // their sub-animations from this shared float.
     val transition: Transition<Boolean> = updateTransition(
         targetState = visible,
         label = "CantorDissolution",
     )
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        CantorDissolutionRackFocus(
-            transition = transition,
-            reduceMotion = reduceMotion,
-            durationMs = durationMs,
-            albumArtPainter = albumArtPainter,
-            onProgress = onProgress,
-            modifier = modifier,
-            content = content,
-        )
-    } else {
-        CantorDissolutionLegacyCurtain(
-            transition = transition,
-            reduceMotion = reduceMotion,
-            durationMs = durationMs,
-            albumArtPainter = albumArtPainter,
-            onProgress = onProgress,
-            modifier = modifier,
-            content = content,
-        )
+    // EaseInOutCubic lives exclusively in this transitionSpec on the modern path — formulas read
+    // already-eased progress directly, with no additional easing transform.
+    val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    return transition.animateFloat(
+        transitionSpec = {
+            when {
+                reduceMotion -> snap()
+                modern -> tween(durationMillis = durationMs, easing = EaseInOutCubic)
+                else -> tween(durationMillis = durationMs)
+            }
+        },
+        label = if (modern) "rackFocusProgress" else "dissolveProgress",
+    ) { isVisible ->
+        if (isVisible) 1f else 0f
     }
 }
 
@@ -351,30 +445,25 @@ fun CantorDissolution(
 @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
 @Composable
 private fun CantorDissolutionRackFocus(
-    transition: Transition<Boolean>,
-    reduceMotion: Boolean,
-    durationMs: Int,
+    visible: Boolean,
+    progressState: State<Float>,
     albumArtPainter: Painter?,
-    onProgress: (Float) -> Unit,
+    coverAlpha: Float,
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
-    // Shared dissolve progress: 0.0 when targetState = false, 1.0 when true.
-    // EaseInOutCubic lives exclusively in this transitionSpec — formulas read
-    // already-eased progress directly, with no additional easing transform.
-    val progress by transition.animateFloat(
-        transitionSpec = {
-            if (reduceMotion) snap() else tween(durationMillis = durationMs, easing = EaseInOutCubic)
-        },
-        label = "rackFocusProgress",
-    ) { isVisible ->
-        if (isVisible) 1f else 0f
-    }
-    SideEffect { onProgress(progress) }
+    // Shared dissolve progress ([rememberCantorProgress]): 0.0 when not visible, 1.0 when visible.
+    val progress by progressState
 
-    val bottomAlpha = rackFocusBottomAlpha(progress)
-    val topAlpha = rackFocusTopAlpha(progress)
-    val middleAlpha = rackFocusMiddleAlpha(progress)
+    // The caller's card (drawn at alphas.card while this Box is composed; its vignette hidden) and
+    // these layers are one stack. Their alphas come from [cantorModernLayerAlphas], so at every
+    // progress the stack looks like the opaque-card stack faded as one group by
+    // lerp(coverAlpha, 1, progress): coverAlpha (the card's own look) at open and close, the
+    // unchanged panel at rest open. No layer is added; each alpha sits where it already lived.
+    val alphas = cantorModernLayerAlphas(coverAlpha, progress)
+    val bottomAlpha = alphas.bottomArt
+    val topAlpha = alphas.content
+    val middleAlpha = rackFocusMiddleAlpha(progress) // unfaded: only gates the scrim layer
 
     // Bottom-tint brush — hoisted to composable scope so the
     // `remember { }` slot is unconditionally registered (a `remember` inside a
@@ -387,12 +476,12 @@ private fun CantorDissolutionRackFocus(
     val density = LocalDensity.current
 
     // ── Outer composition guard ────────────────────────────────────────────────
-    // At rest closed (progress=0, transition.targetState=false) the entire Box is not
+    // At rest closed (progress=0, visible=false) the entire Box is not
     // in the composition tree — pointer events pass through to the artwork canvas below.
     // graphicsLayer { alpha = 0 } alone would still hit-test, swallowing taps
     // (same bug class the legacy curtain fixes at CantorDissolutionLegacyCurtain
     // via `if (cAlpha > 0f)` — see this file's legacy-path block).
-    if (transition.targetState || progress > 0f) {
+    if (visible || progress > 0f) {
         // Outer clip — ARTWORK_PANEL_CORNER_RADIUS_DP matches CantorObscuraPanel's own
         // corner (CantorObscuraPanel.kt:396) and TrackArtworkCard's. Without
         // this, the bottom-layer blurred artwork snapshot bleeds past the rounded
@@ -443,16 +532,17 @@ private fun CantorDissolutionRackFocus(
             }
 
             // ── Layer 1.5: Bottom vignette tint ───────────────────────────────
-            // Paint the same vignette over the dissolution's bottom
-            // layer so composition removal at progress=0 shows no luminance step.
-            // At progress=0 (terminal frame): tintAlpha=1, exactly matching the real-art
-            // AlbumArtVignette below. At progress=1 (rest open): tintAlpha=0, no contribution.
+            // Paint the vignette over the dissolution's bottom art layer, so the blurred art
+            // carries the same grounding the real AlbumArtVignette gives the sharp card (the
+            // caller hides that one while this Box is composed). Its alpha is alphas.tint
+            // (the formula value faded with the rest of the stack); at progress=1 (rest open)
+            // tintAlpha=0.
             // §ui.U2 transient-animation-only: alpha-only graphicsLayer; cost incurred
             // during dissolve window only. Mirrors middle-scrim layer pattern below.
             // [tintBrush] is hoisted to composable scope (see note above the
             // `BoxWithConstraints`); only the conditional Box composition lives inside
             // this guard.
-            val bottomTintAlpha = resolveVignetteAlphaFromScrim(middleAlpha)
+            val bottomTintAlpha = alphas.tint
             if (albumArtPainter != null && bottomTintAlpha > 0f) {
                 Box(
                     modifier = Modifier
@@ -471,7 +561,7 @@ private fun CantorDissolutionRackFocus(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = middleAlpha }
+                        .graphicsLayer { alpha = alphas.scrim }
                         .background(MatteBlack),
                 )
             }
@@ -495,25 +585,13 @@ private fun CantorDissolutionRackFocus(
 
 @Composable
 private fun CantorDissolutionLegacyCurtain(
-    transition: Transition<Boolean>,
-    reduceMotion: Boolean,
-    durationMs: Int,
+    progressState: State<Float>,
     albumArtPainter: Painter?,
-    onProgress: (Float) -> Unit,
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
-    // Shared dissolve progress: 0.0 when targetState = false, 1.0 when true.
-    // animateFloat drives 0 → 1 on entrance, 1 → 0 on exit.
-    val progress by transition.animateFloat(
-        transitionSpec = {
-            if (reduceMotion) snap() else tween(durationMillis = durationMs)
-        },
-        label = "dissolveProgress",
-    ) { isVisible ->
-        if (isVisible) 1f else 0f
-    }
-    SideEffect { onProgress(progress) }
+    // Shared dissolve progress ([rememberCantorProgress]): drives 0 → 1 on entrance, 1 → 0 on exit.
+    val progress by progressState
 
     // contentAlpha = progress directly: Compose's animateFloat runs progress
     // 0→1 on entrance and 1→0 on exit, so direction is implicit.

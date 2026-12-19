@@ -27,13 +27,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.modifier.modifierLocalConsumer
 import androidx.compose.ui.modifier.modifierLocalOf
 import androidx.compose.ui.modifier.modifierLocalProvider
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material.icons.Icons
@@ -60,22 +60,26 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.voxmachinaaudio.player.ui.theme.WarmWhiteAccent
+import com.voxmachinaaudio.player.ui.util.OUTER_BOTTOM_PAD_DP
 import kotlinx.coroutines.delay
 
 /**
- * The Luminous Immersion's glowing double chevron, floating, centred in the pager
- * container's bottom (hosted above it, at the screen's own box) at the lower of the container's bottom and the page's last
- * line (lifted off the seekbar's track; on the landscape-shaped canvas it sits below the seekbar's scrubber instead,
- * see [floatBelowContentInHost]). It takes no layout space.
+ * The Luminous Immersion's glowing double chevron, floating, centred under the seek bar between the two times, above the
+ * transport (hosted over the pager container, at the screen's own box; see [floatBelowContentInHost]). It takes no layout
+ * space, and is not drawn until the seek bar and the transport are measured.
  *
  * In COLLAPSED it points down and a tap enters LUMINOUS; in LUMINOUS ([inverted]) the same chevron is turned over and
  * a tap returns to COLLAPSED. It breathes as the settings witness glyph does: the SHARED [WitnessBreath] spec
  * (EaseInOutSine, 900 ms reversed, alpha 0.55 to 1.0, scale 1.0 to 1.25, co-phased), read inside the graphics layer
  * so the breath never recomposes. The glyph is [CHEVRON_GLYPH_SIZE] (20dp), the header `CollapseChevron`'s figure.
- * The IconButton carries the 48dp touch floor (Geometric Canon II.5); the
- * scale rides on the glyph, never the target.
+ *
+ * The box is the 48dp touch floor (Geometric Canon II.5) and its top is the scrubber's bottom; the glyph rides inside it
+ * where the host puts it ([ChevronHostFigures.glyphTopPx]: centred in the span under the scrubber), and the touch is
+ * only the part of the box the host leaves live ([ChevronHostFigures.touchHeightPx]), never above the box's top. The
+ * breath's scale rides on the glyph, never the target.
  *
  * @param interactive false while the chevron is not yet visible (the fade-in): the glyph is drawn with NO pointer node,
  *   so there is never a live invisible target.
@@ -93,12 +97,14 @@ internal fun LuminousChevron(
         animationSpec = tween(300, easing = EaseInOutCubic),
         label = "luminousChevronTurn",
     )
+    val figures = remember { arrayOf(ChevronHostFigures.Whole) }
     fun glyph(description: String?): @Composable () -> Unit = {
         Icon(
             Icons.Filled.KeyboardDoubleArrowDown,
             contentDescription = description,
             tint = WarmWhiteAccent,
             modifier = Modifier
+                .offset { IntOffset(0, figures[0].glyphTopPx(TOUCH_FLOOR.roundToPx(), CHEVRON_GLYPH_SIZE.roundToPx())) }
                 .size(CHEVRON_GLYPH_SIZE)
                 .graphicsLayer {
                     alpha = breath.alpha.value
@@ -109,22 +115,23 @@ internal fun LuminousChevron(
         )
     }
     val description = if (inverted) "Leave immersive view" else "Enter immersive view"
+    val boxModifier = modifier
+        .size(TOUCH_FLOOR)
+        .modifierLocalConsumer { figures[0] = ChevronHost.current }
     if (interactive) {
         // The glyph is drawn whole, on one node (its breath and turn); the touch target is a separate, invisible
-        // 48 dp button over it, whose parent reports only the LIVE height (the host bounds the touch above the
-        // seekbar's top, [ChevronTouchHeight]) and clips to it, because a plain parent does not bound its child's touches.
+        // 48 dp button over it, whose parent reports only the LIVE height (the host's [ChevronHostFigures.touchHeightPx])
+        // and clips to it, because a plain parent does not bound its child's touches.
         // The accessibility node is the one button: it carries the description; the glyph carries none.
-        val bound = remember { arrayOf<(Int) -> Int>({ it }) }
-        Box(modifier = modifier.size(TOUCH_FLOOR), contentAlignment = Alignment.Center) {
+        Box(modifier = boxModifier, contentAlignment = Alignment.TopCenter) {
             glyph(null)()
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .modifierLocalConsumer { bound[0] = ChevronTouchHeight.current }
                     .clipToBounds()   // OUTSIDE the layout below, so it clips to the reduced size that layout reports
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
-                        layout(placeable.width, bound[0](placeable.height).coerceIn(0, placeable.height)) {
+                        layout(placeable.width, figures[0].touchHeightPx(placeable.height).coerceIn(0, placeable.height)) {
                             placeable.place(0, 0)
                         }
                     },
@@ -134,7 +141,7 @@ internal fun LuminousChevron(
         }
     } else {
         // The same 48dp footprint (IconButton's floor), drawn with no pointer node.
-        Box(modifier = modifier.size(TOUCH_FLOOR), contentAlignment = Alignment.Center) { glyph(description)() }
+        Box(modifier = boxModifier, contentAlignment = Alignment.TopCenter) { glyph(description)() }
     }
 }
 
@@ -142,123 +149,79 @@ internal fun LuminousChevron(
 internal val CHEVRON_GLYPH_SIZE = 20.dp
 
 /**
- * The live height of the chevron's touch target, given its natural height. The floating host provides it; a
- * chevron outside the host (none today) is live whole.
+ * What the floating host tells the chevron it hosts, in pixels, read in the layout phase: [touchHeightPx] maps the box's
+ * natural height to the height of its live touch region (from the box's top), and [glyphTopPx] maps the box's and the
+ * glyph's heights to the glyph's top offset inside the box.
  */
-internal val ChevronTouchHeight = modifierLocalOf<(Int) -> Int> { { it } }
+internal class ChevronHostFigures(
+    val touchHeightPx: (boxPx: Int) -> Int,
+    val glyphTopPx: (boxPx: Int, glyphPx: Int) -> Int,
+) {
+    companion object {
+        /** A chevron outside the host: its box is live whole and the glyph is centred in it. */
+        val Whole = ChevronHostFigures({ it }, { box, glyph -> (box - glyph) / 2 })
+    }
+}
+
+/** The modifier local the floating host provides and [LuminousChevron] consumes. */
+internal val ChevronHost = modifierLocalOf { ChevronHostFigures.Whole }
 
 /**
- * Floats the chevron's target, centred, at the LOWER of two places inside its container (below the
- * readout): the container's bottom edge, or [contentBottomPx], the bottom of the page's last line as laid out. The
- * target's top is never above the content's bottom, so it never covers the readout. It takes no layout space of its own
- * beyond the container it fills, and [contentBottomPx] is read in the placement phase, so a change re-places without
- * recomposing.
+ * Floats the chevron's box, centred, under the seek bar's scrubber on every layout: its top is the scrubber's bottom as
+ * measured now, so it takes none of the scrubber's own hit zone, riding the descent with the seekbar. Both of [below]'s
+ * figures are exact on every frame of the glide because they are read in the placement phase.
  *
- * The placement is hosted ABOVE the container so the target can descend out of it and still take
- * the tap (an unclipped parent does not stop a touch on a child drawn outside it; only a clip does, and among overlapping siblings the hit order decides). It fills its parent (which must have bounded
- * size and reach at least as far as the descended target). The container's top, relative to this host, is
- * [containerTopPx]; its height [containerHeightPx]. The target sits at the anchor (the lower of the container's
- * bottom, lifted by [CHEVRON_SEEKBAR_CLEARANCE], and [contentBottomPx]) plus [descentPx], the seekbar's own descent.
- * The container's bottom is the seekbar's top, so a target
- * flush with it would put the glyph's foot a few pixels above the track; the bottom-edge branch alone is lifted by the clearance
- * (the readout rule is untouched), converted with the host's density in the composition so the touch bound and the
- * placement read one value. All four are read in the placement phase,
- * so a change re-places without recomposing. Nothing is placed until the container has been measured.
+ * Nothing is placed (so nothing is drawn or touchable) until [ChevronBelowSeekbar.measured] holds. It takes no layout
+ * space of its own beyond the host it fills.
  *
- * Touch bound: the target's TOUCH region ends at the descended seekbar's top (the container's
- * bottom plus [descentPx]), whatever the descent. At rest (a descent of 0) that is the container's bottom: the part of the
- * 48 dp target below it takes no touch, so the seekbar's top zone keeps its touches there; descended, the target reaches
- * the seekbar's top at most, so a scrub that starts at the seekbar's edge stays a scrub. The host provides the live height
- * as [ChevronTouchHeight]; [LuminousChevron]'s clipped touch parent applies it, so the glyph still draws whole.
+ * The placement is hosted ABOVE the pager container so the target can reach below it and still take the tap (an unclipped
+ * parent does not stop a touch on a child drawn outside it; only a clip does, and among overlapping siblings the hit order
+ * decides). It fills its parent (which must have bounded size and reach at least as far as the target).
  *
- * Tablet landscape: the readout ends only a few dp above the seekbar there, so no clearance lifts the
- * chevron off the track; when the screen passes [below] (only on the
- * landscape-shaped canvas, `isLandscapeShaped`, and once the seekbar and the transport are measured), the target's top is the
- * seekbar's scrubber bottom as measured now: the target sits below the scrubber, centred between the time labels, riding the
- * descent with the seekbar, and takes none of the scrubber's own hit zone. Its touch ends at the transport row's measured top
- * (the transport drop included, because it is measured, not rebuilt), so it never covers the play cluster. Both figures are the
- * screen's MEASURED rests with the descent they have this frame added back when read in the placement phase, so they are exact
- * on every frame of the glide and the host adds none. Every other layout is the anchor above, unchanged.
+ * The host provides [ChevronHostFigures]. The glyph is centred in [ChevronBelowSeekbar.glyphSpanPx], so none of it lies
+ * outside the span it is drawn in. The touch region starts at the box's top and ends at the transport row's top
+ * ([ChevronBelowSeekbar.limitPx]) on every level, so it never covers the band below the times row. The glyph draws
+ * whole.
  */
-internal fun Modifier.floatBelowContentInHost(
-    containerTopPx: () -> Int,
-    containerHeightPx: () -> Int,
-    contentBottomPx: () -> Int,
-    descentPx: () -> Int,
-    below: ChevronBelowSeekbar? = null,
-): Modifier = composed {
-    val clearancePx = with(LocalDensity.current) { CHEVRON_SEEKBAR_CLEARANCE.roundToPx() }
-    fun top(targetHeight: Int): Int =
-        chevronTopPx(containerTopPx(), containerHeightPx(), contentBottomPx(), descentPx(), targetHeight, clearancePx, below)
-    fun limit(): Int = chevronLimitPx(containerTopPx(), containerHeightPx(), descentPx(), below)
-    Modifier
-        .modifierLocalProvider(ChevronTouchHeight) {
-            { natural: Int ->
-                (limit() - top(natural)).coerceIn(0, natural)
-            }
+internal fun Modifier.floatBelowContentInHost(below: ChevronBelowSeekbar): Modifier =
+    this
+        .modifierLocalProvider(ChevronHost) {
+            ChevronHostFigures(
+                touchHeightPx = { box -> (below.limitPx() - below.topPx()).coerceIn(0, box) },
+                glyphTopPx = { box, glyph -> ((below.glyphSpanPx() - glyph) / 2).coerceIn(0, (box - glyph).coerceAtLeast(0)) },
+            )
         }
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
             layout(constraints.maxWidth, constraints.maxHeight) {
-                if (containerHeightPx() > 0) {
-                    placeable.place((constraints.maxWidth - placeable.width) / 2, top(placeable.height))
+                if (below.measured()) {
+                    placeable.place((constraints.maxWidth - placeable.width) / 2, below.topPx())
                 }
             }
         }
-}
-
-/** The air between the chevron glyph's foot and the seekbar's track when the target rides the container's bottom edge. */
-internal val CHEVRON_SEEKBAR_CLEARANCE = 8.dp
 
 /**
  * The extra drop (tablet landscape in LUMINOUS, to make more space for the chevron) of the transport wrapper below the seekbar's own descent on the landscape-shaped canvas, times
  * the luminous progress. The screen bounds it by the navigation inset it already reads, so the wrapper stays inside the host.
+ * It is the Now Playing column's bottom padding ([OUTER_BOTTOM_PAD_DP], the budget's constant: one name, one number): the
+ * drop spends the padding the column keeps free above the host's bottom.
  */
-internal val LANDSCAPE_TRANSPORT_DROP: Dp get() = NOW_PLAYING_BOTTOM_PAD
+internal val LANDSCAPE_TRANSPORT_DROP: Dp get() = OUTER_BOTTOM_PAD_DP.dp
+
 
 /**
- * The Now Playing column's bottom padding. The drop above is this same figure (one name, not two copies: the drop spends
- * the padding the column keeps free above the host's bottom).
+ * The chevron's anchor under the seek bar, on every layout. All figures are in the host's pixels and exact per frame
+ * (the lambdas add the descent they have this frame, read in the placement phase; the host adds none):
+ * [topPx] the scrubber's bottom, [limitPx] the transport row's top while the transport is live, [glyphSpanPx] the height
+ * of the span the glyph is centred in (from [topPx]; the span with everything at rest, the same figure at every level and
+ * every frame, so the glyph holds one place), and [measured] true once the seek bar, the transport row and the container are all measured; until then nothing is placed.
  */
-internal val NOW_PLAYING_BOTTOM_PAD = 16.dp
-
-/**
- * The chevron's below-the-seekbar anchor, when the screen is landscape-shaped and both things are measured (null
- * otherwise: the anchor above stands). One value, so "a top without a limit" cannot be represented. Both are in the
- * host's pixels and exact per frame: [topPx] the scrubber's bottom, [limitPx] the transport row's top, each the measured rest
- * plus the descent it has this frame (the lambdas add it, read in the placement phase; the host adds none).
- */
-internal class ChevronBelowSeekbar(val topPx: () -> Int, val limitPx: () -> Int)
-
-/**
- * The chevron target's top in the host: the anchor (the lower of the container's bottom, lifted by [clearance], and
- * the readout's) plus the descent.
- */
-private fun chevronTopPx(
-    containerTop: Int,
-    containerHeight: Int,
-    contentBottom: Int,
-    descent: Int,
-    targetHeight: Int,
-    clearance: Int,
-    below: ChevronBelowSeekbar?,
-): Int =
-    if (below != null) {
-        below.topPx()
-    } else {
-        containerTop + maxOf(contentBottom, containerHeight - targetHeight - clearance) + descent
-    }
-
-/**
- * Where the chevron's TOUCH ends, in the host. Above the seekbar (every layout but the tablet landscape's) that is the
- * descended seekbar's top; below it, the descended top of the transport, so the target never covers the play cluster.
- */
-private fun chevronLimitPx(containerTop: Int, containerHeight: Int, descent: Int, below: ChevronBelowSeekbar?): Int =
-    if (below != null) {
-        below.limitPx()
-    } else {
-        containerTop + containerHeight + descent
-    }
+internal class ChevronBelowSeekbar(
+    val topPx: () -> Int,
+    val limitPx: () -> Int,
+    val glyphSpanPx: () -> Int,
+    val measured: () -> Boolean,
+)
 
 /** No verse host is composed (the sentinel of the verse host's measured rest top). */
 internal const val NO_VERSE_HOST = Int.MIN_VALUE
