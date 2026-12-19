@@ -287,6 +287,7 @@ class UnboundedListQueryTripwireTest {
             "NetworkTrackWitnessDao.candidatesByMbid" to "bounded by one recording id",
             "NetworkTrackWitnessDao.candidatesByShadowTuple" to "bounded by one shadow tuple",
             "NetworkTrackWitnessDao.observeGhostCounts" to "one row per server",
+            "NetworkTrackWitnessDao.byServerAndNativeIds" to "its only caller passes one chunk of at most WITNESS_STAMP_CHUNK ids, and (serverId, nativeId) is a unique index, so at most one row per id",
             // Songs
             "SongDao.apicLocatorsByIds" to "one chunk of at most 999 ids",
             "SongDao.losslessCensusRows" to "GROUP BY codec: one row per codec",

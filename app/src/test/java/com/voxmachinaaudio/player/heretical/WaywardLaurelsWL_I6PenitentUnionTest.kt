@@ -207,12 +207,12 @@ class WaywardLaurelsWL_I6PenitentUnionTest {
 
     @Test
     fun `wholeTrackCountsAllTimeUnion SQL source includes penitent_completion without value filter (WL-I6 augury all-time)`() {
-        assertWholeTrackUnionIncludesPenitentCompletionWithoutValueFilter("wholeTrackCountsAllTimeUnion")
+        assertWholeTrackUnionIncludesPenitentCompletionWithoutValueFilter("wholeTrackCountsAllTimeUnionPage")
     }
 
     @Test
     fun `wholeTrackCountsSinceUnion SQL source includes penitent_completion without value filter (WL-I6 augury windowed)`() {
-        assertWholeTrackUnionIncludesPenitentCompletionWithoutValueFilter("wholeTrackCountsSinceUnion")
+        assertWholeTrackUnionIncludesPenitentCompletionWithoutValueFilter("wholeTrackCountsSinceUnionPage")
     }
 
     @Test
@@ -283,8 +283,8 @@ class WaywardLaurelsWL_I6PenitentUnionTest {
 
     @Test
     fun `wholeTrackCountsAllTimeUnion SQL source groups by songId to support Penitent-only augury`() {
-        val queryBody = extractQueryBodyNearMethod("wholeTrackCountsAllTimeUnion")
-            ?: error("Could not locate @Query annotation for wholeTrackCountsAllTimeUnion.")
+        val queryBody = extractQueryBodyNearMethod("wholeTrackCountsAllTimeUnionPage")
+            ?: error("Could not locate @Query annotation for wholeTrackCountsAllTimeUnionPage.")
 
         assertTrue(
             "wholeTrackCountsAllTimeUnion must GROUP BY songId so Penitent completions contribute " +

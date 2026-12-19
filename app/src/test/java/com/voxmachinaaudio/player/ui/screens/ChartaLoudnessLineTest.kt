@@ -62,8 +62,8 @@ class ChartaLoudnessLineTest {
     )
 
     /**
-     * TA1: LOUDNESS + stored measurement + integratedLufs=-14.23 -> line is exactly
-     *   "Loudness: Measured at " + formatMeasuredLoudnessRow(-14.23), and "... -14.2 LUFS" under US.
+     * TA1: LOUDNESS + stored measurement + integratedLufs=-14.23 -> line is the
+     *   diagnostics figure with its hyphen shown as a true minus, a true-minus "Loudness: Measured at -14.2 LUFS" under US.
      * TA2: The listener sees the measured level of the track in the Charta, not a bare "Measured".
      *   Fails if the line reverts to "Loudness: Measured" or shows an applied gain.
      * TA3: Rite of the Spoken Measure; the stored integratedLufs is shown, never an applied/clamped
@@ -71,8 +71,8 @@ class ChartaLoudnessLineTest {
      */
     @Test fun measured_line_names_the_stored_figure() {
         val line = chartaLoudnessLine(prov(NormalizationSource.LOUDNESS, true, -14.23))
-        assertEquals("Loudness: Measured at " + formatMeasuredLoudnessRow(-14.23), line)
-        assertEquals("Loudness: Measured at -14.2 LUFS", line)
+        assertEquals("Loudness: Measured at " + formatMeasuredLoudnessRow(-14.23).replace('-', '\u2212'), line)
+        assertEquals("Loudness: Measured at \u221214.2 LUFS", line)
     }
 
     /**
@@ -85,10 +85,13 @@ class ChartaLoudnessLineTest {
     @Test fun figure_matches_advanced_diagnostics_row() {
         for (v in listOf(-14.23, 3.5, -9.0)) {
             val line = chartaLoudnessLine(prov(NormalizationSource.LOUDNESS, true, v))
-            assertTrue(line, line.endsWith(formatMeasuredLoudnessRow(v)))
+            // The line carries a true minus (U+2212); the diagnostics row keeps an ASCII hyphen.
+            // Compare the same figure by normalising the row's sign, so a changed digit still fails.
+            val row = formatMeasuredLoudnessRow(v).replace('-', '\u2212')
+            assertTrue(line, line.endsWith(row))
         }
         assertEquals(
-            "Loudness: Measured at -9.0 LUFS",
+            "Loudness: Measured at \u22129.0 LUFS",
             chartaLoudnessLine(prov(NormalizationSource.LOUDNESS, true, -9.0)),
         )
     }
@@ -126,9 +129,9 @@ class ChartaLoudnessLineTest {
      * TA3: Rite of the Spoken Measure; displayTier "Off" outranks stored data. Limit: string function.
      */
     /**
-     * TA1: Default Locale set to GERMANY (comma decimal) -> line is "Loudness: Measured at -14.2 LUFS"
+     * TA1: Default Locale set to GERMANY (comma decimal) -> line is a true-minus "Loudness: Measured at -14.2 LUFS"
      *   and formatMeasuredLoudnessRow(-14.23) is "-14.2 LUFS"; the @After restores the Locale.
-     * TA2: On a phone set to a comma-decimal language both surfaces still read "-14.2", never "-14,2".
+     * TA2: On a phone set to a comma-decimal language both surfaces still read 14.2 with a point, never 14,2.
      *   Fails if the shared formatter falls back to the default Locale.
      * TA3: Rite of the Spoken Measure, the Regent's decimal-point ruling (2026-11-09). Limit: string function.
      */
@@ -136,7 +139,7 @@ class ChartaLoudnessLineTest {
         Locale.setDefault(Locale.GERMANY)
         assertEquals("-14.2 LUFS", formatMeasuredLoudnessRow(-14.23))
         assertEquals(
-            "Loudness: Measured at -14.2 LUFS",
+            "Loudness: Measured at \u221214.2 LUFS",
             chartaLoudnessLine(prov(NormalizationSource.LOUDNESS, true, -14.23)),
         )
     }
