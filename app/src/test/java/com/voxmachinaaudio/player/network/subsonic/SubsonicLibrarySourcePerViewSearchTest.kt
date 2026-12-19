@@ -354,11 +354,11 @@ class SubsonicLibrarySourcePerViewSearchTest {
     }
 
     @Test
-    fun `search containers offer no client sort, the tracks container offers the full set, an album offers none, and existing ids are unchanged`() {
-        for (id in listOf("search:t:x", "search:ar:x", "search:aa:x", "search:al:x", "search:x")) {
-            assertEquals(id, emptySet<BrowseSort>(), source.clientSortCapabilities(id))
-        }
+    fun `search containers offer the full client sort, the tracks container the full set, an album none, and existing ids are unchanged`() {
         val full = setOf(BrowseSort.TITLE, BrowseSort.ARTIST, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
+        for (id in listOf("search:t:x", "search:ar:x", "search:aa:x", "search:al:x", "search:x")) {
+            assertEquals(id, full, source.clientSortCapabilities(id))
+        }
         assertEquals(emptySet<BrowseSort>(), source.clientSortCapabilities("0"))
         assertEquals(full, source.clientSortCapabilities("artists"))
         assertEquals(full, source.clientSortCapabilities("artist:1"))
@@ -373,9 +373,18 @@ class SubsonicLibrarySourcePerViewSearchTest {
         for (id in listOf("performers", "artist:1", performer)) {
             assertEquals(id, BrowseSort.TITLE, source.gatheredSort(id))
         }
-        for (id in listOf("0", "artists", "album:1", "playlists", "search:t:x", "")) {
+        for (id in listOf("0", "artists", "album:1", "playlists", "search:al:x", "")) {
             assertEquals(id, null, source.gatheredSort(id))
         }
+    }
+
+    @Test
+    fun `song, artist and album-artist searches are gathered whole and open in title order, an album search is not gathered`() {
+        for (id in listOf("search:t:x", "search:ar:x", "search:aa:x")) {
+            assertEquals(id, BrowseSort.TITLE, source.gatheredSort(id))
+        }
+        assertEquals(null, source.gatheredSort("search:al:x"))
+        assertEquals(BrowseSort.TITLE, source.defaultClientSort("search:al:x"))
     }
 
     private val tooShort = "This server needs at least two characters to search."

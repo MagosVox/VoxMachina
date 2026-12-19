@@ -54,6 +54,7 @@
     <string name="network_browse_root_label">Browse</string>
     <string name="network_browse_back">Back</string>
     <string name="network_browse_containers_header">FOLDERS</string>
+    <string name="network_browse_libraries_header">LIBRARIES</string>
     <string name="network_browse_albums_header">ALBUMS</string>
     <string name="network_browse_artists_header">ARTISTS</string>
     <string name="network_browse_view_checking">Checking this server</string>

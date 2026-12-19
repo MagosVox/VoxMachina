@@ -278,6 +278,12 @@ public interface LibrarySource {
     public fun isArtistPage(containerId: String): Boolean = false
 
     /**
+     * Whether [containerId] is one album's tracks page, which the screen shows with Play All and
+     * Shuffle All over its tracks once the page is whole. The default is false.
+     */
+    public fun isAlbumPage(containerId: String): Boolean = false
+
+    /**
      * Whether [containerId] is a folder listing whose own tracks the screen offers Play Folder and
      * Shuffle Folder over, and whose pinned Server Playlists row sits above the folders header.
      * The default is false.

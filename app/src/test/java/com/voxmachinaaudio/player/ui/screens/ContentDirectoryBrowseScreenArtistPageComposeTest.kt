@@ -85,7 +85,7 @@ class ContentDirectoryBrowseScreenArtistPageComposeTest {
                 source = source,
                 rootContainerId = "artist:1",
                 onBack = {},
-                onNetworkTrackTap = { _, _, _ -> },
+                onNetworkTrackTap = { _, _, _, _ -> },
                 initialViewMode = LibraryViewMode.ALBUMS,
                 heldViewMode = null,
                 onViewHeld = {},

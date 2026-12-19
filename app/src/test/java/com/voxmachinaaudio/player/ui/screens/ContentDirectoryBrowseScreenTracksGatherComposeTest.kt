@@ -125,7 +125,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
                 source = source,
                 rootContainerId = root,
                 onBack = {},
-                onNetworkTrackTap = { _, _, _ -> },
+                onNetworkTrackTap = { _, _, _, _ -> },
                 initialContainerStack = children,
                 initialSortMode = sortMode,
                 initialViewMode = initial,
@@ -171,7 +171,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
         val source = CountSource()
         rule.setContent {
             ContentDirectoryBrowseScreen(
-                source = source, rootContainerId = "0", onBack = {}, onNetworkTrackTap = { _, _, _ -> },
+                source = source, rootContainerId = "0", onBack = {}, onNetworkTrackTap = { _, _, _, _ -> },
                 initialViewMode = LibraryViewMode.ALBUMS, heldViewMode = null, onViewHeld = {}, onViewChosen = {},
             )
         }
@@ -348,6 +348,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
     }
 
     @Test
+    @Config(sdk = [33], qualifiers = "w360dp-h2400dp")
     fun `a list holding one track twice keeps both rows through a sort change and ends in the new order`() {
         val source = GatherSource(offers)
         show(source)
@@ -388,7 +389,7 @@ class ContentDirectoryBrowseScreenTracksGatherComposeTest {
         rule.setContent {
             if (shown) {
                 ContentDirectoryBrowseScreen(
-                    source = source, rootContainerId = "tracks", onBack = {}, onNetworkTrackTap = { _, _, _ -> },
+                    source = source, rootContainerId = "tracks", onBack = {}, onNetworkTrackTap = { _, _, _, _ -> },
                     initialViewMode = LibraryViewMode.TRACKS, heldViewMode = null, onViewHeld = {}, onViewChosen = {},
                 )
             }

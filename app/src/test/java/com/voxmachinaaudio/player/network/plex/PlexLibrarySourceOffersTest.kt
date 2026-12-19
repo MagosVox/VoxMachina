@@ -109,7 +109,7 @@ class PlexLibrarySourceOffersTest {
             assertEquals("$view: the playlists row is pinned first", "Server Playlists", results.pageContainers().first().title)
             assertTrue("$view: no song", results.tracks().isEmpty())
             results.completed()
-            assertEquals("$view: FOLDERS header", ContainersHeader.FOLDERS, source.containersHeader(root))
+            assertEquals("$view: LIBRARIES header", ContainersHeader.LIBRARIES, source.containersHeader(root))
             assertEquals("$view: no server sort", emptySet<BrowseSort>(), source.sortCapabilities(root))
             assertEquals("$view: no phone sort", emptySet<BrowseSort>(), source.clientSortCapabilities(root))
             assertEquals("$view: not gathered", null, source.gatheredSort(root))
@@ -122,7 +122,7 @@ class PlexLibrarySourceOffersTest {
     fun `the answers return to the view's own when a later browse finds one section again`() = runBlocking<Unit> {
         fake.secondSection()
         h.collect("0").completed()
-        assertEquals(ContainersHeader.FOLDERS, source.containersHeader("0"))
+        assertEquals(ContainersHeader.LIBRARIES, source.containersHeader("0"))
         val severalRevision = source.answersRevision().value
 
         fake.sections = listOf(PlexLibraryServer.Section("1", "Music"))
@@ -156,7 +156,7 @@ class PlexLibrarySourceOffersTest {
         val failed = h.collect("0")
         assertTrue(failed.oneTerminal() is BrowsePageResult.Error)
         assertEquals(ViewOffer.Live("0"), source.browseViews().value[LibraryViewMode.ALBUMS])
-        assertNotEquals("a fault is no section answer", ContainersHeader.FOLDERS, source.containersHeader("0"))
+        assertNotEquals("a fault is no section answer", ContainersHeader.LIBRARIES, source.containersHeader("0"))
 
         fake.failWhen = null
         h.collect("0").completed()

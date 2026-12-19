@@ -74,8 +74,8 @@ class ContentDirectoryBrowseScreenPlexWireTest {
 
     private fun show(
         view: LibraryViewMode = LibraryViewMode.ALBUMS,
-        onTap: (NetworkTrack, List<NetworkTrack>, Int) -> Unit = { _, _, _ -> },
-        onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = { _, _ -> },
+        onTap: (NetworkTrack, List<NetworkTrack>, Int, String?) -> Unit = { _, _, _, _ -> },
+        onPlayTracks: (NetworkTrack, List<NetworkTrack>, String?) -> Unit = { _, _, _ -> },
         onViewChosen: (LibraryViewMode) -> Unit = {},
     ) {
         rule.setContent {
@@ -185,10 +185,13 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         waitFor("the section rows") { shown("Music") && shown("Live Sets") }
         rule.onAllNodesWithText("Films").assertCountEquals(0)
         rule.onAllNodesWithText("First").assertCountEquals(0)
-        rule.onNodeWithText("FOLDERS").assertIsDisplayed()
+        rule.onNodeWithText("LIBRARIES").assertIsDisplayed()
+        rule.onAllNodesWithText("FOLDERS").assertCountEquals(0)
         rule.onAllNodesWithText("ALBUMS").assertCountEquals(0)
         rule.onAllNodesWithContentDescription("Sort options").assertCountEquals(0)
         rule.onNodeWithText("Server Playlists").assertIsDisplayed()
+        assertTrue("Server Playlists sits above the libraries heading", top("Server Playlists") < top("LIBRARIES"))
+        assertTrue("the libraries heading sits above the first library row", top("LIBRARIES") < top("Music"))
 
         rule.onNodeWithText("Live Sets").performClick()
         waitFor("that section's albums") { shown("Gigs") }
@@ -203,7 +206,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         fake.secondSection()
         show(LibraryViewMode.TRACKS)
         waitFor("the section rows") { shown("Music") && shown("Live Sets") }
-        rule.onAllNodesWithText("FOLDERS").assertCountEquals(1)
+        rule.onAllNodesWithText("LIBRARIES").assertCountEquals(1)
         rule.onAllNodesWithContentDescription("Sort options").assertCountEquals(0)
         rule.onAllNodesWithText("Gathering", substring = true).assertCountEquals(0)
         rule.onNodeWithText("Live Sets").performClick()
@@ -222,12 +225,12 @@ class ContentDirectoryBrowseScreenPlexWireTest {
     }
 
     @Test
-    fun `several music libraries swap the view header for FOLDERS and drop the sort chip after the root's first answer`() {
+    fun `several music libraries swap the view header for LIBRARIES and drop the sort chip after the root's first answer`() {
         fake.musicFixture()
         fake.secondSection()
         show(LibraryViewMode.ALBUMS)
         waitFor("the library rows") { shown("Music") && shown("Live Sets") }
-        rule.onAllNodesWithText("FOLDERS").assertCountEquals(1)
+        rule.onAllNodesWithText("LIBRARIES").assertCountEquals(1)
         rule.onAllNodesWithText("ALBUMS").assertCountEquals(0)
         rule.onAllNodesWithContentDescription("Sort options").assertCountEquals(0)
         assertEquals("the root's one answer is the only listing read", 1, fake.requests.count { it.pathOnly() == "/library/sections" })
@@ -244,7 +247,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
                 source = h.source,
                 rootContainerId = h.root(LibraryViewMode.ALBUMS),
                 onBack = {},
-                onNetworkTrackTap = { _, _, _ -> },
+                onNetworkTrackTap = { _, _, _, _ -> },
                 initialSortMode = BrowseSort.RECENT,
                 initialViewMode = LibraryViewMode.ALBUMS,
                 heldViewMode = null,
@@ -259,7 +262,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         fake.release()
         waitFor("the library rows") { shown("Music") && shown("Live Sets") }
         rule.onAllNodesWithContentDescription("Sort options").assertCountEquals(0)
-        rule.onAllNodesWithText("FOLDERS").assertCountEquals(1)
+        rule.onAllNodesWithText("LIBRARIES").assertCountEquals(1)
         rule.onNodeWithText("Live Sets").performClick()
         waitFor("that library's albums") { shown("Gigs") }
         assertTrue("every listing asked ended at library 2", fake.requests.filter { it.pathOnly().endsWith("/all") }.all { it.pathOnly() == "/library/sections/2/all" })
@@ -287,7 +290,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         fake.maxPerAnswer = 50
         fake.holdWhen = { it.q("type") == "10" && it.startOffset() >= 100 }
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.ALBUMS, onTap = { t, _, _ -> tapped += t.id })
+        show(LibraryViewMode.ALBUMS, onTap = { t, _, _, _ -> tapped += t.id })
         rule.onNodeWithText("Tracks").performClick()
 
         waitFor("the count of the pages in") { shown("Gathering tracks: 100") }
@@ -310,7 +313,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         fake.musicFixture()
         val played = mutableListOf<Pair<String, List<String>>>()
         var tapped = 0
-        show(LibraryViewMode.ALBUMS, onTap = { _, _, _ -> tapped++ }, onPlayTracks = { first, all -> played += first.title to all.map { it.title } })
+        show(LibraryViewMode.ALBUMS, onTap = { _, _, _, _ -> tapped++ }, onPlayTracks = { first, all, _ -> played += first.title to all.map { it.title } })
 
         rule.onAllNodesWithText("Artists").onFirst().performClick()
         rule.onNodeWithText("Album Artists").performClick()
@@ -418,7 +421,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
     fun `a search typed in Tracks lists the matching songs, and a tap plays that song`() {
         fake.musicFixture()
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Closing", true) }
 
         submit("clos")
@@ -445,7 +448,7 @@ class ContentDirectoryBrowseScreenPlexWireTest {
         val titles = listOf("Zulu psalm", "\u00e9cho psalm", "alpha psalm", "Beta Psalm", "\u00c9clair psalm")
         fake.library.setSongs(titles.mapIndexed { i, t -> Song("s$i", t) } + Song("h", "Hymn"))
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Hymn", merged = true) }
         fake.maxPerAnswer = 2
         fake.holdWhen = { it.q("title") != null && it.startOffset() >= 4 }

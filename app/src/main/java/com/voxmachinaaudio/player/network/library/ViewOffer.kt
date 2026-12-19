@@ -52,6 +52,7 @@ public enum class GreyedReason {
 
 /**
  * Which header a container listing carries over its container rows (see
- * [LibrarySource.containersHeader]).
+ * [LibrarySource.containersHeader]). [LIBRARIES] heads the rows of a view root that lists one row per
+ * music library.
  */
-public enum class ContainersHeader { FOLDERS, ALBUMS, ARTISTS }
+public enum class ContainersHeader { FOLDERS, ALBUMS, ARTISTS, LIBRARIES }

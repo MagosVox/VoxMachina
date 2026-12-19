@@ -66,7 +66,7 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
     @After
     fun tearDown() = cleanups.reversed().forEach { it() }
 
-    private fun show(source: LibrarySource, container: String = "0", onTap: (NetworkTrack, List<NetworkTrack>, Int) -> Unit = { _, _, _ -> }) {
+    private fun show(source: LibrarySource, container: String = "0", onTap: (NetworkTrack, List<NetworkTrack>, Int, String?) -> Unit = { _, _, _, _ -> }) {
         rule.setContent {
             ContentDirectoryBrowseScreen(
                 source = source,
@@ -123,7 +123,7 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
             ),
         )
         val tapped = mutableListOf<Pair<String, List<String>>>()
-        show(h.source) { t, all, at -> tapped += "${t.title}@$at" to all.map { it.title } }
+        show(h.source) { t, all, at, _ -> tapped += "${t.title}@$at" to all.map { it.title } }
         assertBothRowsAndPlayable(tapped)
     }
 
@@ -140,7 +140,7 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
             ),
         )
         val tapped = mutableListOf<Pair<String, List<String>>>()
-        show(h.source, h.root(LibraryViewMode.ALBUMS)) { t, all, at -> tapped += "${t.title}@$at" to all.map { it.title } }
+        show(h.source, h.root(LibraryViewMode.ALBUMS)) { t, all, at, _ -> tapped += "${t.title}@$at" to all.map { it.title } }
         assertBothRowsAndPlayable(tapped)
     }
 
@@ -170,7 +170,7 @@ class ContentDirectoryBrowseScreenRepeatedSongWireTest {
         cleanups += { CredentialProviderRegistry.resetForTest(); server.shutdown() }
         val source = SubsonicLibrarySource(SubsonicApiClient(host, OkHttpClient()), "sub-repeat", "Sub")
         val tapped = mutableListOf<Pair<String, List<String>>>()
-        show(source, "0") { t, all, at -> tapped += "${t.title}@$at" to all.map { it.title } }
+        show(source, "0") { t, all, at, _ -> tapped += "${t.title}@$at" to all.map { it.title } }
         assertBothRowsAndPlayable(tapped)
     }
 }

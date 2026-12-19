@@ -1383,9 +1383,9 @@ public class SubsonicLibrarySource(
 
     /**
      * The CLIENT tier ([LibrarySource.clientSortCapabilities]) is NOT an
-     * exact complement of [sortCapabilities] above — [isSearchContainer],
-     * [PLAYLISTS_CONTAINER_ID], and [PLAYLIST_PREFIX] carve further
-     * exceptions out of that complement, see their own paragraphs below.
+     * exact complement of [sortCapabilities] above — [PLAYLISTS_CONTAINER_ID]
+     * and [PLAYLIST_PREFIX] carve further exceptions out of that complement,
+     * see their own paragraphs below.
      * Every OTHER container
      * [sortCapabilities] withholds (because
      * `getAlbumList2`'s own `type=` parameter cannot reach it) is
@@ -1397,10 +1397,10 @@ public class SubsonicLibrarySource(
      * instances genuinely carry every field). [ROOT_CONTAINER_ID] stays
      * [emptySet] here — it is ALREADY server-tier above, never both.
      *
-     * **A [SEARCH_PREFIX] container is WITHHELD too.** Search results arrive in the
-     * server's relevance order, which is their meaning, and a search lists only the
-     * one kind it asked for; a client re-sort would erase that order. Search is
-     * paged to completion, but the withholding does not depend on completeness.
+     * **A [SEARCH_PREFIX] container is offered the full candidate set too**: a search is paged to
+     * completion, so a client re-sort over a whole result is honest. A song, artist or album-artist
+     * search is gathered whole and shown in the order [gatheredSort] names; an album search shows its
+     * rows as they arrive and takes the order [defaultClientSort] names once complete.
      * [TRACKS_CONTAINER_ID] is offered the full candidate set: its swept songs arrive in
      * the server's scan order, which carries no meaning, and the screen shows them in
      * the order [gatheredSort] names once the sweep is whole. On a server that does
@@ -1430,14 +1430,15 @@ public class SubsonicLibrarySource(
      * completeness, not this.**
      */
     public override fun clientSortCapabilities(containerId: String): Set<BrowseSort> = when {
-        containerId == ROOT_CONTAINER_ID || isSearchContainer(containerId) -> emptySet()
+        containerId == ROOT_CONTAINER_ID -> emptySet()
         containerId == PLAYLISTS_CONTAINER_ID -> PLAYLISTS_INDEX_SORTABLE_KEYS
         containerId.startsWith(PLAYLIST_PREFIX) -> emptySet()
         containerId == ARTISTS_CONTAINER_ID ||
             containerId == PERFORMERS_CONTAINER_ID ||
             containerId == TRACKS_CONTAINER_ID ||
             containerId.startsWith(ARTIST_PREFIX) ||
-            containerId.startsWith(PERFORMER_PREFIX) -> CLIENT_SORTABLE_KEYS
+            containerId.startsWith(PERFORMER_PREFIX) ||
+            isSearchContainer(containerId) -> CLIENT_SORTABLE_KEYS
         // A folder listing: the folder sort's own choices (see [FOLDER_SORTABLE_KEYS]).
         isFolderListing(containerId) -> FOLDER_SORTABLE_KEYS
         // An album lists in disc, track and title order (see [browseAlbumTracks]); no sort applies.
@@ -1542,14 +1543,25 @@ public class SubsonicLibrarySource(
     }
 
     /**
-     * The tracks root, the Artists root and an artist's page are gathered whole, then shown in title (name) order.
+     * The tracks root, the Artists root, an artist's page, and a song, artist or album-artist search are
+     * gathered whole, then shown in title (name) order. An album search is not gathered.
      */
     public override fun gatheredSort(containerId: String): BrowseSort? =
-        if (containerId == TRACKS_CONTAINER_ID || containerId == PERFORMERS_CONTAINER_ID || isArtistPage(containerId)) {
+        if (containerId == TRACKS_CONTAINER_ID || containerId == PERFORMERS_CONTAINER_ID || isArtistPage(containerId) ||
+            isGatheredSearch(containerId)
+        ) {
             BrowseSort.TITLE
         } else {
             null
         }
+
+    /** A song, artist or album-artist search: the searches whose results are gathered whole. */
+    private fun isGatheredSearch(containerId: String): Boolean =
+        isSearchContainer(containerId) && !containerId.startsWith("$SEARCH_PREFIX$SEARCH_TAG_ALBUMS")
+
+    /** An album search opens in title order, the order the Title sort gives, not the server's relevance order. */
+    public override fun defaultClientSort(containerId: String): BrowseSort? =
+        if (isSearchContainer(containerId) && !isGatheredSearch(containerId)) BrowseSort.TITLE else null
 
     /** Always true: an empty gathered tracks root says that songs are found by search. */
     public override fun tracksRootIsSearchOnly(): Boolean = true
@@ -1557,6 +1569,9 @@ public class SubsonicLibrarySource(
     /** An artist's page: a performer's (`"performer:"`) or an album artist's (`"artist:"`). */
     public override fun isArtistPage(containerId: String): Boolean =
         containerId.startsWith(ARTIST_PREFIX) || containerId.startsWith(PERFORMER_PREFIX)
+
+    /** One album's tracks page (`"album:"`). */
+    public override fun isAlbumPage(containerId: String): Boolean = containerId.startsWith(ALBUM_PREFIX)
 
     /** A folder listing: the Folders root, a music folder, or a directory. */
     public override fun isFolderListing(containerId: String): Boolean =
@@ -1799,8 +1814,7 @@ public class SubsonicLibrarySource(
          * actual-data prune for [BrowseSort.ALBUM_ARTIST]/[BrowseSort.RECENT]
          * — see [LibrarySource.clientSortCapabilities]'s own KDoc on the
          * OpenSubsonic-extension caveat). A [SEARCH_PREFIX] container is
-         * NOT among them — it is withheld to [emptySet] (results keep the
-         * server's relevance order). [PLAYLISTS_CONTAINER_ID] and
+         * offered the same set. [PLAYLISTS_CONTAINER_ID] and
          * [PLAYLIST_PREFIX] narrow and withhold this set further still —
          * see [clientSortCapabilities]'s own KDoc for the per-shape
          * reasoning.

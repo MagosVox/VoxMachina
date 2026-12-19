@@ -8280,6 +8280,8 @@ class PlaybackViewModel : ViewModel() {
      *   full container track list; this parameter is required and has no default.
      * @param startIndex The tapped entry's position in [allTracks]. A list can hold equal tracks (a
      *   playlist that repeats a song), so the position, not a search by equality, picks the start.
+     * @param scopeLabel The Now Playing scope label for the queue, or null for no label. It is set just
+     *   before the start is requested, so a tap that was cancelled never changes the label.
      * @param onStarted Called on the main dispatcher once the queue start has been requested;
      *   never called for a tap that was cancelled.
      */
@@ -8287,6 +8289,7 @@ class PlaybackViewModel : ViewModel() {
         track: NetworkTrack,
         allTracks: List<NetworkTrack>,
         startIndex: Int,
+        scopeLabel: String?,
         onStarted: () -> Unit = {},
     ) {
         val source = _networkSources.value.firstOrNull { it.serverId == track.serverId }
@@ -8298,6 +8301,7 @@ class PlaybackViewModel : ViewModel() {
                     if (source != null) t.toPlaybackRequest(source) else t.toPlaybackRequest(t.serverId)
                 }
             }
+            setQueueScope(scopeLabel)
             startQueuePlaybackResolved(requests, startIndex.coerceAtLeast(0))
             onStarted()
         }

@@ -995,6 +995,9 @@ public class JellyfinLibrarySource(
     public override fun isArtistPage(containerId: String): Boolean =
         containerId.startsWith(ARTIST_PREFIX) || containerId.startsWith(PERFORMER_PREFIX)
 
+    /** One album's tracks page (`"album:"`). */
+    public override fun isAlbumPage(containerId: String): Boolean = containerId.startsWith(ALBUM_PREFIX)
+
     /** A folder listing: the Folders root, or one library's or folder's contents. */
     public override fun isFolderListing(containerId: String): Boolean =
         containerId == FOLDERS_CONTAINER_ID || containerId.startsWith(FOLDER_PREFIX)

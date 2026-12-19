@@ -139,15 +139,11 @@ class SubsonicLibrarySourceSortTest {
     }
 
     /**
-     * TA1 (what tested): Asserts `sortCapabilities("search:<query>")` returns
-     *   [emptySet].
-     * TA2 (user-observable): a Subsonic search result never shows a sort
-     *   control — `search3.view` returns its own relevance-ranked ordering
-     *   with no client-facing sort parameter this class negotiates.
-     * TA3 (semantics): Preserves the honesty-gate contract at the Rite of the
-     *   Mirrored Hand, Gate 5 search containerId shape — falls through this
-     *   class's own `if (containerId == ROOT_CONTAINER_ID) ... else emptySet()`
-     *   dispatch exactly like every other non-root containerId.
+     * TA1 (what tested): Asserts `sortCapabilities("search:<query>")` is empty: search3.view takes no
+     *   sort parameter this class negotiates, so no server-tier sort is offered on a search.
+     * TA2 (user-observable): a Subsonic search result shows no server-tier sort control (the phone-side
+     *   sort chip is a separate tier, asserted below).
+     * TA3 (semantics): the server tier and the phone tier stay disjoint.
      */
     @Test
     fun `sortCapabilities is empty for a search containerId`() {
@@ -179,21 +175,35 @@ class SubsonicLibrarySourceSortTest {
     }
 
     /**
-     * TA1 (what tested): Asserts `clientSortCapabilities("search:<query>")`
-     *   returns [emptySet] — Ordered Hand G2 Veritas cure (Noosphericus P1),
-     *   overriding what would otherwise be the non-root "full candidate"
-     *   branch above.
-     * TA2 (user-observable): a Subsonic search result never shows a client
-     *   sort control either — `search3.view` returns a relevance-BOUNDED
-     *   top-N window with no total-match count, so client-sorting it could
-     *   silently hide a top-sorting match ranked below the window.
-     * TA3 (semantics): Preserves the fidelity-truth floor — a container
-     *   being non-root is necessary but not sufficient for client
-     *   sortability; a search container is withheld on BOTH tiers now.
+     * TA1 (what tested): Asserts `clientSortCapabilities` on every search container shape (song, artist,
+     *   album-artist and album tags, and the untagged form) is the full candidate set.
+     * TA2 (user-observable): a Subsonic search result shows the sort chip with every key, as a Jellyfin
+     *   or Plex search does.
+     * TA3 (semantics): a search is paged to completion, so a phone-side sort over a whole result is
+     *   honest; a partial result is kept out of any user sort by the screen's completeness gate.
      */
     @Test
-    fun `clientSortCapabilities is empty for a search containerId`() {
-        assertEquals(emptySet<BrowseSort>(), source.clientSortCapabilities("${SubsonicLibrarySource.SEARCH_PREFIX}agnus"))
+    fun `clientSortCapabilities is the full candidate set for every search containerId`() {
+        val fullCandidate = setOf(BrowseSort.TITLE, BrowseSort.ARTIST, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
+        for (id in listOf("search:t:x", "search:ar:x", "search:aa:x", "search:al:x", "${SubsonicLibrarySource.SEARCH_PREFIX}agnus")) {
+            assertEquals(id, fullCandidate, source.clientSortCapabilities(id))
+        }
+    }
+
+    /**
+     * TA1 (what tested): song, artist and album-artist searches are gathered in title order; an album
+     *   search is not gathered and opens in title order through [LibrarySource.defaultClientSort].
+     * TA2 (user-observable): the count shows, then the held sort; album rows arrive and take title
+     *   order at completion.
+     */
+    @Test
+    fun `a song, artist and album-artist search gather in title order and an album search opens in title order without gathering`() {
+        for (id in listOf("search:t:x", "search:ar:x", "search:aa:x")) {
+            assertEquals(id, BrowseSort.TITLE, source.gatheredSort(id))
+            assertEquals(id, null, source.defaultClientSort(id))
+        }
+        assertEquals(null, source.gatheredSort("search:al:x"))
+        assertEquals(BrowseSort.TITLE, source.defaultClientSort("search:al:x"))
     }
 
     /**

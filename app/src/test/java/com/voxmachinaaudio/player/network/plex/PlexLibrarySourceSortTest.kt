@@ -131,9 +131,9 @@ class PlexLibrarySourceSortTest {
     }
 
     @Test
-    fun `sortCapabilities is server-tier only on the Albums and Album Artists views and their section containers`() {
+    fun `sortCapabilities is server-tier only on the Albums and Album Artists views and Album Artists offers no Album Artist key and their section containers`() {
         val albums = setOf(BrowseSort.TITLE, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
-        val artists = setOf(BrowseSort.TITLE, BrowseSort.ALBUM, BrowseSort.ALBUM_ARTIST, BrowseSort.RECENT)
+        val artists = setOf(BrowseSort.TITLE, BrowseSort.ALBUM, BrowseSort.RECENT)
         assertEquals(albums, source().sortCapabilities("${PlexLibrarySource.ALBUMS_SECTION_PREFIX}1"))
         assertEquals(albums, source().sortCapabilities(PlexLibrarySource.ROOT_CONTAINER_ID))
         assertEquals(artists, source().sortCapabilities("${PlexLibrarySource.ARTISTS_SECTION_PREFIX}1"))

@@ -927,11 +927,11 @@ public class PlexLibrarySource(
 
     /**
      * The Album Artists view and an album artist search list artists; the Albums view, an artist's page and an
-     * album search list albums; every other container is [ContainersHeader.FOLDERS], including a view root that
-     * lists one row per music section ([isSectionRowsRoot]).
+     * album search list albums; a view root that lists one row per music section ([isSectionRowsRoot]) is
+     * [ContainersHeader.LIBRARIES]; every other container is [ContainersHeader.FOLDERS].
      */
     public override fun containersHeader(containerId: String): ContainersHeader = when {
-        isSectionRowsRoot(containerId) -> ContainersHeader.FOLDERS
+        isSectionRowsRoot(containerId) -> ContainersHeader.LIBRARIES
         viewOf(containerId) == PlexView.ALBUMS -> ContainersHeader.ALBUMS
         viewOf(containerId) == PlexView.ALBUM_ARTISTS -> ContainersHeader.ARTISTS
         containerId.startsWith("$SEARCH_PREFIX$SEARCH_TAG_ALBUM_ARTISTS") -> ContainersHeader.ARTISTS
@@ -965,6 +965,9 @@ public class PlexLibrarySource(
 
     /** An artist's page: an album artist's (`"artist:"`). */
     public override fun isArtistPage(containerId: String): Boolean = containerId.startsWith(ARTIST_PREFIX)
+
+    /** One album's tracks page (`"album:"`). */
+    public override fun isAlbumPage(containerId: String): Boolean = containerId.startsWith(ALBUM_PREFIX)
 
     /** A folder listing: the Folders root, one section's top level, or a folder. */
     public override fun isFolderListing(containerId: String): Boolean =
@@ -1151,15 +1154,14 @@ public class PlexLibrarySource(
         /**
          * [BrowseSort] subset [sortCapabilities] offers for a section's artist index
          * (`/all?type=8`):
-         * limited to the orderings [toPlexArtistSort] produces at this scope. ARTIST is DROPPED — it maps to
-         * the identical value as ALBUM_ARTIST (this is an artist-index listing, so both lane-neutral artist
-         * axes read the same field), so offering both would let a listener pick "Artist" expecting a
-         * different ordering from "Album Artist" and see no change.
+         * limited to the orderings [toPlexArtistSort] produces at this scope. ARTIST and ALBUM_ARTIST are both
+         * DROPPED — each maps to the identical value as TITLE (this is an artist-index listing, so the artist
+         * axes and the name read the same field), so offering them would let a listener pick one expecting a
+         * different ordering from Title and see no change.
          */
         private val ARTIST_SORTABLE_KEYS: Set<BrowseSort> = setOf(
             BrowseSort.TITLE,
             BrowseSort.ALBUM,
-            BrowseSort.ALBUM_ARTIST,
             BrowseSort.RECENT,
         )
 

@@ -139,9 +139,10 @@ import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
  *   the lane offers no views; otherwise the root comes from the lane's resolved view.
  * @param onBack Called when the user navigates back past the root container.
  * @param onNetworkTrackTap Called when the user taps a track row. Receives the tapped
- *   [NetworkTrack], the full list of tracks in the current container and the tapped row's
+ *   [NetworkTrack], the full list of tracks in the current container, the tapped row's
  *   position in that list, so that the ViewModel can enqueue the entire container with the
- *   tapped row as start position (a list can hold the same track twice).
+ *   tapped row as start position (a list can hold the same track twice), and the Now Playing
+ *   scope label for the queue (see [onPlayTracks]).
  * @param initialContainerStack The container breadcrumb stack to restore on entry.
  *   Pass [emptyList] for a fresh navigation session; pass the ViewModel's persisted stack
  *   to restore after a tab switch. Each entry is a [NetworkContainerCrumb].
@@ -177,15 +178,19 @@ import com.voxmachinaaudio.player.ui.viewmodel.NetworkContainerCrumb
  * @param onViewHeld Called once on entry with the view this visit opened under.
  * @param onViewChosen Called when the user picks a live view in the selector, so the
  *   ViewModel can persist it, hold it, and drop the held children.
- * @param onPlayTracks Called by an artist page's Play All and Shuffle All with the first track and
- *   the list to queue; unlike [onNetworkTrackTap] it is expected to leave the screen where it is.
+ * @param onPlayTracks Called by the Play All and Shuffle All of a Tracks view, an album page and an
+ *   artist page, and by Play folder and Shuffle folder, with the first track, the list to queue, and the
+ *   Now Playing scope label for the queue. The label is the name of the container the queue starts from,
+ *   as the local library names it: an album, an artist, a folder below the root or a playlist; null (no
+ *   label) on a Tracks view, a view root or a search. Unlike [onNetworkTrackTap] it is expected to leave
+ *   the screen where it is.
  */
 @Composable
 fun ContentDirectoryBrowseScreen(
     source: LibrarySource,
     rootContainerId: String,
     onBack: () -> Unit,
-    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>, Int) -> Unit,
+    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>, Int, String?) -> Unit,
     initialContainerStack: List<NetworkContainerCrumb> = emptyList(),
     onPushContainer: (containerId: String, displayName: String) -> Unit = { _, _ -> },
     onPopContainer: () -> Unit = {},
@@ -199,7 +204,7 @@ fun ContentDirectoryBrowseScreen(
     heldViewMode: LibraryViewMode? = null,
     onViewHeld: (LibraryViewMode) -> Unit = {},
     onViewChosen: (LibraryViewMode) -> Unit = {},
-    onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = { first, queue -> onNetworkTrackTap(first, queue, 0) },
+    onPlayTracks: (NetworkTrack, List<NetworkTrack>, String?) -> Unit = { first, queue, label -> onNetworkTrackTap(first, queue, 0, label) },
 ) {
     val voxDims = LocalVoxDimensions.current
     // The views this lane offers (empty for a lane with no view selector). Collected live
@@ -337,6 +342,10 @@ fun ContentDirectoryBrowseScreen(
         gatheredSort != null && source.containersHeader(currentContainerId) == ContainersHeader.ARTISTS
     }
     val gathersContainers = artistsRoot
+    // Which Play All row, if any, this container carries (see [playRowKind]).
+    val rowKind = remember(source, currentContainerId, answersRevision) { playRowKind(source, currentContainerId) }
+    // The Now Playing scope label every queue start here sets (see [networkQueueLabel]).
+    val queueLabel: String? = networkQueueLabel(source, containerStack, rowKind)
 
     // The CLIENT tier's own structural
     // candidate set, mirroring [sortCapabilities]'s own (source,
@@ -533,6 +542,14 @@ fun ContentDirectoryBrowseScreen(
         artistsRoot -> emptyList()
         else -> heldOrdering?.sorted.orEmpty()
     }
+    val rowState = playRowState(
+        kind = rowKind,
+        isComplete = browseState.isComplete,
+        hasPartialResults = browseState.hasPartialResults,
+        hasError = browseState.error != null,
+        gathering = gathering,
+        trackCount = displayTracks.size,
+    )
     // One key per track row, unique even where a list holds a track twice (a playlist may).
     val trackRowKeys = remember(displayTracks) { occurrenceKeys(displayTracks.map { "${it.serverId}:${it.id}" }) }
     // An Artists root shows only its pinned rows until its artists are ordered (all of them once it
@@ -582,7 +599,7 @@ fun ContentDirectoryBrowseScreen(
                             result.tracks.sortedWith(networkFileNameOrder(albumCollator()))
                         }
                     }
-                    if (queue.isEmpty()) folderGatherError = folderNoTracksNotice else onPlayTracks(queue.first(), queue)
+                    if (queue.isEmpty()) folderGatherError = folderNoTracksNotice else onPlayTracks(queue.first(), queue, queueLabel)
                 }
                 is FolderTreeResult.Failed -> folderGatherError = result.cause
                 null -> Unit
@@ -949,7 +966,7 @@ fun ContentDirectoryBrowseScreen(
         }
 
         // An artist's page, as the local library's: Albums and Tracks tabs (Albums first) and Play
-        // All and Shuffle All over the Tracks list. Both start only once the page is gathered.
+        // All and Shuffle All over the Tracks list. Both start only once the page is whole.
         if (isArtistPage) {
             Column(
                 modifier = Modifier
@@ -980,12 +997,12 @@ fun ContentDirectoryBrowseScreen(
                         label = { Text("Tracks", style = MaterialTheme.typography.labelSmall) },
                     )
                 }
-                val canPlay = !gathering && !browseState.isLoading && !browseState.hasPartialResults && displayTracks.isNotEmpty()
+                val canPlay = rowState == PlayRowState.ENABLED
                 val playTint = if (canPlay) WarmWhiteAccent else WarmWhiteAccent.copy(alpha = 0.38f)
                 Row {
                     IconButton(
                         enabled = canPlay,
-                        onClick = { onPlayTracks(displayTracks.first(), displayTracks) },
+                        onClick = { onPlayTracks(displayTracks.first(), displayTracks, queueLabel) },
                     ) {
                         Icon(Icons.Filled.PlayArrow, "Play All", tint = playTint)
                     }
@@ -993,13 +1010,32 @@ fun ContentDirectoryBrowseScreen(
                         enabled = canPlay,
                         onClick = {
                             val shuffled = displayTracks.shuffled()
-                            onPlayTracks(shuffled.first(), shuffled)
+                            onPlayTracks(shuffled.first(), shuffled, queueLabel)
                         },
                     ) {
                         Icon(Icons.Filled.Shuffle, "Shuffle All", tint = playTint)
                     }
                 }
             }
+        }
+
+        // A Tracks view or an album page: Play All and Shuffle All over its tracks, shown greyed from the
+        // start of the load (and while the list holds a partial result), lit once the list is whole, and
+        // dropped when the list ends in an error or completes empty.
+        if ((rowKind == PlayRowKind.TRACKS_VIEW || rowKind == PlayRowKind.ALBUM_PAGE) &&
+            rowState != PlayRowState.HIDDEN
+        ) {
+            PlayAllRow(
+                text = if (displayTracks.isEmpty()) "" else trackCountText(displayTracks.size),
+                enabled = rowState == PlayRowState.ENABLED,
+                playDescription = "Play All",
+                shuffleDescription = "Shuffle All",
+                onPlay = { onPlayTracks(displayTracks.first(), displayTracks, queueLabel) },
+                onShuffle = {
+                    val shuffled = displayTracks.shuffled()
+                    onPlayTracks(shuffled.first(), shuffled, queueLabel)
+                },
+            )
         }
 
         // A folder listing below the root that holds tracks or subfolders: Play Folder and Shuffle
@@ -1009,38 +1045,24 @@ fun ContentDirectoryBrowseScreen(
             (displayTracks.isNotEmpty() || browseState.containers.isNotEmpty())
         ) {
             val gatherCount = folderGatherCount
-            val canPlayFolder = !gathering && !browseState.isLoading && !browseState.hasPartialResults &&
-                folderGatherShuffle == null
-            val folderTint = if (canPlayFolder) WarmWhiteAccent else WarmWhiteAccent.copy(alpha = 0.38f)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = voxDims.horizontalPadding + 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (folderGatherShuffle != null) {
-                        stringResource(R.string.network_browse_tracks_gathering, NumberFormat.getIntegerInstance().format(gatherCount))
-                    } else {
-                        "${displayTracks.size} track${if (displayTracks.size == 1) "" else "s"}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = DimWhite.copy(alpha = 0.7f),
-                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                IconButton(
-                    enabled = canPlayFolder,
-                    onClick = { folderGatherShuffle = false },
-                ) {
-                    Icon(Icons.Filled.PlayArrow, "Play folder", tint = folderTint, modifier = Modifier.size(20.dp))
-                }
-                IconButton(
-                    enabled = canPlayFolder,
-                    onClick = { folderGatherShuffle = true },
-                ) {
-                    Icon(Icons.Filled.Shuffle, "Shuffle folder", tint = folderTint, modifier = Modifier.size(20.dp))
-                }
-            }
+            val canPlayFolder = canPlayTracks(
+                isComplete = browseState.isComplete,
+                hasPartialResults = browseState.hasPartialResults,
+                gathering = gathering,
+                hasTracks = displayTracks.isNotEmpty() || browseState.containers.isNotEmpty(),
+            ) && folderGatherShuffle == null
+            PlayAllRow(
+                text = if (folderGatherShuffle != null) {
+                    stringResource(R.string.network_browse_tracks_gathering, NumberFormat.getIntegerInstance().format(gatherCount))
+                } else {
+                    trackCountText(displayTracks.size)
+                },
+                enabled = canPlayFolder,
+                playDescription = "Play folder",
+                shuffleDescription = "Shuffle folder",
+                onPlay = { folderGatherShuffle = false },
+                onShuffle = { folderGatherShuffle = true },
+            )
             folderGatherError?.let { cause ->
                 Text(
                     text = cause,
@@ -1228,6 +1250,7 @@ fun ContentDirectoryBrowseScreen(
                                         ContainersHeader.FOLDERS -> R.string.network_browse_containers_header
                                         ContainersHeader.ALBUMS -> R.string.network_browse_albums_header
                                         ContainersHeader.ARTISTS -> R.string.network_browse_artists_header
+                                        ContainersHeader.LIBRARIES -> R.string.network_browse_libraries_header
                                     },
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
@@ -1259,7 +1282,7 @@ fun ContentDirectoryBrowseScreen(
                     // A gathered root that completed with no tracks says so under its pinned rows, on a
                     // lane whose tracks root lists no songs of its own.
                     if (browseState.isComplete && browseState.tracks.isEmpty() && gatheredSort != null && !gathersContainers && !isArtistPage &&
-                        source.tracksRootIsSearchOnly()
+                        !source.isSearchContainer(currentContainerId) && source.tracksRootIsSearchOnly()
                     ) {
                         item {
                             Text(
@@ -1351,7 +1374,7 @@ fun ContentDirectoryBrowseScreen(
                             // server order underneath a client reorder.
                             TrackRow(
                                 model = track.toTrackRowModel(isPlaying = track.uri == currentPlayingUri),
-                                onClick = { onNetworkTrackTap(track, displayTracks, index) },
+                                onClick = { onNetworkTrackTap(track, displayTracks, index, queueLabel) },
                                 onLongClick = null,
                                 marqueeActive = marqueeActive,
                                 modifier = Modifier.heightIn(min = 48.dp),
@@ -1592,7 +1615,7 @@ fun ContentDirectoryBrowseWaiting(onBack: () -> Unit) {
  * @param containerId Initial container ID from the NavHost route argument.
  * @param onBack NavController pop-back callback.
  * @param onNetworkTrackTap Forwards to ViewModel's [onNetworkTrackTap]. Receives the tapped
- *   track, the full container track list and the tapped row's position in it.
+ *   track, the full container track list, the tapped row's position in it and the queue's scope label.
  * @param initialContainerStack Persisted container breadcrumb stack from the ViewModel.
  *   Passed on entry to restore the drill-in position after a tab switch.
  * @param onPushContainer Called when the user drills into a container; ViewModel persists the crumb.
@@ -1619,7 +1642,7 @@ fun ContentDirectoryBrowseRoute(
     serverId: String,
     containerId: String,
     onBack: () -> Unit,
-    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>, Int) -> Unit,
+    onNetworkTrackTap: (NetworkTrack, List<NetworkTrack>, Int, String?) -> Unit,
     initialContainerStack: List<NetworkContainerCrumb> = emptyList(),
     onPushContainer: (containerId: String, displayName: String) -> Unit = { _, _ -> },
     onPopContainer: () -> Unit = {},
@@ -1633,7 +1656,7 @@ fun ContentDirectoryBrowseRoute(
     heldViewMode: LibraryViewMode? = null,
     onViewHeld: (LibraryViewMode) -> Unit = {},
     onViewChosen: (LibraryViewMode) -> Unit = {},
-    onPlayTracks: (NetworkTrack, List<NetworkTrack>) -> Unit = { first, queue -> onNetworkTrackTap(first, queue, 0) },
+    onPlayTracks: (NetworkTrack, List<NetworkTrack>, String?) -> Unit = { first, queue, label -> onNetworkTrackTap(first, queue, 0, label) },
 ) {
     val voxDims = LocalVoxDimensions.current
     val source = networkSources.find { it.serverId == serverId }
@@ -1829,6 +1852,45 @@ private fun PreviewBrowsePartialError() {
                 color = DimWhite,
                 modifier = Modifier.padding(16.dp),
             )
+        }
+    }
+}
+
+/** "N tracks", with the singular for one. */
+private fun trackCountText(count: Int): String = "$count track${if (count == 1) "" else "s"}"
+
+/**
+ * A row of a track count and two icons, Play and Shuffle, lit while [enabled] and greyed otherwise. The
+ * Play folder row and the Play All row of a Tracks view and an album page share it.
+ */
+@Composable
+private fun PlayAllRow(
+    text: String,
+    enabled: Boolean,
+    playDescription: String,
+    shuffleDescription: String,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+) {
+    val voxDims = LocalVoxDimensions.current
+    val tint = if (enabled) WarmWhiteAccent else WarmWhiteAccent.copy(alpha = 0.38f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = voxDims.horizontalPadding + 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = DimWhite.copy(alpha = 0.7f),
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        IconButton(enabled = enabled, onClick = onPlay) {
+            Icon(Icons.Filled.PlayArrow, playDescription, tint = tint, modifier = Modifier.size(20.dp))
+        }
+        IconButton(enabled = enabled, onClick = onShuffle) {
+            Icon(Icons.Filled.Shuffle, shuffleDescription, tint = tint, modifier = Modifier.size(20.dp))
         }
     }
 }

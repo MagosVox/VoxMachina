@@ -85,8 +85,8 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
 
     private fun show(
         view: LibraryViewMode = LibraryViewMode.ALBUMS,
-        onTap: (com.voxmachinaaudio.player.network.library.NetworkTrack, List<com.voxmachinaaudio.player.network.library.NetworkTrack>, Int) -> Unit = { _, _, _ -> },
-        onPlayTracks: (com.voxmachinaaudio.player.network.library.NetworkTrack, List<com.voxmachinaaudio.player.network.library.NetworkTrack>) -> Unit = { _, _ -> },
+        onTap: (com.voxmachinaaudio.player.network.library.NetworkTrack, List<com.voxmachinaaudio.player.network.library.NetworkTrack>, Int, String?) -> Unit = { _, _, _, _ -> },
+        onPlayTracks: (com.voxmachinaaudio.player.network.library.NetworkTrack, List<com.voxmachinaaudio.player.network.library.NetworkTrack>, String?) -> Unit = { _, _, _ -> },
     ) {
         rule.setContent {
             ContentDirectoryBrowseScreen(
@@ -159,7 +159,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
     fun `an album artist's page shows its albums, gathers its tracks, and Play All plays them`() {
         library()
         val played = mutableListOf<List<String>>()
-        show(LibraryViewMode.ALBUMS) { _, all -> played += all.map { it.title } }
+        show(LibraryViewMode.ALBUMS) { _, all, _ -> played += all.map { it.title } }
 
         rule.onAllNodesWithText("Artists").onFirst().performClick()
         rule.onNodeWithText("Album Artists").performClick()
@@ -296,7 +296,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
                     source = h.source,
                     rootContainerId = h.root(LibraryViewMode.ARTISTS),
                     onBack = {},
-                    onNetworkTrackTap = { _, _, _ -> },
+                    onNetworkTrackTap = { _, _, _, _ -> },
                     initialViewMode = LibraryViewMode.ARTISTS,
                     heldViewMode = null,
                     onViewHeld = {},
@@ -409,7 +409,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
     fun `a search typed in Tracks lists the matching songs, and a tap plays that song`() {
         library()
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Closing") }
 
         submit("clos")
@@ -550,7 +550,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
         fake.setSongs(titles.mapIndexed { i, t -> Song("s$i", t) } + Song("h", "Hymn"))
         fake.maxPerAnswer = 2
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Hymn", merged = true) }
         // the server clamps its pages below the search window, so the search is matched on the device from the view's own listing
         fake.holdWhen = { with(fake) { it.param("searchTerm") == null && it.param("IncludeItemTypes") == "Audio" && it.startIndex() == 4 } }
@@ -587,7 +587,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
         val titles = listOf("Zulu psalm", "alpha psalm", "Beta Psalm", "\u00e9cho psalm", "Mu psalm")
         fake.setSongs(listOf(Song("h0", "Hymn")) + titles.mapIndexed { i, t -> Song("p$i", t) } + Song("h1", "Litany"))
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.TRACKS, onTap = { track, _, _ -> tapped += track.id })
+        show(LibraryViewMode.TRACKS, onTap = { track, _, _, _ -> tapped += track.id })
         waitFor("the songs") { shown("Litany", merged = true) }
         fake.holdWhen = { with(fake) { it.param("searchTerm") == null && it.param("IncludeItemTypes") == "Audio" && it.startIndex() == 4 } }
 
@@ -715,7 +715,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
     fun `the Folders chip lists the one music library directly, opens a folder of folders and songs, and plays a song, with no search bar`() {
         folderLibrary()
         val tapped = mutableListOf<String>()
-        show(LibraryViewMode.ALBUMS, onTap = { t, _, _ -> tapped += t.title })
+        show(LibraryViewMode.ALBUMS, onTap = { t, _, _, _ -> tapped += t.title })
         assertTrue("the Albums view carries a search bar", hasSearchBar())
 
         rule.onNodeWithText("Folders").performClick()
@@ -799,7 +799,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
             "f-b" to listOf(Leaf(Song("b1", "Yankee Title", path = "/m/rock/b/Delta.flac")), Leaf(Song("b2", "Aardvark Title", path = null))),
         )
         val played = mutableListOf<List<String>>()
-        show(LibraryViewMode.ALBUMS, onPlayTracks = { _, all -> played += all.map { it.title } })
+        show(LibraryViewMode.ALBUMS, onPlayTracks = { _, all, _ -> played += all.map { it.title } })
         rule.onNodeWithText("Folders").performClick()
         waitFor("the root") { shown("Rock") }
         rule.onNodeWithText("Rock").performClick()
@@ -830,7 +830,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
         folderLibrary()
         fake.tree = fake.tree + mapOf("f-rock" to listOf(Dir("f-band", "Band")), "f-band" to emptyList())
         val played = mutableListOf<List<String>>()
-        show(LibraryViewMode.ALBUMS, onPlayTracks = { _, all -> played += all.map { it.title } })
+        show(LibraryViewMode.ALBUMS, onPlayTracks = { _, all, _ -> played += all.map { it.title } })
         rule.onNodeWithText("Folders").performClick()
         waitFor("the root") { shown("Rock") }
         rule.onAllNodesWithContentDescription("Play folder").assertCountEquals(0)
@@ -849,7 +849,7 @@ class ContentDirectoryBrowseScreenJellyfinWireTest {
     fun `a fault in the Play folder gather plays nothing and shows its cause under the row`() {
         folderLibrary()
         val played = mutableListOf<List<String>>()
-        show(LibraryViewMode.ALBUMS, onPlayTracks = { _, all -> played += all.map { it.title } })
+        show(LibraryViewMode.ALBUMS, onPlayTracks = { _, all, _ -> played += all.map { it.title } })
         rule.onNodeWithText("Folders").performClick()
         waitFor("the root") { shown("Rock") }
         rule.onNodeWithText("Rock").performClick()

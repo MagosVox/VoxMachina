@@ -363,8 +363,8 @@ class LibrarySourceContractTest {
         }
 
         assertTrue(
-            "Subsonic search must withhold client-sort (relevance-bounded window, no total-match signal)",
-            subsonic.clientSortCapabilities("${SubsonicLibrarySource.SEARCH_PREFIX}q").isEmpty(),
+            "Subsonic search offers the phone-side sort over its whole, paged result",
+            subsonic.clientSortCapabilities("${SubsonicLibrarySource.SEARCH_PREFIX}q").isNotEmpty(),
         )
         for (id in listOf(
             jellyfin.searchContainerId("q"),

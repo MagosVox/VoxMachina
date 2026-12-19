@@ -95,7 +95,7 @@ class ContentDirectoryBrowseScreenAlbumOrderWireTest {
                 source = source,
                 rootContainerId = "0",
                 onBack = {},
-                onNetworkTrackTap = { track, queue, _ -> tapped += track.title to queue.map { it.title } },
+                onNetworkTrackTap = { track, queue, _, _ -> tapped += track.title to queue.map { it.title } },
                 initialSortMode = BrowseSort.ARTIST,
                 initialViewMode = LibraryViewMode.ALBUMS,
                 heldViewMode = null,
