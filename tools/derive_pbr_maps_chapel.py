@@ -17,9 +17,9 @@
 Derive 3 PBR textures for the stained-glass chapel surface.
 
 Outputs (to tools/bake_staging/):
-  - stained_glass_cell_normal.png     (512x512 RGB)   tileable cathedral-glass surface
-  - stained_glass_cell_roughness.png  (512x512 L)     complement of normal Z
-  - stained_glass_lead_normal.png     (720x1008 RGB)  unit-space aspect 1:1.4
+  - stained_glass_cell_normal.webp     (512x512 RGB)   tileable cathedral-glass surface
+  - stained_glass_cell_roughness.webp  (512x512 L)     complement of normal Z
+  - stained_glass_lead_normal.webp     (720x1008 RGB)  unit-space aspect 1:1.4
 
 Reference renders (to tools/bake_staging/references/):
   - reference_render_cell_oblique.png   (512x512)
@@ -47,9 +47,9 @@ REFS = os.path.join(STAGING, "references")
 os.makedirs(STAGING, exist_ok=True)
 os.makedirs(REFS, exist_ok=True)
 
-CELL_PATH_NORMAL = os.path.join(STAGING, "stained_glass_cell_normal.png")
-CELL_PATH_ROUGH = os.path.join(STAGING, "stained_glass_cell_roughness.png")
-LEAD_PATH_NORMAL = os.path.join(STAGING, "stained_glass_lead_normal.png")
+CELL_PATH_NORMAL = os.path.join(STAGING, "stained_glass_cell_normal.webp")
+CELL_PATH_ROUGH = os.path.join(STAGING, "stained_glass_cell_roughness.webp")
+LEAD_PATH_NORMAL = os.path.join(STAGING, "stained_glass_lead_normal.webp")
 
 REF_CELL_OBLIQUE = os.path.join(REFS, "reference_render_cell_oblique.png")
 REF_CELL_FRONTAL = os.path.join(REFS, "reference_render_cell_frontal.png")
@@ -199,7 +199,7 @@ def bake_cell_maps() -> Tuple[np.ndarray, np.ndarray, int]:
     print(f"[cell] fraction(normal_z >= 0.7) = {frac_dominant:.4f}")
 
     normal_rgb = np.clip((normal + 1.0) * 0.5 * 255.0, 0, 255).astype(np.uint8)
-    Image.fromarray(normal_rgb, mode="RGB").save(CELL_PATH_NORMAL, "PNG", optimize=True)
+    Image.fromarray(normal_rgb, mode="RGB").save(CELL_PATH_NORMAL, format="WEBP", lossless=True, method=6)
     print(f"[cell] Wrote {CELL_PATH_NORMAL} ({os.path.getsize(CELL_PATH_NORMAL)} bytes)")
 
     # Roughness: complement of normal Z + jitter, clamp [0.2, 0.7].
@@ -217,7 +217,7 @@ def bake_cell_maps() -> Tuple[np.ndarray, np.ndarray, int]:
     print(f"[cell] mean(roughness) = {mean_r:.4f}")
     print(f"[cell] std(roughness)  = {std_r:.4f}")
     rough_byte = np.clip(roughness * 255.0, 0, 255).astype(np.uint8)
-    Image.fromarray(rough_byte, mode="L").save(CELL_PATH_ROUGH, "PNG", optimize=True)
+    Image.fromarray(rough_byte, mode="L").save(CELL_PATH_ROUGH, format="WEBP", lossless=True, method=6)
     print(f"[cell] Wrote {CELL_PATH_ROUGH} ({os.path.getsize(CELL_PATH_ROUGH)} bytes)")
 
     return normal, roughness, n_bubbles
@@ -416,7 +416,7 @@ def bake_lead_normal() -> np.ndarray:
 
     normal = np.stack([nx, ny, nz], axis=-1)
     normal_rgb = np.clip((normal + 1.0) * 0.5 * 255.0, 0, 255).astype(np.uint8)
-    Image.fromarray(normal_rgb, mode="RGB").save(LEAD_PATH_NORMAL, "PNG", optimize=True)
+    Image.fromarray(normal_rgb, mode="RGB").save(LEAD_PATH_NORMAL, format="WEBP", lossless=True, method=6)
     print(f"[lead] Wrote {LEAD_PATH_NORMAL} ({os.path.getsize(LEAD_PATH_NORMAL)} bytes)")
     return normal
 

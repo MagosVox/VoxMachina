@@ -185,12 +185,18 @@ android {
         release {
             isDebuggable = false
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+    }
+    packaging {
+        resources {
+            // BouncyCastle is used only for Ed25519; its post-quantum resource tables are never read.
+            excludes += "org/bouncycastle/pqc/**"
         }
     }
     compileOptions {

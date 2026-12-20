@@ -23,9 +23,9 @@
  * entry; applied via Paint.shader + Canvas.nativeCanvas.drawRect() per frame.
  *
  * ── Input shaders (setInputShader) ────────────────────────────────────────────────────────────
- *   substrate    — BitmapShader(auramite_albedo.png,  CLAMP, CLAMP)  base gold plate texture
- *   normalMap    — BitmapShader(auramite_normal.png,  CLAMP, CLAMP)  Sobel-derived surface normals
- *   roughnessMap — BitmapShader(auramite_roughness.png, CLAMP, CLAMP) roughness in .r channel
+ *   substrate    — BitmapShader(auramite_albedo.webp,  CLAMP, CLAMP)  base gold plate texture
+ *   normalMap    — BitmapShader(auramite_normal.webp,  CLAMP, CLAMP)  Sobel-derived surface normals
+ *   roughnessMap — BitmapShader(auramite_roughness.webp, CLAMP, CLAMP) roughness in .r channel
  *
  * ── Uniforms ──────────────────────────────────────────────────────────────────────────────────
  *   viewport      float2  viewport size in px (DrawScope size.width, size.height); updated every frame

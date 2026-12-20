@@ -105,7 +105,7 @@ internal fun EtchedCogitatorAmbient(
     LaunchedEffect(Unit) {
         substrateBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/etched_cogitator/etched_cogitator_substrate.png").use { stream ->
+                context.assets.open("ambient/etched_cogitator/etched_cogitator_substrate.webp").use { stream ->
                     BitmapFactory.decodeStream(stream)?.asImageBitmap()
                 }
             } catch (_: Exception) {

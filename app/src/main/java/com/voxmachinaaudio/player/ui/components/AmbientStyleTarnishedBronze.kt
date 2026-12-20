@@ -115,7 +115,7 @@ internal fun TarnishedBronzeAmbient(
     LaunchedEffect(Unit) {
         albedoBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/tarnished_bronze/tarnished_bronze_albedo.png")
+                context.assets.open("ambient/tarnished_bronze/tarnished_bronze_albedo.webp")
                     .use { stream -> BitmapFactory.decodeStream(stream)?.asImageBitmap() }
             } catch (_: Exception) {
                 null
@@ -129,7 +129,7 @@ internal fun TarnishedBronzeAmbient(
     LaunchedEffect(Unit) {
         normalBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/tarnished_bronze/tarnished_bronze_normal.png")
+                context.assets.open("ambient/tarnished_bronze/tarnished_bronze_normal.webp")
                     .use { stream -> BitmapFactory.decodeStream(stream)?.asImageBitmap() }
             } catch (_: Exception) {
                 null
@@ -139,7 +139,7 @@ internal fun TarnishedBronzeAmbient(
     LaunchedEffect(Unit) {
         roughBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/tarnished_bronze/tarnished_bronze_roughness.png")
+                context.assets.open("ambient/tarnished_bronze/tarnished_bronze_roughness.webp")
                     .use { stream -> BitmapFactory.decodeStream(stream)?.asImageBitmap() }
             } catch (_: Exception) {
                 null

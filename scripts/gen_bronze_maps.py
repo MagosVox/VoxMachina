@@ -17,9 +17,9 @@
 
 Input:  Ambients/Mirror.png (the substrate target, 1536x1024)
 Output: app/src/main/assets/ambient/tarnished_bronze/
-        - tarnished_bronze_albedo.png      (passthrough)
-        - tarnished_bronze_normal.png      (height-from-luminance Sobel)
-        - tarnished_bronze_roughness.png   (local std-dev: patina=white, clean=black)
+        - tarnished_bronze_albedo.webp      (passthrough)
+        - tarnished_bronze_normal.webp      (height-from-luminance Sobel)
+        - tarnished_bronze_roughness.webp   (local std-dev: patina=white, clean=black)
 
 Not a recurring build step; delete this script after assets are validated.
 """
@@ -36,8 +36,8 @@ arr = np.asarray(img, dtype=np.float32) / 255.0
 H, W = arr.shape[:2]
 print(f"Loaded {SRC} ({W}x{H})")
 
-img.save(OUT / "tarnished_bronze_albedo.png", optimize=True)
-print(f"  -> tarnished_bronze_albedo.png")
+img.save(OUT / "tarnished_bronze_albedo.webp", format="WEBP", lossless=True, method=6)
+print(f"  -> tarnished_bronze_albedo.webp")
 
 lum = 0.2126 * arr[..., 0] + 0.7152 * arr[..., 1] + 0.0722 * arr[..., 2]
 
@@ -80,8 +80,8 @@ normal_rgb = np.stack([
     (ny * 0.5 + 0.5) * 255.0,
     (nz * 0.5 + 0.5) * 255.0,
 ], axis=-1).clip(0, 255).astype(np.uint8)
-Image.fromarray(normal_rgb, mode="RGB").save(OUT / "tarnished_bronze_normal.png", optimize=True)
-print(f"  -> tarnished_bronze_normal.png")
+Image.fromarray(normal_rgb, mode="RGB").save(OUT / "tarnished_bronze_normal.webp", format="WEBP", lossless=True, method=6)
+print(f"  -> tarnished_bronze_normal.webp")
 
 # Patina patches have high-frequency speckle (high local variance) -> rough -> white.
 # Clean brush sweeps have low local variance -> smooth -> black.
@@ -105,7 +105,7 @@ rough = rough.clip(0, 1)
 rough = rough ** 0.85
 
 rough_8bit = (rough * 255.0).astype(np.uint8)
-Image.fromarray(rough_8bit, mode="L").save(OUT / "tarnished_bronze_roughness.png", optimize=True)
-print(f"  -> tarnished_bronze_roughness.png")
+Image.fromarray(rough_8bit, mode="L").save(OUT / "tarnished_bronze_roughness.webp", format="WEBP", lossless=True, method=6)
+print(f"  -> tarnished_bronze_roughness.webp")
 
 print("\nDone.")

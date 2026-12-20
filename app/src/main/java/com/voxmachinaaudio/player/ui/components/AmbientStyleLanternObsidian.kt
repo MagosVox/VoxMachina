@@ -108,7 +108,7 @@ internal fun LanternObsidianAmbient(
     LaunchedEffect(Unit) {
         substrateBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/lantern_obsidian/lantern_obsidian_substrate.png").use { stream ->
+                context.assets.open("ambient/lantern_obsidian/lantern_obsidian_substrate.webp").use { stream ->
                     BitmapFactory.decodeStream(stream)?.asImageBitmap()
                 }
             } catch (_: Exception) {

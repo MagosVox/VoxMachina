@@ -31,7 +31,7 @@
  *   bake at 720×1008 unit-space-aspect ensures alignment at every screen class.)
  *
  * ── Input shaders ─────────────────────────────────────────────────────────────
- *   leadNormal — BitmapShader(stained_glass_lead_normal.png, CLAMP, CLAMP),
+ *   leadNormal — BitmapShader(stained_glass_lead_normal.webp, CLAMP, CLAMP),
  *                720×1008 unit-space-aspect bake. Outside lead-network → Z≈1.0
  *                (encoded RGB ≈ (0.5, 0.5, 1.0)) — used as transparency mask.
  *

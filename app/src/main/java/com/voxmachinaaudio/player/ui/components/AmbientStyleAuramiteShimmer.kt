@@ -58,8 +58,8 @@ import kotlin.math.sqrt
  * the `AmbientBackground` dispatch-site guard falls to `BlurAmbient` if a persisted
  * `AURAMITE_SHIMMER` selection reaches this composable on a sub-Tiramisu device at runtime.
  *
- * **AGSL physical model:** Per-pixel Lambertian-power BRDF sampling `auramite_normal.png`
- * (Sobel-derived surface normals) and `auramite_roughness.png`. Five Lissajous-driven light
+ * **AGSL physical model:** Per-pixel Lambertian-power BRDF sampling `auramite_normal.webp`
+ * (Sobel-derived surface normals) and `auramite_roughness.webp`. Five Lissajous-driven light
  * positions passed as a `float4[5]` uniform. Produces per-grain-feature NdotL variation with
  * roughness-modulated specular power (tight glints on bevel edges, broad diffuse scatter on
  * flat regions). Ambient sun directional wash uses a screen-space gradient dotted against a
@@ -98,7 +98,7 @@ internal fun AuramiteShimmerAmbient(
     LaunchedEffect(Unit) {
         albedoBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/auramite/auramite_albedo.png").use { stream ->
+                context.assets.open("ambient/auramite/auramite_albedo.webp").use { stream ->
                     BitmapFactory.decodeStream(stream)?.asImageBitmap()
                 }
             } catch (_: Exception) {
@@ -113,7 +113,7 @@ internal fun AuramiteShimmerAmbient(
     LaunchedEffect(Unit) {
         normalBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/auramite/auramite_normal.png").use { stream ->
+                context.assets.open("ambient/auramite/auramite_normal.webp").use { stream ->
                     BitmapFactory.decodeStream(stream)?.asImageBitmap()
                 }
             } catch (_: Exception) {
@@ -124,7 +124,7 @@ internal fun AuramiteShimmerAmbient(
     LaunchedEffect(Unit) {
         roughBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/auramite/auramite_roughness.png").use { stream ->
+                context.assets.open("ambient/auramite/auramite_roughness.webp").use { stream ->
                     BitmapFactory.decodeStream(stream)?.asImageBitmap()
                 }
             } catch (_: Exception) {

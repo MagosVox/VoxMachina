@@ -576,7 +576,7 @@ private fun StainedGlassAmbientAgsl(
     LaunchedEffect(Unit) {
         cellNormalBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/chapel/stained_glass_cell_normal.png").use { s ->
+                context.assets.open("ambient/chapel/stained_glass_cell_normal.webp").use { s ->
                     android.graphics.BitmapFactory.decodeStream(s)
                         ?.asImageBitmap()
                 }
@@ -586,7 +586,7 @@ private fun StainedGlassAmbientAgsl(
     LaunchedEffect(Unit) {
         cellRoughBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/chapel/stained_glass_cell_roughness.png").use { s ->
+                context.assets.open("ambient/chapel/stained_glass_cell_roughness.webp").use { s ->
                     android.graphics.BitmapFactory.decodeStream(s)
                         ?.asImageBitmap()
                 }
@@ -596,7 +596,7 @@ private fun StainedGlassAmbientAgsl(
     LaunchedEffect(Unit) {
         leadNormalBmp = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("ambient/chapel/stained_glass_lead_normal.png").use { s ->
+                context.assets.open("ambient/chapel/stained_glass_lead_normal.webp").use { s ->
                     android.graphics.BitmapFactory.decodeStream(s)
                         ?.asImageBitmap()
                 }

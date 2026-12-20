@@ -33,9 +33,9 @@
  *   its circumscribed disc and produced inter-cell color bleed.)
  *
  * ── Input shaders ─────────────────────────────────────────────────────────────
- *   cellNormal    — BitmapShader(stained_glass_cell_normal.png, CLAMP, CLAMP),
+ *   cellNormal    — BitmapShader(stained_glass_cell_normal.webp, CLAMP, CLAMP),
  *                   tileable 512×512 cathedral-glass normals.
- *   cellRoughness — BitmapShader(stained_glass_cell_roughness.png, CLAMP, CLAMP),
+ *   cellRoughness — BitmapShader(stained_glass_cell_roughness.webp, CLAMP, CLAMP),
  *                   tileable 512×512 roughness in .r channel.
  *
  * ── Uniforms ──────────────────────────────────────────────────────────────────

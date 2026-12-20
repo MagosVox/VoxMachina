@@ -106,7 +106,7 @@ class EtchedCogitatorAmbientTest {
     @Test
     fun etchedCogitator_substrateAssetLoads_dimensionsMatchDeploySpec() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val bmp = context.assets.open("ambient/etched_cogitator/etched_cogitator_substrate.png")
+        val bmp = context.assets.open("ambient/etched_cogitator/etched_cogitator_substrate.webp")
             .use { BitmapFactory.decodeStream(it) }
         assertNotNull("Substrate asset must decode to a non-null bitmap", bmp)
         // Deploy spec: 1080×720 (3:2 landscape). Geometricus visible x-window analysis
