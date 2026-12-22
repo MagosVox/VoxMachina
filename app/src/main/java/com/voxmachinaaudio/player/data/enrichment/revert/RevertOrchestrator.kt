@@ -21,6 +21,7 @@ import android.net.Uri
 import com.voxmachinaaudio.player.data.db.SongDao
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentDao
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentRecordRow
 import com.voxmachinaaudio.player.data.enrichment.writeback.SharedApplyDispatch
 import com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator
 import com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackOutcome
@@ -36,22 +37,13 @@ import com.voxmachinaaudio.player.data.enrichment.writeback.WriteBackRequest
  * inherited verbatim). **This class is a THIN WRAPPER — it adds NO
  * revert-ONLY branch into `writeBack`'s motion.** Rather than teach
  * `writeBack` a "this is a restore" mode, this class only ever dispatches
- * ordinary [WriteBackRequest]s. (The step-3 merge-onto-existing-row fix DOES
- * touch `writeBack` itself — but as a shared bugfix every caller receives
- * identically, forward-apply and revert alike, never as a revert-specific
- * carve-out.)
+ * ordinary [WriteBackRequest]s. (Step 3's backup commit,
+ * [EnrichmentDao.commitBackup], is the same for every caller, forward-apply
+ * and revert alike; it is not a revert-specific carve-out.)
  *
- * **Backup does NOT re-capture on a revert.** [TagWriteBackOrchestrator]
- * makes the backup IMMUTABLE once first captured — an EXISTING row's
- * `backupTagBlob` is never overwritten again, by a forward-apply OR a revert.
- * Otherwise a revert's own capture would silently decay the backup toward
- * whatever state the file was in immediately BEFORE that revert, so a LATER
- * revert (of a different field, under [FieldRevertOrchestrator], or of the
- * same row again) could restore a decayed, non-pristine value while still
- * reporting success. This class's restore-write therefore leaves
- * `backupTagBlob` UNCHANGED (the same pristine original survives repeat
- * reverts too). See [TagWriteBackOrchestrator] class KDoc for the full
- * account.
+ * **Backup does NOT re-capture on a revert.** A stored backup is immutable,
+ * so this class's restore-write leaves it as it is and a repeat revert restores
+ * the same original. See [TagWriteBackOrchestrator]'s class KDoc.
  *
  * **DORMANT — [revertTrack] has NO production caller.**
  * [com.voxmachinaaudio.player.ui.viewmodel.EnrichmentReviewViewModel]
@@ -136,7 +128,7 @@ class RevertOrchestrator(
     }
 
     private suspend fun revertRows(
-        rows: List<EnrichmentEntity>,
+        rows: List<EnrichmentRecordRow>,
         parentDocumentUriFor: suspend (Long) -> Uri?,
     ): RevertBatchResult {
         val reverted = mutableMapOf<Long, WriteBackOutcome.Success>()
@@ -192,7 +184,7 @@ class RevertOrchestrator(
          * "revert does nothing" (row silently orphaned at a stale id). Verified
          * by [RevertOrchestratorTest]'s dedicated re-key assertion.
          */
-    private suspend fun revertRow(row: EnrichmentEntity, parentDocumentUri: Uri): RevertOutcome {
+    private suspend fun revertRow(row: EnrichmentRecordRow, parentDocumentUri: Uri): RevertOutcome {
         // The "currently has a live overlay" gate is appliedFieldsJson, NOT
         // appliedAtMs -- see RevertOutcome.NothingToRevert KDoc for the full
         // rationale (appliedAtMs is re-stamped on every successful writeBack
@@ -200,15 +192,10 @@ class RevertOrchestrator(
         // just-reverted row look re-revertible forever).
         if (row.appliedFieldsJson == null) return RevertOutcome.NothingToRevert
 
-        // Guard — a row can exist with backupTagBlob == null (a
-        // sidecar-carrier ART accept's minimal anchoring row, EnrichmentEntity.backupTagBlob
-        // own KDoc). This class is a THIN WRAPPER over the tag-write-back motion
-        // (class KDoc) and has no business dispatching a tag write with no backup
-        // to restore — the caller (EnrichmentReviewViewModel) is expected to
-        // route a null-backup row's revert through SidecarArtWritePort
-        // instead of this method; this is the defensive fail-closed guard
-        // for a caller that does not.
-        val backupBlob = row.backupTagBlob ?: return RevertOutcome.NothingToRevert
+        // A row does not prove a backup (EnrichmentEntity.backupTagBlob's KDoc), and without
+        // one there is nothing to write. EnrichmentReviewViewModel routes such a row's revert
+        // through SidecarArtWritePort; this fails closed for any other caller.
+        val backupBlob = enrichmentDao.readBackupTagBlob(row.songId) ?: return RevertOutcome.NothingToRevert
 
         val song = songDao.findSongById(row.songId)
         val mimeType = song?.mimeType ?: return RevertOutcome.SongMissing

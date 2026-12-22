@@ -22,8 +22,9 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import com.voxmachinaaudio.player.data.db.ENRICHMENT_RECORD_PAGE_SIZE
+import com.voxmachinaaudio.player.data.db.SONGS_PAGE_SIZE
 import com.voxmachinaaudio.player.data.db.drainKeyset
+import com.voxmachinaaudio.player.data.db.readPayloadInPieces
 import com.voxmachinaaudio.player.data.db.tickerDrain
 import kotlinx.coroutines.flow.Flow
 
@@ -31,33 +32,139 @@ import kotlinx.coroutines.flow.Flow
  * DAO over `enrichment_records`.
  *
  * Minimal CRUD + the re-anchor primitive the two-phase rebind (anchor-CURRENT,
- * then REBIND-TO-OBSERVED) calls. Query/upsert shape mirrors
- * [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao].
+ * then REBIND-TO-OBSERVED) calls.
+ *
+ * **The tag backup never travels in a row.** `backupTagBlob` can be larger than one CursorWindow, so
+ * every row read returns [EnrichmentRecordRow], which leaves it out, and [readBackupTagBlob] reads it
+ * in pieces. Writes name their columns, so no write copies the stored row back and none replaces a
+ * row that holds a backup.
  */
 @Dao
 interface EnrichmentDao {
 
-    /** Point lookup by the live `songId` — the hot path for "does this song
-         *  already have an applied overlay / backup" checks (disambiguation,
-         *  revert, review-state presentation). */
-    @Query("SELECT * FROM enrichment_records WHERE songId = :songId")
-    suspend fun findBySongId(songId: Long): EnrichmentEntity?
+    /** Point lookup by the live `songId`: the row without its backup, or null. */
+    @Query(
+        "SELECT songId, fingerprint, bitDepth, sampleRate, mimeType, fileSize, canonicalLocation, " +
+        "fileName, backupCapturedAtMs, appliedFieldsJson, appliedProvenanceJson, appliedAtMs, " +
+        "lastRevertedAtMs, batchId, orphanedSinceMs, (backupTagBlob IS NOT NULL) AS hasBackup " +
+        "FROM enrichment_records WHERE songId = :songId"
+    )
+    suspend fun findBySongId(songId: Long): EnrichmentRecordRow?
 
-    /** Insert-or-replace, keyed on `songId` PK. The row's FIRST insert is
-         *  always the backup-commit step (main durably commits that
-         *  backup to Room BEFORE the write dispatches); a
-         *  subsequent call with [EnrichmentEntity.appliedFieldsJson] /
-         *  [EnrichmentEntity.appliedProvenanceJson] / [EnrichmentEntity.appliedAtMs]
-         *  populated is the post-write update recording what actually landed. */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(row: EnrichmentEntity)
+    /** Inserts [row] unless one with its `songId` exists, which is left untouched.
+     *  @return the new rowid, or -1 when a row exists. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(row: EnrichmentEntity): Long
+
+    /**
+     * The backup commit, made before a tag write dispatches. [candidate] carries the anchor stamp of
+     * the file about to be written and the tag block just captured from it. With no row, [candidate]
+     * is inserted. An existing row takes the anchor columns; it takes the backup and its time only if
+     * it has none (a sidecar-art anchoring row), because a stored backup is immutable. Its applied,
+     * batch and revert columns are not written.
+     */
+    @Transaction
+    suspend fun commitBackup(candidate: EnrichmentEntity) {
+        if (insertIfAbsent(candidate) != -1L) return
+        updateAnchor(
+            songId = candidate.songId,
+            fingerprint = candidate.fingerprint,
+            bitDepth = candidate.bitDepth,
+            sampleRate = candidate.sampleRate,
+            mimeType = candidate.mimeType,
+            fileSize = candidate.fileSize,
+            canonicalLocation = candidate.canonicalLocation,
+            fileName = candidate.fileName,
+        )
+        setBackupIfAbsent(candidate.songId, candidate.backupTagBlob, candidate.backupCapturedAtMs)
+    }
+
+    /** [commitBackup]'s anchor stamp on an existing row. */
+    @Query(
+        "UPDATE enrichment_records SET fingerprint = :fingerprint, bitDepth = :bitDepth, " +
+            "sampleRate = :sampleRate, mimeType = :mimeType, fileSize = :fileSize, " +
+            "canonicalLocation = :canonicalLocation, fileName = :fileName WHERE songId = :songId"
+    )
+    suspend fun updateAnchor(
+        songId: Long,
+        fingerprint: String,
+        bitDepth: Int?,
+        sampleRate: Int?,
+        mimeType: String?,
+        fileSize: Long?,
+        canonicalLocation: String?,
+        fileName: String?,
+    )
+
+    /** [commitBackup]'s backup for an existing row. Matches no row that already holds one. */
+    @Query(
+        "UPDATE enrichment_records SET backupTagBlob = :backupTagBlob, " +
+            "backupCapturedAtMs = :backupCapturedAtMs WHERE songId = :songId AND backupTagBlob IS NULL"
+    )
+    suspend fun setBackupIfAbsent(songId: Long, backupTagBlob: ByteArray?, backupCapturedAtMs: Long?)
+
+    /** Records what a tag write landed, with its batch ([batchId] null overwrites). */
+    @Query(
+        "UPDATE enrichment_records SET appliedFieldsJson = :appliedFieldsJson, " +
+            "appliedProvenanceJson = :appliedProvenanceJson, appliedAtMs = :appliedAtMs, " +
+            "batchId = :batchId WHERE songId = :songId"
+    )
+    suspend fun updateApplied(
+        songId: Long,
+        appliedFieldsJson: String?,
+        appliedProvenanceJson: String?,
+        appliedAtMs: Long,
+        batchId: String?,
+    )
+
+    /** Records an applied change that is not part of a tag write; `batchId` is left as it is. */
+    @Query(
+        "UPDATE enrichment_records SET appliedFieldsJson = :appliedFieldsJson, " +
+            "appliedProvenanceJson = :appliedProvenanceJson, appliedAtMs = :appliedAtMs " +
+            "WHERE songId = :songId"
+    )
+    suspend fun updateAppliedKeepingBatch(
+        songId: Long,
+        appliedFieldsJson: String?,
+        appliedProvenanceJson: String?,
+        appliedAtMs: Long,
+    )
+
+    /** Records what is still applied after a revert, and when it happened, in one statement;
+     *  `appliedAtMs` and `batchId` are left as they are. */
+    @Query(
+        "UPDATE enrichment_records SET appliedFieldsJson = :appliedFieldsJson, " +
+            "appliedProvenanceJson = :appliedProvenanceJson, lastRevertedAtMs = :lastRevertedAtMs " +
+            "WHERE songId = :songId"
+    )
+    suspend fun updateAppliedOnRevert(
+        songId: Long,
+        appliedFieldsJson: String?,
+        appliedProvenanceJson: String?,
+        lastRevertedAtMs: Long,
+    )
+
+    /** The tag backup of [songId], read in pieces from one snapshot; null for no row or no backup. */
+    @Transaction
+    suspend fun readBackupTagBlob(songId: Long): ByteArray? = readPayloadInPieces(
+        length = { backupTagBlobLength(songId) },
+        piece = { start, count -> backupTagBlobPiece(songId, start, count) },
+    )
+
+    /** Byte length of the stored backup; null for no row or no backup. Use [readBackupTagBlob]. */
+    @Query("SELECT length(backupTagBlob) FROM enrichment_records WHERE songId = :songId")
+    suspend fun backupTagBlobLength(songId: Long): Long?
+
+    /** [count] bytes of the stored backup from the 1-based position [start]. Use [readBackupTagBlob]. */
+    @Query("SELECT substr(backupTagBlob, :start, :count) FROM enrichment_records WHERE songId = :songId LIMIT 1")
+    suspend fun backupTagBlobPiece(songId: Long, start: Long, count: Int): ByteArray?
 
     /**
          * Re-key a stored row from [oldSongId] to [newSongId] in place — the
          * bare re-anchor primitive for the two-leg rebind:
          *  1. **anchor-CURRENT** — called with `oldSongId == newSongId` is
          *     never needed for this leg; the row is simply inserted/updated
-         *     already keyed at the pre-write `songId` via [upsert].
+         *     already keyed at the pre-write `songId` via [commitBackup].
          *  2. **rebind-to-OBSERVED** — called post-swap/post-re-read with
          *     `oldSongId` = the pre-write id, `newSongId` = the actual observed
          *     post-re-read id main holds directly (never a fingerprint-match
@@ -170,15 +277,19 @@ interface EnrichmentDao {
          * needs to enumerate a scope's target rows before reverting each via the
          * single-row path.
          */
-    suspend fun findByBatchId(batchId: String): List<EnrichmentEntity> =
-        drainKeyset(ENRICHMENT_RECORD_PAGE_SIZE, { it.songId }) { afterId, limit ->
+    suspend fun findByBatchId(batchId: String): List<EnrichmentRecordRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }) { afterId, limit ->
             findByBatchIdPage(batchId, afterId, limit)
         }
 
-    /** One bounded page of [findByBatchId]: [ENRICHMENT_RECORD_PAGE_SIZE] row (it carries the unbounded
-     *  tag-backup blob) of the batch after [afterId], in `songId` order. */
-    @Query("SELECT * FROM enrichment_records WHERE batchId = :batchId AND songId > :afterId ORDER BY songId LIMIT :limit")
-    suspend fun findByBatchIdPage(batchId: String, afterId: Long, limit: Int): List<EnrichmentEntity>
+    /** One bounded page of [findByBatchId]: the rows of the batch after [afterId], in `songId` order. */
+    @Query(
+        "SELECT songId, fingerprint, bitDepth, sampleRate, mimeType, fileSize, canonicalLocation, " +
+        "fileName, backupCapturedAtMs, appliedFieldsJson, appliedProvenanceJson, appliedAtMs, " +
+        "lastRevertedAtMs, batchId, orphanedSinceMs, (backupTagBlob IS NOT NULL) AS hasBackup " +
+        "FROM enrichment_records WHERE batchId = :batchId AND songId > :afterId ORDER BY songId LIMIT :limit"
+    )
+    suspend fun findByBatchIdPage(batchId: String, afterId: Long, limit: Int): List<EnrichmentRecordRow>
 
     /**
          * Batched point lookup by `songId` — the primitive
@@ -186,11 +297,10 @@ interface EnrichmentDao {
          * uses after resolving an album's member `songId`s via
          * [com.voxmachinaaudio.player.data.db.SongDao.songIdsByAlbum] (no new
          * album-key derivation here; see that DAO method's
-         * own precedent). One [findBySongId] point lookup per id, in `songId` order: a row carries the
-         * unbounded tag-backup blob, so a statement returns at most one row, and there is no
+         * own precedent). One [findBySongId] point lookup per id, in `songId` order, so there is no
          * `IN (...)` bind list to bound.
          */
-    suspend fun findBySongIds(songIds: List<Long>): List<EnrichmentEntity> =
+    suspend fun findBySongIds(songIds: List<Long>): List<EnrichmentRecordRow> =
         songIds.distinct().sorted().mapNotNull { findBySongId(it) }
 
     /**
@@ -215,23 +325,25 @@ interface EnrichmentDao {
          * given for "revert," never "re-apply"). Every site that tests this
          * predicate uses [appliedFieldsJson].
          */
-    fun appliedHistory(): Flow<List<EnrichmentEntity>> =
+    fun appliedHistory(): Flow<List<EnrichmentRecordRow>> =
         tickerDrain(enrichmentChangeTicker()) {
-            drainKeyset(ENRICHMENT_RECORD_PAGE_SIZE, { it.songId }, ::appliedPage)
-                .sortedWith(compareByDescending<EnrichmentEntity> { it.appliedAtMs })
+            drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::appliedPage)
+                .sortedWith(compareByDescending<EnrichmentRecordRow> { it.appliedAtMs })
         }
 
     /**
      * One bounded page of [appliedHistory]: the currently-applied rows after [afterId] in `songId`
-     * order, [ENRICHMENT_RECORD_PAGE_SIZE] row (the row carries the unbounded tag-backup blob).
-     * [appliedHistory] sorts the assembled list `appliedAtMs` newest-first, a null last, as the
+     * order. [appliedHistory] sorts the assembled list `appliedAtMs` newest-first, a null last, as the
      * former `ORDER BY appliedAtMs DESC` did.
      */
     @Query(
-        "SELECT * FROM enrichment_records WHERE appliedFieldsJson IS NOT NULL AND songId > :afterId " +
+        "SELECT songId, fingerprint, bitDepth, sampleRate, mimeType, fileSize, canonicalLocation, " +
+        "fileName, backupCapturedAtMs, appliedFieldsJson, appliedProvenanceJson, appliedAtMs, " +
+        "lastRevertedAtMs, batchId, orphanedSinceMs, (backupTagBlob IS NOT NULL) AS hasBackup " +
+        "FROM enrichment_records WHERE appliedFieldsJson IS NOT NULL AND songId > :afterId " +
             "ORDER BY songId LIMIT :limit"
     )
-    suspend fun appliedPage(afterId: Long, limit: Int): List<EnrichmentEntity>
+    suspend fun appliedPage(afterId: Long, limit: Int): List<EnrichmentRecordRow>
 
     /**
      * Change ticker for [appliedHistory]: one emission per committed change to `enrichment_records`
@@ -248,8 +360,8 @@ interface EnrichmentDao {
          *  [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator.revertAll]'s
          *  target-enumeration query; a `Flow` collect for a single-shot batch
          *  action would be the wrong shape (no live-recompute needed mid-batch). */
-    suspend fun allApplied(): List<EnrichmentEntity> =
-        drainKeyset(ENRICHMENT_RECORD_PAGE_SIZE, { it.songId }, ::appliedPage)
+    suspend fun allApplied(): List<EnrichmentRecordRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::appliedPage)
 
     /**
          * Revert-marking stamp — sets ONLY [EnrichmentEntity.lastRevertedAtMs];
@@ -298,16 +410,20 @@ interface EnrichmentDao {
     // [EnrichmentAnchorReconciler]'s own primitives. Mirror [reanchorGuarded]'s
     // existing reuse posture; the reconciler is the sole production caller.
 
-    /** Whole-store read for the reconciler's orphan sweep — one row per enriched song, each
-     *  carrying the unbounded tag-backup blob, read as [allRowsPage] pages in `songId` order
-     *  ([drainKeyset]). Mirrors
+    /** Whole-store read for the reconciler's orphan sweep — one row per enriched song, read as
+     *  [allRowsPage] pages in `songId` order ([drainKeyset]). Mirrors
      *  [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao.allRowsForExport]. */
-    suspend fun allRows(): List<EnrichmentEntity> =
-        drainKeyset(ENRICHMENT_RECORD_PAGE_SIZE, { it.songId }, ::allRowsPage)
+    suspend fun allRows(): List<EnrichmentRecordRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::allRowsPage)
 
-    /** One bounded page of [allRows]: [ENRICHMENT_RECORD_PAGE_SIZE] row (it carries the unbounded tag-backup blob) after [afterId]. */
-    @Query("SELECT * FROM enrichment_records WHERE songId > :afterId ORDER BY songId LIMIT :limit")
-    suspend fun allRowsPage(afterId: Long, limit: Int): List<EnrichmentEntity>
+    /** One bounded page of [allRows]: the rows after [afterId]. */
+    @Query(
+        "SELECT songId, fingerprint, bitDepth, sampleRate, mimeType, fileSize, canonicalLocation, " +
+        "fileName, backupCapturedAtMs, appliedFieldsJson, appliedProvenanceJson, appliedAtMs, " +
+        "lastRevertedAtMs, batchId, orphanedSinceMs, (backupTagBlob IS NOT NULL) AS hasBackup " +
+        "FROM enrichment_records WHERE songId > :afterId ORDER BY songId LIMIT :limit"
+    )
+    suspend fun allRowsPage(afterId: Long, limit: Int): List<EnrichmentRecordRow>
 
     /** Stamp the orphan-onset clock — ONLY if not already set (preserve the
          *  original onset across passes, never restart the 5-day window on a

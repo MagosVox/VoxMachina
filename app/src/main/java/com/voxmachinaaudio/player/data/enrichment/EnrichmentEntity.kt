@@ -67,6 +67,10 @@ import androidx.room.PrimaryKey
  * (container-format-specific serialization) is the write-back layer's
  * concern, not this schema's — this column is opaque storage.
  *
+ * **Table definition and insert payload, not a read result.** A row holding a
+ * large backup cannot be returned through one CursorWindow, so [EnrichmentDao]
+ * reads rows as [EnrichmentRecordRow] and reads the backup on its own, in pieces.
+ *
  * **[appliedFieldsJson] / [appliedProvenanceJson] are JSON blobs, not
  * per-field columns.**
  * The matching engine's exact per-field vocabulary
@@ -229,7 +233,7 @@ data class EnrichmentEntity(
      *
      *  **Survives a later write's backup-commit.**
      *  [com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator]'s
-     *  step 3 MERGES onto an existing row (never blind-`REPLACE`s it) — this
+     *  step 3 updates only the anchor and backup columns of an existing row — this
      *  field is carried through untouched by every subsequent backup-commit,
      *  and is overwritten ONLY by an actual later
      *  [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator]

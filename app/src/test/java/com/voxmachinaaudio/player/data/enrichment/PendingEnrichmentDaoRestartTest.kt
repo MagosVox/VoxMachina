@@ -182,7 +182,7 @@ class PendingEnrichmentDaoRestartTest {
                 updatedAtMs = 1_000L,
             ),
         )
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "song|artist|180000",
@@ -225,7 +225,7 @@ class PendingEnrichmentDaoRestartTest {
         )
         assertEquals("""{"title":"enriched"}""", record?.appliedFieldsJson)
         assertEquals(100L, record?.appliedAtMs)
-        assertEquals("original-backup-bytes", record?.backupTagBlob?.let { String(it) })
+        assertEquals("original-backup-bytes", db.rawBackup(1L)?.let { String(it) })
     }
 
     @Test

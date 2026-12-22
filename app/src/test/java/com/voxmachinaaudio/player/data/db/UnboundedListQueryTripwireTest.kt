@@ -140,6 +140,99 @@ class UnboundedListQueryTripwireTest {
         assertTrue(problems.any { "FakeDao.gone" in it && "no longer exists" in it })
     }
 
+    /**
+     * TA1 (what tested): Scans every @Query in main source; no query on enrichment_records or
+     *   sidecar_art_backup selects * or the bare payload column.
+     *
+     * TA2 (user-observable): The app does not close after a library scan or on opening a song with a large
+     *   backup.
+     *
+     * TA3 (semantics): Local contract: a row with a payload can exceed one CursorWindow, so no row read
+     *   carries it.
+     */
+    @Test
+    fun noQueryOnAPayloadTableSelectsThePayload() {
+        val reads = scanTree(mainSourceRoot())
+        val onTables = reads.filter { PAYLOAD_TABLE.containsMatchIn(sqlTextOf(it)) }
+        assertTrue("scanner found no queries on the payload tables", onTables.size > 10)
+        val problems = payloadProblemsFor(reads)
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /**
+     * TA1 (what tested): Feeds the rule queries that select * or a payload column, the former single-row
+     *   read among them; each is flagged.
+     *
+     * TA2 (user-observable): A change that would bring the crash back fails the build before a listener
+     *   meets it.
+     *
+     * TA3 (semantics): Local contract: the rule must be able to fail.
+     */
+    @Test
+    fun payloadRuleFlagsStarAndBarePayloadColumn() {
+        val rejected = listOf(
+            "SELECT * FROM enrichment_records WHERE songId = :songId",
+            "SELECT * FROM sidecar_art_backup WHERE parentDocId = :parentDocId",
+            "SELECT backupTagBlob FROM enrichment_records WHERE songId = :songId",
+            "SELECT songId, backupTagBlob AS blob FROM enrichment_records LIMIT 1",
+            "SELECT backupArtBytes FROM sidecar_art_backup LIMIT 1",
+            "SELECT er.* FROM enrichment_records er INNER JOIN songs s ON s.id = er.songId",
+            "SELECT er.backupTagBlob FROM enrichment_records er",
+            "SELECT songId, * FROM enrichment_records",
+            "SELECT s.id FROM songs s WHERE s.id IN (SELECT backupTagBlob FROM enrichment_records)",
+        )
+        for (sql in rejected) assertEquals(sql, 1, payloadProblemsFor(scanText("Fake.kt", fakeDao(sql))).size)
+    }
+
+    /**
+     * TA1 (what tested): Feeds the rule counts, length, substr, IS NULL tests, writes and other tables;
+     *   none is flagged.
+     *
+     * TA2 (user-observable): None directly; it keeps the guard from blocking the reads and writes that
+     *   revert and history need.
+     *
+     * TA3 (semantics): Local contract: bounded uses of a payload column are lawful.
+     */
+    @Test
+    fun payloadRuleAcceptsMetadataAndPieceForms() {
+        val accepted = listOf(
+            "SELECT COUNT(*) FROM enrichment_records",
+            "SELECT length(backupTagBlob) FROM enrichment_records WHERE songId = :songId",
+            "SELECT substr(backupTagBlob, :start, :count) FROM enrichment_records WHERE songId = :songId LIMIT 1",
+            "SELECT substr(backupArtBytes, :start, :count) FROM sidecar_art_backup LIMIT 1",
+            "SELECT songId, (backupTagBlob IS NOT NULL) AS hasBackup FROM enrichment_records",
+            "SELECT songId FROM enrichment_records WHERE backupTagBlob IS NULL",
+            "UPDATE enrichment_records SET backupTagBlob = :blob WHERE songId = :songId",
+            "DELETE FROM enrichment_records WHERE songId = :songId",
+            "SELECT * FROM songs",
+        )
+        for (sql in accepted) {
+            val reads = scanText("Fake.kt", fakeDao(sql))
+            assertEquals(sql, 1, reads.size)
+            assertEquals(sql, emptyList<String>(), payloadProblemsFor(reads))
+        }
+    }
+
+    private fun fakeDao(sql: String) = "interface FakeDao {\n    @Query(\"$sql\")\n    suspend fun read(): Long?\n}\n"
+
+    /** The SQL of a read: its annotation's string literals, joined. */
+    private fun sqlTextOf(read: QueryRead): String =
+        STRING_LITERAL.findAll(read.sql).joinToString("") { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+
+    /**
+     * Queries on a table holding an unbounded payload that would put it in a row: a selected `*`, or
+     * the payload column other than through `length`, `substr` or an `IS [NOT] NULL` test.
+     */
+    private fun payloadProblemsFor(reads: List<QueryRead>): List<String> = reads.mapNotNull { read ->
+        val sql = sqlTextOf(read)
+        if (!PAYLOAD_TABLE.containsMatchIn(sql)) return@mapNotNull null
+        val bad = SELECT_LIST.findAll(sql).map { it.groupValues[1] }.any { list ->
+            val rest = list.replace(BOUNDED_USE, " ")
+            PAYLOAD_COLUMN.containsMatchIn(rest) || STAR_ITEM.containsMatchIn(rest)
+        }
+        if (!bad) null else "${read.file}: ${read.key} selects a payload into a row: $sql"
+    }
+
     private fun problemsFor(reads: List<QueryRead>, allowlist: Set<String>): List<String> {
         val out = mutableListOf<String>()
         for (read in reads) {
@@ -245,6 +338,15 @@ class UnboundedListQueryTripwireTest {
     }
 
     private companion object {
+        val STRING_LITERAL = Regex("""(?s)\""\"(.*?)\""\"|"((?:[^"\\\n]|\\.)*)\"""")
+        val PAYLOAD_TABLE = Regex("""\b(?:enrichment_records|sidecar_art_backup)\b""", RegexOption.IGNORE_CASE)
+        val SELECT_LIST = Regex("""(?is)\bSELECT\b(.*?)\bFROM\b""")
+        val PAYLOAD_COLUMN = Regex("""\b(?:backupTagBlob|backupArtBytes)\b""", RegexOption.IGNORE_CASE)
+        val BOUNDED_USE = Regex(
+            """(?i)\bCOUNT\s*\(\s*\*\s*\)|\b(?:length|substr)\s*\(\s*(?:\w+\.)?(?:backupTagBlob|backupArtBytes)\b[^()]*\)|""" +
+                """(?:\b\w+\.)?\b(?:backupTagBlob|backupArtBytes)\s+IS\s+(?:NOT\s+)?NULL\b""",
+        )
+        val STAR_ITEM = Regex("""(?:^|,)\s*(?:DISTINCT\s+)?(?:\w+\.)?\*""")
         val QUERY_START = Regex("""(?m)^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]+)*@Query\(""")
         val FUN_HEAD = Regex("""fun\s+(?:<[^>]*>\s*)?(\w+)\s*\(""")
         val DAO_HEAD = Regex(

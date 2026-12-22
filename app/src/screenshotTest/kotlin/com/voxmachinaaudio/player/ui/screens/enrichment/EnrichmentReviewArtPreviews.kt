@@ -27,7 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.voxmachinaaudio.player.data.db.SongEntity
-import com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentRecordRow
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentStage
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.ClassifierInput
@@ -54,7 +54,7 @@ import com.voxmachinaaudio.player.ui.viewmodel.WriteVisibleState
  * Mirrors [com.voxmachinaaudio.player.ui.screens.HeretikaScreenGate7Previews]'s
  * theme-wrapper + fixed-dp-frame pattern. Every screen here is a pure
  * fixture-fed composable (no ViewModel, no DB) — fake [EnrichmentCandidate]/
- * [ReviewQueueRow]/[EnrichmentEntity] rows built directly from the real
+ * [ReviewQueueRow]/[EnrichmentRecordRow] rows built directly from the real
  * `data/enrichment/review` model shapes, run through the real
  * [EnrichmentVerdictClassifier.classify] so tier/fills/conflicts are
  * genuine derivations, not hand-typed guesses.
@@ -319,18 +319,18 @@ private fun EnrichmentReviewQueueMixedTiersPreview() {
 @Composable
 private fun EnrichmentRecentUpdatesAppliedPreview() {
     val history = listOf(
-        EnrichmentEntity(
+        EnrichmentRecordRow(
             songId = 1L,
             fingerprint = "fp-1234",
             bitDepth = 16,
             sampleRate = 44100,
             mimeType = "audio/flac",
             fileSize = 32_000_000L,
-            backupTagBlob = ByteArray(4),
             backupCapturedAtMs = 1_700_000_000_000L,
             appliedFieldsJson = "{\"title\":\"Fireheart Reprise\",\"album\":\"The Ember Sessions\",\"art\":\"applied\"}",
             appliedProvenanceJson = "{\"title\":\"MUSICBRAINZ\",\"album\":\"MUSICBRAINZ\",\"art\":\"COVER_ART_ARCHIVE\"}",
             appliedAtMs = 1_700_000_100_000L,
+            hasBackup = true,
         ),
     )
     ReviewFrame {

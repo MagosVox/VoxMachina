@@ -66,8 +66,8 @@ sealed class FieldRevertOutcome {
          *  own KDoc: a sidecar-carrier ART accept mints a MINIMAL anchoring row
          *  with no text-tag backup at all (there is no tag write to back up). A
          *  row existing at this gate therefore ATTEMPTS the operation, but
-         *  [FieldRevertOrchestrator.revertFields] has its OWN, separate null
-         *  check on `backupTagBlob` immediately after this gate — a row that
+         *  [FieldRevertOrchestrator.revertFields] has its OWN, separate
+         *  backup read immediately after this gate — a row that
          *  passes THIS check can still fail closed to [NothingToRevert] a
          *  second time, this time genuinely meaning "no backup blob to merge
          *  from" (that check's own inline comment). The two-tier reality: row

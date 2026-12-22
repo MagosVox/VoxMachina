@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.enrichment.writeback
 
+import com.voxmachinaaudio.player.data.enrichment.sidecarBackup
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.room.Room
@@ -129,7 +130,7 @@ class SidecarArtWritePortTest {
         assertEquals("fresh-fill-bytes", String(documents.createAndWriteCalls.single().bytes))
         assertTrue("FILL never swaps", documents.swapCalls.isEmpty())
         assertTrue("FILL never records a marker", pendingSwaps.recordCalls.isEmpty())
-        assertNull("FILL never backs up", db.sidecarArtBackupDao().findByFolderKey(treeAuthority, parentDocId, "folder.jpg"))
+        assertNull("FILL never backs up", db.sidecarBackup(treeAuthority, parentDocId, "folder.jpg"))
     }
 
     @Test
@@ -187,7 +188,7 @@ class SidecarArtWritePortTest {
 
         assertEquals(SidecarWriteOutcome.AbortedBackupCaptureFailed, outcome)
         assertTrue("no temp was ever created -- refused before step 4", documents.createAndWriteCalls.isEmpty())
-        assertNull(db.sidecarArtBackupDao().findByFolderKey(treeAuthority, parentDocId, "cover.png"))
+        assertNull(db.sidecarBackup(treeAuthority, parentDocId, "cover.png"))
     }
 
     // =========================================================================
@@ -206,7 +207,7 @@ class SidecarArtWritePortTest {
             newBytes = "enriched-bytes".toByteArray(),
         )
 
-        val backup = db.sidecarArtBackupDao().findByFolderKey(treeAuthority, parentDocId, "cover.png")
+        val backup = db.sidecarBackup(treeAuthority, parentDocId, "cover.png")
         assertEquals("pristine-original-bytes", String(backup!!.backupArtBytes))
         assertEquals("cover.png", backup.backupFileName)
         assertEquals(42_000L, backup.backupCapturedAtMs)
@@ -223,7 +224,7 @@ class SidecarArtWritePortTest {
 
         port.writeConflict(parentUri, existingSidecarUri, "cover.png", "image/png", "second-enrichment".toByteArray())
 
-        val backup = db.sidecarArtBackupDao().findByFolderKey(treeAuthority, parentDocId, "cover.png")!!
+        val backup = db.sidecarBackup(treeAuthority, parentDocId, "cover.png")!!
         assertEquals(
             "the backup must STILL be the true pristine original, never the intermediate first-enrichment state",
             "pristine-original-bytes",
@@ -257,7 +258,7 @@ class SidecarArtWritePortTest {
         // The backup row carries no songId column to strand -- a direct
         // folder-key lookup (the ONLY lookup shape this table supports)
         // finds it, proving a songId re-key has nothing to orphan.
-        val backup = db.sidecarArtBackupDao().findByFolderKey(treeAuthority, parentDocId, "cover.png")
+        val backup = db.sidecarBackup(treeAuthority, parentDocId, "cover.png")
         assertNotNull("the backup must be reachable by folder location alone, with no songId involved", backup)
         assertEquals("pristine-original-bytes", String(backup!!.backupArtBytes))
     }
@@ -286,7 +287,7 @@ class SidecarArtWritePortTest {
         // all any more; the SAME folder+name IS the shared identity.
         port.writeConflict(parentUri, existingSidecarUri, "cover.png", "image/png", "song-b-enrichment".toByteArray())
 
-        val backup = db.sidecarArtBackupDao().findByFolderKey(treeAuthority, parentDocId, "cover.png")!!
+        val backup = db.sidecarBackup(treeAuthority, parentDocId, "cover.png")!!
         assertEquals(
             "the backup must still be the TRUE pristine original from before EITHER song's replace, " +
                 "never song A's own already-applied art captured as though it were the original",

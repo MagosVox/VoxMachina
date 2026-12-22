@@ -17,6 +17,10 @@
 
 package com.voxmachinaaudio.player.ui.viewmodel
 
+import com.voxmachinaaudio.player.data.enrichment.sidecarBackup
+import com.voxmachinaaudio.player.data.enrichment.fullEnrichmentRow
+import com.voxmachinaaudio.player.data.enrichment.rawEnrichment
+import com.voxmachinaaudio.player.data.enrichment.seedEnrichment
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -522,7 +526,7 @@ class EnrichmentReviewViewModelAcceptTest {
             parentDocId = "primary:Music/Artist5",
         )
         db.songDao().upsert(listOf(msSong))
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 5L,
                 fingerprint = "song|artist|180000",
@@ -614,7 +618,7 @@ class EnrichmentReviewViewModelAcceptTest {
             parentDocId = null,
         )
         db.songDao().upsert(listOf(msSongNoCoords))
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 6L,
                 fingerprint = "song|artist|180000",
@@ -1227,7 +1231,7 @@ class EnrichmentReviewViewModelAcceptTest {
         // Seed the exact row shape recordSidecarArtAppliedHistory mints —
         // null backupTagBlob (no text-tag backup was ever captured), ART-only
         // applied overlay.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "anchor-fingerprint",
@@ -1278,7 +1282,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 backupCapturedAtMs = 1L,
             ),
         )
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "anchor-fingerprint",
@@ -1328,7 +1332,7 @@ class EnrichmentReviewViewModelAcceptTest {
 
         // Tag leg: a genuine text-tag backup on this SAME row -- exactly the
         // "mixed" shape the fix-delta targets.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "mixed-fingerprint",
@@ -1369,7 +1373,7 @@ class EnrichmentReviewViewModelAcceptTest {
         val createdUri = documents.createAndWrite(parentUri, "folder.jpg", "image/jpeg", "art-bytes".toByteArray())!!
         assertTrue(documents.exists(createdUri))
 
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "mixed-fingerprint",
@@ -1457,7 +1461,7 @@ class EnrichmentReviewViewModelAcceptTest {
         // applied tag field -- row.artIsSidecarCarried() is true, so
         // dispatchFieldRevert routes to revertMixedFields (not the plain
         // tag-only leg, and not the pure-sidecar leg).
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 6L,
                 fingerprint = "mixed-ms-fingerprint",
@@ -1585,7 +1589,7 @@ class EnrichmentReviewViewModelAcceptTest {
             ),
         )
 
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "mixed-rekey-fingerprint",
@@ -1639,7 +1643,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 backupCapturedAtMs = 1L,
             ),
         )
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "mixed-partial-fingerprint",
@@ -1750,7 +1754,7 @@ class EnrichmentReviewViewModelAcceptTest {
                 backupCapturedAtMs = 1L,
             ),
         )
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "retry-fingerprint",
@@ -1851,7 +1855,7 @@ class EnrichmentReviewViewModelAcceptTest {
 
     @Test
     fun `mixed-carrier fix-delta - a pure-text (non-ART) row still routes through the plain tag-only revert path`() = kotlinx.coroutines.runBlocking {
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "pure-text-fingerprint",
@@ -2144,6 +2148,127 @@ class EnrichmentReviewViewModelAcceptTest {
         activation = MutableStateFlow(true),
         clock = { 42_000L },
     )
+
+    // --- column scope of the sidecar writes, on the raw row ---
+
+    /** Accepts ART only, onto an existing folder image. */
+    private suspend fun acceptSidecarCover() {
+        com.voxmachinaaudio.player.data.enrichment.network.EnrichmentHostRateLimiter.resetForTest()
+        val server = MockWebServer().apply {
+            dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse =
+                    MockResponse(code = 200).newBuilder().body(Buffer().write(onePixelPng)).addHeader("Content-Type", "image/png").build()
+            }
+            start()
+        }
+        try {
+            val existingCover = Uri.parse("content://fake/document/existing-cover")
+            documents.registerFile(existingCover, File(tempFolder.root, "existing-cover-bytes").apply { writeText("existing-cover-bytes") })
+            val model = buildViewModelWithOfflineArt(
+                consent = true,
+                baseUrl = server.url("/").toString().trimEnd('/'),
+                sidecarLocator = com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                    com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(existingCover, "existing-cover", "image/jpeg")
+                },
+            )
+            db.pendingEnrichmentDao().upsert(
+                PendingEnrichmentEntity(songId = 1L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
+            )
+            val c = artCandidate()
+            model.toggleField(c, EnrichmentField.ART)
+            model.toggleField(c, EnrichmentField.ALBUM_ARTIST)
+            model.acceptToggledFields(c)?.join()
+            awaitSettled(model)
+            assertEquals(WriteVisibleState.Applied, model.rowStates.value[1L])
+        } finally {
+            server.close()
+        }
+    }
+
+    private fun jsonKeys(value: Any?): Set<String> =
+        org.json.JSONObject(value as String).keys().asSequence().toSet()
+
+    /**
+     * TA1 (what tested): Accepts a folder cover for a song with a full row; the backup bytes and every
+     *   other column are unchanged, and ART joins the stored applied keys.
+     *
+     * TA2 (user-observable): Accepting a cover after tags keeps both in Recent Updates and keeps the tags
+     *   revertable.
+     *
+     * TA3 (semantics): Local contract: a cover accept never replaces an existing row.
+     */
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a sidecar cover accept over a row with a backup changes only the applied documents and time`() = runBlocking {
+        db.seedEnrichment(fullEnrichmentRow(1L))
+        val before = db.rawEnrichment(1L)!!
+
+        acceptSidecarCover()
+
+        val after = db.rawEnrichment(1L)!!
+        val written = setOf("appliedFieldsJson", "appliedProvenanceJson", "appliedAtMs")
+        assertEquals("the tag backup is untouched", before["backupTagBlob"], after["backupTagBlob"])
+        assertEquals(before - written, after - written)
+        assertEquals(42_000L, after["appliedAtMs"])
+        assertEquals(setOf("genre", "art"), jsonKeys(after["appliedFieldsJson"]))
+        assertEquals(setOf("genre", "art"), jsonKeys(after["appliedProvenanceJson"]))
+    }
+
+    /**
+     * TA1 (what tested): Accepts a folder cover for a song with no row; the new row has no tag backup, the
+     *   song location and only ART applied.
+     *
+     * TA2 (user-observable): The new cover appears in Recent Updates and can be reverted, with no tag
+     *   restore offered.
+     *
+     * TA3 (semantics): Local contract: a folder cover write captures no tag backup.
+     */
+    @Test
+    @Config(sdk = [33], shadows = [ShadowBitmapFactoryWithMimeType::class])
+    fun `a sidecar cover accept with no row mints one with no backup`() = runBlocking {
+        acceptSidecarCover()
+
+        val row = db.rawEnrichment(1L)!!
+        assertNull(row["backupTagBlob"])
+        assertNull(row["backupCapturedAtMs"])
+        assertEquals("loc/1", row["canonicalLocation"])
+        assertEquals(setOf("art"), jsonKeys(row["appliedFieldsJson"]))
+    }
+
+    /**
+     * TA1 (what tested): Reverts ART on a row with a tag backup and another applied key; only ART leaves
+     *   both documents and the revert time is stamped.
+     *
+     * TA2 (user-observable): Undoing a cover leaves the other accepted changes listed and revertable.
+     *
+     * TA3 (semantics): Local contract: a revert prunes only what it reverted.
+     */
+    @Test
+    fun `a sidecar cover revert changes only the applied documents and the revert time`() = runBlocking {
+        val createdUri = documents.createAndWrite(parentUri, "folder.jpg", "image/jpeg", "art-bytes".toByteArray())!!
+        db.seedEnrichment(
+            fullEnrichmentRow(1L).copy(
+                appliedFieldsJson = """{"genre":"Stored","art":"sidecar"}""",
+                appliedProvenanceJson = """{"genre":"STORED_PROVENANCE","art":"FETCHED_MUSICBRAINZ"}""",
+            ),
+        )
+        val before = db.rawEnrichment(1L)!!
+        val model = buildViewModelWithSidecarLocator(
+            com.voxmachinaaudio.player.data.enrichment.writeback.SidecarArtLocator {
+                com.voxmachinaaudio.player.data.enrichment.writeback.ExistingSidecar(createdUri, "folder.jpg", "image/jpeg")
+            },
+        )
+
+        model.revertFields(1L, setOf(EnrichmentField.ART))?.join()
+
+        assertEquals(WriteVisibleState.Applied, model.rowStates.value[1L])
+        val after = db.rawEnrichment(1L)!!
+        val written = setOf("appliedFieldsJson", "appliedProvenanceJson", "lastRevertedAtMs")
+        assertEquals(before - written, after - written)
+        assertEquals(42_000L, after["lastRevertedAtMs"])
+        assertEquals(setOf("genre"), jsonKeys(after["appliedFieldsJson"]))
+        assertEquals(setOf("genre"), jsonKeys(after["appliedProvenanceJson"]))
+    }
 
     @Test
     fun `selectSong sets and clears the two-pane selection`() {
@@ -2457,7 +2582,7 @@ class EnrichmentReviewViewModelAcceptTest {
         // songId/uri post-swap — a fake-infra concern orthogonal to what
         // this test proves; seeding the pre-existing row directly is the
         // precise, isolated way to exercise ONLY the merge logic.)
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "seed-fingerprint",
@@ -4250,7 +4375,7 @@ class EnrichmentReviewViewModelAcceptTest {
             )
             assertTrue(
                 "the CONFLICT leg must actually have run -- proven by its own immutable backup capture, distinct from a FILL (which captures no backup at all)",
-                db.sidecarArtBackupDao().findByFolderKey(sidecarTreeAuthority, sidecarParentDocId, "existing-cover") != null,
+                db.sidecarBackup(sidecarTreeAuthority, sidecarParentDocId, "existing-cover") != null,
             )
             // GV-15 (Rite of the Graven Verso, Gate B) — the SIDECAR carrier
             // must never even ATTEMPT the back-cover fetch (`fetchedBackArt`
@@ -6183,7 +6308,7 @@ class EnrichmentReviewViewModelAcceptTest {
             PendingEnrichmentEntity(songId = 99L, stage = EnrichmentStage.DONE, recordingMbid = "rec-1", score = 0.9, createdAtMs = 0L, updatedAtMs = 0L),
         )
         // An enrichment row already sits at the destination, so rebind keeps the overlay at the old id.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 99L,
                 fingerprint = "concurrent|writer|999000",

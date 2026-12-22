@@ -94,24 +94,24 @@ class EnrichmentDaoBatchIdTest {
     @Test
     fun `a row inserted without batchId reads back null (pre-G6A row shape)`() = runBlocking {
         val dao = db.enrichmentDao()
-        dao.upsert(row(songId = 1L))
+        db.seedEnrichment(row(songId = 1L))
         assertNull(dao.findBySongId(1L)!!.batchId)
     }
 
     @Test
     fun `batchId round-trips through upsert and findBySongId`() = runBlocking {
         val dao = db.enrichmentDao()
-        dao.upsert(row(songId = 1L, batchId = "batch-A"))
+        db.seedEnrichment(row(songId = 1L, batchId = "batch-A"))
         assertEquals("batch-A", dao.findBySongId(1L)!!.batchId)
     }
 
     @Test
     fun `findByBatchId returns only rows sharing that batchId`() = runBlocking {
         val dao = db.enrichmentDao()
-        dao.upsert(row(songId = 1L, batchId = "batch-A"))
-        dao.upsert(row(songId = 2L, batchId = "batch-A"))
-        dao.upsert(row(songId = 3L, batchId = "batch-B"))
-        dao.upsert(row(songId = 4L, batchId = null))
+        db.seedEnrichment(row(songId = 1L, batchId = "batch-A"))
+        db.seedEnrichment(row(songId = 2L, batchId = "batch-A"))
+        db.seedEnrichment(row(songId = 3L, batchId = "batch-B"))
+        db.seedEnrichment(row(songId = 4L, batchId = null))
 
         val found = dao.findByBatchId("batch-A").map { it.songId }.sorted()
         assertEquals(listOf(1L, 2L), found)
@@ -120,7 +120,7 @@ class EnrichmentDaoBatchIdTest {
     @Test
     fun `findBySongIds returns exactly the requested rows, deduplicated, in ascending id order`() = runBlocking {
         val dao = db.enrichmentDao()
-        (1L..5L).forEach { dao.upsert(row(songId = it)) }
+        (1L..5L).forEach { db.seedEnrichment(row(songId = it)) }
 
         assertTrue(dao.findBySongIds(emptyList()).isEmpty())
         val found = dao.findBySongIds(listOf(2L, 4L, 99L)).map { it.songId }.sorted()
@@ -133,9 +133,9 @@ class EnrichmentDaoBatchIdTest {
     @Test
     fun `appliedHistory and allApplied only include rows with a non-null appliedAtMs`() = runBlocking {
         val dao = db.enrichmentDao()
-        dao.upsert(row(songId = 1L, appliedAtMs = 100L))
-        dao.upsert(row(songId = 2L, appliedAtMs = null)) // backup only, never applied
-        dao.upsert(row(songId = 3L, appliedAtMs = 200L))
+        db.seedEnrichment(row(songId = 1L, appliedAtMs = 100L))
+        db.seedEnrichment(row(songId = 2L, appliedAtMs = null)) // backup only, never applied
+        db.seedEnrichment(row(songId = 3L, appliedAtMs = 200L))
 
         val history = dao.appliedHistory().first().map { it.songId }
         assertEquals(listOf(3L, 1L), history) // newest appliedAtMs first
@@ -145,7 +145,7 @@ class EnrichmentDaoBatchIdTest {
     @Test
     fun `stampReverted sets ONLY lastRevertedAtMs, leaving every other column untouched`() = runBlocking {
         val dao = db.enrichmentDao()
-        dao.upsert(row(songId = 1L, batchId = "batch-A", appliedAtMs = 100L))
+        db.seedEnrichment(row(songId = 1L, batchId = "batch-A", appliedAtMs = 100L))
 
         dao.stampReverted(1L, 9_999L)
 
@@ -160,10 +160,10 @@ class EnrichmentDaoBatchIdTest {
         val dao = db.enrichmentDao()
         val songDao = db.songDao()
 
-        dao.upsert(row(songId = 1L, batchId = "batch-A", appliedAtMs = 100L))
-        dao.upsert(row(songId = 2L, batchId = "batch-A", appliedAtMs = 200L))
-        dao.upsert(row(songId = 3L, batchId = "batch-B", appliedAtMs = 300L))
-        dao.upsert(row(songId = 4L, batchId = null, appliedAtMs = null)) // backup only
+        db.seedEnrichment(row(songId = 1L, batchId = "batch-A", appliedAtMs = 100L))
+        db.seedEnrichment(row(songId = 2L, batchId = "batch-A", appliedAtMs = 200L))
+        db.seedEnrichment(row(songId = 3L, batchId = "batch-B", appliedAtMs = 300L))
+        db.seedEnrichment(row(songId = 4L, batchId = null, appliedAtMs = null)) // backup only
 
         assertEquals(3, dao.countApplied())
         assertEquals(2, dao.countAppliedByBatch("batch-A"))

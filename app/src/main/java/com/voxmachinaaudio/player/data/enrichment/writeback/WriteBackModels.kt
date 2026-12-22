@@ -125,7 +125,7 @@ data class WriteBackRequest(
     val canonicalLocation: String,
     val fileName: String,
     /** What the caller intends to record as landed once the write succeeds
-     *  (the second upsert — opaque JSON blobs). */
+     *  (the applied-record update — opaque JSON blobs). */
     val appliedFieldsJson: String?,
     val appliedProvenanceJson: String?,
     /**
@@ -133,7 +133,7 @@ data class WriteBackRequest(
      * file accepted in ONE enrichment gesture (e.g. "apply to this whole
      * album") shares the same [batchId], stamped verbatim onto
      * [com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity.batchId]
-     * by `rebind()`'s applied-overlay upsert — purely additive to the write
+     * by `rebind()`'s applied-overlay update — purely additive to the write
      * motion (no other orchestrator behavior changes). Read back by
      * [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestrator.revertBatch]
      * for the STRONG-FORM batch-undo. `null` for a single-track

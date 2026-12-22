@@ -52,7 +52,9 @@ internal const val KEYSET_START_ID: Long = Long.MIN_VALUE
  * single row. The `SELECT *` [SongEntity] pages (54 columns: 864 B of cell headers, about 2.4 KB of text at
  * those widths, about 0.8 KB for the ten further text columns; 33 text columns in all) are about 4.1 KB a row, 0.82 MB a page,
  * still under 1 MB.
- * The narrower projections drained with the same size sit well under it.
+ * The narrower projections drained with the same size sit well under it, as do the `enrichment_records`
+ * metadata pages ([com.voxmachinaaudio.player.data.enrichment.EnrichmentRecordRow], which leaves the tag
+ * backup out).
  */
 internal const val SONGS_PAGE_SIZE = 200
 
@@ -95,21 +97,6 @@ internal const val NARROW_PAGE_SIZE = 5000
 internal const val DIR_CACHE_PAGE_SIZE = 2000
 
 /**
- * Rows per page for `enrichment_records` ([com.voxmachinaaudio.player.data.enrichment.EnrichmentDao.allRows],
- * `appliedHistory`, `allApplied`, `findByBatchId`).
- *
- * Figure: the row carries `backupTagBlob`, the whole tag block with every embedded picture, and no
- * ingest cap bounds it. No page of more than one row is safe at an unbounded blob, so a page is one
- * row: a statement that returns a single row that fits a window cannot refill. (A row of that table
- * above one window was already unreadable before this read form.)
- *
- * Cost: one statement per row, and a ticker read ([tickerDrain]) re-drains the whole table once per
- * committed change to `enrichment_records`. The table holds one row per enriched song and changes
- * only when an enrichment is applied, reverted or re-keyed, so the re-drain is that rare.
- */
-internal const val ENRICHMENT_RECORD_PAGE_SIZE = 1
-
-/**
  * Songs per page for the review candidate reads ([com.voxmachinaaudio.player.data.enrichment.review.ReviewProjectionDao]):
  * a page is every candidate row of the next [CANDIDATE_SONG_PAGE_SIZE] songs, at most
  * `MAX_CANDIDATES` rows each (5 Discogs, 6 MusicBrainz).
@@ -119,6 +106,36 @@ internal const val ENRICHMENT_RECORD_PAGE_SIZE = 1
  * about 0.6 KB; 6 per song, 100 songs is 0.36 MB.
  */
 internal const val CANDIDATE_SONG_PAGE_SIZE = 100
+
+/**
+ * Bytes per piece of a payload read by [readPayloadInPieces]: half the 2 MB CursorWindow.
+ */
+internal const val PAYLOAD_PIECE_BYTES = 1024 * 1024
+
+/**
+ * Reads a BLOB that may be larger than one CursorWindow, one piece per statement. [length] is the
+ * stored `length(col)`, null for no row or a NULL value. [piece] is `substr(col, start, count)`,
+ * where `start` counts from 1; it is not called for an empty value. Call both inside one transaction,
+ * so that every piece comes from the same stored value.
+ *
+ * @return the whole value, empty for an empty one; null for no row or a NULL value.
+ */
+internal suspend fun readPayloadInPieces(
+    length: suspend () -> Long?,
+    piece: suspend (start: Long, count: Int) -> ByteArray?,
+): ByteArray? {
+    val total = length() ?: return null
+    val bytes = ByteArray(total.toInt())
+    var offset = 0
+    while (offset < bytes.size) {
+        val count = minOf(PAYLOAD_PIECE_BYTES, bytes.size - offset)
+        val part = piece(offset + 1L, count)
+        check(part?.size == count) { "payload piece at ${offset + 1} is not $count bytes" }
+        part.copyInto(bytes, offset)
+        offset += count
+    }
+    return bytes
+}
 
 /**
  * Reads a table in keyset pages: [page] is called with the key after which to read ([startKey] for

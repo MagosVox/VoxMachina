@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.ui.viewmodel
 
+import com.voxmachinaaudio.player.data.enrichment.seedEnrichment
 import com.voxmachinaaudio.player.data.enrichment.writeback.SharedApplyDispatch
 import android.net.Uri
 import androidx.room.Room
@@ -188,7 +189,7 @@ class EnrichmentReviewViewModelGrantGateTest {
     )
 
     private fun seedAppliedRow() = runBlocking {
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "song|artist|180000",

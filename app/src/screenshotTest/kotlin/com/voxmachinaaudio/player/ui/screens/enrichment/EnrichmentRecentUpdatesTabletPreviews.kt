@@ -25,7 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
-import com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentRecordRow
 import com.voxmachinaaudio.player.ui.theme.MatteBlack
 import com.voxmachinaaudio.player.ui.theme.VoxMachinaSecundusTheme
 import com.voxmachinaaudio.player.ui.util.LocalVoxDimensions
@@ -37,7 +37,7 @@ import com.voxmachinaaudio.player.ui.viewmodel.WriteVisibleState
  * fix pass) — [EnrichmentRecentUpdatesScreen] wraps in
  * [com.voxmachinaaudio.player.ui.layout.ReadingColumnHost], which caps
  * the reading column at 640dp on wide canvases. A populated
- * [EnrichmentEntity] history (6–8 rows, varied applied-field sets) makes the
+ * [EnrichmentRecordRow] history (6–8 rows, varied applied-field sets) makes the
  * cap dramatically visible against a 1280dp canvas — the list body sits in a
  * narrow reading column, never spanning the full tablet width — alongside a
  * phone-portrait render proving the same fixture is a no-op there (the
@@ -105,30 +105,30 @@ private fun recentUpdatesSongDisplayFixture(): Map<Long, Pair<String, String>> =
 )
 
 /**
- * Seven [EnrichmentEntity] rows, varied applied-field sets — enough to prove
+ * Seven [EnrichmentRecordRow] rows, varied applied-field sets — enough to prove
  * the 640dp reading-column cap holds against a 1280dp canvas without the
  * list ever spanning full-bleed.
  */
-private fun recentUpdatesHistoryFixture(): List<EnrichmentEntity> = listOf(
-    baseEnrichmentEntity(songId = 1L, appliedFieldsJson = """{"genre":"Ambient","isrc":"USRC17607839"}"""),
-    baseEnrichmentEntity(songId = 2L, appliedFieldsJson = """{"composer":"E. Halvorsen"}"""),
-    baseEnrichmentEntity(songId = 3L, appliedFieldsJson = """{"album":"The Ember Sessions","album_artist":"Vox Ensemble","year":"2019"}"""),
-    baseEnrichmentEntity(songId = 4L, appliedFieldsJson = """{"art":"embedded"}"""),
-    baseEnrichmentEntity(songId = 5L, appliedFieldsJson = """{"genre":"Post-Rock","composer":"E. Halvorsen","isrc":"GBUM71029604","disc":"1","track":"7"}"""),
-    baseEnrichmentEntity(songId = 6L, appliedFieldsJson = """{"artist":"Static Harbor","title":"Midnight Frequency"}"""),
-    baseEnrichmentEntity(songId = 7L, appliedFieldsJson = """{"genre":"Folk"}"""),
+private fun recentUpdatesHistoryFixture(): List<EnrichmentRecordRow> = listOf(
+    baseEnrichmentRow(songId = 1L, appliedFieldsJson = """{"genre":"Ambient","isrc":"USRC17607839"}"""),
+    baseEnrichmentRow(songId = 2L, appliedFieldsJson = """{"composer":"E. Halvorsen"}"""),
+    baseEnrichmentRow(songId = 3L, appliedFieldsJson = """{"album":"The Ember Sessions","album_artist":"Vox Ensemble","year":"2019"}"""),
+    baseEnrichmentRow(songId = 4L, appliedFieldsJson = """{"art":"embedded"}"""),
+    baseEnrichmentRow(songId = 5L, appliedFieldsJson = """{"genre":"Post-Rock","composer":"E. Halvorsen","isrc":"GBUM71029604","disc":"1","track":"7"}"""),
+    baseEnrichmentRow(songId = 6L, appliedFieldsJson = """{"artist":"Static Harbor","title":"Midnight Frequency"}"""),
+    baseEnrichmentRow(songId = 7L, appliedFieldsJson = """{"genre":"Folk"}"""),
 )
 
-private fun baseEnrichmentEntity(songId: Long, appliedFieldsJson: String): EnrichmentEntity = EnrichmentEntity(
+private fun baseEnrichmentRow(songId: Long, appliedFieldsJson: String): EnrichmentRecordRow = EnrichmentRecordRow(
     songId = songId,
     fingerprint = "title|artist|180000",
     bitDepth = 16,
     sampleRate = 44100,
     mimeType = "audio/flac",
     fileSize = 32_000_000L,
-    backupTagBlob = null,
     backupCapturedAtMs = 1_700_000_000_000L,
     appliedFieldsJson = appliedFieldsJson,
     appliedProvenanceJson = null,
     appliedAtMs = 1_700_000_500_000L,
+    hasBackup = false,
 )

@@ -20,6 +20,7 @@ package com.voxmachinaaudio.player.data.enrichment
 import com.voxmachinaaudio.player.data.db.PagedReadTestBase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,9 +47,8 @@ class EnrichmentDaoPagedReadTest : PagedReadTestBase() {
         appliedAtMs = 10_000L + (n * 7919L) % 100_003L,
     )
 
-    private suspend fun seed() {
-        val dao = db.enrichmentDao()
-        mixedIds.forEachIndexed { n, id -> dao.upsert(row(id, n)) }
+    private fun seed() {
+        mixedIds.forEachIndexed { n, id -> db.seedEnrichment(row(id, n)) }
     }
 
     private val appliedDirect =
@@ -60,7 +60,9 @@ class EnrichmentDaoPagedReadTest : PagedReadTestBase() {
         val dao = db.enrichmentDao()
         val rows = pagedRead("enrichment_records") { dao.allRows() }
         assertEquals(450, rows.size)
-        assertEquals(mixedIds.mapIndexed { n, id -> row(id, n) }.toSet(), rows.toSet())
+        val seeded = mixedIds.mapIndexed { n, id -> row(id, n) }
+        assertEquals(seeded.map { it.asRecordRow() }.toSet(), rows.toSet())
+        for (row in seeded) assertArrayEquals(row.backupTagBlob, db.rawBackup(row.songId))
 
         exec("DELETE FROM enrichment_records WHERE songId IN (${every(4).joinToString(",")})")
         exec("UPDATE enrichment_records SET fileSize = 1 WHERE songId IN (${every(3).joinToString(",")})")

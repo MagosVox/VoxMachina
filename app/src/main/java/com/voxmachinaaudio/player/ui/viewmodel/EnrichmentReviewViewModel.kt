@@ -26,6 +26,7 @@ import com.voxmachinaaudio.player.audio.tagworker.TaglibNativeBridge
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentArtCache
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentDao
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentRecordRow
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentFetchAdmission
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.EnrichmentField
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.EnrichmentVerdictTier
@@ -237,7 +238,7 @@ class EnrichmentReviewViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Applied-history stream (`Recent Updates`). */
-    val appliedHistory: StateFlow<List<EnrichmentEntity>> = enrichmentDao.appliedHistory()
+    val appliedHistory: StateFlow<List<EnrichmentRecordRow>> = enrichmentDao.appliedHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _rowStates = MutableStateFlow<Map<Long, WriteVisibleState>>(emptyMap())
@@ -917,13 +918,9 @@ class EnrichmentReviewViewModel(
                 applyEncoder.encode(mimeType, fetchedByField, embeddedArtPayload)
             } ?: return AcceptResult(WriteVisibleState.DoNotRetryFailure(ENCODER_UNAVAILABLE_MESSAGE), candidate.songId)
 
-            // Merge THIS dispatch's keys onto the song's existing tracked
-            // applied-JSON (union, this dispatch wins on collision) rather than
-            // replacing it wholesale. writeBack's rebind() step does a bare
-            // REPLACE with whatever it is handed, so merging is this caller's job,
-            // as FieldRevertOrchestrator.pruneJsonKeys does on the revert side.
-            // Read fresh, not cached: a concurrent accept on a sibling field must
-            // never be raced against a stale in-memory copy.
+            // Union of the song's tracked applied-JSON and THIS dispatch's keys (this
+            // dispatch wins on collision). rebind() merges it onto the row once more
+            // inside the lock: see mergeAppliedJsonOntoCurrent below.
             val existingRow = enrichmentDao.findBySongId(candidate.songId)
             val appliedFieldsJson = mergeAppliedJson(existingRow?.appliedFieldsJson, buildAppliedFieldsJson(fetchedByField))
             val appliedProvenanceJson = mergeAppliedJson(existingRow?.appliedProvenanceJson, buildAppliedProvenanceJson(fieldsForTagWrite))
@@ -1400,80 +1397,65 @@ class EnrichmentReviewViewModel(
      * ([EnrichmentField.ART]) onto [songId]'s [EnrichmentEntity] row, with the
      * same [mergeAppliedJson] union discipline the text leg uses.
      *
-     * **Mints a MINIMAL anchoring row when none exists.** When no
-     * [EnrichmentEntity] row exists yet for [songId] (the song never took a
-     * text-tag write), dropping the record would leave the accept invisible to
-     * Recent Updates and unreachable by any revert affordance, breaking "always
-     * revertable". [EnrichmentEntity.backupTagBlob] is nullable so this method
-     * can mint an anchoring row with `backupTagBlob = null` /
-     * `backupCapturedAtMs = null`, naming "no text-tag backup was ever captured
-     * for this row" rather than fabricating one. [song] is the pre-write
-     * [com.voxmachinaaudio.player.data.db.SongEntity] the caller already
-     * holds. This branch is reached only when NO text-tag write ran alongside the
-     * sidecar leg (a text-tag write's `rebind()` would already have created or
-     * updated the row, taking the [existingRow] != null branch below), so
-     * [songId] and [song.id][com.voxmachinaaudio.player.data.db.SongEntity.id]
+     * **Mints a MINIMAL anchoring row when none exists.** When no row exists
+     * yet for [songId] (the song never took a text-tag write), dropping the
+     * record would leave the accept invisible to Recent Updates and unreachable
+     * by any revert affordance, breaking "always revertable". The minted row
+     * has `backupTagBlob = null` / `backupCapturedAtMs = null`, naming "no
+     * text-tag backup was ever captured for this row" rather than fabricating
+     * one. [song] is the pre-write
+     * [com.voxmachinaaudio.player.data.db.SongEntity] the caller already holds.
+     * A row is minted only when NO text-tag write ran alongside the sidecar leg
+     * (a text-tag write's `rebind()` would already have created or updated it),
+     * so [songId] and [song.id][com.voxmachinaaudio.player.data.db.SongEntity.id]
      * are the same pre-write id and no rebind consideration applies.
      *
-     * **Unlocked read-modify-write: safe only under the single-flight-per-song
-     * assumption.** The findBySongId -> copy/construct -> upsert sequence does NOT
-     * run under [WriteBackLock] (unlike the backup-commit in
-     * [TagWriteBackOrchestrator], which holds the per-document lock). A concurrent
-     * write to the same songId between the read and the upsert could lose an
-     * update; this is safe only because [performAccept] (the sole caller) is
-     * dispatched once per song at a time (the per-song InFlight marking in
-     * [rowStates] is the de facto single-flight gate, not a mutex). A caller that
-     * dispatches concurrent accepts for one song must move this read-modify-write
-     * under the same lock.
-     */
-    /**
-     * Same per-documentUri [WriteBackLock.shared] this song's tag-write leg
-     * serializes through, keyed on [documentUri] (the same key
-     * [TagWriteBackOrchestrator.writeBack] uses for this file), with the
-     * read-merge-write done fresh INSIDE the held lock rather than from a pre-lock
-     * capture. A concurrent accept on the same song (Discogs, or a second
-     * AcoustID dispatch) racing a pre-lock `existingRow` read could land its own
-     * write in the gap, and a wholesale `existingRow?.copy(...)` would silently
-     * erase it ([WriteBackRequest.mergeAppliedJsonOntoCurrent] fixes the same race
-     * for the tag-write leg). Single-writer behavior is unchanged: the lock is
-     * uncontended.
+     * Runs under the same per-document [WriteBackLock.shared] as this song's
+     * tag-write leg, keyed on [documentUri], so a concurrent accept on the same
+     * song cannot land between the read and the write.
      */
     private suspend fun recordSidecarArtAppliedHistory(songId: Long, song: com.voxmachinaaudio.player.data.db.SongEntity, documentUri: Uri) {
         WriteBackLock.shared.withLock(documentUri.toString()) {
-            val existingRow = enrichmentDao.findBySongId(songId)
-            val appliedFieldsJson = mergeAppliedJson(
-                existingRow?.appliedFieldsJson,
+            fun mergedFields(current: String?): String? = mergeAppliedJson(
+                current,
                 buildAppliedFieldsJson(mapOf(EnrichmentField.ART to SIDECAR_ART_APPLIED_MARKER)),
             )
-            val appliedProvenanceJson = mergeAppliedJson(
-                existingRow?.appliedProvenanceJson,
+            fun mergedProvenance(current: String?): String? = mergeAppliedJson(
+                current,
                 buildAppliedProvenanceJson(setOf(EnrichmentField.ART)),
             )
-            val row = existingRow?.copy(
-                appliedFieldsJson = appliedFieldsJson,
-                appliedProvenanceJson = appliedProvenanceJson,
-                appliedAtMs = clock(),
-            ) ?: EnrichmentEntity(
-                songId = songId,
-                fingerprint = fingerprintOf(song.title, song.artist, song.durationMs),
-                bitDepth = song.bitDepth,
-                sampleRate = song.sampleRate,
-                mimeType = song.mimeType,
-                fileSize = song.fileSize,
-                // Same path-stable anchor capture as the tag-write leg
-                // (EnrichmentEntity.canonicalLocation KDoc): this minimal
-                // sidecar-anchoring row is just as reachable by
-                // EnrichmentAnchorReconciler's orphan sweep as an ordinary
-                // tag-backup row, so it gets the same anchor.
-                canonicalLocation = song.canonicalLocation,
-                fileName = song.fileName,
-                backupTagBlob = null,
-                backupCapturedAtMs = null,
-                appliedFieldsJson = appliedFieldsJson,
-                appliedProvenanceJson = appliedProvenanceJson,
-                appliedAtMs = clock(),
+            val appliedAtMs = clock()
+            val inserted = enrichmentDao.insertIfAbsent(
+                EnrichmentEntity(
+                    songId = songId,
+                    fingerprint = fingerprintOf(song.title, song.artist, song.durationMs),
+                    bitDepth = song.bitDepth,
+                    sampleRate = song.sampleRate,
+                    mimeType = song.mimeType,
+                    fileSize = song.fileSize,
+                    // Same path-stable anchor capture as the tag-write leg
+                    // (EnrichmentEntity.canonicalLocation KDoc): this minimal
+                    // sidecar-anchoring row is just as reachable by
+                    // EnrichmentAnchorReconciler's orphan sweep as an ordinary
+                    // tag-backup row, so it gets the same anchor.
+                    canonicalLocation = song.canonicalLocation,
+                    fileName = song.fileName,
+                    backupTagBlob = null,
+                    backupCapturedAtMs = null,
+                    appliedFieldsJson = mergedFields(null),
+                    appliedProvenanceJson = mergedProvenance(null),
+                    appliedAtMs = appliedAtMs,
+                ),
             )
-            enrichmentDao.upsert(row)
+            if (inserted != -1L) return@withLock
+            // The row exists: merge onto it rather than replace it.
+            val row = enrichmentDao.findBySongId(songId) ?: return@withLock
+            enrichmentDao.updateAppliedKeepingBatch(
+                songId = songId,
+                appliedFieldsJson = mergedFields(row.appliedFieldsJson),
+                appliedProvenanceJson = mergedProvenance(row.appliedProvenanceJson),
+                appliedAtMs = appliedAtMs,
+            )
         }
     }
 
@@ -1687,13 +1669,13 @@ class EnrichmentReviewViewModel(
      * Shared dispatch core for [revertFields] AND [revertWholeSong]: routes
      * [fields] through the same three-way carrier split whether the caller is
      * reverting one field or every currently-applied field on the row:
-     *  - `backupTagBlob == null`: a pure sidecar-only anchoring row
+     *  - no backup (`hasBackup` false): a pure sidecar-only anchoring row
      *    ([recordSidecarArtAppliedHistory] minted it with no tag leg at all),
      *    routed through [revertSidecarArtOnly] alone (such a row only carries
      *    [EnrichmentField.ART], so [fields] is expected to be exactly `{ART}`).
      *  - [EnrichmentField.ART] is IN [fields] AND
      *    [EnrichmentEntity.artIsSidecarCarried] is true (a MIXED row:
-     *    `backupTagBlob != null`, so the gate above alone would misroute ART to
+     *    `hasBackup` true, so the gate above alone would misroute ART to
      *    [fieldRevertOrchestrator], which tries to restore a picture from a tag
      *    backup that never held one): [revertMixedFields] splits ART off to the
      *    sidecar leg and any OTHER requested fields to the ordinary tag-field
@@ -1722,14 +1704,14 @@ class EnrichmentReviewViewModel(
      * carry a write, [WriteVisibleState.GrantReadOnly] is returned before either
      * leg is dispatched, so nothing is touched.
      */
-    private suspend fun dispatchFieldRevert(songId: Long, fields: Set<EnrichmentField>, row: EnrichmentEntity?): WriteVisibleState {
+    private suspend fun dispatchFieldRevert(songId: Long, fields: Set<EnrichmentField>, row: EnrichmentRecordRow?): WriteVisibleState {
         val parentDocumentUri = parentDocumentUriFor(songId)
         if (parentDocumentUri != null) {
             SharedApplyDispatch.checkWriteGrant(hasWritableTreeGrant, parentDocumentUri, TAG)?.let { return it }
         }
         return when {
             parentDocumentUri == null -> WriteVisibleState.RetryableFailure(RETRY_MESSAGE)
-            row != null && row.backupTagBlob == null -> revertSidecarArtOnly(songId, parentDocumentUri)
+            row != null && !row.hasBackup -> revertSidecarArtOnly(songId, parentDocumentUri)
             row != null && EnrichmentField.ART in fields && row.artIsSidecarCarried() ->
                 revertMixedFields(songId, fields, parentDocumentUri)
             else -> {
@@ -1817,7 +1799,7 @@ class EnrichmentReviewViewModel(
     /**
      * The mixed-carrier CARRIER discriminator for the ART leg, independent of
      * whether a text-tag leg was also written on this row.
-     * [EnrichmentEntity.backupTagBlob] `== null` names only "no tag leg to
+     * A missing [EnrichmentEntity.backupTagBlob] names only "no tag leg to
      * revert"; it says nothing about whether ART was accepted through the SIDECAR
      * carrier ([ArtCarrierDetector.ArtCarrier.Sidecar]) or the EMBEDDED one. This
      * reads the same marker [recordSidecarArtAppliedHistory] stamps at accept
@@ -1831,7 +1813,7 @@ class EnrichmentReviewViewModel(
      * to the ordinary tag-only path, which fails honestly on its own terms,
      * rather than guessing a carrier from bad data.
      */
-    private fun EnrichmentEntity.artIsSidecarCarried(): Boolean {
+    private fun EnrichmentRecordRow.artIsSidecarCarried(): Boolean {
         val json = appliedFieldsJson ?: return false
         return try {
             JSONObject(json).optString(EnrichmentField.ART.name.lowercase(), "") == SIDECAR_ART_APPLIED_MARKER
@@ -1947,13 +1929,12 @@ class EnrichmentReviewViewModel(
     private suspend fun clearSidecarArtAppliedRecord(songId: Long) {
         val row = enrichmentDao.findBySongId(songId) ?: return
         val artKey = EnrichmentField.ART.name.lowercase()
-        enrichmentDao.upsert(
-            row.copy(
-                appliedFieldsJson = pruneArtKey(row.appliedFieldsJson, artKey),
-                appliedProvenanceJson = pruneArtKey(row.appliedProvenanceJson, artKey),
-            ),
+        enrichmentDao.updateAppliedOnRevert(
+            songId = songId,
+            appliedFieldsJson = pruneArtKey(row.appliedFieldsJson, artKey),
+            appliedProvenanceJson = pruneArtKey(row.appliedProvenanceJson, artKey),
+            lastRevertedAtMs = clock(),
         )
-        enrichmentDao.stampReverted(songId, clock())
     }
 
     /** Removes [key] from the JSON object string [json], returning the

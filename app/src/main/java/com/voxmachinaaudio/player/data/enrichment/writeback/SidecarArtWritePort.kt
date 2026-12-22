@@ -287,7 +287,7 @@ class SidecarArtWritePort(
             Log.e(TAG, "revert: could not derive (treeAuthority, parentDocId) from parentDocumentUri=$parentDocumentUri — failing closed")
             return SidecarRevertOutcome.AbortedWriteFailed
         }
-        val backup = sidecarArtBackupDao.findByFolderKey(treeAuthority, parentDocId, currentSidecarDisplayName)
+        val backupBytes = sidecarArtBackupDao.readBackupArt(treeAuthority, parentDocId, currentSidecarDisplayName)
             ?: return SidecarRevertOutcome.NoBackupAvailable
 
         val outcome = writeConflict(
@@ -295,7 +295,7 @@ class SidecarArtWritePort(
             existingSidecarUri = currentSidecarUri,
             existingSidecarDisplayName = currentSidecarDisplayName,
             mimeType = mimeType,
-            newBytes = backup.backupArtBytes,
+            newBytes = backupBytes,
         )
         // FillSuccess is unreachable — writeConflict never returns it. The
         // remaining Aborted* cases (create/write failed, backup capture
@@ -325,7 +325,7 @@ class SidecarArtWritePort(
         // see class KDoc and SidecarArtBackupEntity's own KDoc for the full
         // "why." A second song sharing this SAME folder finds the existing
         // row here too (free consequence of the folder key).
-        if (sidecarArtBackupDao.findByFolderKey(treeAuthority, parentDocId, existingSidecarDisplayName) == null) {
+        if (!sidecarArtBackupDao.existsByFolderKey(treeAuthority, parentDocId, existingSidecarDisplayName)) {
             val currentBytes = readAllBytes(existingSidecarUri)
                 ?: return SidecarWriteOutcome.AbortedBackupCaptureFailed
             sidecarArtBackupDao.upsert(

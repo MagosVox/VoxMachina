@@ -63,14 +63,8 @@ import kotlinx.coroutines.withContext
  * upstream caller would not offer a write button for them), but the guard
  * is asserted here too, defense-in-depth.
  *
- * **Backup is IMMUTABLE once captured.**
- * Step 3 (COMMIT BACKUP) does not overwrite [EnrichmentEntity.backupTagBlob]/
- * [EnrichmentEntity.backupCapturedAtMs] on an EXISTING row — only a
- * FIRST-EVER apply (no existing row) captures the backup at all; every
- * subsequent successful write (forward-apply OR revert) updates ONLY the
- * anchor-stamp columns (fingerprint/bitDepth/sampleRate/mimeType/fileSize)
- * and preserves the backup, applied-overlay, batch, and revert-timestamp
- * columns verbatim from the existing row.
+ * **Backup is IMMUTABLE once captured.** The cases are on
+ * [EnrichmentDao.commitBackup].
  *
  * **Why:** [EnrichmentEntity.backupTagBlob]'s own class KDoc calls it "the
  * ORIGINAL". Re-capturing the CURRENT
@@ -85,12 +79,6 @@ import kotlinx.coroutines.withContext
  * first capture makes every revert, whole or partial, present or future,
  * restore the SAME pristine original — the only value the word
  * "original" can honestly mean.
- *
- * **First-ever-apply path.** [performMotion]'s `?:` fallback
- * (no existing row) constructs a fresh [EnrichmentEntity] with the
- * freshly-captured blob as its backup — there is no PRIOR backup to
- * preserve, so "capture now" and "preserve the immutable original" are the
- * same operation on that path.
  *
  * **Field-level merge inside the lock.**
  * [WriteBackRequest.fieldMergeSpec], when non-null, tells
@@ -277,8 +265,8 @@ class TagWriteBackOrchestrator(
         // --- Step 2: CAPTURE ---
         // `currentBlob` is CURRENT on-disk state, captured under THIS
         // motion's held lock. Two independent uses read it below: step 3's
-        // backup-commit (only on a first-ever apply — see the immutable-
-        // backup class KDoc) and, when `request.fieldMergeSpec` is present,
+        // backup-commit (stored whenever the row has no backup — see the
+        // immutable-backup class KDoc) and, when `request.fieldMergeSpec` is present,
         // step 2.5's field-merge (the ONE capture serving
         // BOTH purposes is exactly what closes the capture-TOCTOU window).
         val originalPfdForCapture = documentWritePort.openForRead(request.documentUri)
@@ -313,87 +301,9 @@ class TagWriteBackOrchestrator(
         }
 
         // --- Step 3: COMMIT BACKUP — anchored to CURRENT songId ---
-        // Durably persisted BEFORE the write dispatches — this upsert
-        // completing IS the "backup-commit attempted" fact for this songId
-        // (EnrichmentEntity class KDoc's two-phase lifecycle). It does NOT,
-        // by itself, prove a NON-null backupTagBlob landed (see
-        // EnrichmentEntity.backupTagBlob's own KDoc): the
-        // three-way split immediately below is exactly what decides whether
-        // THIS upsert captures a real backup or preserves a row that never
-        // had one (a sidecar-only anchoring row taking its first-ever
-        // text-tag write).
-        //
-        // **Backup is IMMUTABLE once captured (see class KDoc for the full
-        // "why," including the sequential-partial-revert decay this
-        // closes).** An EXISTING row's
-        // [EnrichmentEntity.backupTagBlob]/[EnrichmentEntity.backupCapturedAtMs]
-        // are DELIBERATELY left untouched below — `.copy()` updates ONLY the
-        // anchor-stamp columns (fingerprint/bitDepth/sampleRate/mimeType/
-        // fileSize), preserving `backupTagBlob`/`backupCapturedAtMs` AND
-        // every applied-overlay/batch/revert-timestamp column verbatim. Only a
-        // FIRST-EVER apply (no existing row, the `?:` branch) captures
-        // `currentBlob` as the backup at all — there is no prior original to
-        // preserve on that path, so "capture now" and "preserve the
-        // immutable original" are the same act.
-        //
-        // **MERGE-onto-existing-row discipline.** Reading the
-        // existing row first and `.copy()`-ing only specific columns onto it
-        // — rather than constructing a fresh [EnrichmentEntity] that would
-        // blind-REPLACE the whole row via `@Insert(onConflict = REPLACE)` —
-        // keeps the applied-overlay/batch/revert columns (and
-        // backupTagBlob/backupCapturedAtMs) from being overwritten.
-        val existingRow = enrichmentDao.findBySongId(request.songId)
-        // The "does a backup already exist" gate is
-        // existingRow?.backupTagBlob != null, NOT
-        // merely existingRow != null. A row can exist with backupTagBlob ==
-        // null: a sidecar-carrier ART accept (EnrichmentReviewViewModel.
-        // recordSidecarArtAppliedHistory) mints a minimal anchoring row with
-        // NO text-tag backup, since a sidecar write never touches the tag.
-        // If THIS song later takes its first-ever TEXT-TAG write, that row
-        // already exists but still has no backup to preserve — treating it
-        // like an ordinary "existing row, backup already immutable" case
-        // would silently skip capturing a backup at all (a real tag write
-        // landing with no backup ever committed for it). The three-way
-        // split below: (a) a genuine existing backup is preserved verbatim
-        // (immutable-backup discipline); (b) an existing row with
-        // NO backup yet captures one now, exactly as a first-ever apply
-        // would, while still preserving that row's own applied-overlay/
-        // batch/revert-timestamp columns (it is not a fresh row); (c) no row
-        // at all is the original first-ever-apply path.
-        val backupRow = when {
-            existingRow != null && existingRow.backupTagBlob != null -> existingRow.copy(
-                fingerprint = fingerprintOf(request.title, request.artist, request.durationMs),
-                bitDepth = request.bitDepth,
-                sampleRate = request.sampleRate,
-                mimeType = request.mimeType,
-                fileSize = request.fileSize,
-                // canonicalLocation/fileName refreshed alongside
-                // the rest of the anchor stamp on EVERY backup-commit, same
-                // discipline as the fingerprint/format columns immediately
-                // above — see EnrichmentEntity.canonicalLocation's own KDoc
-                // (captured from the pre-write songs row, never
-                // re-derived post-write).
-                canonicalLocation = request.canonicalLocation,
-                fileName = request.fileName,
-                // backupTagBlob / backupCapturedAtMs: DELIBERATELY UNCHANGED — see
-                // the immutable-backup note above and the class KDoc.
-            )
-            existingRow != null -> existingRow.copy(
-                fingerprint = fingerprintOf(request.title, request.artist, request.durationMs),
-                bitDepth = request.bitDepth,
-                sampleRate = request.sampleRate,
-                mimeType = request.mimeType,
-                fileSize = request.fileSize,
-                canonicalLocation = request.canonicalLocation,
-                fileName = request.fileName,
-                // No prior backup existed on this row (sidecar-art-only
-                // anchoring row) — capture one now, the SAME act a
-                // first-ever apply performs, while keeping this row's own
-                // existing applied-overlay/batch/revert-timestamp columns.
-                backupTagBlob = currentBlob,
-                backupCapturedAtMs = clock(),
-            )
-            else -> EnrichmentEntity(
+        // Durably persisted BEFORE the write dispatches; a stored backup is never overwritten.
+        enrichmentDao.commitBackup(
+            EnrichmentEntity(
                 songId = request.songId,
                 fingerprint = fingerprintOf(request.title, request.artist, request.durationMs),
                 bitDepth = request.bitDepth,
@@ -404,9 +314,8 @@ class TagWriteBackOrchestrator(
                 fileName = request.fileName,
                 backupTagBlob = currentBlob,
                 backupCapturedAtMs = clock(),
-            )
-        }
-        enrichmentDao.upsert(backupRow)
+            ),
+        )
 
         // --- Step 4: WRITE to TEMP ---
         val temp = documentWritePort.createAndCopy(
@@ -601,7 +510,7 @@ class TagWriteBackOrchestrator(
     /**
      * Step 8: re-anchors the backup row AND the `loudness_measurements`
      * row to the ACTUAL observed post-re-read `songId`, then records what
-     * actually landed via a second [EnrichmentDao.upsert] populating
+     * actually landed via [EnrichmentDao.updateApplied], populating
      * [EnrichmentEntity.appliedFieldsJson]/[EnrichmentEntity.appliedProvenanceJson]/
      * [EnrichmentEntity.appliedAtMs]/[EnrichmentEntity.batchId] (a stamp of
      * [WriteBackRequest.batchId] — see that field's own KDoc). Returns the id the row ends up living
@@ -749,14 +658,13 @@ class TagWriteBackOrchestrator(
                 nextFieldsJson = request.appliedFieldsJson
                 nextProvenanceJson = request.appliedProvenanceJson
             }
-            enrichmentDao.upsert(
-                current.copy(
-                    appliedFieldsJson = nextFieldsJson,
-                    appliedProvenanceJson = nextProvenanceJson,
-                    appliedAtMs = clock(),
-                    // Stamp; see WriteBackRequest.batchId KDoc; null for single-track applies and every revert-write.
-                    batchId = request.batchId,
-                ),
+            enrichmentDao.updateApplied(
+                songId = finalSongId,
+                appliedFieldsJson = nextFieldsJson,
+                appliedProvenanceJson = nextProvenanceJson,
+                appliedAtMs = clock(),
+                // Stamp; see WriteBackRequest.batchId KDoc; null for single-track applies and every revert-write.
+                batchId = request.batchId,
             )
         }
 

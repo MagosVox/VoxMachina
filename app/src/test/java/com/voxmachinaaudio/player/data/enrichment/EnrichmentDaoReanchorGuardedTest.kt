@@ -87,7 +87,7 @@ class EnrichmentDaoReanchorGuardedTest {
     @Test
     fun `reanchor to a free destination applies and re-keys the row`() = runBlocking {
         val dao = db.enrichmentDao()
-        dao.upsert(row(songId = 1L))
+        db.seedEnrichment(row(songId = 1L))
 
         val applied = dao.reanchorGuarded(oldSongId = 1L, newSongId = 2L)
 
@@ -100,8 +100,8 @@ class EnrichmentDaoReanchorGuardedTest {
     @Test
     fun `reanchor onto an already-occupied destination is skipped, never throws`() = runBlocking {
         val dao = db.enrichmentDao()
-        dao.upsert(row(songId = 1L, backup = "stale"))
-        dao.upsert(row(songId = 2L, backup = "fresh")) // a concurrent writer's own row
+        db.seedEnrichment(row(songId = 1L, backup = "stale"))
+        db.seedEnrichment(row(songId = 2L, backup = "fresh")) // a concurrent writer's own row
 
         val applied = dao.reanchorGuarded(oldSongId = 1L, newSongId = 2L)
 
@@ -110,13 +110,13 @@ class EnrichmentDaoReanchorGuardedTest {
         // fresh destination row is untouched — never overwritten, never an
         // SQLiteConstraintException surfaced to the caller.
         assertNotNull(dao.findBySongId(1L))
-        assertEquals("fresh", String(dao.findBySongId(2L)!!.backupTagBlob!!))
+        assertEquals("fresh", String(dao.readBackupTagBlob(2L)!!))
     }
 
     @Test
     fun `oldSongId equal to newSongId is never treated as a collision`() = runBlocking {
         val dao = db.enrichmentDao()
-        dao.upsert(row(songId = 5L))
+        db.seedEnrichment(row(songId = 5L))
 
         val applied = dao.reanchorGuarded(oldSongId = 5L, newSongId = 5L)
 

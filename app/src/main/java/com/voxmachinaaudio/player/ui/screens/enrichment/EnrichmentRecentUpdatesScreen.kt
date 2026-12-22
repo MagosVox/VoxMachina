@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentRecordRow
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.EnrichmentField
 import com.voxmachinaaudio.player.ui.components.LocalRegrantFolder
 import com.voxmachinaaudio.player.ui.components.MarkerPill
@@ -110,7 +111,7 @@ import org.json.JSONObject
  */
 @Composable
 fun EnrichmentRecentUpdatesScreen(
-    history: List<EnrichmentEntity>,
+    history: List<EnrichmentRecordRow>,
     rowStates: Map<Long, WriteVisibleState>,
     songDisplayFor: (Long) -> Pair<String, String>?,
     onRevertWholeSong: (songId: Long) -> Unit,

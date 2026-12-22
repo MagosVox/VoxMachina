@@ -17,6 +17,9 @@
 
 package com.voxmachinaaudio.player.data.enrichment.revert
 
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentDao
+import com.voxmachinaaudio.player.data.enrichment.rawEnrichment
+import com.voxmachinaaudio.player.data.enrichment.seedEnrichment
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.room.Room
@@ -162,7 +165,7 @@ class RevertOrchestratorTest {
         appliedAtMs: Long? = 100L,
         backupBytes: String = "original-backup-bytes-$songId",
     ) {
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             EnrichmentEntity(
                 songId = songId,
                 fingerprint = "a song|an artist|180000",
@@ -315,7 +318,7 @@ class RevertOrchestratorTest {
     @Test
     fun `P0-1 - revertTrack on a null-backupTagBlob row (sidecar-only anchor) returns NothingToRevert without dispatching a write`() = runBlocking {
         seedSong(songId = 1L)
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "a song|an artist|180000",
@@ -392,6 +395,30 @@ class RevertOrchestratorTest {
         seedSong(songId = 1L)
         val outcome = revertOrchestrator.revertTrack(1L, parentUri)
         assertEquals(RevertOutcome.NothingToRevert, outcome)
+    }
+
+    /**
+     * TA1 (what tested): A DAO whose backup read returns null while the row says it holds one; the outcome
+     *   is NothingToRevert, nothing is written and the row is unchanged.
+     *
+     * TA2 (user-observable): A revert that finds no stored original leaves the file and the history as
+     *   they were.
+     *
+     * TA3 (semantics): Local contract: no tag write is dispatched without the backup bytes.
+     */
+    @Test
+    fun `revertTrack reports NothingToRevert and writes nothing when the backup read finds nothing`() = runBlocking {
+        seedSong(songId = 1L)
+        seedEnrichmentRow(songId = 1L)
+        val before = db.rawEnrichment(1L)
+        val dao = object : EnrichmentDao by db.enrichmentDao() {
+            override suspend fun readBackupTagBlob(songId: Long): ByteArray? = null
+        }
+        val orchestrator = RevertOrchestrator(dao, db.songDao(), writeBackOrchestrator, clock = { 99_000L })
+
+        assertEquals(RevertOutcome.NothingToRevert, orchestrator.revertTrack(1L, parentUri))
+        assertTrue(tagWorker.writtenBlobs.isEmpty())
+        assertEquals(before, db.rawEnrichment(1L))
     }
 
     @Test

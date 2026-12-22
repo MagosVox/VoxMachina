@@ -177,7 +177,7 @@ class EnrichmentAnchorReconcilerTest {
 
     @Test
     fun `(a) a re-keyed live song remaps its orphaned enrichment row to the new songId, backup survives`() = runBlocking {
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L))
+        db.seedEnrichment(enrichmentRow(songId = 500L))
         db.songDao().upsert(listOf(songEntity(id = 900L))) // the re-keyed live row only
 
         reconciler().runReconcile()
@@ -185,8 +185,8 @@ class EnrichmentAnchorReconcilerTest {
         assertNull("the stale songId=500 row must be remapped away", db.enrichmentDao().findBySongId(500L))
         val remapped = db.enrichmentDao().findBySongId(900L)
         assertNotNull("the enrichment row must now be keyed to the live songId=900", remapped)
-        assertEquals("backup-bytes", String(remapped!!.backupTagBlob!!))
-        assertNull("a successfully re-anchored row's orphan clock must be clear", remapped.orphanedSinceMs)
+        assertEquals("backup-bytes", String(db.enrichmentDao().readBackupTagBlob(900L)!!))
+        assertNull("a successfully re-anchored row's orphan clock must be clear", remapped!!.orphanedSinceMs)
     }
 
     // =========================================================================
@@ -195,7 +195,7 @@ class EnrichmentAnchorReconcilerTest {
 
     @Test
     fun `(b) a metadata-only retag accepts at tier 2 and remaps`() = runBlocking {
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L, fileSize = 40_000_000L))
+        db.seedEnrichment(enrichmentRow(songId = 500L, fileSize = 40_000_000L))
         // Re-keyed live row: same anchor except fileSize (tag-block rewrite).
         db.songDao().upsert(listOf(songEntity(id = 900L, fileSize = 40_006_144L)))
 
@@ -229,7 +229,7 @@ class EnrichmentAnchorReconcilerTest {
         // Artist|180000") -- fingerprints can never match. But the file's
         // PATH never moved: both stored and live share canonicalLocation
         // "/Music/track.flac".
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             enrichmentRow(
                 songId = 500L,
                 fingerprint = "old title|old artist|180000",
@@ -265,8 +265,8 @@ class EnrichmentAnchorReconcilerTest {
                 "structurally cannot -- this is defect C's own cure",
             remapped,
         )
-        assertEquals("backup-bytes", String(remapped!!.backupTagBlob!!))
-        assertNull("a successfully re-anchored row's orphan clock must be clear", remapped.orphanedSinceMs)
+        assertEquals("backup-bytes", String(db.enrichmentDao().readBackupTagBlob(900L)!!))
+        assertNull("a successfully re-anchored row's orphan clock must be clear", remapped!!.orphanedSinceMs)
     }
 
     @Test
@@ -278,7 +278,7 @@ class EnrichmentAnchorReconcilerTest {
         // two live songs would trip the reverse-ambiguity guard -- the path
         // tier never even reaches that guard because each (canonicalLocation,
         // fileName) key is unique by construction.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             enrichmentRow(
                 songId = 601L,
                 fingerprint = "adore|jasmine thompson|189840",
@@ -286,7 +286,7 @@ class EnrichmentAnchorReconcilerTest {
                 fileName = "adore.flac",
             ),
         )
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             enrichmentRow(
                 songId = 602L,
                 fingerprint = "adore|jasmine thompson|189840",
@@ -333,7 +333,7 @@ class EnrichmentAnchorReconcilerTest {
         // already-orphaned at the schema backfill, INV-C3) -- the path tier
         // must be a complete no-op for this row; it resolves exactly as it
         // did before Gate C, via the fingerprint match (INV-C4).
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L, canonicalLocation = null, fileName = null))
+        db.seedEnrichment(enrichmentRow(songId = 500L, canonicalLocation = null, fileName = null))
         db.songDao().upsert(listOf(songEntity(id = 900L)))
 
         reconciler().runReconcile()
@@ -350,7 +350,7 @@ class EnrichmentAnchorReconcilerTest {
         // that path (moved/renamed on disk, not merely re-tagged) -- the
         // path tier must not guess; it falls through, and the fingerprint
         // tier (title/artist/duration still match) picks it up instead.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             enrichmentRow(
                 songId = 500L,
                 canonicalLocation = "/Music/OldFolder/song.flac",
@@ -381,7 +381,7 @@ class EnrichmentAnchorReconcilerTest {
         // so the path tier is a complete pass-through and the existing
         // reverse-ambiguity guard is the ONLY thing deciding this case,
         // exactly as before Gate C.
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L, canonicalLocation = null, fileName = null))
+        db.seedEnrichment(enrichmentRow(songId = 500L, canonicalLocation = null, fileName = null))
         db.songDao().upsert(
             listOf(
                 songEntity(id = 901L),
@@ -409,7 +409,7 @@ class EnrichmentAnchorReconcilerTest {
 
     @Test
     fun `(c) reverse-ambiguity (two live songs sharing the fingerprint) -- orphan stays orphaned, clocked, RETAINED not deleted`() = runBlocking {
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L))
+        db.seedEnrichment(enrichmentRow(songId = 500L))
         db.songDao().upsert(
             listOf(
                 songEntity(id = 901L),
@@ -428,7 +428,7 @@ class EnrichmentAnchorReconcilerTest {
             stillOrphaned,
         )
         assertEquals(10_000_000L, stillOrphaned!!.orphanedSinceMs)
-        assertEquals("backup-bytes", String(stillOrphaned.backupTagBlob!!))
+        assertEquals("backup-bytes", String(db.enrichmentDao().readBackupTagBlob(500L)!!))
     }
 
     // =========================================================================
@@ -439,7 +439,7 @@ class EnrichmentAnchorReconcilerTest {
 
     @Test
     fun `(d) an orphan matching no live song at all is RETAINED with its clock set on the first pass -- never deleted on first sight`() = runBlocking {
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L, fingerprint = "deleted song|artist|180000"))
+        db.seedEnrichment(enrichmentRow(songId = 500L, fingerprint = "deleted song|artist|180000"))
         db.songDao().upsert(listOf(songEntity(id = 1L, title = "Unrelated Song")))
 
         reconciler(now = { 10_000_000L }).runReconcile()
@@ -456,7 +456,7 @@ class EnrichmentAnchorReconcilerTest {
     @Test
     fun `an already-correctly-keyed row is untouched, no orphan clock, no eviction`() = runBlocking {
         db.songDao().upsert(listOf(songEntity(id = 1L)))
-        db.enrichmentDao().upsert(enrichmentRow(songId = 1L))
+        db.seedEnrichment(enrichmentRow(songId = 1L))
 
         reconciler().runReconcile()
 
@@ -467,7 +467,7 @@ class EnrichmentAnchorReconcilerTest {
 
     @Test
     fun `an empty library (no live songs yet) is a no-op -- never wipes or clocks the store`() = runBlocking {
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L))
+        db.seedEnrichment(enrichmentRow(songId = 500L))
 
         reconciler().runReconcile()
 
@@ -482,7 +482,7 @@ class EnrichmentAnchorReconcilerTest {
 
     @Test
     fun `(e1) an orphan clocked less than 5 days ago is retained by a later eviction pass`() = runBlocking {
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L, fingerprint = "dead|song|180000"))
+        db.seedEnrichment(enrichmentRow(songId = 500L, fingerprint = "dead|song|180000"))
         db.songDao().upsert(listOf(songEntity(id = 1L, title = "Unrelated")))
 
         val clockStart = 10_000_000_000L
@@ -503,7 +503,7 @@ class EnrichmentAnchorReconcilerTest {
 
     @Test
     fun `(e2) an orphan clocked more than 5 days ago is evicted`() = runBlocking {
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L, fingerprint = "dead|song|180000"))
+        db.seedEnrichment(enrichmentRow(songId = 500L, fingerprint = "dead|song|180000"))
         db.songDao().upsert(listOf(songEntity(id = 1L, title = "Unrelated")))
 
         val clockStart = 10_000_000_000L
@@ -526,7 +526,7 @@ class EnrichmentAnchorReconcilerTest {
         // First: the orphan re-attaches to a live song (clock cleared). An
         // UNRELATED live song (id=1L) stays present throughout so the
         // reconciler's own empty-snapshot early-return never fires below.
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L))
+        db.seedEnrichment(enrichmentRow(songId = 500L))
         db.songDao().upsert(listOf(songEntity(id = 900L), songEntity(id = 1L, title = "Unrelated")))
         val clockStart = 10_000_000_000L
         reconciler(now = { clockStart }).runReconcile()
@@ -566,7 +566,7 @@ class EnrichmentAnchorReconcilerTest {
         // a stale clock left behind by some OTHER re-attach path (e.g.
         // TagWriteBackOrchestrator.rebind's re-key) that never went through
         // this reconciler's own remap step at all.
-        db.enrichmentDao().upsert(enrichmentRow(songId = 1L, orphanedSinceMs = 5_000L))
+        db.seedEnrichment(enrichmentRow(songId = 1L, orphanedSinceMs = 5_000L))
 
         reconciler().runReconcile()
 
@@ -589,7 +589,7 @@ class EnrichmentAnchorReconcilerTest {
         // T0: songId=500 orphaned (no live song shares its fingerprint); an
         // unrelated live song stays present throughout so the empty-snapshot
         // early-return never fires.
-        db.enrichmentDao().upsert(enrichmentRow(songId = 500L, fingerprint = "dead|song|180000"))
+        db.seedEnrichment(enrichmentRow(songId = 500L, fingerprint = "dead|song|180000"))
         db.songDao().upsert(listOf(songEntity(id = 1L, title = "Unrelated Song")))
         reconciler(now = { clockT0 }).runReconcile()
         assertEquals(clockT0, db.enrichmentDao().findBySongId(500L)!!.orphanedSinceMs)

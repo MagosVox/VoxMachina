@@ -17,6 +17,10 @@
 
 package com.voxmachinaaudio.player.data.enrichment.revert
 
+import com.voxmachinaaudio.player.data.enrichment.rawBackup
+import com.voxmachinaaudio.player.data.enrichment.EnrichmentDao
+import com.voxmachinaaudio.player.data.enrichment.rawEnrichment
+import com.voxmachinaaudio.player.data.enrichment.seedEnrichment
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.room.Room
@@ -189,7 +193,7 @@ class FieldRevertOrchestratorTest {
         appliedFieldsJson: String? = """{"title":"enriched"}""",
         appliedProvenanceJson: String? = null,
     ) {
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             EnrichmentEntity(
                 songId = songId,
                 fingerprint = "a song|an artist|180000",
@@ -208,6 +212,34 @@ class FieldRevertOrchestratorTest {
     }
 
     /**
+     * TA1 (what tested): A DAO whose backup read returns null while the row says it holds one; the outcome
+     *   is NothingToRevert, nothing is written and the row is unchanged.
+     *
+     * TA2 (user-observable): A revert that finds no stored original leaves the file and the history as
+     *   they were.
+     *
+     * TA3 (semantics): Local contract: no tag write is dispatched without the backup bytes.
+     */
+    @Test
+    fun `revertFields reports NothingToRevert and writes nothing when the backup read finds nothing`() = runBlocking {
+        seedSong(1L)
+        seedEnrichmentRow(songId = 1L)
+        val before = db.rawEnrichment(1L)
+        val dao = object : EnrichmentDao by db.enrichmentDao() {
+            override suspend fun readBackupTagBlob(songId: Long): ByteArray? = null
+        }
+        val orchestrator = FieldRevertOrchestrator(dao, db.songDao(), writeBackOrchestrator, clock = { 99_000L })
+
+        val outcome = orchestrator.revertFields(
+            1L, setOf(EnrichmentField.TITLE), parentUri, songUri(1L), buildSong(1L),
+        )
+
+        assertEquals(FieldRevertOutcome.NothingToRevert, outcome)
+        assertTrue(tagWorker.mergeCalls.isEmpty())
+        assertEquals(before, db.rawEnrichment(1L))
+    }
+
+    /**
      * AW-N3 merge-readiness remediation (P0-1) defensive guard — same shape
      * as [com.voxmachinaaudio.player.data.enrichment.revert.RevertOrchestratorTest]'s
      * own sibling test. [EnrichmentEntity.backupTagBlob] is nullable; a row
@@ -217,7 +249,7 @@ class FieldRevertOrchestratorTest {
     @Test
     fun `P0-1 - revertFields on a null-backupTagBlob row (sidecar-only anchor) returns NothingToRevert without merging or writing`() = runBlocking {
         seedSong(1L)
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             EnrichmentEntity(
                 songId = 1L,
                 fingerprint = "a song|an artist|180000",
@@ -324,7 +356,7 @@ class FieldRevertOrchestratorTest {
         assertEquals(
             "step 3 must NOT overwrite backupTagBlob on an existing row -- the P0 fix",
             "true-original-tags",
-            String(afterFirst.backupTagBlob!!),
+            String(db.rawBackup(1L)!!),
         )
 
         // --- Second revert: ALBUM. Pre-P0-fix, this would have read a
@@ -347,7 +379,7 @@ class FieldRevertOrchestratorTest {
         assertEquals(
             "backup must STILL be pristine after a second successful revert",
             "true-original-tags",
-            String(afterSecond.backupTagBlob!!),
+            String(db.rawBackup(1L)!!),
         )
     }
 

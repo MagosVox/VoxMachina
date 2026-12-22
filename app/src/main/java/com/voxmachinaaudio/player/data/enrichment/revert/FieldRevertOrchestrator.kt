@@ -167,24 +167,12 @@ class FieldRevertOrchestrator(
     ): FieldRevertOutcome {
         if (fields.isEmpty()) return FieldRevertOutcome.NothingToRevert
 
-        // A row's mere existence proves a backup-commit WAS ATTEMPTED for
-        // this songId — it does not
-        // prove backupTagBlob is non-null (EnrichmentEntity.backupTagBlob's own
-        // KDoc: a sidecar-carrier ART
-        // accept mints a minimal anchoring row with NO text-tag backup). The
-        // real null-check is 6 lines below (backupBlob); see
-        // FieldRevertOutcome.NothingToRevert's own KDoc for why this row-
-        // existence gate is narrower than the whole-row revert's appliedFieldsJson gate.
         val row = enrichmentDao.findBySongId(songId) ?: return FieldRevertOutcome.NothingToRevert
 
-        // A row's mere existence does not prove a non-null backupTagBlob (see
-        // EnrichmentEntity.backupTagBlob's own KDoc: a sidecar-carrier ART
-        // accept mints a minimal anchoring row with no text-tag backup).
-        // There is nothing for THIS class to merge fields from; the caller
-        // (EnrichmentReviewViewModel) is expected to route such a row's
-        // revert through SidecarArtWritePort instead — this is the
-        // defensive fail-closed guard for a caller that does not.
-        val backupBlob = row.backupTagBlob ?: return FieldRevertOutcome.NothingToRevert
+        // A row does not prove a backup: a sidecar-carrier ART accept mints an anchoring row
+        // without one (EnrichmentEntity.backupTagBlob's KDoc). EnrichmentReviewViewModel routes
+        // such a row's revert through SidecarArtWritePort; this fails closed for any other caller.
+        val backupBlob = enrichmentDao.readBackupTagBlob(songId) ?: return FieldRevertOutcome.NothingToRevert
 
         // No second songDao.findSongById here — [song] is the caller's own
         // already-loaded row (this method's own KDoc).

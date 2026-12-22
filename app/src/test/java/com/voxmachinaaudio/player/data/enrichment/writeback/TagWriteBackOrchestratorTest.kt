@@ -17,6 +17,12 @@
 
 package com.voxmachinaaudio.player.data.enrichment.writeback
 
+import com.voxmachinaaudio.player.data.enrichment.fullEnrichmentRow
+import com.voxmachinaaudio.player.data.enrichment.payloadBytes
+import com.voxmachinaaudio.player.data.enrichment.rawBackup
+import com.voxmachinaaudio.player.data.enrichment.rawEnrichment
+import com.voxmachinaaudio.player.data.enrichment.seedEnrichment
+import org.junit.Assert.assertArrayEquals
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.room.Room
@@ -175,6 +181,87 @@ class TagWriteBackOrchestratorTest {
         batchId = batchId,
         mergeAppliedJsonOntoCurrent = mergeAppliedJsonOntoCurrent,
     )
+
+    // =========================================================================
+    // Column scope of the backup commit and the applied write, on the raw row
+    // =========================================================================
+
+    /** The columns an apply of [request] may change, with the values it must write. */
+    private fun appliedColumns(batchId: String?): Map<String, Any?> = mapOf(
+        "fingerprint" to com.voxmachinaaudio.player.data.dedup.fingerprintOf("A Song", "An Artist", 180_000L),
+        "bitDepth" to 16L,
+        "sampleRate" to 44_100L,
+        "mimeType" to "audio/flac",
+        "fileSize" to 40_000_000L,
+        "canonicalLocation" to "/Music/Track.flac",
+        "fileName" to "Track.flac",
+        "appliedFieldsJson" to """{"title":"New Title"}""",
+        "appliedProvenanceJson" to """{"title":"FETCHED_MUSICBRAINZ"}""",
+        "appliedAtMs" to 42_000L,
+        "batchId" to batchId,
+    )
+
+    /**
+     * TA1 (what tested): writeBack with and without a batch id over a full row; compares all raw columns.
+     *
+     * TA2 (user-observable): A second accept keeps the original tags restorable and lands in the right
+     *   batch in the history.
+     *
+     * TA3 (semantics): Local contract: a stored backup is never overwritten; an apply with no batch clears
+     *   the batch id.
+     */
+    @Test
+    fun `an apply over a row holding a backup changes only the anchor and applied columns`() = runBlocking {
+        for (batchId in listOf(null, "new-batch")) {
+            documents.registerFile(originalUri, File(tempFolder.root, "original-$batchId").apply { writeText("original-audio-bytes") })
+            db.seedEnrichment(fullEnrichmentRow(1L))
+            val before = db.rawEnrichment(1L)!!
+
+            assertEquals(WriteBackOutcome.Success(1L, 1L), orchestrator.writeBack(request(batchId = batchId)))
+
+            assertEquals(before + appliedColumns(batchId), db.rawEnrichment(1L))
+        }
+    }
+
+    /**
+     * TA1 (what tested): A multi-piece backup, then a second apply, a field revert and a re-key through
+     *   writeBack; the stored bytes are compared after each.
+     *
+     * TA2 (user-observable): However often a song is changed or renamed, revert returns the tags the file
+     *   had at first.
+     *
+     * TA3 (semantics): Local contract: a tag backup is immutable once captured.
+     */
+    @Test
+    fun `the first backup stays byte for byte across a second apply, a field revert and a re-key`() = runBlocking {
+        val original = payloadBytes(2 * 1024 * 1024 + 17)
+        fun freshOriginal(n: Int) =
+            documents.registerFile(originalUri, File(tempFolder.root, "original-step-$n").apply { writeText("original-audio-bytes") })
+
+        tagWorker.captureResult = TagWorkerClient.CaptureOutcome.Success(original)
+        orchestrator.writeBack(request())
+        assertArrayEquals("after the first apply", original, db.rawBackup(1L))
+
+        tagWorker.captureResult = TagWorkerClient.CaptureOutcome.Success("already-enriched".toByteArray())
+        freshOriginal(2)
+        assertEquals(WriteBackOutcome.Success(1L, 1L), orchestrator.writeBack(request()))
+        assertArrayEquals("after the second apply", original, db.rawBackup(1L))
+
+        tagWorker.mergeResult = TagWorkerClient.MergeOutcome.Success("merged".toByteArray())
+        freshOriginal(3)
+        val revert = request(appliedFieldsJson = null, appliedProvenanceJson = null).copy(
+            intendedTagBlob = null,
+            fieldMergeSpec = FieldMergeSpec(backupBlob = original, fieldCodes = intArrayOf(0)),
+        )
+        assertEquals(WriteBackOutcome.Success(1L, 1L), orchestrator.writeBack(revert))
+        assertArrayEquals("after the revert", original, db.rawBackup(1L))
+
+        reRead.result = LibraryReReadPort.ReReadResult.Found(2L)
+        freshOriginal(4)
+        assertEquals(WriteBackOutcome.Success(2L, 2L), orchestrator.writeBack(request()))
+        assertNull(db.rawEnrichment(1L))
+        assertArrayEquals("after the re-key", original, db.rawBackup(2L))
+    }
 
     // =========================================================================
     // INV-7 fenced-format guard
@@ -341,7 +428,7 @@ class TagWriteBackOrchestratorTest {
     // =========================================================================
 
     private suspend fun seedAlreadyAppliedRow(songId: Long) {
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = songId,
                 fingerprint = "stale|fingerprint|999000",
@@ -375,33 +462,39 @@ class TagWriteBackOrchestratorTest {
      * backup (this motion's own step-2 capture) on its first text-tag write,
      * while its pre-existing applied-overlay/batch/revert-timestamp columns
      * survive (the row is UPDATED, not replaced by a fresh one).
+     *
+     * TA1 (what tested): writeBack over a full row with no backup; the captured blob becomes the backup
+     *   with its time, and every other column is compared raw, only anchors, applied columns and the re-read
+     *   id changing.
+     *
+     * TA2 (user-observable): A song that first had only a folder cover accepted can have its first tag
+     *   change undone.
+     *
+     * TA3 (semantics): Local contract: no tag write starts without a stored backup.
      */
     @Test
     fun `P0-1 - a null-backupTagBlob existing row (sidecar-only anchor) captures a real backup on its first text-tag write`() = runBlocking {
-        db.enrichmentDao().upsert(
-            com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
-                songId = 9L,
-                fingerprint = "anchor-fingerprint",
-                bitDepth = 16,
-                sampleRate = 44_100,
-                mimeType = "audio/flac",
-                fileSize = 1L,
-                backupTagBlob = null,
-                backupCapturedAtMs = null,
-                appliedFieldsJson = """{"art":"sidecar"}""",
-                appliedProvenanceJson = """{"art":"FETCHED_MUSICBRAINZ"}""",
-                appliedAtMs = 600L,
-            ),
-        )
+        db.seedEnrichment(fullEnrichmentRow(9L, backup = null))
+        val before = db.rawEnrichment(9L)!!
         tagWorker.captureResult = TagWorkerClient.CaptureOutcome.Success("freshly-captured-blob".toByteArray())
 
         val outcome = orchestrator.writeBack(request(songId = 9L))
 
         assertEquals(WriteBackOutcome.Success(1L, 1L), outcome)
         val row = db.enrichmentDao().findBySongId(1L)!!
-        assertNotNull("a real backup must now be captured -- the row is no longer anchor-only", row.backupTagBlob)
-        assertEquals("freshly-captured-blob", String(row.backupTagBlob!!))
+        assertNotNull("a real backup must now be captured -- the row is no longer anchor-only", db.rawBackup(1L))
+        assertEquals("freshly-captured-blob", String(db.rawBackup(1L)!!))
         assertEquals(42_000L, row.backupCapturedAtMs)
+        // Every column, the revert and orphan times among those left alone; the row moved to the re-read id.
+        assertEquals(
+            before + appliedColumns(null) + mapOf(
+                "songId" to 1L,
+                "backupTagBlob" to "freshly-captured-blob".toByteArray().toList(),
+                "backupCapturedAtMs" to 42_000L,
+            ),
+            db.rawEnrichment(1L),
+        )
+        assertNull(db.rawEnrichment(9L))
     }
 
     @Test
@@ -421,7 +514,7 @@ class TagWriteBackOrchestratorTest {
         // capture is only ever committed as the backup on a FIRST-EVER
         // apply -- see TagWriteBackOrchestrator class KDoc).
         assertEquals(16, row.bitDepth)
-        assertEquals("prior-backup-bytes", String(row.backupTagBlob!!))
+        assertEquals("prior-backup-bytes", String(db.rawBackup(7L)!!))
         // Applied/batch/revert bookkeeping from BEFORE this motion survives
         // verbatim -- the file is unchanged, so this row's prior-applied
         // state must be too.
@@ -487,7 +580,7 @@ class TagWriteBackOrchestratorTest {
         assertEquals(
             "a SUCCESSFUL write against an existing row must not overwrite its pristine backup either",
             "prior-backup-bytes",
-            String(row.backupTagBlob!!),
+            String(db.rawBackup(7L)!!),
         )
         // Anchor stamp still updates -- immutability is scoped to
         // backupTagBlob/backupCapturedAtMs only, per class KDoc.
@@ -702,7 +795,7 @@ class TagWriteBackOrchestratorTest {
         val row = db.enrichmentDao().findBySongId(1L)!!
         assertEquals(42_000L, row.appliedAtMs)
         assertEquals("""{"title":"New Title"}""", row.appliedFieldsJson)
-        assertNotNull("backup blob must still be present after a successful write", row.backupTagBlob)
+        assertNotNull("backup blob must still be present after a successful write", db.rawBackup(1L))
     }
 
     @Test
@@ -888,7 +981,7 @@ class TagWriteBackOrchestratorTest {
     fun `rebind collision at the destination is skipped, never throws, stale row stays revert-reachable`() = runBlocking {
         // A concurrent writer already produced a fresh enrichment row at the
         // destination id before this motion's own step 8 runs.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 4L,
                 fingerprint = "concurrent|writer|999000",
@@ -912,7 +1005,7 @@ class TagWriteBackOrchestratorTest {
         assertNotNull(db.enrichmentDao().findBySongId(3L))
         assertEquals(
             "concurrent-fresh",
-            String(db.enrichmentDao().findBySongId(4L)!!.backupTagBlob!!),
+            String(db.rawBackup(4L)!!),
         )
     }
 
@@ -927,7 +1020,7 @@ class TagWriteBackOrchestratorTest {
     //   overlay's id and the song row's id.
     @Test
     fun `a rebind that stays at the old id still reports the re-read song row id`() = runBlocking {
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 4L,
                 fingerprint = "concurrent|writer|999000",
@@ -957,7 +1050,7 @@ class TagWriteBackOrchestratorTest {
     fun `P1-1 enrichment destination collides, loudness destination free -- BOTH stay coupled`() = runBlocking {
         // Concurrent writer's own fresh row already occupies the enrichment
         // destination; the loudness destination (4L) is entirely free.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 4L,
                 fingerprint = "concurrent|writer|999000",
@@ -981,7 +1074,7 @@ class TagWriteBackOrchestratorTest {
         assertNotNull(db.enrichmentDao().findBySongId(3L))
         assertEquals(
             "concurrent-fresh-enrichment",
-            String(db.enrichmentDao().findBySongId(4L)!!.backupTagBlob!!),
+            String(db.rawBackup(4L)!!),
         )
         assertNotNull("loudness must stay coupled with enrichment, not move alone", db.loudnessMeasurementDao().findBySongId(3L))
         assertNull(db.loudnessMeasurementDao().findBySongId(4L))
@@ -1161,7 +1254,7 @@ class TagWriteBackOrchestratorTest {
         // forward (or re-derived from some "original tags" source) rather
         // than re-stamping from request.title/artist/durationMs, the
         // post-write fingerprint would still read this stale value.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 11L,
                 fingerprint = "stale original title|stale original artist|999000",
@@ -1246,7 +1339,7 @@ class TagWriteBackOrchestratorTest {
         // Seed a row already carrying a stale orphan clock from some earlier
         // (unrelated) orphan episode -- e.g. this song was transiently
         // absent from a prior scan before this write ever ran.
-        db.enrichmentDao().upsert(
+        db.seedEnrichment(
             com.voxmachinaaudio.player.data.enrichment.EnrichmentEntity(
                 songId = 3L,
                 fingerprint = "a song|an artist|180000",
@@ -1673,7 +1766,7 @@ class TagWriteBackOrchestratorTest {
         // still be the FIRST-EVER capture (this method's own class KDoc,
         // "Backup is IMMUTABLE once captured") — unchanged by either the
         // Discogs apply or the AcoustID-only revert.
-        assertEquals("original-bytes", String(afterRevert.backupTagBlob!!))
+        assertEquals("original-bytes", String(db.rawBackup(songId)!!))
     }
 
     // =========================================================================
@@ -1803,7 +1896,7 @@ class TagWriteBackOrchestratorTest {
 
         // Exactly ONE EnrichmentEntity row for this song throughout — never a
         // parallel Discogs backup table (CL-INV-7).
-        assertEquals("original-bytes", String(afterRevert.backupTagBlob!!))
+        assertEquals("original-bytes", String(db.rawBackup(songId)!!))
     }
 
     // =========================================================================
