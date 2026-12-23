@@ -17,10 +17,14 @@
 
 package com.voxmachinaaudio.player.data.enrichment.writeback
 
+import android.database.sqlite.SQLiteBlobTooBigException
+import android.database.sqlite.SQLiteDatabase
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.voxmachinaaudio.player.audio.tagworker.TagWorkerClient
@@ -28,17 +32,29 @@ import com.voxmachinaaudio.player.data.db.AppDatabase
 import com.voxmachinaaudio.player.data.db.dedup.makeSong
 import com.voxmachinaaudio.player.data.enrichment.EnrichmentVerdictClassifier.EnrichmentField
 import com.voxmachinaaudio.player.data.enrichment.revert.FieldRevertCodes
+import com.voxmachinaaudio.player.data.enrichment.revert.FieldRevertOrchestrator
+import com.voxmachinaaudio.player.data.enrichment.revert.FieldRevertOutcome
 import com.voxmachinaaudio.player.data.enrichment.review.EnrichmentApplyEncoder
+import com.voxmachinaaudio.player.data.enrichment.review.buildAppliedFieldsJson
+import com.voxmachinaaudio.player.data.enrichment.review.buildAppliedProvenanceJson
+import com.voxmachinaaudio.player.data.enrichment.review.mergeAppliedJson
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * Data-safety hardening (write-back audit fix [P1], "real-taglib + real-SAF
@@ -108,6 +124,15 @@ class TagWriteBackOrchestratorRealDeviceTest {
         const val SONG_ID = 1L
         const val PICKED_TITLE = "INV-R5 Real Write Title"
         const val PICKED_ARTIST = "INV-R5 Real Write Artist"
+        const val ORIGINAL_TITLE = "Original Title"
+        const val ORIGINAL_ARTIST = "Original Artist"
+        const val ORIGINAL_ALBUM = "Original Album"
+        const val ART_LOCATOR = "https://example.invalid/front.jpg"
+        const val JPEG = "image/jpeg"
+        const val FRONT_COVER = 3
+        const val MIB = 1024 * 1024
+        /** "fLaC" plus the STREAMINFO block, the only metadata [FIXTURE] carries. */
+        const val FIXTURE_FRAMES_AT = 42
     }
 
     private lateinit var db: AppDatabase
@@ -292,6 +317,337 @@ class TagWriteBackOrchestratorRealDeviceTest {
         }
         assertTrue("the file's bytes are unchanged", bytesBefore.contentEquals(workingFile.readBytes()))
         assertNull("no enrichment row", db.enrichmentDao().findBySongId(SONG_ID))
+    }
+
+    /**
+     * TA1 (what tested): A FLAC file with a 5 MiB front picture is accepted (TITLE, ARTIST and a small picture)
+     *   through [TagWriteBackOrchestrator.writeBack] on a file-backed database, then all three fields are reverted
+     *   through [FieldRevertOrchestrator.revertFields]; tags, picture bytes, audio frames and row are asserted.
+     * TA2 (user-observable): a song with a large cover can be updated and then put back as it was, with the
+     *   original picture and unchanged audio.
+     * TA3 (semantics): a stored tag backup larger than one cursor window stays readable for revert.
+     */
+    @Test
+    fun a_5_mib_original_picture_is_accepted_and_reverted() = runBlocking { acceptThenRevert(5 * MIB) }
+
+    /**
+     * TA1 (what tested): the same accept and revert with a 15 MiB front picture, close to the FLAC block limit.
+     * TA2 (user-observable): a song with the largest cover FLAC can hold can be updated and then put back as it was.
+     * TA3 (semantics): a stored tag backup larger than one cursor window stays readable for revert.
+     */
+    @Test
+    fun a_15_mib_original_picture_is_accepted_and_reverted() = runBlocking { acceptThenRevert(15 * MIB) }
+
+    private suspend fun acceptThenRevert(pictureSize: Int) {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val frames = InstrumentationRegistry.getInstrumentation().context.assets.open(FIXTURE)
+            .use { it.readBytes() }.let { it.copyOfRange(FIXTURE_FRAMES_AT, it.size) }
+        workingFile = File(target.cacheDir, "large_revert_${System.nanoTime()}.flac")
+        writeFlacWithPicture(workingFile, pictureSize)
+        assertTags(ORIGINAL_TITLE, ORIGINAL_ARTIST)
+        assertOriginalPicture(pictureSize)
+        assertFrames(frames)
+
+        val uri = Uri.fromFile(workingFile)
+        val witness = AudioPayloadWitness.Real(target.contentResolver)
+        val checksumBefore = witness.checksumOf(uri)
+        assertNotNull("the payload witness must read the original", checksumBefore)
+
+        val dbFile = File(target.cacheDir, "large_revert_${System.nanoTime()}.db")
+        val fileDb = Room.databaseBuilder(target, AppDatabase::class.java, dbFile.absolutePath)
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val dao = fileDb.enrichmentDao()
+            fileDb.songDao().upsert(
+                listOf(
+                    makeSong(id = SONG_ID, title = ORIGINAL_TITLE, artist = ORIGINAL_ARTIST, album = ORIGINAL_ALBUM)
+                        .copy(uri = uri.toString(), fileName = workingFile.name, fileSize = workingFile.length()),
+                ),
+            )
+            val song = checkNotNull(fileDb.songDao().findSongById(SONG_ID))
+            val port = FileBackedDocumentWritePort().apply { registerFile(uri, workingFile) }
+            val parentUri = Uri.fromFile(workingFile.parentFile)
+            val orchestrator = TagWriteBackOrchestrator(
+                tagWorkerPort = TagWorkerClientAdapter(tagWorkerClient),
+                enrichmentDao = dao,
+                loudnessMeasurementDao = fileDb.loudnessMeasurementDao(),
+                documentWritePort = port,
+                audioPayloadWitness = witness,
+                libraryReReadPort = FixedLibraryReReadPort(SONG_ID),
+                writeBackLock = WriteBackLock(),
+                pendingSwapStore = InMemoryPendingSwapStore(),
+                songEnrichmentGenerationDao = fileDb.songEnrichmentGenerationDao(),
+            )
+
+            // The accept request, field for field as the review view model builds it.
+            val fields = setOf(EnrichmentField.TITLE, EnrichmentField.ARTIST, EnrichmentField.ART)
+            val fetched = mapOf(
+                EnrichmentField.TITLE to PICKED_TITLE,
+                EnrichmentField.ARTIST to PICKED_ARTIST,
+                EnrichmentField.ART to ART_LOCATOR,
+            )
+            val newPicture = jpegBytes(4 * 1024)
+            val donor = checkNotNull(
+                EnrichmentApplyEncoder.Real.encode("audio/flac", fetched, EnrichmentApplyEncoder.ArtPayload(newPicture, JPEG)),
+            ) { "no donor blob" }
+            val request = WriteBackRequest(
+                songId = SONG_ID,
+                documentUri = uri,
+                parentDocumentUri = parentUri,
+                displayName = song.fileName,
+                mimeType = "audio/flac",
+                compressionType = song.compressionType,
+                intendedTagBlob = null,
+                fieldMergeSpec = FieldMergeSpec(backupBlob = donor, fieldCodes = FieldRevertCodes.codesOf(fields)),
+                title = song.title,
+                artist = song.artist,
+                durationMs = song.durationMs,
+                bitDepth = song.bitDepth,
+                sampleRate = song.sampleRate,
+                fileSize = song.fileSize,
+                canonicalLocation = song.canonicalLocation,
+                fileName = song.fileName,
+                appliedFieldsJson = mergeAppliedJson(null, buildAppliedFieldsJson(fetched)),
+                appliedProvenanceJson = mergeAppliedJson(null, buildAppliedProvenanceJson(fields)),
+                batchId = null,
+                mergeAppliedJsonOntoCurrent = true,
+            )
+
+            val heap = PeakHeap()
+            Runtime.getRuntime().gc()
+            var started = System.nanoTime()
+            val accepted = heap.during { orchestrator.writeBack(request) }
+            val acceptMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue("accept: $accepted", accepted is WriteBackOutcome.Success)
+
+            assertTags(PICKED_TITLE, PICKED_ARTIST)
+            // With only the small picture in the file, the platform reader must cope.
+            assertEquals(PICKED_TITLE, readTag(workingFile, MediaMetadataRetriever.METADATA_KEY_TITLE))
+            assertEquals(PICKED_ARTIST, readTag(workingFile, MediaMetadataRetriever.METADATA_KEY_ARTIST))
+            val written = readFlac(workingFile)
+            assertEquals("one picture after accept", 1, written.pictures.size)
+            assertEquals(FRONT_COVER, written.pictures[0].type)
+            assertArrayEquals("the new picture", newPicture, readAt(workingFile, written.pictures[0]))
+            assertFrames(frames)
+            val row = checkNotNull(dao.findBySongId(SONG_ID))
+            assertTrue("hasBackup", row.hasBackup)
+            val applied = JSONObject(checkNotNull(row.appliedFieldsJson))
+            assertEquals(3, applied.length())
+            assertEquals(PICKED_TITLE, applied.getString("title"))
+            assertEquals(PICKED_ARTIST, applied.getString("artist"))
+            assertEquals(ART_LOCATOR, applied.getString("art"))
+            val blobSize = checkNotNull(dao.backupTagBlobLength(SONG_ID))
+            assertTrue("the backup holds the picture: $blobSize", blobSize > pictureSize)
+            assertThrows(SQLiteBlobTooBigException::class.java) {
+                fileDb.openHelper.readableDatabase
+                    .query("SELECT * FROM enrichment_records WHERE songId = $SONG_ID")
+                    .use { c ->
+                        c.moveToFirst()
+                        for (i in 0 until c.columnCount) {
+                            if (c.getType(i) == android.database.Cursor.FIELD_TYPE_BLOB) c.getBlob(i)
+                        }
+                    }
+            }
+
+            val revert = FieldRevertOrchestrator(dao, fileDb.songDao(), orchestrator)
+            val songNow = checkNotNull(fileDb.songDao().findSongById(SONG_ID))
+            val revertFrom = System.currentTimeMillis()
+            Runtime.getRuntime().gc()
+            started = System.nanoTime()
+            val reverted = heap.during { revert.revertFields(SONG_ID, fields, parentUri, uri, songNow) }
+            val revertMs = (System.nanoTime() - started) / 1_000_000
+            Log.i(
+                "LargeRevert",
+                "blob=$blobSize acceptMs=$acceptMs revertMs=$revertMs " +
+                    "peakHeap=${heap.peak} maxMemory=${Runtime.getRuntime().maxMemory()}",
+            )
+            assertTrue("revert: $reverted", reverted is FieldRevertOutcome.Reverted)
+
+            assertTags(ORIGINAL_TITLE, ORIGINAL_ARTIST)
+            assertOriginalPicture(pictureSize)
+            assertFrames(frames)
+            assertEquals("payload checksum across the round trip", checksumBefore, witness.checksumOf(uri))
+            val after = checkNotNull(dao.findBySongId(SONG_ID))
+            assertNull("applied JSON cleared", after.appliedFieldsJson)
+            assertTrue("revert time stamped", checkNotNull(after.lastRevertedAtMs) >= revertFrom)
+        } finally {
+            fileDb.close()
+            SQLiteDatabase.deleteDatabase(dbFile)
+            workingFile.parentFile?.listFiles()?.filter { it.name.startsWith(workingFile.name) }?.forEach { it.delete() }
+        }
+    }
+
+    /** Java heap in use, sampled every 2 ms while [during]'s block runs. */
+    private class PeakHeap {
+        @Volatile var peak = 0L
+            private set
+
+        private fun sample() {
+            val rt = Runtime.getRuntime()
+            peak = maxOf(peak, rt.totalMemory() - rt.freeMemory())
+        }
+
+        suspend fun <T> during(block: suspend () -> T): T {
+            val running = java.util.concurrent.atomic.AtomicBoolean(true)
+            val sampler = kotlin.concurrent.thread(isDaemon = true) {
+                while (running.get()) {
+                    sample()
+                    Thread.sleep(2)
+                }
+            }
+            return try {
+                block().also { sample() }
+            } finally {
+                running.set(false)
+                sampler.join()
+            }
+        }
+    }
+
+    /** A JPEG/JFIF header, [size] - 22 seeded random bytes and the end marker, handed out in chunks. */
+    private fun forEachPictureChunk(size: Int, action: (ByteArray) -> Unit) {
+        val header = byteArrayOf(-1, -40, -1, -32, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0)
+        action(header)
+        val random = java.util.Random(size.toLong())
+        var left = size - header.size - 2
+        while (left > 0) {
+            val chunk = ByteArray(minOf(left, 64 * 1024))
+            random.nextBytes(chunk)
+            action(chunk)
+            left -= chunk.size
+        }
+        action(byteArrayOf(-1, -39))
+    }
+
+    private fun jpegBytes(size: Int): ByteArray =
+        ByteArrayOutputStream().also { out -> forEachPictureChunk(size) { out.write(it) } }.toByteArray()
+
+    private fun be32(value: Int) = ByteBuffer.allocate(4).putInt(value).array()
+
+    private fun le32(value: Int) = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()
+
+    /** [FIXTURE]'s STREAMINFO and frames around a Vorbis comment block and a front-cover PICTURE block. */
+    private fun writeFlacWithPicture(file: File, pictureSize: Int) {
+        val fixture = InstrumentationRegistry.getInstrumentation().context.assets.open(FIXTURE).use { it.readBytes() }
+        assertEquals("the fixture's STREAMINFO is its only metadata block", 0x80, fixture[4].toInt() and 0xFF)
+        val comments = ByteArrayOutputStream().apply {
+            val entries = listOf("TITLE=$ORIGINAL_TITLE", "ARTIST=$ORIGINAL_ARTIST", "ALBUM=$ORIGINAL_ALBUM")
+            write(le32(4))
+            write("test".toByteArray())
+            write(le32(entries.size))
+            entries.forEach {
+                write(le32(it.toByteArray().size))
+                write(it.toByteArray())
+            }
+        }.toByteArray()
+        val pictureHead = ByteArrayOutputStream().apply {
+            write(be32(FRONT_COVER))
+            write(be32(JPEG.length))
+            write(JPEG.toByteArray())
+            repeat(5) { write(be32(0)) } // description length, width, height, depth, colours
+            write(be32(pictureSize))
+        }.toByteArray()
+        file.outputStream().buffered().use { out ->
+            out.write(fixture, 0, 4)
+            out.write(be32(34)) // STREAMINFO, no longer the last block
+            out.write(fixture, 8, 34)
+            out.write(be32((4 shl 24) or comments.size))
+            out.write(comments)
+            out.write(be32((0x86 shl 24) or (pictureHead.size + pictureSize)))
+            out.write(pictureHead)
+            forEachPictureChunk(pictureSize) { out.write(it) }
+            out.write(fixture, FIXTURE_FRAMES_AT, fixture.size - FIXTURE_FRAMES_AT)
+        }
+    }
+
+    private class FlacPicture(val type: Int, val mime: String, val offset: Long, val length: Int)
+
+    private class Flac(val comments: Map<String, List<String>>, val pictures: List<FlacPicture>, val framesAt: Long)
+
+    /** FLAC metadata blocks read directly, independent of the app's tag library. */
+    private fun readFlac(file: File): Flac = RandomAccessFile(file, "r").use { f ->
+        fun bytes(n: Int) = ByteArray(n).also { f.readFully(it) }
+        assertEquals("fLaC", String(bytes(4)))
+        val comments = mutableMapOf<String, MutableList<String>>()
+        val pictures = mutableListOf<FlacPicture>()
+        do {
+            val header = f.readInt()
+            val length = header and 0xFFFFFF
+            val end = f.filePointer + length
+            when ((header ushr 24) and 0x7F) {
+                4 -> {
+                    val block = ByteBuffer.wrap(bytes(length)).order(ByteOrder.LITTLE_ENDIAN)
+                    fun text() = String(ByteArray(block.int).also { block.get(it) }, Charsets.UTF_8)
+                    text() // vendor
+                    repeat(block.int) {
+                        val entry = text()
+                        comments.getOrPut(entry.substringBefore('=').uppercase()) { mutableListOf() } += entry.substringAfter('=')
+                    }
+                }
+                6 -> {
+                    val type = f.readInt()
+                    val mime = String(bytes(f.readInt()))
+                    val descriptionLength = f.readInt()
+                    f.seek(f.filePointer + descriptionLength + 16) // then four dimension words
+                    val dataLength = f.readInt()
+                    pictures += FlacPicture(type, mime, f.filePointer, dataLength)
+                }
+            }
+            f.seek(end)
+        } while (header >= 0) // the top bit marks the last block
+        Flac(comments, pictures, f.filePointer)
+    }
+
+    private fun readAt(file: File, picture: FlacPicture): ByteArray = RandomAccessFile(file, "r").use { f ->
+        f.seek(picture.offset)
+        ByteArray(picture.length).also { f.readFully(it) }
+    }
+
+    /** TITLE, ARTIST and the original ALBUM, by the block parser and, where it reads the file, by the platform. */
+    private fun assertTags(title: String, artist: String) {
+        val comments = readFlac(workingFile).comments
+        listOf(
+            Triple("TITLE", title, MediaMetadataRetriever.METADATA_KEY_TITLE),
+            Triple("ARTIST", artist, MediaMetadataRetriever.METADATA_KEY_ARTIST),
+            Triple("ALBUM", ORIGINAL_ALBUM, MediaMetadataRetriever.METADATA_KEY_ALBUM),
+        ).forEach { (name, expected, key) ->
+            assertEquals(name, listOf(expected), comments[name])
+            val platform = try {
+                readTag(workingFile, key)
+            } catch (e: RuntimeException) {
+                Log.w("LargeRevert", "MediaMetadataRetriever cannot open the file", e)
+                null
+            }
+            if (platform == null) {
+                Log.w("LargeRevert", "MediaMetadataRetriever returned no $name")
+            } else {
+                assertEquals("$name by MediaMetadataRetriever", expected, platform)
+            }
+        }
+    }
+
+    private fun assertOriginalPicture(size: Int) {
+        val picture = readFlac(workingFile).pictures.single()
+        assertEquals(FRONT_COVER, picture.type)
+        assertEquals(JPEG, picture.mime)
+        assertEquals("picture length", size, picture.length)
+        RandomAccessFile(workingFile, "r").use { f ->
+            f.seek(picture.offset)
+            forEachPictureChunk(size) { expected ->
+                val actual = ByteArray(expected.size).also { f.readFully(it) }
+                assertTrue("picture bytes differ before offset ${f.filePointer}", expected.contentEquals(actual))
+            }
+        }
+    }
+
+    private fun assertFrames(expected: ByteArray) {
+        val framesAt = readFlac(workingFile).framesAt
+        RandomAccessFile(workingFile, "r").use { f ->
+            f.seek(framesAt)
+            assertEquals("audio frame length", expected.size.toLong(), f.length() - framesAt)
+            assertArrayEquals("audio frames", expected, ByteArray(expected.size).also { f.readFully(it) })
+        }
     }
 }
 
