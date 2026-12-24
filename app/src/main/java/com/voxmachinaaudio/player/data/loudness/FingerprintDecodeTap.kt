@@ -40,6 +40,8 @@ package com.voxmachinaaudio.player.data.loudness
  * READ-ONLY (never mutate it in place) — the loop reuses that same buffer on
  * its next iteration.
  *
+ * The tempo estimate ([TempoDecodeTap]) rides the same interface as a second tap, under the same contract.
+ *
  * Default (no tap wired) is the class KDoc's own established idiom for this
  * file — see [LoudnessMeasurementDecoder.measure]'s `onProgress` parameter,
  * whose "default no-op, every pre-existing call site source-compatible"

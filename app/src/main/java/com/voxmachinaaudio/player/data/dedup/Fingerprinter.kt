@@ -63,6 +63,13 @@ internal fun fingerprintOf(
     return "$t|$a|$bucket"
 }
 
+/**
+ * Whether [fingerprint] was built for a track of [durationMs]: its duration bucket alone, so a title or artist edit does
+ * not count.
+ */
+internal fun fingerprintHasDuration(fingerprint: String, durationMs: Long): Boolean =
+    fingerprint.substringAfterLast('|') == fingerprintOf("", "", durationMs).substringAfterLast('|')
+
 internal fun computeFingerprint(song: SongEntity): String =
     fingerprintOf(song.title, song.artist, song.durationMs)
 

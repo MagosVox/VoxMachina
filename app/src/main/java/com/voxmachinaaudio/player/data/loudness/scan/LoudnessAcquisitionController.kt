@@ -152,6 +152,7 @@ public class LoudnessAcquisitionController(
         // decodes, so a file that ends the process is counted at the next start.
         volumeProvider = com.voxmachinaaudio.player.data.saf.AndroidStorageVolumeProvider(appContext),
         attemptMarkers = SharedPrefsScanAttemptMarkers.of(appContext),
+        tempoWantedProvider = { com.voxmachinaaudio.player.data.loudness.isTempoMeasurementWanted(appContext) },
     )
 
     private val scannerController = scanner.ScannerController(scope)

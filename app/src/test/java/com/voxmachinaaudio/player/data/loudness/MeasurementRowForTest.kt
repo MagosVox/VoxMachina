@@ -66,8 +66,8 @@ class MeasurementRowForTest {
             assertEquals("stamp floored (now=$now)", cutoff, r.measuredAtMs)
             assertFalse(r.carriesSamplePeak())
             assertFalse(r.predatesDsdDecimator())
-            assertFalse(r.needsRemeasure(remeasureLowBand = false) { true })
-            assertFalse(r.needsRemeasure(remeasureLowBand = false) { false })
+            assertFalse(r.needsRemeasure(remeasureLowBand = false, remeasureTempo = false) { true })
+            assertFalse(r.needsRemeasure(remeasureLowBand = false, remeasureTempo = false) { false })
         }
     }
 
@@ -78,7 +78,7 @@ class MeasurementRowForTest {
         val unfloored = row(LoudnessMeasurementEntity.NEWEST_CUTOFF_MS).copy(measuredAtMs = 1_000L)
         assertTrue(unfloored.carriesSamplePeak())
         assertTrue(unfloored.predatesDsdDecimator())
-        assertTrue(unfloored.needsRemeasure(remeasureLowBand = false) { true })
+        assertTrue(unfloored.needsRemeasure(remeasureLowBand = false, remeasureTempo = false) { true })
     }
 
     @Test

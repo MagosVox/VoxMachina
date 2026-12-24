@@ -27,6 +27,7 @@ import com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementEntity
 import com.voxmachinaaudio.player.data.loudness.LoudnessProvenance
 import com.voxmachinaaudio.player.data.loudness.LoudnessScanFailureDao
 import com.voxmachinaaudio.player.data.loudness.MeasureEndReason
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import com.voxmachinaaudio.player.data.loudness.measurementRowFor
 import com.voxmachinaaudio.player.data.saf.NullStorageVolumeProvider
 import com.voxmachinaaudio.player.data.saf.StorageVolumeProvider
@@ -169,6 +170,12 @@ internal class QueueDomainScanner(
     /** Monotonic clock for the re-anchor debounce. Persisted stamps stay
      *  wall-clock ([LoudnessFailureLedger]). */
     private val elapsedRealtime: () -> Long = android.os.SystemClock::elapsedRealtime,
+    /**
+     * Whether a decode this scanner makes anyway also estimates tempo
+     * ([com.voxmachinaaudio.player.data.loudness.isTempoMeasurementWanted]), read per measure attempt. It never
+     * makes a track stale here.
+     */
+    private val tempoWantedProvider: suspend () -> Boolean = { false },
 ) {
     companion object {
         private const val TAG = "QueueDomainScanner"
@@ -423,7 +430,7 @@ internal class QueueDomainScanner(
      * no [failureDao] the ledger is never consulted.
      */
     private suspend fun measureOne(songId: Long) {
-        // Cache-first, by the one shared test LoudnessMeasurementEntity.needsRemeasure(remeasureLowBand = false):
+        // Cache-first, by the one shared test LoudnessMeasurementEntity.needsRemeasure, with neither the low-band nor the tempo term:
         // a stored row is skipped unless its true peak is a sample peak (.carriesSamplePeak), or it is a DSD song's row
         // measured before the decimator cascade (.predatesDsdDecimator). Such a row is re-measured and overwritten in place by the upsert
         // below. A failed re-measure leaves it standing (every early return below keeps the row). DSD-ness is read
@@ -435,7 +442,7 @@ internal class QueueDomainScanner(
         // throw is logged and skips the track uncharged; it never ends the worker loop.
         try {
             val existing = loudnessDao.findBySongId(songId)
-            if (existing != null && !existing.needsRemeasure(remeasureLowBand = false) { songDao.findSongById(songId)?.isDsdContent() == true }) return
+            if (existing != null && !existing.needsRemeasure(remeasureLowBand = false, remeasureTempo = false) { songDao.findSongById(songId)?.isDsdContent() == true }) return
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -458,6 +465,7 @@ internal class QueueDomainScanner(
             // is skipped, never opened, uncharged; the worker moves on. A provider that throws or resolves nothing is
             // not "absent" (fail-open), so such a row is charged as before.
             if (LoudnessVolumeGuard.isVolumeAbsent(song.canonicalLocation, volumeProvider)) return
+            val tempoTap = if (tempoWantedProvider()) TempoDecodeTap(songId, song.mimeType) else null
             val result = try {
                 // The attempt is marked before the decode and unmarked in finally: a file whose decode ends
                 // the process is still marked at the next start.
@@ -481,6 +489,7 @@ internal class QueueDomainScanner(
                             enrichmentEnabledProvider = enrichmentEnabledProvider,
                             canonicalLocation = song.canonicalLocation,
                             excludedFingerprintFolderDao = excludedFingerprintFolderDao,
+                            tempoTap = tempoTap,
                         )
                 }
             } catch (e: CancellationException) {
@@ -522,13 +531,14 @@ internal class QueueDomainScanner(
             if (!anchorStillMatches(song, liveSong)) return
 
             // The one row-builder: the stamp is floored at the newest cutoff.
-            loudnessDao.upsert(
+            loudnessDao.upsertPreserving(
                 measurementRowFor(
                     song = liveSong,
                     integratedLufs = result.integratedLufs,
                     truePeakDbtp = result.truePeakDbtp,
                     provenance = LoudnessProvenance.SCANNED,
                     lowBand = result.lowBand,
+                    tempo = tempoTap?.estimate(liveSong.durationMs),
                 ),
             )
             // A measured track clears any prior failure streak, as Backfill does.

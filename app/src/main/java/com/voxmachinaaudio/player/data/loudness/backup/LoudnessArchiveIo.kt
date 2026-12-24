@@ -402,7 +402,7 @@ object LoudnessArchiveIo {
                         matched++
                         // Preserving: a v1 archive carries no low-band scan scalars, and the row it replaces may
                         // hold them for the same audio.
-                        loudnessDao.upsertPreservingLowBand(
+                        loudnessDao.upsertPreserving(
                             LoudnessMeasurementEntity(
                                 songId = liveSong.songId,
                                 fingerprint = fingerprintOf(

@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.loudness.scan
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import androidx.room.Room
 import com.voxmachinaaudio.player.audio.PcmFloatSource
 import com.voxmachinaaudio.player.audio.diagnostics.PlaybackDiagnostics
@@ -68,6 +69,7 @@ class QueueDomainScannerVolumeGuardTest {
     private enum class Mode { STALL, NULL_UNSET, LOOP_FAIL, THROW, MEASURED }
 
     private lateinit var db: AppDatabase
+    private val scanJobs = kotlinx.coroutines.Job()
     private val attempts = ConcurrentHashMap<Long, AtomicInteger>()
 
     private class MutableVolumes(var volumes: List<VolumeSnapshot>) : StorageVolumeProvider {
@@ -94,6 +96,7 @@ class QueueDomainScannerVolumeGuardTest {
 
     @After
     fun tearDown() {
+        cancelAndJoinScanJobs(scanJobs)
         if (::db.isInitialized) db.close()
         Dispatchers.resetMain()
     }
@@ -142,6 +145,7 @@ class QueueDomainScannerVolumeGuardTest {
                 uriString: String, displayName: String, requestMimeType: String?, producerPriority: Int,
                 requestCompressionType: String?, durationMs: Long, onProgress: (Float) -> Unit,
                 fingerprintTap: FingerprintDecodeTap?,
+                tempoTap: TempoDecodeTap?,
             ): Result? {
                 val id = uriString.substringAfterLast("/").toLong()
                 attempts.getOrPut(id) { AtomicInteger(0) }.incrementAndGet()
@@ -199,7 +203,7 @@ class QueueDomainScannerVolumeGuardTest {
         scanner.forceAnchorForTest(
             QueueOrderSnapshot(playOrderSongIds = songIds, generation = 1L, currentDisplayIndex = 0),
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             awaitUntil(predicate = done)

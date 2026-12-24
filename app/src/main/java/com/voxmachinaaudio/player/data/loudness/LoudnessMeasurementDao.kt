@@ -65,15 +65,16 @@ interface LoudnessMeasurementDao {
     suspend fun upsert(row: LoudnessMeasurementEntity)
 
     /**
-     * [upsert] for a writer that cannot measure the low-band scan scalars (the assay harvest, the archive restore
-     * of an archive that does not carry them): when [row] lacks them and the row it replaces measured them for the
-     * same audio, they are kept ([LoudnessMeasurementEntity.withLowBandScalarsPreservedFrom]) instead of being
-     * NULLed by the REPLACE. Read and write share one transaction, so a scan
-     * landing between them cannot be lost.
+     * [upsert] that keeps what [row] does not carry from the row it replaces, when both measured the same audio: the
+     * low-band scan scalars ([LoudnessMeasurementEntity.withLowBandScalarsPreservedFrom]; the assay harvest and the
+     * restore of an archive without them cannot measure them, while a scan always does) and the tempo grid
+     * ([LoudnessMeasurementEntity.withTempoPreservedFrom]; written only by a scan while tempo is wanted). Read and
+     * write share one transaction, so a scan landing between them cannot be lost.
      */
     @Transaction
-    suspend fun upsertPreservingLowBand(row: LoudnessMeasurementEntity) {
-        upsert(row.withLowBandScalarsPreservedFrom(findBySongId(row.songId)))
+    suspend fun upsertPreserving(row: LoudnessMeasurementEntity) {
+        val replaced = findBySongId(row.songId)
+        upsert(row.withLowBandScalarsPreservedFrom(replaced).withTempoPreservedFrom(replaced))
     }
 
     /**
@@ -297,17 +298,29 @@ interface LoudnessMeasurementDao {
      * either).
      *
      * Read as [allRowsPage] pages in `songId` order ([drainKeyset]); no consumer depends on a row
-     * order (the archive sorts, the CSV export keys by `songId`, the reconciler filters).
+     * order (the archive sorts, the CSV export keys by `songId`).
      */
     suspend fun allRowsForExport(): List<LoudnessMeasurementEntity> =
         drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::allRowsPage)
 
     /**
-     * One bounded page of [allRowsForExport]: the rows after [afterId] in `songId` order (38 columns,
-     * 608 B of cell headers plus about 0.1 KB of text, about 0.7 KB a row, 200 rows is 0.14 MB).
+     * One bounded page of [allRowsForExport]: the rows after [afterId] in `songId` order (39 columns,
+     * 624 B of cell headers plus about 0.1 KB of text and a decoded beat grid of typically 0.6 KB (32 KB for a
+     * three-hour track), about 1.4 KB a row, 200 rows is 0.28 MB; 6.6 MB if every one of them ran three hours).
      */
     @Query("SELECT * FROM loudness_measurements WHERE songId > :afterId ORDER BY songId LIMIT :limit")
     suspend fun allRowsPage(afterId: Long, limit: Int): List<LoudnessMeasurementEntity>
+
+    /** Every row's anchor columns alone, as [anchorRowsPage] pages: no measurement and no beat grid is loaded. */
+    suspend fun allAnchorRows(): List<AnchorCandidateRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.songId }, ::anchorRowsPage)
+
+    /** One bounded page of [allAnchorRows]: the rows after [afterId] in `songId` order. */
+    @Query(
+        "SELECT songId, fingerprint, bitDepth, sampleRate, mimeType, fileSize FROM loudness_measurements " +
+            "WHERE songId > :afterId ORDER BY songId LIMIT :limit",
+    )
+    suspend fun anchorRowsPage(afterId: Long, limit: Int): List<AnchorCandidateRow>
 }
 
 /**

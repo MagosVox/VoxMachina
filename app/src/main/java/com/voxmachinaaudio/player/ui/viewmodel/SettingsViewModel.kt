@@ -21,6 +21,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.voxmachinaaudio.player.data.loudness.rekickBackfillForTempo
 import com.voxmachinaaudio.player.audio.hvc.HvcVolumeRange
 import com.voxmachinaaudio.player.engine.PlaybackEngine
 import com.voxmachinaaudio.player.engine.gain.GainControllerSettingsFacade
@@ -82,6 +83,8 @@ class SettingsViewModel : ViewModel(), GainControllerSettingsFacade {
 
     /** Persists the two crossfade lengths; constructed in [bindService]. */
     private var transitionPreferenceStore: TransitionPreferenceStore? = null
+    /** The application context, for the work a committed preference starts. */
+    private var preferenceContext: android.content.Context? = null
 
     /**
      * The pure mirror of both lengths (see [PassageSliderMirror]): the surface's source of truth and the engine's
@@ -308,6 +311,7 @@ class SettingsViewModel : ViewModel(), GainControllerSettingsFacade {
         // The crossfade lengths. The mirrors are seeded from the store's one-shot
         // readers (not from the store's flows, which start at their default until DataStore answers). A commit
         // that lands before the seed arrives wins: the seed skips any value the listener has already set.
+        preferenceContext = service.applicationContext
         transitionPreferenceStore = TransitionPreferenceStore(service.applicationContext, viewModelScope)
         viewModelScope.launch {
             // A failed read defaults each length to 0 (Seamless) and logs; it never crashes the bind.
@@ -599,19 +603,25 @@ class SettingsViewModel : ViewModel(), GainControllerSettingsFacade {
      * commit), then persists. Mirrors [setNormalizationSource]'s engine-then-store order.
      */
     fun setTransitionSeconds(seconds: Int) {
+        val wasOff = crossfadeOff()
         val clamped = passageMirror.commitTransition(seconds)
         viewModelScope.launch {
             transitionPreferenceStore?.setTransitionSeconds(clamped)
+            if (wasOff && clamped > 0) preferenceContext?.let { rekickBackfillForTempo(it) }
         }
     }
 
     /** Commit the skip length S (whole seconds, clamped to 0-3); the sibling of [setTransitionSeconds]. */
     fun setSkipSeconds(seconds: Int) {
+        val wasOff = crossfadeOff()
         val clamped = passageMirror.commitSkip(seconds)
         viewModelScope.launch {
             transitionPreferenceStore?.setSkipSeconds(clamped)
+            if (wasOff && clamped > 0) preferenceContext?.let { rekickBackfillForTempo(it) }
         }
     }
+
+    private fun crossfadeOff(): Boolean = passageMirror.transition.value == 0 && passageMirror.skip.value == 0
 
     /**
      * Update the HVC volume setpoint from the Settings slider (I-SLIDER-ALWAYS-INTERACTIVE).

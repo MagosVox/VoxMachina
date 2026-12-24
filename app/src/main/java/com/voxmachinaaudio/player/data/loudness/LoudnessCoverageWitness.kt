@@ -72,6 +72,9 @@ public object LoudnessCoverageWitness {
         /** Measured rows lacking the low-band scalars that are retry-parked (`LoudnessScanFailureDao.countLowBandParked`): they keep a
          *  valid loudness measurement and stay in [measurableDenominator], but BassPrint can never prepare them. */
         val lowBandParkedTracks: Int = 0,
+        /** Measured rows whose tempo was never tried (`SongDao.countTempoUnmeasured`), the fourth stale lane; 0 while
+         *  tempo is not wanted. */
+        val staleTempoTracks: Int = 0,
     ) {
         /** BassPrint's own denominator: [measurableDenominator] less the low-band-parked tracks, never negative. The
          *  loudness coverage bar keeps [measurableDenominator]. */
@@ -103,15 +106,15 @@ public object LoudnessCoverageWitness {
         val isFullyCovered: Boolean
             get() = measurableDenominator > 0L && measuredTracks.toLong() >= measurableDenominator
 
-        /** The three stale lanes' counts, summed. Lanes overlap (a song may sit in two), so this
+        /** The four stale lanes' counts, summed. Lanes overlap (a song may sit in two), so this
          *  is a presence test for "work remains", never a count of tracks. */
         val staleTracksAnyLane: Int
-            get() = staleLowBandTracks + staleTruePeakTracks + staleDsdDecimatorTracks
+            get() = staleLowBandTracks + staleTruePeakTracks + staleDsdDecimatorTracks + staleTempoTracks
 
         /**
          * True iff measurable work is still pending — a non-empty measurable
          * denominator with at least one unmeasured track, OR at least one measured track
-         * waiting in any of the three stale lanes (low band, true peak, DSD decimator), so the status block does not
+         * waiting in any of the four stale lanes (low band, true peak, DSD decimator, tempo), so the status block does not
          * fall silent while a re-measure waits: the status block stays visible, with the governor's reason, even at a true 100% measured (the coverage line itself still counts measured tracks). This is the display
          * gate for the transient acquisition status: the "Measuring…" sigil and the `PAUSED_*` reasons are owed
          * ONLY while this holds.

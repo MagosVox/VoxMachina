@@ -394,7 +394,10 @@ import com.voxmachinaaudio.player.data.rediscovery.db.ShelfMaterializationTraceE
     // Schema 41 -> 42 (MIGRATION_41_42): one nullable TEXT column, `songs.codec`, plus
     // the tag-enrichment staleness sentinel reset. No data wiped; no protected table
     // touched.
-    version = 42,
+    //
+    // Schema 42 -> 43 (MIGRATION_42_43): one nullable BLOB column, `loudness_measurements.tempoGrid`,
+    // the track's beat grid. Purely additive.
+    version = 43,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -2968,6 +2971,17 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * **v42 -> v43.** Adds the beat grid to `loudness_measurements` as one nullable BLOB column, `tempoGrid`, no
+         * default. Every existing row reads it as NULL, "never tried"; the backfill fills it while tempo is wanted
+         * (SongDao.tempoUnmeasuredCandidates). No row, table or index is otherwise touched.
+         */
+        val MIGRATION_42_43 = object : Migration(42, 43) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `loudness_measurements` ADD COLUMN `tempoGrid` BLOB")
+            }
+        }
+
+        /**
          * **Lossless DOWNGRADE 26 → 25.**
          *
          * An experimental schema v26 briefly added `title`/`artist` columns to
@@ -3168,6 +3182,9 @@ abstract class AppDatabase : RoomDatabase() {
                         // MIGRATION_41_42 KDoc). Load-bearing for the same reason as every
                         // rung above.
                         MIGRATION_41_42,
+                        // v43: one nullable BLOB column, the beat grid, on loudness_measurements
+                        // (see MIGRATION_42_43 KDoc). Load-bearing for the same reason as every rung above.
+                        MIGRATION_42_43,
                     )
                     // Migration posture:
                     //  - 12 → 13 has a script (MIGRATION_12_13 above) — preserves

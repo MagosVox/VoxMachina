@@ -174,6 +174,7 @@ class BackfillWorkerCompositionTest {
                 durationMs: Long,
                 onProgress: (Float) -> Unit,
                 fingerprintTap: com.voxmachinaaudio.player.data.loudness.FingerprintDecodeTap?,
+                tempoTap: com.voxmachinaaudio.player.data.loudness.TempoDecodeTap?,
             ): Result? {
                 val songId = uriString.substringAfterLast("/").toLong()
                 onDecodeAttempt?.invoke(songId)

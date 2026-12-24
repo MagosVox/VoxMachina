@@ -199,6 +199,7 @@ class BackfillPassWorkerCountWiringTest {
                 durationMs: Long,
                 onProgress: (Float) -> Unit,
                 fingerprintTap: com.voxmachinaaudio.player.data.loudness.FingerprintDecodeTap?,
+                tempoTap: com.voxmachinaaudio.player.data.loudness.TempoDecodeTap?,
             ): Result? {
                 val active = currentActive.incrementAndGet()
                 peakConcurrency.updateAndGet { prior -> maxOf(prior, active) }

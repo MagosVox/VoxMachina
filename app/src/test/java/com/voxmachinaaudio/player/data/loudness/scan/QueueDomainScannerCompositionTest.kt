@@ -81,7 +81,9 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+// A sandbox of its own (the extra instrumented package): in a sandbox shared with legacy-mode SQLite classes this
+// native-mode class has failed whole, its connections still bound to the legacy shadow.
+@Config(sdk = [33], instrumentedPackages = ["com.voxmachinaaudio.player.data.loudness.scan"])
 // Rite of the Unstranded Witness, Gate 1 — this suite's Path-B tap-level
 // exclusion test exercises the REAL EnrichmentFingerprintTapWiring ->
 // EnrichmentFingerprintRecorder.recordOutcome -> PendingEnrichmentDao chain
@@ -95,6 +97,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class QueueDomainScannerCompositionTest {
 
     private lateinit var db: AppDatabase
+    private val scanJobs = kotlinx.coroutines.Job()
 
     @Before
     fun setUp() {
@@ -110,6 +113,7 @@ class QueueDomainScannerCompositionTest {
 
     @After
     fun tearDown() {
+        cancelAndJoinScanJobs(scanJobs)
         if (::db.isInitialized) db.close()
         // Ordering-flake cure (pairs with the identical fix in the sibling
         // QueueDomainScannerTest): @Before's Dispatchers.setMain() must be
@@ -230,6 +234,7 @@ class QueueDomainScannerCompositionTest {
                 durationMs: Long,
                 onProgress: (Float) -> Unit,
                 fingerprintTap: com.voxmachinaaudio.player.data.loudness.FingerprintDecodeTap?,
+                tempoTap: com.voxmachinaaudio.player.data.loudness.TempoDecodeTap?,
             ): Result? {
                 val songId = uriString.substringAfterLast("/").toLong()
                 val script = scriptFor(songId)
@@ -317,7 +322,7 @@ class QueueDomainScannerCompositionTest {
         for (id in songIds) db.songDao().upsert(listOf(song(id)))
 
         val scanner = makeScanner(songIds = songIds, currentDisplayIndex = 4, scriptFor = { DecodeScript(totalSteps = 2, stepMs = 2L) }, workerCount = 2)
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
 
         controller.start()
         try {
@@ -444,7 +449,7 @@ class QueueDomainScannerCompositionTest {
             onStepObserved = { songId, step -> if (step == 1) decodeStarts.getOrPut(songId) { AtomicInteger(0) }.incrementAndGet() },
             workerCount = 1,
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
 
         controller.start()
         try {
@@ -528,7 +533,7 @@ class QueueDomainScannerCompositionTest {
             ),
             scanner.currentWorkList(),
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
 
         controller.start()
         try {
@@ -566,7 +571,7 @@ class QueueDomainScannerCompositionTest {
             },
             workerCount = 2,
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
 
         controller.start()
         try {
@@ -612,7 +617,7 @@ class QueueDomainScannerCompositionTest {
             workerCount = 2,
             consultFailureLedger = true,
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
 
         controller.start()
         try {
@@ -676,13 +681,15 @@ class QueueDomainScannerCompositionTest {
                 workerCount = 2,
                 wireEnrichment = true,
             )
-            val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+            val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
 
             controller.start()
             try {
                 awaitUntil(timeoutMs = 10_000L) {
                     db.loudnessMeasurementDao().findBySongId(excludedId) != null &&
-                        db.loudnessMeasurementDao().findBySongId(inScopeId) != null
+                        db.loudnessMeasurementDao().findBySongId(inScopeId) != null &&
+                        // the fingerprint row is written after the loudness row
+                        db.pendingEnrichmentDao().findBySongId(inScopeId) != null
                 }
             } finally {
                 controller.stop()
@@ -724,7 +731,7 @@ class QueueDomainScannerCompositionTest {
             workerCount = 2,
         )
         // Use a debounce short enough for the test to complete quickly.
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         // Force the anchor directly (bypassing the real debounce timing) so
         // the domain includes 99L to begin with.
         scanner.forceAnchorForTest(QueueOrderSnapshot(playOrderSongIds = songIds, generation = 1L, currentDisplayIndex = 0))
@@ -771,7 +778,7 @@ class QueueDomainScannerCompositionTest {
             scriptFor = { id -> if (id == 99L) DecodeScript(totalSteps = 10, stepMs = 20L) else DecodeScript(totalSteps = 1, stepMs = 1L) },
             workerCount = 2,
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         scanner.forceAnchorForTest(QueueOrderSnapshot(playOrderSongIds = songIds, generation = 1L, currentDisplayIndex = 0))
 
         controller.start()
@@ -823,7 +830,7 @@ class QueueDomainScannerCompositionTest {
         // generation re-check after cursor.next()).
         scanner.forceAnchorForTest(QueueOrderSnapshot(playOrderSongIds = listOf(1L, 2L), generation = 2L, currentDisplayIndex = 0))
 
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             awaitUntil(timeoutMs = 5_000L) {
@@ -862,7 +869,7 @@ class QueueDomainScannerCompositionTest {
             scriptFor = { DecodeScript(totalSteps = 200, stepMs = 20L) },
             workerCount = 2,
         )
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = CoroutineScope(Dispatchers.Default + scanJobs)
         val controller = scanner.ScannerController(scope)
 
         controller.start()
@@ -896,7 +903,7 @@ class QueueDomainScannerCompositionTest {
         for (id in songIds) db.songDao().upsert(listOf(song(id)))
 
         val scanner = makeScanner(songIds = songIds, currentDisplayIndex = 0, scriptFor = { DecodeScript(totalSteps = 1, stepMs = 1L) }, workerCount = 1)
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
 
         controller.start()
         awaitUntil(timeoutMs = 10_000L) { songIds.all { db.loudnessMeasurementDao().findBySongId(it) != null } }
@@ -946,7 +953,7 @@ class QueueDomainScannerCompositionTest {
             // (test/Main) thread under an unconfined/immediate dispatcher.
             val mainThread = Thread.currentThread()
             val controller = scanner.ScannerController(
-                CoroutineScope(Dispatchers.Main.immediate),
+                CoroutineScope(Dispatchers.Main.immediate + scanJobs),
             )
 
             controller.start()
@@ -991,7 +998,7 @@ class QueueDomainScannerCompositionTest {
             onStepObserved = { songId, step -> if (step == 1) decodeStarts.getOrPut(songId) { AtomicInteger(0) }.incrementAndGet() },
             workerCount = 1,
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
 
         controller.start()
         try {

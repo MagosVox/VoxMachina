@@ -448,7 +448,8 @@ public object BackfillWorkerInitializer {
      *    (the self-cancelling-continuation cure this
      *    rotating pair exists for).
      * 4. [rekickBackfillIfIdle] — on every return of the app to the foreground,
-     *    with measurement enabled and no pass read as RUNNING: cancels slot B,
+     *    and on a setting change that may turn tempo measurement on, with
+     *    measurement enabled and no pass read as RUNNING: cancels slot B,
      *    then calls [kickBackfillNow] (slot A).
      *
      * **In-flight REPLACE collision — analyzed-safe, not device-proven

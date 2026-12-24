@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.enrichment
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import com.voxmachinaaudio.player.data.loudness.FingerprintDecodeTap
 import com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDecoder
 import kotlinx.coroutines.CancellationException
@@ -73,6 +74,7 @@ class EnrichmentFingerprintTapWiringCancelBridgeTest {
             uriString: String, displayName: String, requestMimeType: String?, producerPriority: Int,
             requestCompressionType: String?, durationMs: Long, onProgress: (Float) -> Unit,
             fingerprintTap: FingerprintDecodeTap?,
+            tempoTap: TempoDecodeTap?,
         ): Result? {
             measureCalls.incrementAndGet()
             entered.countDown()

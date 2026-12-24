@@ -336,7 +336,7 @@ class SanctumSurvivalSweepTest(private val startVersion: Int) {
         // must still survive the full cold-jump to v40.
         // Rite of the Tempered Foundation — Gate 1 (2026-11-11): bumped to 41 (MIGRATION_40_41).
         // Rite of the Kept Witness — G1 (2026-11-23): bumped to 42 (MIGRATION_41_42).
-        private const val TARGET_VERSION = 42
+        private const val TARGET_VERSION = 43
 
         /**
          * Versions at which `sanctum_events` exists in its current shape. The
@@ -418,6 +418,8 @@ class SanctumSurvivalSweepTest(private val startVersion: Int) {
             // Rite of the Kept Witness — G1 (2026-11-23). Adds nullable `songs.codec` and
             // resets the Patient Witness sentinel; no Sanctum or protected table touched.
             AppDatabase.MIGRATION_41_42,
+            // Adds one nullable tempo column to loudness_measurements; no other table touched.
+            AppDatabase.MIGRATION_42_43,
         )
 
         @JvmStatic

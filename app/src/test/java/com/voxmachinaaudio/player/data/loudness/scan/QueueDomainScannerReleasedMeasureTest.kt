@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.loudness.scan
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import androidx.room.Room
 import com.voxmachinaaudio.player.audio.PcmFloatSource
 import com.voxmachinaaudio.player.audio.diagnostics.PlaybackDiagnostics
@@ -69,6 +70,7 @@ class QueueDomainScannerReleasedMeasureTest {
     private enum class Mode { STALL, CANCEL, ABANDON, LOOP_FAIL, NULL_UNSET, MEASURED, THROW, THROW_CANCELLATION }
 
     private lateinit var db: AppDatabase
+    private val scanJobs = kotlinx.coroutines.Job()
     private val attempts = ConcurrentHashMap<Long, AtomicInteger>()
 
     /** Fired from inside the ABANDON source at read 2: the test re-anchors the queue so the track leaves the domain. */
@@ -85,6 +87,7 @@ class QueueDomainScannerReleasedMeasureTest {
 
     @After
     fun tearDown() {
+        cancelAndJoinScanJobs(scanJobs)
         if (::db.isInitialized) db.close()
         Dispatchers.resetMain()
     }
@@ -162,6 +165,7 @@ class QueueDomainScannerReleasedMeasureTest {
                 durationMs: Long,
                 onProgress: (Float) -> Unit,
                 fingerprintTap: FingerprintDecodeTap?,
+                tempoTap: TempoDecodeTap?,
             ): Result? {
                 val songId = uriString.substringAfterLast("/").toLong()
                 attempts.getOrPut(songId) { AtomicInteger(0) }.incrementAndGet()
@@ -224,7 +228,7 @@ class QueueDomainScannerReleasedMeasureTest {
         scanner.forceAnchorForTest(
             QueueOrderSnapshot(playOrderSongIds = songIds, generation = 1L, currentDisplayIndex = 0),
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             awaitUntil(predicate = done)

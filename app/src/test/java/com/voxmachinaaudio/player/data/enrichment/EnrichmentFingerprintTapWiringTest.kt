@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.enrichment
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestrator
 import com.voxmachinaaudio.player.data.enrichment.writeback.TagWriteBackOrchestratorClosedFenceTest
 import com.voxmachinaaudio.player.data.loudness.FingerprintDecodeTap
@@ -297,6 +298,7 @@ class EnrichmentFingerprintTapWiringTest {
             durationMs: Long,
             onProgress: (Float) -> Unit,
             fingerprintTap: FingerprintDecodeTap?,
+            tempoTap: TempoDecodeTap?,
         ): Result? {
             fingerprintTapWasNonNull = fingerprintTap != null
             fingerprintTap?.onStart(44_100, 2)
@@ -409,6 +411,7 @@ class EnrichmentFingerprintTapWiringTest {
             durationMs: Long,
             onProgress: (Float) -> Unit,
             fingerprintTap: FingerprintDecodeTap?,
+            tempoTap: TempoDecodeTap?,
         ): Result? {
             throw RuntimeException("synthetic decode failure")
         }
@@ -696,6 +699,7 @@ class EnrichmentFingerprintTapWiringTest {
             durationMs: Long,
             onProgress: (Float) -> Unit,
             fingerprintTap: FingerprintDecodeTap?,
+            tempoTap: TempoDecodeTap?,
         ): Result? {
             throw CancellationException("synthetic Doze-eviction cancellation")
         }
@@ -1163,6 +1167,7 @@ class EnrichmentFingerprintTapWiringTest {
             durationMs: Long,
             onProgress: (Float) -> Unit,
             fingerprintTap: FingerprintDecodeTap?,
+            tempoTap: TempoDecodeTap?,
         ): Result? = null
     }
 

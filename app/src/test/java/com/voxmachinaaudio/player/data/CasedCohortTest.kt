@@ -457,6 +457,8 @@ class CasedCohortTest {
         override suspend fun lowBandUnmeasuredCandidates(): List<com.voxmachinaaudio.player.data.db.BackfillCandidateRow> = emptyList()
         override suspend fun countLowBandUnmeasured(): Int = 0
         override suspend fun countLowBandReady(): Int = 0
+        override suspend fun tempoUnmeasuredCandidatesPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.db.BackfillCandidateRow> = emptyList()
+        override suspend fun countTempoUnmeasured(): Int = 0
         override suspend fun countStaleTruePeak(cutoffMs: Long): Int = 0
         override suspend fun countStaleDsdDecimator(cutoffMs: Long, dsdMimeTypes: Collection<String>, dsdCompressionTypes: Collection<String>): Int = 0
         override suspend fun loudnessAnchorScanRows(): List<com.voxmachinaaudio.player.data.db.LoudnessAnchorScanRow> = emptyList()

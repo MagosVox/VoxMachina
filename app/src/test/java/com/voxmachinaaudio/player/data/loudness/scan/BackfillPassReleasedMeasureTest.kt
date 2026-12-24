@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.loudness.scan
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import androidx.room.Room
 import com.voxmachinaaudio.player.audio.PcmFloatSource
 import com.voxmachinaaudio.player.data.db.AppDatabase
@@ -133,6 +134,7 @@ class BackfillPassReleasedMeasureTest {
                 durationMs: Long,
                 onProgress: (Float) -> Unit,
                 fingerprintTap: FingerprintDecodeTap?,
+                tempoTap: TempoDecodeTap?,
             ): Result? {
                 val songId = uriString.substringAfterLast("/").toLong()
                 attempts.getOrPut(songId) { AtomicInteger(0) }.incrementAndGet()

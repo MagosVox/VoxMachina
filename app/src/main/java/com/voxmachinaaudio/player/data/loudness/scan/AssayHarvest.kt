@@ -58,8 +58,8 @@ import com.voxmachinaaudio.player.data.loudness.measurementRowFor
  * **One-way: assay -> store, never store -> assay.** This file
  * contains no function that reads [LoudnessMeasurementDao] to influence an
  * assay decision. [harvest] writes through
- * [LoudnessMeasurementDao.upsertPreservingLowBand], which reads the row it replaces inside the write's own
- * transaction, only to keep a scan's low-band scalars for the same audio; that read never reaches the assay.
+ * [LoudnessMeasurementDao.upsertPreserving], which reads the row it replaces inside the write's own
+ * transaction, only to keep a scan's low-band scalars and tempo for the same audio; that read never reaches the assay.
  *
  * Wired and consent-gated: [harvest] is reached through [harvestAssayForSong],
  * from the Charta's decode and from the Share card's decode (see
@@ -93,9 +93,9 @@ internal object AssayHarvest {
         val lufs = result.integratedLoudnessLufs ?: return false
         val truePeak = result.truePeakDbtp ?: return false
 
-        // The assay does not measure the low-band scan scalars: the preserving upsert keeps a scan's own for the
-        // same audio rather than NULLing them.
-        dao.upsertPreservingLowBand(
+        // The assay measures neither the low-band scan scalars nor tempo: the preserving upsert keeps a scan's own for
+        // the same audio rather than NULLing them.
+        dao.upsertPreserving(
             // The one row-builder: the stamp is floored at the newest cutoff.
             measurementRowFor(
                 song = song,

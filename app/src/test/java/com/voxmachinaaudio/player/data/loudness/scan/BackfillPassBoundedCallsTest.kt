@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.loudness.scan
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import androidx.room.Room
 import com.voxmachinaaudio.player.data.db.AppDatabase
 import com.voxmachinaaudio.player.data.db.SongEntity
@@ -108,13 +109,14 @@ class BackfillPassBoundedCallsTest {
                 uriString: String, displayName: String, requestMimeType: String?, producerPriority: Int,
                 requestCompressionType: String?, durationMs: Long, onProgress: (Float) -> Unit,
                 fingerprintTap: FingerprintDecodeTap?,
+                tempoTap: TempoDecodeTap?,
             ): Result? {
                 val id = uriString.substringAfterLast("/").toLong()
                 attempts.getOrPut(id) { AtomicInteger(0) }.incrementAndGet()
                 if (id != rejectedId) return Result(integratedLufs = -18.0, truePeakDbtp = -1.0)
                 val r = super.measure(
                     uriString, displayName, requestMimeType, producerPriority, requestCompressionType, durationMs,
-                    onProgress, fingerprintTap,
+                    onProgress, fingerprintTap, tempoTap,
                 )
                 reasons[id] = endReason
                 return r

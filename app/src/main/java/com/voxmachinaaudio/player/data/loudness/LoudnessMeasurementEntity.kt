@@ -17,10 +17,26 @@
 
 package com.voxmachinaaudio.player.data.loudness
 
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import com.voxmachinaaudio.player.audio.assay.TempoGrid
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.voxmachinaaudio.player.audio.tempered.TemperedConstants
+
+/** True when any end or block carries a beat. */
+private fun TempoGrid.hasBeat(): Boolean =
+    head.periodSec > 0.0 || tail.periodSec > 0.0 || blocks.any { it.periodSec > 0.0 }
+
+/** Stores a [TempoGrid] as its [TempoGrid.encode] bytes. */
+internal class TempoGridConverter {
+    @TypeConverter
+    fun toBytes(value: TempoGrid?): ByteArray? = value?.encode()
+
+    @TypeConverter
+    fun fromBytes(value: ByteArray?): TempoGrid? = value?.let { TempoGrid.decode(it) }
+}
 
 /**
  * Room entity for `loudness_measurements` — the per-file EBU R128 measurement
@@ -69,6 +85,7 @@ import com.voxmachinaaudio.player.audio.tempered.TemperedConstants
         Index(value = ["fingerprint", "bitDepth", "sampleRate", "mimeType"]),
     ],
 )
+@TypeConverters(TempoGridConverter::class)
 data class LoudnessMeasurementEntity(
     /** Volatile library song id (`songs.id` — MediaStore `_ID` / filesystem
      *  synthetic id). Primary key: loudness is a per-file property, and this
@@ -184,7 +201,31 @@ data class LoudnessMeasurementEntity(
     val upperShapingLoudnessCross: Double? = null,
     /** `hh` = ⟨`K(HP1 x)²`⟩/`K0`. NULL as [upperLoudnessCross]. */
     val upperLoudnessPower: Double? = null,
+
+    /**
+     * The track's beat grid (stored as [TempoGrid.encode] bytes). NULL on a row whose tempo was never tried. A grid
+     * with no beat means it was tried and none was kept: the track has no steady one, the first measurement failed,
+     * or the track is over three hours.
+     */
+    val tempoGrid: TempoGrid? = null,
 ) {
+    /** True when this row's tempo was never tried. */
+    fun lacksTempo(): Boolean = tempoGrid == null
+
+    /**
+     * This row with [source]'s tempo grid, when [source] is a measurement of the same audio (the anchor columns of
+     * [withLowBandScalarsPreservedFrom]) and this row has no grid, or a grid with no beat anywhere where [source]'s
+     * has one; otherwise this row unchanged. The same audio gives the same estimate, so an empty one can only be a
+     * fault.
+     */
+    fun withTempoPreservedFrom(source: LoudnessMeasurementEntity?): LoudnessMeasurementEntity {
+        val kept = source?.tempoGrid ?: return this
+        val own = tempoGrid
+        if (own != null && (own.hasBeat() || !kept.hasBeat())) return this
+        if (!isSameAudioAs(source)) return this
+        return copy(tempoGrid = kept)
+    }
+
     /**
      * True when no scan has measured this row's low-band scalars ([lowBandScalarsAbsent]). A standing predicate, never a flag: it clears when a scan writes the row, and only a writer that cannot measure the
      * scalars and has nothing to preserve leaves it set.
@@ -212,10 +253,7 @@ data class LoudnessMeasurementEntity(
      * changes); otherwise this row unchanged. The column-preserving half of a writer that cannot measure them.
      */
     fun withLowBandScalarsPreservedFrom(source: LoudnessMeasurementEntity?): LoudnessMeasurementEntity {
-        if (source == null || !lacksLowBandScalars() || source.lacksLowBandScalars()) return this
-        if (source.fingerprint != fingerprint || source.bitDepth != bitDepth ||
-            source.sampleRate != sampleRate || source.mimeType != mimeType
-        ) return this
+        if (source == null || !lacksLowBandScalars() || source.lacksLowBandScalars() || !isSameAudioAs(source)) return this
         return copy(
             lowBandLevelDb = source.lowBandLevelDb,
             lowCornerHz = source.lowCornerHz,
@@ -246,6 +284,11 @@ data class LoudnessMeasurementEntity(
             upperLoudnessPower = source.upperLoudnessPower,
         )
     }
+
+    /** The anchor columns `LoudnessAnchor`'s tier 2 compares: everything but [fileSize], which a retag changes. */
+    private fun isSameAudioAs(other: LoudnessMeasurementEntity): Boolean =
+        other.fingerprint == fingerprint && other.bitDepth == bitDepth &&
+            other.sampleRate == sampleRate && other.mimeType == mimeType
 
     /**
      * True when this row's [truePeakDbtp] was measured before the true-peak
@@ -278,9 +321,13 @@ data class LoudnessMeasurementEntity(
      * only when [remeasureLowBand] is set. Backfill sets it and re-measures such a row once. The queue scan does not:
      * it runs in the foreground beside playback, so a row that already carries
      * loudness is left to Backfill, and the queue scan keeps its cache-first skip.
+     *
+     * A row whose tempo was never tried ([lacksTempo]) is stale only when [remeasureTempo] is set, which Backfill does
+     * while tempo is wanted. The queue scan never does.
      */
-    inline fun needsRemeasure(remeasureLowBand: Boolean, isDsd: () -> Boolean): Boolean =
-        carriesSamplePeak() || (remeasureLowBand && lacksLowBandScalars()) || (predatesDsdDecimator() && isDsd())
+    inline fun needsRemeasure(remeasureLowBand: Boolean, remeasureTempo: Boolean, isDsd: () -> Boolean): Boolean =
+        carriesSamplePeak() || (remeasureLowBand && lacksLowBandScalars()) || (remeasureTempo && lacksTempo()) ||
+            (predatesDsdDecimator() && isDsd())
 
     companion object {
         /**
@@ -342,6 +389,7 @@ enum class LoudnessProvenance {
  * would otherwise stamp a row that reads as stale the moment it lands, and the stale lanes would re-measure it forever.
  * The floored stamp is never displayed. The archive import keeps the archived stamp and does not come through here.
  * [lowBand] is the scan's low-band scalars (null for a writer that does not measure them).
+ * [tempo] is the pass's tempo grid (null when the pass did not look for one).
  */
 internal fun measurementRowFor(
     song: com.voxmachinaaudio.player.data.db.SongEntity,
@@ -350,6 +398,7 @@ internal fun measurementRowFor(
     provenance: LoudnessProvenance,
     lowBand: com.voxmachinaaudio.player.audio.assay.LowBandScanSeries.LowBandScalars? = null,
     nowMs: Long = System.currentTimeMillis(),
+    tempo: TempoGrid? = null,
 ): LoudnessMeasurementEntity = LoudnessMeasurementEntity(
     songId = song.id,
     fingerprint = com.voxmachinaaudio.player.data.dedup.computeFingerprint(song),
@@ -390,6 +439,7 @@ internal fun measurementRowFor(
     upperShelfLoudnessCross = lowBand?.upperShelfLoudnessCross,
     upperShapingLoudnessCross = lowBand?.upperShapingLoudnessCross,
     upperLoudnessPower = lowBand?.upperLoudnessPower,
+    tempoGrid = tempo,
 )
 
 /**
@@ -428,3 +478,11 @@ fun lowBandScalarsAbsent(
         (lowCornerHz != null && (shelfLoudnessCross == null || shapingLoudnessPower == null)) ||
         (lowCornerHz != null && (sourceEnvelopePeakDbtp == null || scanSampleRateHz == null) && TemperedConstants.isAdmissibleCorner(lowCornerHz)) ||
         (upperPeakDbtp == null && (scanSampleRateHz == null || com.voxmachinaaudio.player.audio.assay.LowBandScanSeries.upperBandMeasurable(scanSampleRateHz)))
+
+/**
+ * Whether this row's measurement still describes [song]'s audio, for its beats: duration, depth, rate and MIME. A tag
+ * edit changes none of them.
+ */
+internal fun LoudnessMeasurementEntity.describesAudioOf(song: com.voxmachinaaudio.player.data.db.SongEntity): Boolean =
+    com.voxmachinaaudio.player.data.dedup.fingerprintHasDuration(fingerprint, song.durationMs) &&
+        bitDepth == song.bitDepth && sampleRate == song.sampleRate && mimeType == song.mimeType

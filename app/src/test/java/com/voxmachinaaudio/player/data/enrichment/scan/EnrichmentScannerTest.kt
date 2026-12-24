@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.enrichment.scan
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import androidx.room.Room
 import com.voxmachinaaudio.player.data.db.AppDatabase
 import com.voxmachinaaudio.player.data.db.SongEntity
@@ -150,6 +151,7 @@ class EnrichmentScannerTest {
                 durationMs: Long,
                 onProgress: (Float) -> Unit,
                 fingerprintTap: FingerprintDecodeTap?,
+                tempoTap: TempoDecodeTap?,
             ): Result? {
                 fingerprintTap?.onStart(44_100, 2)
                 fingerprintTap?.onEnd()

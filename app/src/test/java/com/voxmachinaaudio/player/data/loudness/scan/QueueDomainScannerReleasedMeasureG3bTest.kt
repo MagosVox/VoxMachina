@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.loudness.scan
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import androidx.room.Room
 import com.voxmachinaaudio.player.audio.diagnostics.PlaybackDiagnostics
 import com.voxmachinaaudio.player.audio.diagnostics.QueueSnapshot
@@ -66,6 +67,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class QueueDomainScannerReleasedMeasureG3bTest {
 
     private lateinit var db: AppDatabase
+    private val scanJobs = kotlinx.coroutines.Job()
     private val attempts = ConcurrentHashMap<Long, AtomicInteger>()
 
     @Before
@@ -79,6 +81,7 @@ class QueueDomainScannerReleasedMeasureG3bTest {
 
     @After
     fun tearDown() {
+        cancelAndJoinScanJobs(scanJobs)
         if (::db.isInitialized) db.close()
         Dispatchers.resetMain()
     }
@@ -110,6 +113,7 @@ class QueueDomainScannerReleasedMeasureG3bTest {
                 durationMs: Long,
                 onProgress: (Float) -> Unit,
                 fingerprintTap: FingerprintDecodeTap?,
+                tempoTap: TempoDecodeTap?,
             ): Result? {
                 attempts.getOrPut(uriString.substringAfterLast("/").toLong()) { AtomicInteger(0) }.incrementAndGet()
                 return Result(integratedLufs = -18.0, truePeakDbtp = -1.0)
@@ -173,7 +177,7 @@ class QueueDomainScannerReleasedMeasureG3bTest {
         val faulting = FirstReadFaults(db.loudnessMeasurementDao(), IllegalStateException("store fault"))
         val s = scanner(loudnessDao = faulting)
         anchored(s, listOf(1L, 2L, 3L))
-        val controller = s.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = s.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             awaitUntil { db.loudnessMeasurementDao().count() >= 2 }
@@ -199,7 +203,7 @@ class QueueDomainScannerReleasedMeasureG3bTest {
         val faulting = FirstReadFaults(db.loudnessMeasurementDao(), CancellationException("cooperative cancellation"))
         val s = scanner(loudnessDao = faulting)
         anchored(s, listOf(1L, 2L, 3L))
-        val controller = s.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = s.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             awaitUntil { faulting.calls.get() >= 1 }
@@ -246,7 +250,7 @@ class QueueDomainScannerReleasedMeasureG3bTest {
         val publisher = QueueOrderPublisher(diagnostics, CoroutineScope(Dispatchers.Default))
         val s = scanner(inputs = ::haltedInputs, publisher = publisher, elapsedRealtime = clock)
         awaitUntil { publisher.queueOrder.value.playOrderSongIds.isNotEmpty() }
-        val controller = s.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = s.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             awaitUntil { reads.get() >= 3 }
@@ -274,7 +278,7 @@ class QueueDomainScannerReleasedMeasureG3bTest {
         val publisher = QueueOrderPublisher(diagnostics, CoroutineScope(Dispatchers.Default))
         val s = scanner(inputs = ::haltedInputs, publisher = publisher, elapsedRealtime = clock)
         awaitUntil { publisher.queueOrder.value.playOrderSongIds.isNotEmpty() }
-        val controller = s.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = s.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             awaitUntil { reads.get() >= 2 }

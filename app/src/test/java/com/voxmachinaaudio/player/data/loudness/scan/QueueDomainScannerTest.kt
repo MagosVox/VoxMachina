@@ -75,6 +75,7 @@ import org.robolectric.annotation.Config
 class QueueDomainScannerTest {
 
     private lateinit var db: AppDatabase
+    private val scanJobs = kotlinx.coroutines.Job()
 
     @Before
     fun setUp() {
@@ -90,6 +91,7 @@ class QueueDomainScannerTest {
 
     @After
     fun tearDown() {
+        cancelAndJoinScanJobs(scanJobs)
         if (::db.isInitialized) db.close()
         // Ordering-flake cure: @Before's Dispatchers.setMain() was never
         // undone here (unlike every sibling Robolectric suite in this
@@ -304,14 +306,14 @@ class QueueDomainScannerTest {
     @Test
     fun `constructing a QueueDomainScanner starts nothing — ScannerController_start is required`() {
         val scanner = makeScanner()
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Unconfined))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Unconfined + scanJobs))
         assertFalse(controller.isRunning)
     }
 
     @Test
     fun `ScannerController_stop before start is a safe no-op`() {
         val scanner = makeScanner()
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Unconfined))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Unconfined + scanJobs))
         controller.stop() // must not throw
         assertFalse(controller.isRunning)
     }
@@ -364,6 +366,7 @@ class QueueDomainScannerTest {
                     durationMs: Long,
                     onProgress: (Float) -> Unit,
                     fingerprintTap: com.voxmachinaaudio.player.data.loudness.FingerprintDecodeTap?,
+                    tempoTap: com.voxmachinaaudio.player.data.loudness.TempoDecodeTap?,
                 ): Result? {
                     decodeStartCount.incrementAndGet()
                     repeat(50) {
@@ -393,7 +396,7 @@ class QueueDomainScannerTest {
 
         // Real dispatcher (not Unconfined/test-scheduler) so GOVERNOR_POLL_MS's
         // 5-second delay is a genuine wall-clock wait the nudge must beat.
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             // Give the worker a moment to reach its halted branch and start

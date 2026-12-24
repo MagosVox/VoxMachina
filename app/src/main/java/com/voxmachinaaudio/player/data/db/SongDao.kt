@@ -375,7 +375,7 @@ internal const val BACKFILL_CANDIDATE_FROM_JOINS =
     "FROM songs " +
         "LEFT JOIN loudness_measurements AS lm ON lm.songId = songs.id " +
         "LEFT JOIN loudness_scan_failures AS lsf ON lsf.songId = songs.id "
-// The three stale-measurement lanes' predicates, each shared by its candidates query and its COUNT
+// The four stale-measurement lanes' predicates, each shared by its candidates query and its COUNT
 // twin so the two cannot drift (the worker re-measures what the count reports, exactly).
 internal const val STALE_LANE_FROM_JOINS =
     "FROM songs " +
@@ -404,6 +404,8 @@ private const val LOW_BAND_READY_WHERE =
 // The same predicate constant, so this cannot drift from the unmeasured and ready lanes.
 internal const val LOW_BAND_PARKED_WHERE =
     "WHERE " + LOW_BAND_SCALARS_ABSENT_PREDICATE + " AND lsf.parked = 1"
+private const val TEMPO_UNMEASURED_WHERE =
+    "WHERE lm.tempoGrid IS NULL AND (lsf.parked IS NULL OR lsf.parked = 0)"
 private const val STALE_DSD_DECIMATOR_WHERE =
     "WHERE lm.measuredAtMs < :cutoffMs " +
         "AND (lsf.parked IS NULL OR lsf.parked = 0) " +
@@ -2500,6 +2502,33 @@ interface SongDao {
      */
     @Query("SELECT COUNT(*) " + STALE_LANE_FROM_JOINS + LOW_BAND_READY_WHERE)
     suspend fun countLowBandReady(): Int
+
+    /**
+     * The BACKFILL lane for rows whose tempo was never tried (`tempoGrid` NULL,
+     * [com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementEntity.lacksTempo]). Same projection, same parked
+     * exclusion; read only while tempo is wanted. The worker writes the column on every such pass, a grid with no beat
+     * for a track with no tempo, so each row leaves the lane once.
+     */
+    @Query(
+        "SELECT songs.id AS id, songs.durationMs AS durationMs, " +
+            "songs.bitDepth AS bitDepth, songs.sampleRate AS sampleRate, " +
+            "songs.albumId AS albumId, songs.artist AS artist, " +
+            "songs.canonicalLocation AS canonicalLocation, " +
+            "songs.mimeType AS mimeType, " +
+            "songs.compressionType AS compressionType " +
+            STALE_LANE_FROM_JOINS +
+            TEMPO_UNMEASURED_WHERE +
+            " AND songs.id > :afterId ORDER BY songs.id LIMIT :limit"
+    )
+    suspend fun tempoUnmeasuredCandidatesPage(afterId: Long, limit: Int): List<BackfillCandidateRow>
+
+    /** [tempoUnmeasuredCandidatesPage] drained in bounded pages ([drainKeyset]); same result as one whole read. */
+    suspend fun tempoUnmeasuredCandidates(): List<BackfillCandidateRow> =
+        drainKeyset(SONGS_PAGE_SIZE, { it.id }) { afterId, limit -> tempoUnmeasuredCandidatesPage(afterId, limit) }
+
+    /** The COUNT twin of [tempoUnmeasuredCandidates], the same joins and predicate. */
+    @Query("SELECT COUNT(*) " + STALE_LANE_FROM_JOINS + TEMPO_UNMEASURED_WHERE)
+    suspend fun countTempoUnmeasured(): Int
 
     /**
      * The BACKFILL stale-measurement lane for the DSD decimator cascade.

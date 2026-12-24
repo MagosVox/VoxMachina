@@ -106,7 +106,10 @@ class LoudnessMeasurementDecoderDsdBoundedMeasureTest {
      * is called with the 1-based call number inside `process`; [readActive] is true exactly while a `process` call is
      * inside it, so a `close` under a live call is counted rather than inferred.
      */
-    private class FakeDecimator(private val onProcess: (Int) -> Unit) : DsdDecimator {
+    private class FakeDecimator(
+        private val signal: ((Long) -> Float)? = null,
+        private val onProcess: (Int) -> Unit,
+    ) : DsdDecimator {
         override val bytesPerFrame = 1
         override val leadingTrimFrames = 0
         val calls = AtomicInteger(0)
@@ -127,7 +130,7 @@ class LoudnessMeasurementDecoderDsdBoundedMeasureTest {
             try {
                 onProcess(n)
                 for (f in 0 until maxOutputFrames) {
-                    val v = 0.2f * sin((phase++) * 0.05f)
+                    val v = signal?.invoke(phase++) ?: (0.2f * sin((phase++) * 0.05f))
                     pcmOut[f * 2] = v
                     pcmOut[f * 2 + 1] = v
                 }
@@ -163,10 +166,9 @@ class LoudnessMeasurementDecoderDsdBoundedMeasureTest {
     }
 
     /** A stereo DSD64 DSF of [blocks] 4096-byte blocks per channel; the header declares exactly that many samples. */
-    private fun writeSyntheticDsf(blocks: Int): File {
+    private fun writeSyntheticDsf(blocks: Int, sampleCount: Long = blocks * 4096L * 8): File {
         val file = File.createTempFile("dsd_bounded_measure", ".dsf")
         val payload = blocks * 4096L * 2
-        val sampleCount = blocks * 4096L * 8
         val dsdChunkSize = 28L
         val fmtChunkSize = 52L
         val dataChunkSize = payload + 12L
@@ -305,5 +307,35 @@ class LoudnessMeasurementDecoderDsdBoundedMeasureTest {
         assertEquals(1, fake.closes.get())
         assertEquals(0, fake.closesUnderRead.get())
         assertEquals(MeasureEndReason.CANCELLED, dec.endReason)
+    }
+
+    // TA1: the real measure() on a 16 s DSF with the real tempo tap, the fake decimator emitting clicks at 120 BPM;
+    //      asserts a 0.5 s beat at both ends against the true length, the same head and no tail against a length one
+    //      second longer, and that the tap holds the header's own 16 s as the stated total.
+    // TA2: a DSD track can be beat matched, under the same length rule as any other.
+    // TA3: local contract: the DSD arm feeds the tempo tap and states the header's total to it.
+    @Test
+    fun `a DSD measure feeds the tempo tap, which estimates from the decimated signal`() {
+        val rate = 352_800
+        val frames = rate * 16L
+        DsdProvider.file = writeSyntheticDsf(blocks = ((frames + 4095) / 4096).toInt(), sampleCount = frames * 8)
+            .also { tempFiles += it }
+        val random = kotlin.random.Random(3)
+        val clicks: (Long) -> Float = { if (it % (rate / 2) < rate / 200) random.nextFloat() - 0.5f else 0f }
+        val tap = TempoDecodeTap()
+        val clock = Clock()
+
+        val result = decoder(clock, pool(clock), FakeDecimator(clicks) { }).measure(
+            uriString = "content://$AUTH/a.dsf", displayName = "dsd-tempo", requestMimeType = "audio/dsf",
+            producerPriority = 5, tempoTap = tap,
+        )
+
+        assertNotNull(result)
+        val estimate = tap.estimate(16_000L)
+        assertEquals("$estimate", 0.5, estimate.head.periodSec, 0.001)
+        assertEquals("$estimate", 0.5, estimate.tail.periodSec, 0.001)
+        assertEquals(estimate.copy(tail = com.voxmachinaaudio.player.audio.assay.BeatGrid.NONE), tap.estimate(17_000L))
+        val stated = TempoDecodeTap::class.java.getDeclaredField("statedSeconds").apply { isAccessible = true }
+        assertEquals(16.0, stated.getDouble(tap), 1e-9)
     }
 }

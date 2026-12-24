@@ -206,9 +206,9 @@ open class LoudnessAnchorReconciler(
         failureDao?.deleteOrphans()
 
         // Orphan candidates: stored measurements whose songId no longer
-        // names a live song (allRowsForExport is the existing whole-store
-        // read the export already uses — no new whole-table query shape).
-        val storedRows = loudnessDao.allRowsForExport()
+        // names a live song. The anchor columns alone, paged: the pass reads
+        // nothing else of a row.
+        val storedRows = loudnessDao.allAnchorRows()
         val liveSongIdSet = liveSongIds.toHashSet()
         val orphanRows = storedRows.filter { it.songId !in liveSongIdSet }
         if (orphanRows.isEmpty()) {

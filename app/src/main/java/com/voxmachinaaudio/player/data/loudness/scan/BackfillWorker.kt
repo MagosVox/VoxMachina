@@ -32,6 +32,7 @@ import com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDecoder
 import com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementEntity
 import com.voxmachinaaudio.player.data.loudness.LoudnessProvenance
 import com.voxmachinaaudio.player.data.loudness.LoudnessScanFailureDao
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import com.voxmachinaaudio.player.data.loudness.measurementRowFor
 import com.voxmachinaaudio.player.data.saf.NullStorageVolumeProvider
 import com.voxmachinaaudio.player.data.saf.StorageVolumeProvider
@@ -203,6 +204,9 @@ class BackfillWorker(
             sanctumEventDao = db.sanctumEventDao(),
         )
 
+        // Whether this pass measures tempo and walks the tempo lane: one read at pass-start, as fullSpeed.
+        val tempoWanted = com.voxmachinaaudio.player.data.loudness.isTempoMeasurementWanted(applicationContext)
+
         var workRemaining = false
         var madeProgress = false
         var workerEnds: List<BackfillWorkerEnd> = emptyList()
@@ -262,6 +266,7 @@ class BackfillWorker(
             attemptMarkers = SharedPrefsScanAttemptMarkers.of(applicationContext),
             jobStartMs = jobStartMs,
             cpuHold = AndroidMeasurementCpuHold(applicationContext),
+            tempoWanted = tempoWanted,
         )
 
         // Both decisions read how the workers ended, fixed here once the pass has returned.
@@ -570,6 +575,12 @@ internal object BackfillPass {
         jobStartMs: Long = nowMs(),
         boundMs: Long = BackfillReChainDecision.PASS_BOUND_MS,
         cpuHold: MeasurementCpuHold = NoOpMeasurementCpuHold,
+        /**
+         * Tempo is wanted ([com.voxmachinaaudio.player.data.loudness.isTempoMeasurementWanted]): every decode also
+         * estimates it, and rows whose tempo was never tried join the stale lanes
+         * (SongDao.tempoUnmeasuredCandidates). False leaves the pass as if tempo did not exist.
+         */
+        tempoWanted: Boolean = false,
     ): androidx.work.ListenableWorker.Result {
         if (!acquisitionEnabled) {
             // Authoritative disable. A continuation/kick that starts AFTER the listener
@@ -605,9 +616,11 @@ internal object BackfillPass {
         // it is kept once.
         // The same lane for rows without the low-band scan scalars, each
         // re-measured once (SongDao.lowBandUnmeasuredCandidates KDoc).
+        // And, while tempo is wanted, the lane for rows whose tempo was never tried.
         val staleCandidates = (
             songDao.staleTruePeakCandidates(LoudnessMeasurementEntity.TRUE_PEAK_CUTOFF_MS) +
                 songDao.lowBandUnmeasuredCandidates() +
+                (if (tempoWanted) songDao.tempoUnmeasuredCandidates() else emptyList()) +
                 songDao.staleDsdDecimatorCandidates(
                     LoudnessMeasurementEntity.DSD_DECIMATOR_CUTOFF_MS,
                     SongEntity.DSD_MIME_TYPES,
@@ -666,6 +679,7 @@ internal object BackfillPass {
                             jobStartMs = jobStartMs,
                             boundMs = boundMs,
                             cpuHold = cpuHold,
+                            tempoWanted = tempoWanted,
                         )
                     }
                 }
@@ -741,6 +755,7 @@ internal object BackfillPass {
         jobStartMs: Long,
         boundMs: Long,
         cpuHold: MeasurementCpuHold,
+        tempoWanted: Boolean,
     ): BackfillWorkerEnd {
         var consecutiveThrows = 0
         while (true) {
@@ -784,7 +799,7 @@ internal object BackfillPass {
                 measureOneBackfillTrack(
                     candidate, songDao, loudnessDao, failureDao, broker, decoderFactory,
                     pendingEnrichmentDao, enrichmentEnabledProvider, excludedFingerprintFolderDao, workCount,
-                    volumeProvider, attemptMarkers,
+                    volumeProvider, attemptMarkers, tempoWanted,
                 ).also { consecutiveThrows = 0 }
             } catch (e: CancellationException) {
                 throw e
@@ -814,7 +829,8 @@ internal object BackfillPass {
      * **Stale-measurement re-measure (including the low-band lane).** A candidate that already has a row is normally the cache-first skip;
      * when that row [LoudnessMeasurementEntity.carriesSamplePeak], or lacks the low-band scan scalars
      * ([LoudnessMeasurementEntity.lacksLowBandScalars]; Backfill is the one measuring worker that passes
-     * `remeasureLowBand = true`), or, for a DSD song, [LoudnessMeasurementEntity.predatesDsdDecimator]
+     * `remeasureLowBand = true`), or, while tempo is wanted, never had its tempo tried
+     * ([LoudnessMeasurementEntity.lacksTempo]), or, for a DSD song, [LoudnessMeasurementEntity.predatesDsdDecimator]
      * (see [LoudnessMeasurementEntity.needsRemeasure]) it is
      * instead re-measured here and OVERWRITTEN IN PLACE by the same upsert
      * (never deleted first — the old normalization stays in force until the
@@ -840,6 +856,7 @@ internal object BackfillPass {
         workCount: AtomicInteger = AtomicInteger(0),
         volumeProvider: StorageVolumeProvider = NullStorageVolumeProvider,
         attemptMarkers: ScanAttemptMarkers = NoOpScanAttemptMarkers,
+        tempoWanted: Boolean = false,
     ): Boolean {
         val songId = candidate.id
         // Cache-first - unless the row is a stale measurement (method KDoc: a sample peak, a row without the
@@ -847,7 +864,7 @@ internal object BackfillPass {
         // and overwrites in place. DSD-ness comes from the candidate (the song's own MIME / compression type),
         // never from the row.
         val existing = loudnessDao.findBySongId(songId)
-        if (existing != null && !existing.needsRemeasure(remeasureLowBand = true) { candidate.isDsd }) return false
+        if (existing != null && !existing.needsRemeasure(remeasureLowBand = true, remeasureTempo = tempoWanted) { candidate.isDsd }) return false
 
         // An absent volume: the open would fail for the storage's reason, not the file's. The track is
         // skipped for this pass: uncharged, no work, and the pass continues. A provider that throws or resolves nothing
@@ -873,6 +890,7 @@ internal object BackfillPass {
         try {
             val song = songDao.findSongById(songId) ?: return false
             val decoder = decoderFactory()
+            val tempoTap = if (tempoWanted) TempoDecodeTap(songId, song.mimeType) else null
             val result = try {
                 // The attempt is marked before the decode and unmarked in finally: a file whose decode ends
                 // the process is still marked at the next start.
@@ -892,6 +910,7 @@ internal object BackfillPass {
                             canonicalLocation = song.canonicalLocation,
                             excludedFingerprintFolderDao = excludedFingerprintFolderDao,
                             cancelDecoderOnCancellation = true,
+                            tempoTap = tempoTap,
                         )
                 }
             } catch (e: CancellationException) {
@@ -923,13 +942,14 @@ internal object BackfillPass {
 
             // The one row-builder: the stamp is floored at the newest cutoff, so a clock behind the cutoffs
             // cannot make a row that was just measured read as stale.
-            loudnessDao.upsert(
+            loudnessDao.upsertPreserving(
                 measurementRowFor(
                     song = liveSong,
                     integratedLufs = result.integratedLufs,
                     truePeakDbtp = result.truePeakDbtp,
                     provenance = LoudnessProvenance.SCANNED,
                     lowBand = result.lowBand,
+                    tempo = tempoTap?.estimate(liveSong.durationMs),
                 ),
             )
             // Successful measurement clears any prior failure streak

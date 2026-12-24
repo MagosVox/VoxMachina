@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.loudness.scan
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import androidx.room.Room
 import com.voxmachinaaudio.player.audio.diagnostics.PlaybackDiagnostics
 import com.voxmachinaaudio.player.data.db.AppDatabase
@@ -68,6 +69,7 @@ import kotlin.concurrent.thread
 class QueueDomainScannerBoundedCallsTest {
 
     private lateinit var db: AppDatabase
+    private val scanJobs = kotlinx.coroutines.Job()
     private val attempts = ConcurrentHashMap<Long, AtomicInteger>()
     private val reasons = ConcurrentHashMap<Long, MeasureEndReason>()
 
@@ -84,6 +86,7 @@ class QueueDomainScannerBoundedCallsTest {
 
     @After
     fun tearDown() {
+        cancelAndJoinScanJobs(scanJobs)
         if (::db.isInitialized) db.close()
         Dispatchers.resetMain()
     }
@@ -107,13 +110,14 @@ class QueueDomainScannerBoundedCallsTest {
                 uriString: String, displayName: String, requestMimeType: String?, producerPriority: Int,
                 requestCompressionType: String?, durationMs: Long, onProgress: (Float) -> Unit,
                 fingerprintTap: FingerprintDecodeTap?,
+                tempoTap: TempoDecodeTap?,
             ): Result? {
                 val id = uriString.substringAfterLast("/").toLong()
                 attempts.getOrPut(id) { AtomicInteger(0) }.incrementAndGet()
                 if (id != rejectedId) return Result(integratedLufs = -18.0, truePeakDbtp = -1.0)
                 val r = super.measure(
                     uriString, displayName, requestMimeType, producerPriority, requestCompressionType, durationMs,
-                    onProgress, fingerprintTap,
+                    onProgress, fingerprintTap, tempoTap,
                 )
                 reasons[id] = endReason
                 return r
@@ -149,7 +153,7 @@ class QueueDomainScannerBoundedCallsTest {
         scanner.forceAnchorForTest(
             QueueOrderSnapshot(playOrderSongIds = songIds, generation = 1L, currentDisplayIndex = 0),
         )
-        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default))
+        val controller = scanner.ScannerController(CoroutineScope(Dispatchers.Default + scanJobs))
         controller.start()
         try {
             awaitUntil(predicate = done)

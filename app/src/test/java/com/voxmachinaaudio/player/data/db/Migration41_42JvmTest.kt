@@ -52,6 +52,8 @@ import java.io.File
  * protected tables. TA2: a migration that misses the column fails Room's open; one that skips the
  * reset leaves every existing row unread for its codec (the candidate assertion goes red). TA3:
  * exact equality of every stored value.
+ *
+ * Room opens at the current version, so the later rungs run after the one under test.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -116,7 +118,7 @@ class Migration41_42JvmTest {
     fun `a v41 database migrates to v42 adding a NULL codec and resetting the sentinel, all else intact`() = runBlocking {
         buildV41()
         val db = Room.databaseBuilder(RuntimeEnvironment.getApplication(), AppDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_41_42)
+            .addMigrations(AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43)
             .allowMainThreadQueries()
             .build()
         try {
@@ -143,7 +145,7 @@ class Migration41_42JvmTest {
                 assertTrue("song_split_override row survives", c.moveToFirst())
                 assertEquals(7L, c.getLong(0))
             }
-            assertEquals(42, db.openHelper.readableDatabase.version)
+            assertEquals(43, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }

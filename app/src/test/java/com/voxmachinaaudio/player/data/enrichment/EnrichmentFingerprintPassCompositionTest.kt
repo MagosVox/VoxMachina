@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.data.enrichment
 
+import com.voxmachinaaudio.player.data.loudness.TempoDecodeTap
 import androidx.room.Room
 import com.voxmachinaaudio.player.audio.assay.LowBandScanSeries
 import com.voxmachinaaudio.player.data.db.AppDatabase
@@ -144,6 +145,7 @@ class EnrichmentFingerprintPassCompositionTest {
                 durationMs: Long,
                 onProgress: (Float) -> Unit,
                 fingerprintTap: FingerprintDecodeTap?,
+                tempoTap: TempoDecodeTap?,
             ): Result? {
                 val songId = uriString.substringAfterLast("/").toLong()
                 onDecodeAttempt?.invoke(songId)
@@ -867,6 +869,7 @@ class EnrichmentFingerprintPassCompositionTest {
             durationMs: Long,
             onProgress: (Float) -> Unit,
             fingerprintTap: FingerprintDecodeTap?,
+            tempoTap: TempoDecodeTap?,
         ): Result? {
             throw CancellationException("synthetic Doze-eviction cancellation")
         }

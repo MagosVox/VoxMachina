@@ -46,7 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Decodes a library file **fully** and feeds it to a fresh
  * [LoudnessAccumulator], returning the finalized integrated LUFS + true-peak.
- * **No spectral/FFT work** — this deliberately does not use
+ * **No spectral/FFT work of its own** (a supplied tempo tap does its own) — this deliberately does not use
  * [com.voxmachinaaudio.player.audio.assay.AssayMetricsAccumulator] (which
  * bundles [com.voxmachinaaudio.player.audio.assay.SpectralAccumulator]
  * and the full Tier-1 time-domain suite alongside loudness); paying
@@ -283,6 +283,9 @@ internal open class LoudnessMeasurementDecoder(
      *   own behavior is provably unchanged when this is `null` (the same
      *   accumulate/slice logic runs either way; only an ADDITIONAL,
      *   fault-isolated call is made when a tap is supplied).
+     * @param tempoTap The second ride-along, for the tempo estimate, under the same isolation as
+     *   [fingerprintTap]. It is fed on a local decode, PCM or decimated DSD (never a network source); a
+     *   [TempoDecodeTap] is also told the source's stated length.
      * @param onProgress Progress-gated cancellation hook.
      *   Invoked once per decode slice with the
      *   fraction complete, clamped to `[0.0, 0.99]` — same shape as
@@ -318,12 +321,13 @@ internal open class LoudnessMeasurementDecoder(
         durationMs: Long = 0L,
         onProgress: (Float) -> Unit = {},
         fingerprintTap: FingerprintDecodeTap? = null,
+        tempoTap: TempoDecodeTap? = null,
     ): Result? {
         endReason = MeasureEndReason.MEASURED
         val result = try {
             measureCore(
                 uriString, displayName, requestMimeType, producerPriority,
-                requestCompressionType, durationMs, onProgress, fingerprintTap,
+                requestCompressionType, durationMs, onProgress, fingerprintTap, tempoTap,
             )
         } catch (t: Throwable) {
             endReason = if (cancelledFlag.get()) MeasureEndReason.CANCELLED else MeasureEndReason.FAILED
@@ -350,6 +354,7 @@ internal open class LoudnessMeasurementDecoder(
         durationMs: Long,
         onProgress: (Float) -> Unit,
         fingerprintTap: FingerprintDecodeTap?,
+        tempoTap: TempoDecodeTap?,
     ): Result? {
         val resolver = AndroidPlaybackSourceResolver(context)
         // Every open below is one bounded call: a provider that never answers releases this thread at the
@@ -363,7 +368,9 @@ internal open class LoudnessMeasurementDecoder(
         // DSD dispatch (measure-by-decimation arm; class KDoc). Both signals are checked BEFORE
         // any PCM pipeline is opened; this branch routes to measureDsd() instead of returning null.
         if (isDsdByMimeOrCompression(mime, requestCompressionType)) {
-            return measureDsd(uriString, displayName, mime, durationMs, producerPriority, onProgress, fingerprintTap)
+            return measureDsd(
+                uriString, displayName, mime, durationMs, producerPriority, onProgress, fingerprintTap, tempoTap,
+            )
         }
 
         val choice = DecoderSelectionPolicy.select(mime)
@@ -406,10 +413,13 @@ internal open class LoudnessMeasurementDecoder(
         }
 
         val source = builtPipeline.source
+        val networkSourced = PrewarmController.isHttpUri(uriString)
         val result = runAccumulationLoop(
             source, displayName, durationMs, onProgress, fingerprintTap,
-            networkSourced = PrewarmController.isHttpUri(uriString),
+            networkSourced = networkSourced,
             decodeEnd = builtPipeline.upstream as? DecodeEndWitness,
+            tempoTap = tempoTap?.takeIf { !networkSourced }
+                ?.also { it.takeStatedLength(builtPipeline.upstream) },
         ) {
             quiesce(builtPipeline)
         }
@@ -467,6 +477,7 @@ internal open class LoudnessMeasurementDecoder(
         producerPriority: Int,
         onProgress: (Float) -> Unit,
         fingerprintTap: FingerprintDecodeTap? = null,
+        tempoTap: TempoDecodeTap? = null,
     ): Result? {
         if (cancelledFlag.get()) return null
 
@@ -580,6 +591,9 @@ internal open class LoudnessMeasurementDecoder(
             val result = runAccumulationLoop(
                 boundedSource, displayName, durationMs, onProgress, fingerprintTap,
                 networkSourced = networkSourced,
+                tempoTap = tempoTap?.takeIf { !networkSourced }?.also {
+                    it.takeStatedLength(streamInfo.sampleCountPerChannel, streamInfo.sampleRateHz.toLong())
+                },
             ) {
                 boundedSource.close()
             }
@@ -655,6 +669,7 @@ internal open class LoudnessMeasurementDecoder(
         fingerprintTap: FingerprintDecodeTap? = null,
         networkSourced: Boolean = false,
         decodeEnd: DecodeEndWitness? = null,
+        tempoTap: TempoDecodeTap? = null,
         onCancelledQuiesce: () -> Unit,
     ): Result? {
         val sliceFrames = maxOf(1, source.sampleRateHz * SLICE_MS / 1000)
@@ -679,13 +694,8 @@ internal open class LoudnessMeasurementDecoder(
         val stallCeilingNs = PacedStreamingSession.starvationTimeoutNsFor(networkSourced)
         var zeroReadStartNs: Long? = null
 
-        if (fingerprintTap != null) {
-            try {
-                fingerprintTap.onStart(source.sampleRateHz, source.channelCount)
-            } catch (e: Exception) {
-                VoxLog.e(TAG, "fingerprintTap.onStart failed for $displayName (ride-along, loudness unaffected): ${e.message}", e)
-            }
-        }
+        rideAlong(fingerprintTap, "fingerprintTap.onStart", displayName) { it.onStart(source.sampleRateHz, source.channelCount) }
+        rideAlong(tempoTap, "tempoTap.onStart", displayName) { it.onStart(source.sampleRateHz, source.channelCount) }
 
         // The native meter, when one is built, runs the accumulation on the coefficients the Kotlin
         // meter above already designed, and that Kotlin meter scores its raw state. A local of this thread alone: created inside
@@ -715,13 +725,8 @@ internal open class LoudnessMeasurementDecoder(
                     val meter = nativeMeter
                     if (meter != null) meter.accumulate(readBuf, framesRead) else accumulator.accumulate(readBuf, framesRead)
                     framesReadTotal += framesRead
-                    if (fingerprintTap != null) {
-                        try {
-                            fingerprintTap.onSlice(readBuf, framesRead)
-                        } catch (e: Exception) {
-                            VoxLog.e(TAG, "fingerprintTap.onSlice failed for $displayName (ride-along, loudness unaffected): ${e.message}", e)
-                        }
-                    }
+                    rideAlong(fingerprintTap, "fingerprintTap.onSlice", displayName) { it.onSlice(readBuf, framesRead) }
+                    rideAlong(tempoTap, "tempoTap.onSlice", displayName) { it.onSlice(readBuf, framesRead) }
                 } else if (source.isExhausted) {
                     break
                 } else {
@@ -798,14 +803,24 @@ internal open class LoudnessMeasurementDecoder(
             try {
                 nativeMeter?.close()
             } finally {
-                if (fingerprintTap != null) {
-                    try {
-                        fingerprintTap.onEnd()
-                    } catch (e: Exception) {
-                        VoxLog.e(TAG, "fingerprintTap.onEnd failed for $displayName (ride-along, loudness unaffected): ${e.message}", e)
-                    }
-                }
+                rideAlong(fingerprintTap, "fingerprintTap.onEnd", displayName) { it.onEnd() }
+                rideAlong(tempoTap, "tempoTap.onEnd", displayName) { it.onEnd() }
             }
+        }
+    }
+
+    /** One isolated call into a ride-along tap: a failure is logged and discarded. */
+    private inline fun rideAlong(
+        tap: FingerprintDecodeTap?,
+        call: String,
+        displayName: String,
+        block: (FingerprintDecodeTap) -> Unit,
+    ) {
+        if (tap == null) return
+        try {
+            block(tap)
+        } catch (e: Exception) {
+            VoxLog.e(TAG, "$call failed for $displayName (ride-along, loudness unaffected): ${e.message}", e)
         }
     }
 

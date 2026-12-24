@@ -165,5 +165,6 @@ class PlaybackViewModelSourceTruePeakDbtpTest {
         override suspend fun countReverifyPending(): Int = 0
         override suspend fun allRowsPage(afterId: Long, limit: Int): List<LoudnessMeasurementEntity> = emptyList()
         override suspend fun allRowsForExport(): List<LoudnessMeasurementEntity> = emptyList()
+        override suspend fun anchorRowsPage(afterId: Long, limit: Int): List<com.voxmachinaaudio.player.data.loudness.AnchorCandidateRow> = emptyList()
     }
 }

@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.service
 
+import com.voxmachinaaudio.player.data.loudness.rekickBackfillForTempo
 import com.voxmachinaaudio.player.VoxMachinaApplication
 import com.voxmachinaaudio.player.R
 import android.app.Notification
@@ -3982,6 +3983,10 @@ class PlaybackService : Service() {
             // An explicit choice (or the creed's consumption) supersedes a stored creed that was
             // waiting for its first witnessed DAC.
             creedWitnessTrigger.clearPending()
+        }
+        // A saved change to Wide can turn tempo measurement on. Off this thread and outside the flip.
+        if (persist && policy == FidelityPolicy.WIDE && previousPolicy != FidelityPolicy.WIDE) {
+            serviceScope.launch(Dispatchers.IO) { rekickBackfillForTempo(applicationContext) }
         }
         _selectedPolicy.value = policy
 

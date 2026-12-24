@@ -52,6 +52,8 @@ import java.io.File
  * TA2: a migration that misses or mistypes a column fails Room's open on every upgrading device, and one missing
  * from the production list falls through to the destructive fallback; the device test cannot run in the unit suite.
  * TA3: exact equality of every stored value; Room's schema validation is itself exact.
+ *
+ * Room opens at the current version, so the later rungs run after the one under test.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -107,7 +109,7 @@ class Migration40_41JvmTest {
         val db = Room.databaseBuilder(RuntimeEnvironment.getApplication(), AppDatabase::class.java, dbFile.absolutePath)
             // The production schema is v42 (Rite of the Kept Witness — G1), so Room needs the
             // 41 -> 42 hop as well to open the database; the 40 -> 41 proof is unchanged.
-            .addMigrations(AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42)
+            .addMigrations(AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43)
             .allowMainThreadQueries()
             .build()
         try {
@@ -147,7 +149,7 @@ class Migration40_41JvmTest {
             assertEquals(null, row.upperShelfLoudnessCross)
             assertEquals(null, row.upperShapingLoudnessCross)
             assertEquals(null, row.upperLoudnessPower)
-            assertEquals(42, db.openHelper.readableDatabase.version)
+            assertEquals(43, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }

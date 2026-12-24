@@ -434,12 +434,12 @@ class BackfillWorkListQueryTest {
         assertTrue(LoudnessMeasurementEntity.DSD_DECIMATOR_CUTOFF_MS > LoudnessMeasurementEntity.TRUE_PEAK_CUTOFF_MS)
         assertTrue(justBefore.predatesDsdDecimator())
         assertFalse(atCutoff.predatesDsdDecimator())
-        assertTrue(justBefore.needsRemeasure(remeasureLowBand = true) { true })
-        assertFalse(justBefore.needsRemeasure(remeasureLowBand = true) { false })
-        assertFalse(atCutoff.needsRemeasure(remeasureLowBand = true) { true })
+        assertTrue(justBefore.needsRemeasure(remeasureLowBand = true, remeasureTempo = false) { true })
+        assertFalse(justBefore.needsRemeasure(remeasureLowBand = true, remeasureTempo = false) { false })
+        assertFalse(atCutoff.needsRemeasure(remeasureLowBand = true, remeasureTempo = false) { true })
         val samplePeak = measurement(1L, 0L)
-        assertTrue(samplePeak.needsRemeasure(remeasureLowBand = true) { throw AssertionError("a sample-peak row is stale for every song: the DSD question is not asked") })
-        assertFalse(atCutoff.needsRemeasure(remeasureLowBand = true) { throw AssertionError("a current row must not read the song") })
+        assertTrue(samplePeak.needsRemeasure(remeasureLowBand = true, remeasureTempo = false) { throw AssertionError("a sample-peak row is stale for every song: the DSD question is not asked") })
+        assertFalse(atCutoff.needsRemeasure(remeasureLowBand = true, remeasureTempo = false) { throw AssertionError("a current row must not read the song") })
     }
 
     // =========================================================================
@@ -598,10 +598,10 @@ class BackfillWorkListQueryTest {
     fun `needsRemeasure holds for a row without the low-band scalars only where the caller re-measures them`() {
         val current = LoudnessMeasurementEntity.DSD_DECIMATOR_CUTOFF_MS
         val lacking = measurement(1L, current, lowBand = false)
-        assertTrue(lacking.needsRemeasure(remeasureLowBand = true) { throw AssertionError("not asked") })
-        assertFalse(measurement(1L, current).needsRemeasure(remeasureLowBand = true) { throw AssertionError("not asked") })
-        assertFalse(lacking.needsRemeasure(remeasureLowBand = false) { throw AssertionError("not asked") })
-        assertTrue(measurement(1L, 0L, lowBand = false).needsRemeasure(remeasureLowBand = false) { throw AssertionError("not asked") })
+        assertTrue(lacking.needsRemeasure(remeasureLowBand = true, remeasureTempo = false) { throw AssertionError("not asked") })
+        assertFalse(measurement(1L, current).needsRemeasure(remeasureLowBand = true, remeasureTempo = false) { throw AssertionError("not asked") })
+        assertFalse(lacking.needsRemeasure(remeasureLowBand = false, remeasureTempo = false) { throw AssertionError("not asked") })
+        assertTrue(measurement(1L, 0L, lowBand = false).needsRemeasure(remeasureLowBand = false, remeasureTempo = false) { throw AssertionError("not asked") })
     }
 
     /**
@@ -613,11 +613,11 @@ class BackfillWorkListQueryTest {
      * TA3: execution doc §5.2: "a column-preserving update, never a REPLACE that NULLs them".
      */
     @Test
-    fun `upsertPreservingLowBand keeps the scalars for the same audio only`() = runBlocking {
+    fun `upsertPreserving keeps the scalars for the same audio only`() = runBlocking {
         val dao = db.loudnessMeasurementDao()
         val current = LoudnessMeasurementEntity.DSD_DECIMATOR_CUTOFF_MS
         dao.upsert(measurement(1L, current))
-        dao.upsertPreservingLowBand(measurement(1L, current + 5, lowBand = false).copy(integratedLufs = -12.0))
+        dao.upsertPreserving(measurement(1L, current + 5, lowBand = false).copy(integratedLufs = -12.0))
         val kept = dao.findBySongId(1L)!!
         assertEquals(-12.0, kept.integratedLufs, 0.0)
         assertEquals(-9.0, kept.lowPeakDbtp!!, 0.0)
@@ -625,11 +625,11 @@ class BackfillWorkListQueryTest {
         assertEquals(-6.0, kept.lowBandLevelDb!!, 0.0)
         assertEquals(-14.0, kept.sourceEnvelopePeakDbtp!!, 0.0)
 
-        dao.upsertPreservingLowBand(measurement(1L, current, lowBand = false).copy(sampleRate = 96_000))
+        dao.upsertPreserving(measurement(1L, current, lowBand = false).copy(sampleRate = 96_000))
         assertTrue("different audio must not inherit the scalars", dao.findBySongId(1L)!!.lacksLowBandScalars())
 
         dao.upsert(measurement(2L, current))
-        dao.upsertPreservingLowBand(measurement(2L, current).copy(lowPeakDbtp = -30.0))
+        dao.upsertPreserving(measurement(2L, current).copy(lowPeakDbtp = -30.0))
         assertEquals(-30.0, dao.findBySongId(2L)!!.lowPeakDbtp!!, 0.0)
     }
 }

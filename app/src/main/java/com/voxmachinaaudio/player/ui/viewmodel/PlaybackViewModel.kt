@@ -5376,8 +5376,8 @@ class PlaybackViewModel : ViewModel() {
         // correct — a rebind is turned away at the guard and never re-enters
         // this block, so no duplicate poll loop can accumulate.
         // The coverage snapshot is a library-truth witness
-        // independent of the acquisition toggle — eight COUNT queries per
-        // tick (the three coverage counts, the three stale lanes, the ready count and the low-band-parked count), indexed joins, trivial cost — and runs on every tick regardless of
+        // independent of the acquisition toggle — up to nine COUNT queries per
+        // tick (the three coverage counts, the four stale lanes, the ready count and the low-band-parked count), indexed joins, trivial cost — and runs on every tick regardless of
         // [_acquisitionEnabled]. Gating it would make the paused surface display
         // a stale/absent bar and a false "measuring" line forever
         // Only the acquisition STATUS
@@ -5394,7 +5394,7 @@ class PlaybackViewModel : ViewModel() {
                     val total = songDaoRef.countAll()
                     val measured = db.loudnessMeasurementDao().count()
                     val unreadable = db.loudnessScanFailureDao().countParked()
-                    // The three stale lanes' COUNT twins (the worker's own predicates), so a library with only re-measure
+                    // The stale lanes' COUNT twins (the worker's own predicates), so a library with only re-measure
                     // work left does not read "all measured" and the status block does not fall silent.
                     val staleLowBand = songDaoRef.countLowBandUnmeasured()
                     val lowBandReady = songDaoRef.countLowBandReady()
@@ -5407,6 +5407,12 @@ class PlaybackViewModel : ViewModel() {
                         com.voxmachinaaudio.player.data.db.SongEntity.DSD_MIME_TYPES,
                         com.voxmachinaaudio.player.data.db.SongEntity.DSD_COMPRESSION_TYPES,
                     )
+                    // The tempo lane's COUNT, only while tempo is wanted (the worker's own condition).
+                    val staleTempo = if (com.voxmachinaaudio.player.data.loudness.isTempoMeasurementWanted(context.applicationContext)) {
+                        songDaoRef.countTempoUnmeasured()
+                    } else {
+                        0
+                    }
                     // The local Snapshot is built BEFORE
                     // the status assignment so `isFullyCovered` is same-tick-fresh with the
                     // status it gates.
@@ -5419,6 +5425,7 @@ class PlaybackViewModel : ViewModel() {
                         staleDsdDecimatorTracks = staleDsdDecimator,
                         lowBandReadyTracks = lowBandReady,
                         lowBandParkedTracks = lowBandParked,
+                        staleTempoTracks = staleTempo,
                     )
                     _loudnessCoverageSnapshot.value = snapshot
                     // The acquisition status drives the

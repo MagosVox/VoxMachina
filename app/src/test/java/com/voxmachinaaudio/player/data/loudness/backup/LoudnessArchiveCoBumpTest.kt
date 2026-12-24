@@ -70,13 +70,20 @@ class LoudnessArchiveCoBumpTest {
         assertEquals("the Row has exactly thirty-seven fields", 37, rowFields.size)
     }
 
+    // TA1: every entity column except songId and the tempo column has a field in the archive row, and the tempo column
+    //      has none.
+    // TA2: a restored backup brings back each measurement; tempo is not backed up and is measured again from the audio.
+    // TA3: local contract: the archive format does not carry tempo.
     @Test
     fun `every measured entity column is carried by the archive row`() {
         val columns = LoudnessMeasurementEntity::class.java.declaredFields
             .filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) }
             .map { it.name }
             .filter { it != "songId" }
-        for (c in columns) assertTrue("entity column $c is not carried by LoudnessArchive.Row", c in rowFields)
+        val remeasured = setOf("tempoGrid")
+        assertTrue("the excluded column exists on the entity", columns.containsAll(remeasured))
+        assertTrue("tempo is not part of the archive format", rowFields.none { it in remeasured })
+        for (c in columns - remeasured) assertTrue("entity column $c is not carried by LoudnessArchive.Row", c in rowFields)
     }
 
     @Test

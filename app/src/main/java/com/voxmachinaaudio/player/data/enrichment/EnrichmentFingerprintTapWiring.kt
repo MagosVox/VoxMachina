@@ -186,6 +186,8 @@ internal object EnrichmentFingerprintTapWiring {
          *   library-measurement arm sets it; the queue scanner and the fingerprint worker
          *   leave it off. It fires on coroutine cancellation only, never on a time bound
          *   or a governor halt.
+         * @param tempoTap The tempo ride-along, passed to the decoder as it is: it takes no part in any
+         *   fingerprint admission or outcome.
          */
     suspend fun measureWithOptionalFingerprintTap(
         decoder: LoudnessMeasurementDecoder,
@@ -202,6 +204,7 @@ internal object EnrichmentFingerprintTapWiring {
         canonicalLocation: String = "",
         excludedFingerprintFolderDao: ExcludedFingerprintFolderDao? = null,
         cancelDecoderOnCancellation: Boolean = false,
+        tempoTap: com.voxmachinaaudio.player.data.loudness.TempoDecodeTap? = null,
     ): LoudnessMeasurementDecoder.Result? {
         val recorder = pendingEnrichmentDao?.let { EnrichmentFingerprintRecorder(it) }
 
@@ -342,6 +345,7 @@ internal object EnrichmentFingerprintTapWiring {
                 durationMs = durationMs,
                 onProgress = onProgress,
                 fingerprintTap = tap,
+                tempoTap = tempoTap,
             )
         }
         val result = try {

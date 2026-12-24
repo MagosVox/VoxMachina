@@ -308,6 +308,16 @@ class AllVersionsMigrationSweepTest(private val startVersion: Int) {
             // by MIGRATION_39_40). The hash validation above already enforces its
             // exact shape against 40.json; this is an explicit presence guard so a
             // future chain break that skips MIGRATION_39_40 fails loudly here.
+            val loudnessColumns = mutableSetOf<String>()
+            db.query("PRAGMA table_info(loudness_measurements)").use { c ->
+                val nameIdx = c.getColumnIndex("name")
+                while (c.moveToNext()) loudnessColumns += c.getString(nameIdx)
+            }
+            org.junit.Assert.assertTrue(
+                "the tempo column must exist after cold jump v$startVersion -> v$TARGET_VERSION",
+                "tempoGrid" in loudnessColumns,
+            )
+
             db.query(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='sanctum_loss_ledger'"
             ).use { c ->
@@ -373,7 +383,7 @@ class AllVersionsMigrationSweepTest(private val startVersion: Int) {
         // touched). See class KDoc "Gate 1 extension".
         // Rite of the Tempered Foundation — Gate 1 (2026-11-11): bumped to 41 (MIGRATION_40_41).
         // Rite of the Kept Witness — G1 (2026-11-23): bumped to 42 (MIGRATION_41_42).
-        private const val TARGET_VERSION = 42
+        private const val TARGET_VERSION = 43
 
         /**
          * Entry versions with an unbroken registered-migration chain to
@@ -471,6 +481,8 @@ class AllVersionsMigrationSweepTest(private val startVersion: Int) {
             // Rite of the Kept Witness — G1 (2026-11-23). Adds nullable `songs.codec` and
             // resets the Patient Witness sentinel; no Sanctum or protected table touched.
             AppDatabase.MIGRATION_41_42,
+            // Adds the nullable tempo column to loudness_measurements; no other table touched.
+            AppDatabase.MIGRATION_42_43,
         )
 
         @JvmStatic
