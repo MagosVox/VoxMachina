@@ -17,9 +17,14 @@
 
 package com.voxmachinaaudio.player.engine.session
 
+import com.voxmachinaaudio.player.audio.assay.BeatGrid
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+/** Both sides' beats from four figures: the outgoing period and beat back from its end, the incoming period and first beat. */
+internal fun beatsOf(aPeriodSec: Double, aBeatBackSec: Double, bPeriodSec: Double, bBeatSec: Double) =
+    PassageBeats(BeatGrid(aPeriodSec, aBeatBackSec), BeatGrid(bPeriodSec, bBeatSec))
 
 /**
  * Test-side seam for the Passage tests (Rite of the Woven Passage, G1b-i). Everything the Passage unit tests
@@ -79,7 +84,7 @@ internal object PassageSeam {
 
     /** Drives one real [PassageHost] on one thread, the way the assembler does. */
     class HostRig(val channels: Int, val rateHz: Int) {
-        val host = PassageHost(channels, RIG_CHUNK, rateHz)
+        val host = PassageHost(channels, RIG_CHUNK, rateHz).also { it.chainBusy = false }
         private val buf = FloatArray(RIG_CHUNK * channels)
         private var bodyPending = false
 
@@ -150,7 +155,7 @@ internal object PassageSeam {
         transitionSeconds: Int, rateHz: Int, dA: Long, dB: Long, depthFrames: Long, bytesPerFrame: Int = 8,
         prewarmMs: Long = 2_000L, channels: Int = 2, remainingFrames: Long = AMPLE_REMAINING_FRAMES,
     ): Int {
-        val host = PassageHost(channels, RIG_CHUNK, rateHz)
+        val host = PassageHost(channels, RIG_CHUNK, rateHz).also { it.chainBusy = false }
         val guardFrames = PassageHost.RELEASE_GUARD_MS * rateHz / 1000L
         val thrFrames = prewarmMs * rateHz / 1000L
         val depthBytes = ((depthFrames + guardFrames + thrFrames) * bytesPerFrame).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()

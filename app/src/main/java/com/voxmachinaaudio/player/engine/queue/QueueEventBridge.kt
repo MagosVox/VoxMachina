@@ -56,6 +56,7 @@ import com.voxmachinaaudio.player.engine.regime.prewarmAdmits
 import com.voxmachinaaudio.player.engine.regime.integerSwapChannelsLawful
 import com.voxmachinaaudio.player.engine.regime.monoDupeFanOut
 import com.voxmachinaaudio.player.engine.session.PacedStreamingSession
+import com.voxmachinaaudio.player.engine.session.PassageBeats
 import com.voxmachinaaudio.player.engine.session.PassageConfig
 import com.voxmachinaaudio.player.engine.session.PassageEligibility
 import com.voxmachinaaudio.player.engine.session.PassageHost
@@ -278,6 +279,9 @@ internal class QueueEventBridge(
     // Read only by [publishPassageConfig], and only once the session's policy has been found Wide.
     private val getTransitionSecondsLive: () -> Int = { 0 },
     private val getSkipSecondsLive: () -> Int = { 0 },
+    // A library song's tempo grid, or null (no row, a stale row, a failed read). Suspends on the database: called off
+    // the pacing thread only. Null (the default): no beats are ever fetched.
+    private val resolveTempoGridLive: (suspend (Long) -> com.voxmachinaaudio.player.audio.assay.TempoGrid?)? = null,
     // The live track level (one linear scalar) the Passage's heard law compares.
     // Read by the placement of an armed Passage, once before the normalization bracket (A) and once after (B), and by the skip's level
     // callback ([levelAtSkipMix]) for B.
@@ -778,6 +782,8 @@ internal class QueueEventBridge(
         // The committed track's entry id, read in the commit's hold just after the pointer moved
         // onto it; the audible boundary compares it with [withdrawnCommitEntryId]. Null when unknown.
         val toEntryId: Long? = null,
+        // The crossfade's stretch into this track (s and h), null when it was not beat-matched.
+        val passageStretch: com.voxmachinaaudio.player.audio.diagnostics.CrossfadeStretch? = null,
     )
 
     internal val pendingTransitions = java.util.concurrent.ConcurrentLinkedDeque<PendingTransition>()
@@ -1292,6 +1298,7 @@ internal class QueueEventBridge(
         // null. Overwrites prior session's value; never OR-ed. A non-substituted
         // track following a substituted track publishes null, never inheriting.
         diagnosticsPublisher.updateLibraryResolution(pending.request.libraryResolution)
+        diagnosticsPublisher.updatePassageStretch(pending.passageStretch)
         // The DIGITAL factor itself was promoted
         // natively at this boundary's byte; here the DISPLAYED normalization (the card's
         // figure and the Legible Gain rows) follows it, from the state captured at
@@ -1364,13 +1371,14 @@ internal class QueueEventBridge(
             try {
                 val live = getActiveSession() as? PacedStreamingSession ?: return
                 session = live
-                live.passageConfig = PassageEligibility.evaluate(
+                val config = PassageEligibility.evaluate(
                     policyClassifiedUnder = live.policyClassifiedUnder,
                     transitionSeconds = getTransitionSecondsLive,
                     skipSeconds = getSkipSecondsLive,
                     session = { passageSessionFacts(live) },
                     next = { passageNextFacts(live) },
                 )
+                live.passageConfig = if (config.naturalEligible) config.copy(beats = passageBeats()) else config
             } catch (t: Throwable) {
                 // Fatal errors and cancellation are not swallowed (the repo's pattern: BufferedDsdByteSourcePipeline).
                 if (t is VirtualMachineError || t is CancellationException) throw t
@@ -1387,6 +1395,40 @@ internal class QueueEventBridge(
      * Lock order: this monitor is OUTERMOST, then [queueLock]; nothing that holds [queueLock] may take it.
      */
     private val passagePublishLock = Any()
+
+    // The one (outgoing, next) pair of library songs whose beats were asked for. Guarded by [passagePublishLock].
+    private class PairBeats(val pair: Pair<Long, Long>) {
+        var beats: PassageBeats? = null
+    }
+
+    private var pairBeats: PairBeats? = null
+
+    /**
+     * The written and next tracks' beats, when both are library songs whose rows have been read. A pair not yet asked
+     * for is read once, on IO, and the config republished; a row written after that read is not read again for the pair.
+     * Called under [passagePublishLock].
+     */
+    private fun passageBeats(): PassageBeats? {
+        val resolve = resolveTempoGridLive ?: return null
+        val (outgoing, next) = synchronized(queueLock) { queueManager.currentTrack() to queueManager.nextTrack() }
+        if (outgoing == null || next == null || !outgoing.isLibrarySong() || !next.isLibrarySong()) return null
+        val pair = outgoing.id to next.id
+        pairBeats?.let { if (it.pair == pair) return it.beats }
+        val asked = PairBeats(pair).also { pairBeats = it }
+        scope.launch(Dispatchers.IO) {
+            val a = resolve(pair.first)?.tail
+            val b = resolve(pair.second)?.head
+            if (a == null || b == null || !(a.periodSec > 0.0 && b.periodSec > 0.0)) return@launch
+            val current = synchronized(passagePublishLock) {
+                asked.beats = PassageBeats(a, b)
+                pairBeats === asked
+            }
+            if (current) publishPassageConfig("tempo")
+        }
+        return null
+    }
+
+    private fun OneFilePlaybackRequest.isLibrarySong(): Boolean = id != 0L && sourceServerId == null
 
     /**
      * Run [block] holding [passagePublishLock]. The monitor is re-entrant, so a block may call
@@ -2838,7 +2880,7 @@ internal class QueueEventBridge(
         }
         onTemperedSwapPrepared?.invoke(command.toTrack.id) { queueCoordinator.currentGeneration.get() == capturedGeneration }
 
-        // Immediate-cut entry: SOURCE-ONLY clear (see EngineDiagnosticsPublisher.clearSourceForTransition KDoc).
+        // Immediate-cut entry: `source` and the crossfade's stretch are cleared, `render` is not (see EngineDiagnosticsPublisher.clearSourceForTransition KDoc).
         //
         // T14 / drain-swap (same-regime) ONLY republishes `source` at the Phase B audible boundary (:1252); it deliberately preserves `render` because the rendering pipeline is invariant across same-regime swaps. Source-only blank is the correct T14 semantic: format / bit-depth / sample-rate (source-tier fields, which CAN differ within a same-regime swap, e.g. FLAC→ALAC) blank cleanly during the cut window; the fidelity badge (render-tier) holds its prior value because it remains true — render IS invariant across the same-regime cut.
         //
@@ -3545,6 +3587,8 @@ internal class QueueEventBridge(
                                         diagnosticsPublisher.updateLibraryResolution(
                                             command.toTrack.libraryResolution,
                                         )
+                                        // A matched boundary may have published between the entry's clear and this cut.
+                                        diagnosticsPublisher.updatePassageStretch(null)
 
                                         // 7 + 8: queue advance + transition event + snapshot.
                                         val commitCommands = synchronized(queueLock) {
@@ -4797,6 +4841,7 @@ internal class QueueEventBridge(
                         audibleFromCommit = audibleFrom != null,
                         fromEntryId = pendingFromEntryId,
                         toEntryId = toEntryId,
+                        passageStretch = armHost?.plannedStretch,
                     )
                     synchronized(queueLock) {
                     // Cancellation and this placement share one epoch/ledger transaction. Seeding above never holds queueLock.
@@ -4818,12 +4863,13 @@ internal class QueueEventBridge(
                     }
                     }
                     // Passage: the placement landed (pushed and marked at the cut). Arm MIX, latching the heard law once, and move the
-                    // target by the span: the held frames were never written, so the session ends h before A's declared end
-                    // plus B (CII-8). Only after the push and the marker succeeded; a throw above arms nothing.
+                    // target by the held frames h: they were never written as A's own, so the session ends h before A's declared
+                    // end plus B (CII-8). Only after the push and the marker succeeded; a throw above arms nothing.
                     if (armHost != null) {
                         val span = armHost.armMix(levelA, levelB)
                         if (span > 0) {
-                            session.extendTargetFrames(-span.toLong())
+                            // The outgoing track's held frames are never written as its own: h, which a stretch makes unequal to the span.
+                            session.extendTargetFrames(-armHost.mixSourceFrames.toLong())
                             val cutFrames = session.framesEmitted
                             session.markPassageMix(cutFrames, span)
                             // The crossfade's one normalization change, at its edge. Pacing thread, with the
@@ -4883,6 +4929,8 @@ internal class QueueEventBridge(
                     Log.i(TAG, "§TR6(a) boundary placement voided: speculation cancelled (epoch=$epoch)")
                     return@placeBoundary
                 }
+                // A stretch plan the hold no longer matches is dropped here: the facts below are then the unmatched crossfade's.
+                host.dropStalePlan()
                 val held = host.heldFrames
                 // "A slider change applies from the next engagement; a held tail keeps its length" (arch.DSP.1(b)): the
                 // arm re-checks only the NON-slider facts, live against what engagement latched (the armed entry id and
@@ -4899,11 +4947,12 @@ internal class QueueEventBridge(
                     heldFrames = held,
                     sourceKindB = passageSourceKindOf(pendingSourceMeta),
                     sourceRateHzB = pendingSourceMeta?.sampleRateHz ?: 0,
+                    spanFrames = host.spanForArm,
                 )
                 if (valid) {
                     placeBody(host)
                 } else {
-                    Log.i(TAG, "Passage: validation failed at the arm - A's held tail is released unmixed (epoch=$epoch)")
+                    Log.i(TAG, "Passage: validation failed at the arm - A's held tail is released unmixed (epoch=$epoch entry=$committedEntryId)")
                     host.release { placeBody(null) }
                 }
             }

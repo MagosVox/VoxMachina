@@ -215,4 +215,19 @@ class ConvolverTailFigureTest {
         assertFalse("released, the flip ran and completed", p.isBusy)
         assertEquals(5_119, p.tailFrames)
     }
+
+    /**
+     * TA1: a stereo room whose largest sample is negative, on the second channel at frame 300; asserts the delay is the
+     *   block plus 300, and 0 after `destroy`.
+     * TA2: a beat-matched crossfade stays on the beat through a room filter whose direct sound arrives late.
+     * TA3: local contract: the delay is the block plus the frame of the largest magnitude over all channels.
+     */
+    @Test
+    fun `the room's delay is the block plus its peak frame and zero once destroyed`() {
+        val samples = FloatArray(4_096 * 2).also { it[0] = 0.1f; it[2 * 300 + 1] = -0.9f }
+        val room = ConvolverProcessor(192000, 2, block, ConvolverIr(samples, 4_096, 2, 192000, 192000, 0f, "late", null, FloatArray(4_096)), FirOps())
+        assertEquals(block + 300, room.delayFrames)
+        room.destroy()
+        assertEquals(0, room.delayFrames)
+    }
 }

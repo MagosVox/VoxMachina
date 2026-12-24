@@ -44,6 +44,8 @@ package com.voxmachinaaudio.player.engine.session
  * @property prewarmThresholdMs the prewarm threshold for the next track (2 s local, 8 s network;
  *   `PrewarmController.prewarmThresholdMsFor`), read by the hold at engagement to keep the prewarm's margin
  *   intact. Defaults to the larger (network) bound, so an unset value only ever shortens the fade.
+ * @property beats the beats of the outgoing and next tracks, in source seconds, when both rows carry one; null leaves
+ *   the natural fade unstretched.
  */
 internal data class PassageConfig(
     val transitionSeconds: Int,
@@ -55,6 +57,7 @@ internal data class PassageConfig(
     val naturalEligible: Boolean,
     val skipEligible: Boolean,
     val prewarmThresholdMs: Long = DEFAULT_PREWARM_THRESHOLD_MS,
+    val beats: PassageBeats? = null,
 ) {
     companion object {
         /** The natural crossfade's ceiling, whole seconds. The one definition; the slider store and the engine's setter clamp to it. */

@@ -27,6 +27,12 @@ import com.voxmachinaaudio.player.engine.output.OutputPathState
 import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackSnapshot
 
 /**
+ * A beat-matched crossfade's figures: [stretch] output frames per held frame (s) and the [heldFrames] of the outgoing
+ * track it consumed (h), in output frames.
+ */
+data class CrossfadeStretch(val stretch: Double, val heldFrames: Int)
+
+/**
  * The single observable diagnostic surface of the engine.
  *
  * All consumers — debug, harness, UI — observe this structure.
@@ -108,6 +114,13 @@ data class PlaybackDiagnostics(
      * Sub-charter Law `diag.U1` (top-level field set extension).
      */
     val libraryResolution: LibraryResolutionDiagnostics? = null,
+
+    // --- Beat-matched crossfade (diag.X1) ---
+    /**
+     * The stretch of the crossfade into the playing track, null when that transition was not beat-matched. Set at the
+     * audible boundary; cleared by a skip, a cold start, a stop and a session reset.
+     */
+    val passageStretch: CrossfadeStretch? = null,
 
     // --- Library availability (diag.X1) ---
     /**

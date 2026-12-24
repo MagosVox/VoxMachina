@@ -17,8 +17,10 @@
 
 package com.voxmachinaaudio.player.engine.session
 
+import android.util.Log
 import com.voxmachinaaudio.player.audio.PcmUnpacker
 import com.voxmachinaaudio.player.audio.StreamSpec
+import com.voxmachinaaudio.player.audio.diagnostics.CrossfadeStretch
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
@@ -43,7 +45,7 @@ internal enum class PassageState {
  * The Passage's host: the natural fade's hold at the packer's input, as a
  * state machine owned by the pacing thread alone (`tc.Th4`, `arch.DSP.1(b)`). **No lock, no read-modify-write
  * atomic and no allocation per chunk**: every member is read and written on the pacing thread, and the
- * bridge's placement runs on it too (inside the committing read). The ring is allocated once per engagement
+ * bridge's placement runs on it too (inside the committing read). The ring is allocated at engagement
  * (reused when large enough); the scratch array once, with the host.
  *
  * `IDLE -> HOLD -> MIX -> IDLE`, with `RELEASE` reachable from HOLD (a late B, a failed validation).
@@ -52,7 +54,9 @@ internal enum class PassageState {
  *   packed. At A's end the ring holds exactly A's last frames.
  * - **MIX.** Armed by `placeBoundary` once B commits: B's frames are mixed 1:1 with the oldest held frames
  *   through [PassageMix] (charter.C1(a)), continuing into C under a short B; at the end of the queue the
- *   remainder fades out alone.
+ *   remainder fades out alone. Under a stretch plan the mix pulls the held frames through [TempoStretch] instead:
+ *   h held frames come out as span frames, mixed 1:1 with B's first span. Nothing is stretched before the arm, and
+ *   B is never stretched.
  * - **RELEASE.** The held frames are served first, unmixed and unchained (the HWSS `serveTail` idiom); a
  *   placement body deferred by a failed validation runs at the top of the next [serveRelease] once the lead is
  *   served, when the write cursor is exact; B's frames read meanwhile wait behind the lead in the ring.
@@ -68,6 +72,13 @@ internal enum class PassageState {
  * segment is allocated once per session by a background task OFF the pacing thread ([allocateSkipSegment]) and
  * adopted here ([adoptSkipSegment]); never at the cut, never mid-play.
  *
+ * **The stretch plan.** When the published config carries both tracks' beats, the engagement may latch a plan
+ * ([LatchedStretchPlan]): h held frames stretched to a span so that the beats the two ends carry coincide in the mix.
+ * The plan is decided a second before the longer of h and the unmatched length; a refusal there leaves the unmatched
+ * test of the same call, or, when h is longer than the unmatched fade, of a later one (that call returns false). A plan
+ * no longer true at the arm ([planHolds]) is dropped there ([dropStalePlan]) and the held frames take the unmatched
+ * crossfade.
+ *
  * @param channels the session's channel count.
  * @param framesPerChunk the session's chunk size in frames (the most any one [process] call carries).
  * @param outputRateHz the session's output rate, the frame domain of every figure here.
@@ -76,8 +87,13 @@ internal class PassageHost(
     private val channels: Int,
     private val framesPerChunk: Int,
     private val outputRateHz: Int,
-) {
+) : TempoSource {
     companion object {
+        private const val TAG = "PassageHost"
+
+        // Held while a larger ring is being allocated: a refused allocation leaves this, never a short ring.
+        private val NO_RING = FloatArray(0)
+
         /**
          * G: the late-B release guard, 500 ms of ring depth. Engagement needs a ring of at least G + the prewarm
          * threshold; the Held-branch backstop releases the held tail unmixed when the ring falls to G.
@@ -87,8 +103,14 @@ internal class PassageHost(
         /** The fade is forfeited below this length ("Shorten the fade", the 20 ms floor). */
         const val FLOOR_MS = 20L
 
-        /** The host engages once A's declared remaining source is at most Lf + this margin. */
+        /** The host engages once A's declared remaining source is at most Lf (or a longer stretch plan's h) + this margin. */
         const val ENGAGE_MARGIN_MS = 1_000L
+
+        /**
+         * Kept off the remaining bound of a stretch plan, so that a track ending slightly short of its declared length
+         * still holds the planned h. At a normal engagement the bound does not bind.
+         */
+        const val PLAN_END_SLACK_MS = 250L
 
         /** The hold's memory cap: 32 MiB of float samples. */
         const val HOLD_CAP_BYTES = 32L * 1024L * 1024L
@@ -114,7 +136,7 @@ internal class PassageHost(
          * The arm's validation, pure (called by `QueueEventBridge`'s `placeBoundary` wrapper with live facts). It
          * re-checks only the NON-slider facts (arch.DSP.1(b): a held tail keeps its length): the session's own
          * classified policy is Wide, the payload is float, the transport is RESERVOIR; the committed entry is the
-         * armed next entry; B declares at least 2h frames;
+         * armed next entry; B declares at least twice the mix's span;
          * and B's probed source is inside [PassageAdmission] at the live output rate.
          */
         fun armValid(
@@ -128,11 +150,12 @@ internal class PassageHost(
             heldFrames: Int,
             sourceKindB: PassageSourceKind,
             sourceRateHzB: Int,
+            spanFrames: Int = heldFrames,
         ): Boolean =
             policyClassifiedUnder == com.voxmachinaaudio.player.common.FidelityPolicy.WIDE &&
                 floatPayloadDomain && reservoirTransportLive &&
                 committedEntryId != null && committedEntryId == armedNextEntryId &&
-                declaredFramesB >= 2L * heldFrames &&
+                declaredFramesB >= 2L * spanFrames &&
                 PassageAdmission.admits(sourceKindB, sourceRateHzB, outputRateHz)
     }
 
@@ -140,7 +163,10 @@ internal class PassageHost(
     var state: PassageState = PassageState.IDLE
         private set
 
-    /** Frames held in the ring (in RELEASE: the lead plus any stashed B frames). */
+    /**
+     * Frames held in the ring (in RELEASE: the lead plus any stashed B frames). In MIX the held frames not yet mixed;
+     * a stretched mix leaves h here until it ends, and a loaded skip counts its segment's.
+     */
     var heldFrames: Int = 0
         private set
 
@@ -153,7 +179,7 @@ internal class PassageHost(
         private set
 
     // The ring: interleaved floats, circular; [head] is the oldest held frame.
-    private var ring = FloatArray(0)
+    private var ring = NO_RING
     private var head = 0
 
     // The next-entry id of a pair not to be engaged again: latched when the fade is forfeited (the floor, a release, an
@@ -174,6 +200,50 @@ internal class PassageHost(
     var law: PassageLaw = PassageLaw.UNITY
         private set
 
+    // The stretch: the latched plan, the stretcher (built at the first plan, kept for the session) and the next entry
+    // whose plan could not be allocated.
+    private val plan = LatchedStretchPlan()
+    private var stretcher: TempoStretch? = null
+    private var planRefusedEntryId: Long? = null
+
+    /** The live DSP chain's delay in output frames, written by the assembler each chunk (pacing thread). */
+    var chainDelayFrames: Int = 0
+
+    /**
+     * True while a DSP stage is changing, written with [chainDelayFrames], and until the first write, so that no plan
+     * latches an unread delay. No plan engages or survives the arm meanwhile; the unmatched crossfade does not read it.
+     */
+    var chainBusy: Boolean = true
+
+    /** The held frames the current mix consumes: h under a plan, the span without one. Read after [armMix]. */
+    val mixSourceFrames: Int get() = if (plan.active) plan.heldFrames else mixSpan
+
+    /** MIX: the output frames still owed. */
+    private val mixOwed: Int get() = mixSpan - mixIndex
+
+    /** The latched plan's figures for the diagnostics, null with none. Allocates: read once, at the placement. */
+    val plannedStretch: CrossfadeStretch? get() = if (plan.active) CrossfadeStretch(plan.stretch, plan.heldFrames) else null
+
+    /** The mix's length were it armed now: the plan's span, else the held frames. */
+    val spanForArm: Int get() = if (plan.active) plan.spanFrames else heldFrames
+
+    /** Whether the hold about to be mixed is still the one planned; true with no plan. */
+    fun planHolds(): Boolean = plan.holds(heldFrames, chainDelayFrames, chainBusy)
+
+    /**
+     * At the arm (HOLD): a latched plan that no longer holds is cleared, so that [spanForArm], [armMix], [mixSourceFrames]
+     * and [plannedStretch] all read as an unmatched crossfade over the held frames.
+     */
+    fun dropStalePlan() {
+        if (planHolds()) return
+        Log.i(TAG, "beat plan dropped at the arm: entry=$armedNextEntryId held=$heldFrames h=${plan.heldFrames} " +
+            "D=$chainDelayFrames plannedD=${plan.chainDelayFrames} busy=$chainBusy ringOut=${plan.ringOutHeld}")
+        plan.clear()
+    }
+
+    /** The assembler is about to feed the chain's end-of-stream ring-out: held, it would move A's beats against the plan. */
+    fun noteRingOut() = plan.noteRingOut()
+
     // RELEASE
     private var leadFrames = 0
     private var deferredBody: (() -> Unit)? = null
@@ -190,7 +260,7 @@ internal class PassageHost(
     // The skip's level callback held by [loadSkip]: taken and nulled by [mixIn] at the mix's first chunk, dropped by [dispose].
     private var mixLevelCallback: ((spanFrames: Int) -> PassageLaw)? = null
 
-    /** The mix span in frames (the natural fade's h, the skip's Sf); fixed at the arm or the load. */
+    /** The mix span in frames (the natural fade's span, the skip's Sf); fixed at the arm or the load. */
     val mixSpanFrames: Int get() = mixSpan
 
     /** The segment's capacity in bytes (what the withdrawal may copy out), 0 when there is none. */
@@ -219,7 +289,7 @@ internal class PassageHost(
 
     /**
      * Whether the engagement test should read the ring's depth now: IDLE, an eligible config naming a next entry not
-     * already tried, and A's declared remaining source within Lf + 1 s. Arithmetic only (no JNI): the session calls
+     * already tried, and A's declared remaining source within max(Lf, a stretch plan's h) + 1 s. Arithmetic only (no JNI): the session calls
      * this every chunk once a host exists, ineligible configs included (the latch fold below relies on that), and [engage] only when it answers true.
      *
      * @param remainingDeclaredFrames `currentTargetFrames - framesEmitted`, clamped at 0 by the caller (never negative), read by the session before the chunk's read.
@@ -228,13 +298,33 @@ internal class PassageHost(
         // The latch lives only while the config still names its pair: an intervening ineligible config, L = 0 or a
         // different next entry clears it (level-triggered, as the coordinator's stay-latch reset is).
         if (state == PassageState.IDLE && config.nextEntryId != lastEngagedEntryId) lastEngagedEntryId = null
+        if (state == PassageState.IDLE && config.nextEntryId != planRefusedEntryId) planRefusedEntryId = null
         if (state != PassageState.IDLE || !config.naturalEligible) return false
         val id = config.nextEntryId ?: return false
         if (id == lastEngagedEntryId) return false
         val fade = fadeFramesBound(config)
         if (fade < minFrames()) return false
-        return remainingDeclaredFrames <= fade + ENGAGE_MARGIN_MS * outputRateHz / 1000L
+        val margin = ENGAGE_MARGIN_MS * outputRateHz / 1000L
+        // A plan longer than the unmatched hold opens the window earlier; a shorter one is decided at today's.
+        return remainingDeclaredFrames <= max(fade, plannedHeld(config, fade, Long.MAX_VALUE)) + margin
     }
+
+    /** The plan's h for [config] with [remainingDeclaredFrames] of the outgoing track left, or 0. Allocates nothing. */
+    private fun plannedHeld(config: PassageConfig, fade: Long, remainingDeclaredFrames: Long): Long {
+        val beats = config.beats ?: return 0L
+        if (chainBusy || config.nextEntryId == planRefusedEntryId) return 0L
+        val dA = config.outgoingDurationFrames ?: return 0L
+        val dB = config.nextDurationFrames ?: return 0L
+        val capFrames = holdCapFrames()
+        return PassageStretchPlan.heldFrames(
+            beats, outputRateHz, chainDelayFrames,
+            todayFrames = min(min(fade, capFrames), remainingDeclaredFrames),
+            maxHeldFrames = min(min(min(dA, dB) / 2, capFrames), remainingDeclaredFrames - PLAN_END_SLACK_MS * outputRateHz / 1000L),
+            minFrames = minFrames(),
+        )
+    }
+
+    private fun holdCapFrames(): Long = HOLD_CAP_BYTES / (4L * channels) - framesPerChunk
 
     /**
      * Engage: fix Lf = min(L*R, dA/2, dB/2, the hold's capacity, A's declared remaining), "Shorten the fade".
@@ -246,6 +336,11 @@ internal class PassageHost(
      * [snapshotTargetTerm] non-negative. Lf below the 20 ms floor once past the transient test is STRUCTURAL: the fade
      * is forfeited, the host stays IDLE and this next entry is not tried again while the config still names it.
      *
+     * With beats in [config] the stretch plan is tried first: it needs a ring of G + threshold + h, its h must fit the
+     * same bounds (the remaining one less [PLAN_END_SLACK_MS]), and its ring and stretcher must allocate. Refused, the
+     * unmatched test below runs in this same call; before the unmatched fade's own time (a plan longer than Lf opens the
+     * window early) the call returns false and a later one runs it. A failed plan allocation latches the plan alone.
+     *
      * @param sourceDepthBytes the sink's live source depth, read by the session for this call: each chunk
      *   while the refusal is transient (inside the window only), once otherwise.
      * @param bytesPerFrame the wire's bytes per frame.
@@ -255,22 +350,34 @@ internal class PassageHost(
     fun engage(config: PassageConfig, sourceDepthBytes: Int, bytesPerFrame: Int, remainingDeclaredFrames: Long): Boolean {
         val fade = fadeFramesBound(config)
         if (fade < 0L) return false
-        val capFrames = HOLD_CAP_BYTES / (4L * channels) - framesPerChunk
+        val capFrames = holdCapFrames()
         val guardFrames = RELEASE_GUARD_MS * outputRateHz / 1000L
         val thresholdFrames = config.prewarmThresholdMs * outputRateHz / 1000L
         val depthFrames = sourceDepthBytes.toLong() / max(1, bytesPerFrame)
         // Transient: a ring too shallow to hold G + threshold at all is not a verdict on the pair; retry next chunk.
         if (depthFrames < guardFrames + thresholdFrames) return false
+        val held = plannedHeld(config, fade, remainingDeclaredFrames)
+        if (held > 0L && depthFrames >= guardFrames + thresholdFrames + held && allocatePlan(config)) {
+            plan.latch(held, config.beats!!, outputRateHz, chainDelayFrames)
+            hold(config, held.toInt())
+            Log.i(TAG, "beat plan latched: entry=${config.nextEntryId} h=${plan.heldFrames} span=${plan.spanFrames} " +
+                "s=${plan.stretch} D=${plan.chainDelayFrames} remaining=$remainingDeclaredFrames depth=$depthFrames")
+            return true
+        }
+        // With beats the window may have opened for a longer plan: the unmatched hold still starts at its own time.
+        if (config.beats != null && remainingDeclaredFrames > fade + ENGAGE_MARGIN_MS * outputRateHz / 1000L) return false
         val lf = min(min(fade, capFrames), remainingDeclaredFrames)
         // Below the floor the fade is forfeited; below one chunk it is too (fifo's n <= Lf precondition, structural).
         if (lf < minFrames()) {
+            config.beats?.let { logRefusal(config.nextEntryId, it, held, depthFrames) }
             lastEngagedEntryId = config.nextEntryId
             return false
         }
         val needed = (lf.toInt() + framesPerChunk) * channels
         if (ring.size < needed) {
-            // The one allocation on the pacing thread (up to HOLD_CAP_BYTES). An OOM declines the engagement for this
-            // pair, as the floor does: the host stays IDLE, the ring keeps its old size, and the drain swap is today's.
+            // Allocated on the pacing thread (up to HOLD_CAP_BYTES), as a plan's ring and stretcher are. An OOM declines
+            // the engagement for this pair, as the floor does: the host stays IDLE, the ring keeps its size (empty, if a
+            // plan's refused allocation dropped it), and the drain swap is today's.
             try {
                 ring = FloatArray(needed)
             } catch (e: OutOfMemoryError) {
@@ -278,12 +385,63 @@ internal class PassageHost(
                 return false
             }
         }
+        config.beats?.let { logRefusal(config.nextEntryId, it, held, depthFrames) }
+        plan.clear()
+        hold(config, lf.toInt())
+        return true
+    }
+
+    // Called only where a refusal is final: the unmatched hold is taken, or the fade is forfeited.
+    private fun logRefusal(entryId: Long?, beats: PassageBeats, held: Long, depthFrames: Long) {
+        val reason = when {
+            chainBusy -> "a DSP stage is changing"
+            entryId == planRefusedEntryId -> "allocation failed"
+            !PassageAdmission.admitsStretch(beats.outgoing.periodSec, beats.incoming.periodSec, outputRateHz) ->
+                "tempo or output rate outside the limit"
+            held > 0L -> "ring too shallow for h=$held (depth=$depthFrames)"
+            else -> "no held length fits"
+        }
+        Log.i(TAG, "beat plan refused: entry=$entryId $reason")
+    }
+
+    private fun hold(config: PassageConfig, frames: Int) {
         head = 0
         heldFrames = 0
-        lfArmed = lf.toInt()
+        lfArmed = frames
         armedNextEntryId = config.nextEntryId
         state = PassageState.HOLD
-        return true
+    }
+
+    // The longest h this slider length can plan, within the hold's capacity: a ring of this size does not grow with each
+    // pair's h.
+    private fun longestPlanFrames(config: PassageConfig): Long {
+        val longest = (config.transitionSeconds.toLong() * config.outputRateHz / (1.0 - PassageAdmission.TEMPO_LIMIT)).toLong() + 1L
+        return min(longest, holdCapFrames())
+    }
+
+    // The ring and, once a session, the stretcher. An OOM refuses the plan alone for this next entry.
+    private fun allocatePlan(config: PassageConfig): Boolean {
+        return try {
+            val needed = (longestPlanFrames(config).toInt() + framesPerChunk) * channels
+            if (ring.size < needed) {
+                ring = NO_RING // nothing is held: the old array goes before the larger one is asked for
+                ring = FloatArray(needed)
+            }
+            if (stretcher == null) stretcher = TempoStretch(channels, outputRateHz)
+            true
+        } catch (e: OutOfMemoryError) {
+            planRefusedEntryId = config.nextEntryId
+            false
+        }
+    }
+
+    override fun read(fromFrame: Int, frames: Int, into: FloatArray) {
+        val ringFrames = ring.size / channels
+        var start = head + fromFrame
+        if (start >= ringFrames) start -= ringFrames
+        val first = min(frames, ringFrames - start)
+        System.arraycopy(ring, start * channels, into, 0, first * channels)
+        if (frames > first) System.arraycopy(ring, 0, into, first * channels, (frames - first) * channels)
     }
 
     /** min(L*R, dA/2, dB/2) in frames, or -1 when a duration is unknown (a primitive: no boxing per chunk). */
@@ -322,8 +480,9 @@ internal class PassageHost(
     }
 
     /**
-     * Arm MIX at the placement (HOLD only): the held frames are the span, B's first frames are mixed with them
-     * from the next chunk. Returns the span h (0 when nothing was held, and the host is IDLE).
+     * Arm MIX at the placement (HOLD only): the held frames are mixed with B's first frames from the next chunk.
+     * Returns the mix's span (0 when nothing was held, and the host is IDLE): the held frames h themselves, or under a
+     * plan the frames h is stretched to. [mixSourceFrames] is h.
      *
      * @param levelA the outgoing track's level (linear), read before the boundary's normalization is staged.
      * @param levelB the incoming track's level (linear), read after. They latch the [law]: into a quieter track the wire is B's from
@@ -331,18 +490,27 @@ internal class PassageHost(
      */
     fun armMix(levelA: Float, levelB: Float): Int {
         check(state == PassageState.HOLD) { "armMix outside HOLD: $state" }
+        dropStalePlan()
         val h = heldFrames
         if (h == 0) {
+            mixSpan = 0
+            plan.clear()
             state = PassageState.IDLE
             lastEngagedEntryId = armedNextEntryId
             return 0
         }
-        mixSpan = h
+        var span = h
+        if (plan.active) {
+            span = plan.spanFrames
+            // [head] and [heldFrames] stay on the h held frames: the stretcher reads them through the whole mix.
+            stretcher!!.begin(this, h, span, plan.beatFrame, plan.beatPeriodFrames)
+        }
+        mixSpan = span
         mixIndex = 0
         lastEngagedEntryId = null
         law = PassageLaw.of(levelA, levelB)
         state = PassageState.MIX
-        return h
+        return span
     }
 
     /**
@@ -355,7 +523,8 @@ internal class PassageHost(
         law = law.withWireHeld()
     }
 
-    // MIX: the first k frames of buf are B's; mix them with the k oldest held frames, in place; the rest pass through.
+    // MIX: the first k frames of buf are B's; mix them with the k oldest held frames (under a plan, the next k stretched
+    // frames), in place; the rest pass through.
     // A skip-loaded host reads A's side from the withdrawn segment, unpacked into the FIFO scratch (the one seam).
     private fun mixIn(buf: FloatArray, n: Int): Int {
         // The skip's level callback runs once, at the mix's first chunk and before any frame of it is mixed (the take-and-null of [runDeferred]);
@@ -365,11 +534,14 @@ internal class PassageHost(
             mixLevelCallback = null
             if (cb != null) law = cb(mixSpan)
         }
-        val k = min(n, heldFrames)
+        val k = min(n, mixOwed)
         if (k > 0) {
             if (skipLoaded) {
                 PcmUnpacker.unpackInto(skipSegment!!, segPos * skipBytesPerFrame, k, skipSpec!!, scratch)
                 segPos += k
+                PassageMix.mix(scratch, 0, buf, 0, buf, 0, k, channels, mixIndex, mixSpan, law)
+            } else if (plan.active) {
+                stretcher!!.render(scratch, k)
                 PassageMix.mix(scratch, 0, buf, 0, buf, 0, k, channels, mixIndex, mixSpan, law)
             } else {
                 val ringFrames = ring.size / channels
@@ -378,13 +550,15 @@ internal class PassageHost(
                 if (k > first) PassageMix.mix(ring, 0, buf, first, buf, first, k - first, channels, mixIndex + first, mixSpan, law)
                 head = (head + k) % ringFrames
             }
-            heldFrames -= k
+            if (!plan.active) heldFrames -= k
             mixIndex += k
         }
-        if (heldFrames == 0) {
+        if (mixOwed == 0) {
+            heldFrames = 0
             state = PassageState.IDLE
             lastEngagedEntryId = armedNextEntryId
             skipLoaded = false
+            plan.clear()
         }
         return n
     }
@@ -457,7 +631,8 @@ internal class PassageHost(
      */
     fun drainTail(buf: FloatArray, maxFrames: Int): Int {
         if (state != PassageState.MIX) return 0
-        val k = min(heldFrames, maxFrames)
+        // The stretcher renders into the one-chunk scratch.
+        val k = min(mixOwed, if (plan.active) min(maxFrames, framesPerChunk) else maxFrames)
         java.util.Arrays.fill(buf, 0, k * channels, 0f)
         return mixIn(buf, k)
     }
@@ -472,6 +647,7 @@ internal class PassageHost(
         lastEngagedEntryId = armedNextEntryId
         leadFrames = heldFrames
         deferredBody = body
+        plan.clear()
         if (leadFrames == 0) settleRelease()
     }
 
@@ -539,6 +715,8 @@ internal class PassageHost(
         deferredBody = null
         armedNextEntryId = null
         lastEngagedEntryId = null
+        planRefusedEntryId = null
+        plan.clear()
         skipLoaded = false
         mixLevelCallback = null
         segPos = 0

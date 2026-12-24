@@ -174,6 +174,7 @@ serializer emits. They are layered, not redundant.
   that are not serializations of the diagnostic snapshot are not bound by
   this law. They have their own provenance and their own omission rules.
 
+- **The crossfade's stretch.** The export's `[CROSSFADE]` section names `passageStretch` (output frames per held frame) and `passageHeldFrames` (the outgoing frames the mix consumed, in output frames) for the transition into the playing track, and prints both `(null)` when that transition was not beat-matched. They are published at the audible boundary and cleared by a skip, a cold start, a stop and a session reset.
 - **The gain lines through a gliding crossfade.** Through a Wide crossfade between tracks of unequal normalization, the export's gain line reads native state and shows the factor on the wire: the louder level through a crossfade into a quieter track, then the next track's. The gain rows read `displayed` and show the playing track's level from the marker, which is the level it is heard at, except where the crossfade's law lowers it. Both are true; neither is a fabrication, and no field differs from today's.
 
 ### XV. ACCEPTANCE CRITERIA

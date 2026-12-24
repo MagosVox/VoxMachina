@@ -181,6 +181,7 @@ class FloatPayloadAssembler(
                     // headroom block over it. Without it the flush is today's (I1: zeros need no pre-chain step).
                     val eqFlush = eqProcessorProvider()
                     if (temperedProcessorProvider()?.isActive == true) applyPreChain(eqFlush, flush)
+                    host?.noteRingOut()
                     return runChainAndPack(eqFlush, flush, host, packedBuf)
                 }
                 // The source ended inside a Passage's mix (the end of the queue): the held remainder fades out alone.
@@ -272,6 +273,10 @@ class FloatPayloadAssembler(
         // a different frame count than was read (fewer while it fills, the oldest held frames in its FIFO).
         var packFrames = actualFrames
         if (host != null) {
+            // The chain's live delay, for a stretch plan: the graphic EQ's block and the room's block and peak.
+            val room = convolverProcessorProvider()
+            host.chainDelayFrames = (eqProcessorSnapshot?.delayFrames ?: 0) + (room?.delayFrames ?: 0)
+            host.chainBusy = eqProcessorSnapshot?.isBusy == true || room?.isBusy == true
             packFrames = host.process(floatBuf, actualFrames)
             if (packFrames == 0) return AssembleResult.Held
         }

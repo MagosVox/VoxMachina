@@ -57,6 +57,23 @@ class PassageArmValidTest {
     fun `all clauses satisfied validates`() = assertTrue(v())
 
     /**
+     * TA1: a next track of exactly twice the mix's span against one a frame shorter, with a span longer and shorter
+     *   than the held frames.
+     * TA2: a stretched mix is never longer than half the next track.
+     * TA3: local contract: the length clause counts the span.
+     */
+    @Test
+    fun `the next track is measured against the span`() {
+        fun valid(dB: Long, span: Int) = PassageHost.armValid(
+            FidelityPolicy.WIDE, true, true, 192_000, 7L, 7L, dB, 1_000, PassageSourceKind.PCM, 96_000, span,
+        )
+        for (span in intArrayOf(909, 1_111)) {
+            assertTrue("$span", valid(2L * span, span))
+            assertFalse("$span", valid(2L * span - 1L, span))
+        }
+    }
+
+    /**
      * TA1 (what tested): Each of policy (SOURCE_MATCHING, BIT_PERFECT, null), float domain false and RESERVOIR
      *   false, alone, makes the result false.
      *

@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.service
 
+import com.voxmachinaaudio.player.data.loudness.describesAudioOf
 import com.voxmachinaaudio.player.data.loudness.rekickBackfillForTempo
 import com.voxmachinaaudio.player.VoxMachinaApplication
 import com.voxmachinaaudio.player.R
@@ -2157,6 +2158,21 @@ class PlaybackService : Service() {
             )
         }
 
+        // Tempo-row resolver injection, for the beat-matched crossfade. A failed read is a track without beats.
+        engine.tempoGridResolver = resolver@{ songId ->
+            try {
+                val database = com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(applicationContext)
+                val row = database.loudnessMeasurementDao().findBySongId(songId) ?: return@resolver null
+                val song = database.songDao().findSongById(songId) ?: return@resolver null
+                row.tempoGrid.takeIf { row.describesAudioOf(song) }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                android.util.Log.w("PlaybackService", "tempoGridResolver: DAO read failed for songId=$songId (${e.message})", e)
+                null
+            }
+        }
+
         // HARDWARE-RG sink-transition collector
         // (I-RG-SINK-TRANSITION-CORRECTS-WITH-RATIONALE).
         //
@@ -3885,6 +3901,7 @@ class PlaybackService : Service() {
         // Same engine-lambda lifecycle
         // as the three lambdas immediately above.
         engine.loudnessSelectionResolver = null
+        engine.tempoGridResolver = null
         engine.temperedRowResolver = null
         // Null out heretical pipeline callback before release (the
         // service retains no callbacks into a dying scope after onDestroy).

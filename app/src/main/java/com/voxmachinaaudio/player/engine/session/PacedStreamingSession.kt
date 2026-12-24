@@ -386,7 +386,7 @@ class PacedStreamingSession(
     @Volatile var passageMixEndFrames: Long = -1L
         private set
 
-    /** Marks the armed mix's audible span: [cutFrames] is B's first frame, [spanFrames] the mix's h. */
+    /** Marks the armed mix's audible span: [cutFrames] is B's first frame, [spanFrames] the mix's span. */
     fun markPassageMix(cutFrames: Long, spanFrames: Int) {
         passageMixStartFrames = cutFrames
         passageMixEndFrames = cutFrames + spanFrames
@@ -564,7 +564,7 @@ class PacedStreamingSession(
 
     /**
      * The target the pacing snapshot reports. Under a Passage's HOLD it is `target - Lf_armed` from engagement until
-     * the placement: A's last Lf frames are held at the packer, so the cut sits Lf before the declared end and the
+     * the placement: A's last Lf frames are held at the packer (a stretch plan's h is its Lf), so the cut sits Lf before the declared end and the
      * prewarm must meet the cut. The [Long.MAX_VALUE] pin passes through untouched; the term is zero off Wide, in
      * every other state, and on RELEASE. Pacing thread (the snapshot is emitted there).
      */
@@ -2826,7 +2826,7 @@ class PacedStreamingSession(
                 // Engagement (Wide only; pacing thread).
                 // The config is read once per chunk, whole. Off Wide it is NONE: one volatile read and a false test.
                 // The host is created at the first natural eligibility, and engages when A's DECLARED remaining
-                // (this iteration's target - emitted) is within Lf + 1 s; the ring's live depth is read only then
+                // (this iteration's target - emitted) is within max(Lf, a stretch plan's h) + 1 s; the ring's live depth is read only then
                 // (each chunk while the refusal is transient, inside the window only; once otherwise).
                 if (passageAssembler != null) {
                     settlePassageEdges()

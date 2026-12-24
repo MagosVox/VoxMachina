@@ -161,6 +161,8 @@ internal class DiagnosticsTextExporter(
         appendLine()
         appendLibrarySection(diag.libraryResolution, diag.rootsSkippedUnreachable)
         appendLine()
+        appendCrossfadeSection(diag)
+        appendLine()
         appendSetCurWitnessHistorySection(diag.setCurWitnessHistory)
         appendLine()
         appendHvcSetCurSection(hvcSetCurLog)
@@ -402,6 +404,13 @@ internal class DiagnosticsTextExporter(
             appendNullable("modulatorLoopOrder", modulated?.loopOrder)
             appendNullable("modulatorLeadingDelayTrimmed", modulated?.leadingDelayTrimmed)
         }
+    }
+
+
+    private fun StringBuilder.appendCrossfadeSection(diag: PlaybackDiagnostics) {
+        appendLine("[CROSSFADE]")
+        appendNullable("passageStretch", diag.passageStretch?.stretch)
+        appendNullable("passageHeldFrames", diag.passageStretch?.heldFrames)
     }
 
 

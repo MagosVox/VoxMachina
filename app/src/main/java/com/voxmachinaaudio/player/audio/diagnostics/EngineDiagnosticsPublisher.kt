@@ -101,6 +101,7 @@ class EngineDiagnosticsPublisher {
             // Overwrites (not OR-s) — previous session's value is not retained
             // when the current request carries no substitution.
             libraryResolution = libraryResolution,
+            passageStretch = null,
             // session assembly resolves the start attempt —
             // the tap→sound window is over. Clearing here (not only at
             // SessionTerminated) prevents a stale STARTING from surviving the
@@ -336,6 +337,11 @@ class EngineDiagnosticsPublisher {
         _diagnostics.update { it.copy(libraryResolution = libraryResolution) }
     }
 
+    /** The crossfade into the track now audible: its stretch, or null when it was not beat-matched. */
+    fun updatePassageStretch(passageStretch: CrossfadeStretch?) {
+        _diagnostics.update { it.copy(passageStretch = passageStretch) }
+    }
+
     /** Update queue snapshot on queue state change. Sub-charter Law D1. */
     fun updateQueue(queue: QueueSnapshot?) {
         _diagnostics.update { it.copy(queue = queue) }
@@ -480,6 +486,7 @@ class EngineDiagnosticsPublisher {
             // session-scoped. Cleared on teardown alongside the other static
             // fields per `diag.T1`.
             libraryResolution = null,
+            passageStretch = null,
             // The watch's reading is session-scoped. The creed's rate facts (engine
             // lifetime) and the last admission witness (the record a refused launch leaves) stay.
             modulatorWatch = null,
@@ -497,9 +504,9 @@ class EngineDiagnosticsPublisher {
     /**
      * Finer-grained
      * variant for the **T14 / drain-swap (same-regime)** transition path. Nulls
-     * ONLY `source` — leaves `render` untouched.
+     * `source` and `passageStretch` — leaves `render` untouched.
      *
-     * Why source-only: the T14 drain-swap path at `QueueEventBridge.kt` Phase B
+     * Why `render` stays: the T14 drain-swap path at `QueueEventBridge.kt` Phase B
      * republishes `source` (via [updateSourceMetadata] at the :1252 audible
      * boundary) but (a MODULATED session excepted, below) never republishes `render` because same-regime T14 leaves
      * the rendering pipeline untouched (see [updateSourceMetadata] KDoc above:
@@ -518,12 +525,12 @@ class EngineDiagnosticsPublisher {
      * Called from QueueEventBridge.executeQueueImmediateCutSwap entry.
      */
     fun clearSourceForTransition() {
-        _diagnostics.update { it.copy(source = null) }
+        _diagnostics.update { it.copy(source = null, passageStretch = null) }
         android.util.Log.i(TAG, "diag.source cleared for transition (T14)")
     }
 
     /**
-     * null `source` + `render` at the start
+     * null `source` + `render` + `passageStretch` at the start
      * of any track transition so the Pipeline Card / fidelity badge surface goes
      * blank until the new track's [SourceMetadata] / [RenderTruth] publish.
      *
@@ -552,7 +559,7 @@ class EngineDiagnosticsPublisher {
      * flight, new values not yet published), null is the only honest report.
      */
     fun clearSourceRenderForTransition() {
-        _diagnostics.update { it.copy(source = null, render = null) }
+        _diagnostics.update { it.copy(source = null, render = null, passageStretch = null) }
         android.util.Log.i(TAG, "diag.source+render cleared for transition (cold-start / stop)")
     }
 

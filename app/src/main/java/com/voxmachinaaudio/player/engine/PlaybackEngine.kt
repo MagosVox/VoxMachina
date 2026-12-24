@@ -558,6 +558,7 @@ class PlaybackEngine(
         // The slider lengths (whole seconds, clamped by setPassageSliders)
         getTransitionSecondsLive = { transitionSecondsLive },
         getSkipSecondsLive = { skipSecondsLive },
+        resolveTempoGridLive = { songId -> tempoGridResolver?.invoke(songId) },
         // The track level the Passage's heard law compares (read around the bracket)
         getPassageLevelLinear = { passageLevelLinear() },
         // The DAC's own volume. Each answers null / unity unless the sink is HARDWARE and the DAC has a usable volume control.
@@ -871,6 +872,13 @@ class PlaybackEngine(
     // internal type argument, same reason seedLoudnessGain (below) is internal.
     // PlaybackService lives in the same module and assigns this exactly as-is.
     @Volatile internal var loudnessSelectionResolver: (suspend (songId: Long, tags: ReplayGainTags?) -> com.voxmachinaaudio.player.data.loudness.GainSourceCascade.Selection?)? = null
+
+    /**
+     * A library song's tempo grid for a beat-matched crossfade, or null when it has no row, the row no longer describes
+     * its audio, or the read failed. Assigned by [PlaybackService], which owns the database, like
+     * [loudnessSelectionResolver]. Called off the pacing thread.
+     */
+    @Volatile internal var tempoGridResolver: (suspend (songId: Long) -> com.voxmachinaaudio.player.audio.assay.TempoGrid?)? = null
 
     // Scrobble event listener + active track metadata.
     @Volatile var scrobbleListener: ScrobbleEventListener? = null

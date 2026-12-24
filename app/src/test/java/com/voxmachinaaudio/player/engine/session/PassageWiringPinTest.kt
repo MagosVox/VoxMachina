@@ -136,7 +136,7 @@ class PassageWiringPinTest {
     /**
      * TA1 (what tested): In `placeBody`, A's level is read before the normalization bracket and B's after
      *   `getReplayGainDbForHvc()`; the arm `armHost.armMix(levelA, levelB)` and the
-     *   correction `session.extendTargetFrames(-span.toLong())` (guarded by span > 0) both come after
+     *   correction `session.extendTargetFrames(-armHost.mixSourceFrames.toLong())` (guarded by span > 0) both come after
      *   `session.setBoundaryMarker(epoch)` and before the `finally`, and `session.markPassageMix(cutFrames, span)` (`cutFrames` read as `session.framesEmitted` just before)
      *   (the live fact the coordinator derives the crossfade label from, G1b-ii) follows the correction in the same block;
      *   the bridge holds exactly one such call, inside `if (armHost != null)`; the bridge
@@ -147,7 +147,7 @@ class PassageWiringPinTest {
      *   counted once, so the playback position, the seek bar and the next track's start do not drift by the
      *   fade's length, and a track change that fails validation shifts nothing.
      *
-     * TA3 (semantics; STRUCTURE ONLY, a text pin proves order and presence, not behaviour): Preserves CII-8 / the ruling "the target correction is -h at the arm, only when
+     * TA3 (semantics; STRUCTURE ONLY, a text pin proves order and presence, not behaviour): Preserves CII-8 / the ruling "the target correction is -h (the held frames, not a stretched span) at the arm, only when
      *   h > 0, only after the push and the marker succeed" (campaign doc, MIX; a failure takes today's
      *   rollback), and G1b-3 (B's entry and marker at the cut), G1b-6 (cA read around the bracket; no gain
      *   write by the Passage).
@@ -162,7 +162,7 @@ class PassageWiringPinTest {
         assertTrue("gA before the bracket, gB after the bracket's seed", levelA < bracket && hvc < levelB)
         val marker = idx(body, "session.setBoundaryMarker(epoch)")
         val arm = idx(body, "armHost.armMix(levelA, levelB)", marker)
-        val ext = idx(body, "session.extendTargetFrames(-span.toLong())", arm)
+        val ext = idx(body, "session.extendTargetFrames(-armHost.mixSourceFrames.toLong())", arm)
         val cut = idx(body, "val cutFrames = session.framesEmitted", ext)
         val mark = idx(body, "session.markPassageMix(cutFrames, span)", cut)
         val fin = idx(body, "} finally {", mark)
@@ -174,7 +174,7 @@ class PassageWiringPinTest {
         // RE-CAST (Sounding Track G2): the bridge has one more negative extension that is not the Passage's: the edit-time
         // withdrawal's reversal of a staged swap's pre-extension (`-extension.second`, in applyEditLocked). The Passage's
         // correction is the one named by its span, so the count is scoped to it.
-        assertEquals("exactly one Passage target correction in the bridge", 1, Regex("""extendTargetFrames\(-span""").findAll(code(bridge)).count())
+        assertEquals("exactly one Passage target correction in the bridge", 1, Regex("""extendTargetFrames\(-armHost""").findAll(code(bridge)).count())
         assertTrue("the level reads are conditional on the host", body.contains("if (armHost != null) underPassageNormLock {") && body.contains("val levelB = if (armHost != null) getPassageLevelLinear() else 1.0f"))
     }
 
@@ -361,7 +361,9 @@ class PassageWiringPinTest {
     }
 
     /**
-     * TA1 (what tested): In `PassageHost.engage` the hold-ring allocation is the only `FloatArray(` allocation, guarded by
+     * TA1 (what tested): In `PassageHost.engage` there are two ring allocations, the unmatched hold's and the stretch
+     *   plan's. The plan's sits in `allocatePlan` inside a `try` whose `OutOfMemoryError` handler latches the plan alone
+     *   (`planRefusedEntryId`, never `lastEngagedEntryId`). The unmatched one is guarded by
      *   `if (ring.size < needed)`, written `ring = FloatArray(needed)` inside a `try` whose handler is exactly
      *   `catch (e: OutOfMemoryError)` (nothing wider), and that handler latches `lastEngagedEntryId = config.nextEntryId`
      *   and `return false`; all of it precedes `state = PassageState.HOLD`, so a refused allocation leaves the host IDLE
@@ -379,7 +381,13 @@ class PassageWiringPinTest {
     fun `an out-of-memory hold ring declines the engagement and latches the pair`() {
         val h = code(host)
         val e = code(between(h, "fun engage(", "private fun fadeFramesBound"))
-        assertEquals("the one allocation in engage", 1, Regex("""FloatArray\(""").findAll(e).count())
+        assertEquals("the unmatched hold's and the plan's", 2, Regex("""FloatArray\(""").findAll(e).count())
+        val planned = code(between(h, "private fun allocatePlan(", "override fun read("))
+        val planTry = idx(planned, "try {")
+        val planAlloc = idx(planned, "ring = FloatArray(needed)", planTry)
+        val planHandler = idx(planned, "} catch (e: OutOfMemoryError) {", planAlloc)
+        assertTrue("a refused plan latches the plan", idx(planned, "planRefusedEntryId = config.nextEntryId", planHandler) > 0)
+        assertFalse("and never the pair's unmatched fade", planned.contains("lastEngagedEntryId"))
         val guard = idx(e, "if (ring.size < needed) {")
         val alloc = idx(e, "ring = FloatArray(needed)", guard)
         val tryAt = e.lastIndexOf("try {", alloc)
@@ -687,5 +695,36 @@ class PassageWiringPinTest {
                 assertFalse("hot path must not contain '$bad'", src.contains(bad))
             }
         }
+    }
+
+    /**
+     * TA1: the placement copies the host's planned stretch and held count into the pending transition, and the audible
+     *   boundary hands both to the diagnostics publisher.
+     * TA2: the exported report names the stretch of the crossfade that played.
+     * TA3: STRUCTURE ONLY: the placement and boundary need an assembled engine; a text pin proves presence.
+     */
+    @Test
+    fun `the crossfade's stretch travels from the placement to the audible boundary`() {
+        val b = code(bridge)
+        assertTrue(b.contains("passageStretch = armHost?.plannedStretch,"))
+        assertTrue(b.contains("diagnosticsPublisher.updatePassageStretch(pending.passageStretch)"))
+    }
+
+    /**
+     * TA1: the service's tempo resolver: a missing row or song returns null, the grid is returned only when the row
+     *   describes the song's audio, cancellation is rethrown before any other failure is turned into null.
+     * TA2: a stale or unreadable row means an ordinary crossfade, never a wrong match or a crash.
+     * TA3: STRUCTURE ONLY: the resolver is built in the service's `onCreate`, which no JVM test runs.
+     */
+    @Test
+    fun `the tempo resolver answers null for every miss and rethrows cancellation`() {
+        val r = code(between(source("service/PlaybackService.kt"), "engine.tempoGridResolver = resolver@{", "HARDWARE-RG sink-transition") )
+        val row = idx(r, "findBySongId(songId) ?: return@resolver null")
+        val song = idx(r, "findSongById(songId) ?: return@resolver null", row)
+        val check = idx(r, "row.tempoGrid.takeIf { row.describesAudioOf(song) }", song)
+        val cancel = idx(r, "catch (ce: kotlinx.coroutines.CancellationException)", check)
+        val rethrow = idx(r, "throw ce", cancel)
+        val other = idx(r, "catch (e: Exception)", rethrow)
+        assertTrue(r.substring(other).contains("null"))
     }
 }

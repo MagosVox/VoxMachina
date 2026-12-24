@@ -320,6 +320,8 @@ class EqProcessor internal constructor(
                 } else {
                     processWithEdges(buffer, sampleCount / CHANNEL_COUNT, handle)
                 }
+                // Read here, under the lock this call already holds; the edges above may have promoted a new form.
+                delayFrames = if (isRetireDue) 0 else ops.tailFrames(nativeHandle.get())
             }
         } else {
             processFallback(buffer, sampleCount)
@@ -363,6 +365,13 @@ class EqProcessor internal constructor(
                 return endOfStreamTail(handle)
             }
         }
+
+    /**
+     * Frames the playing form delayed the stream by at the last [process]: the graphic FIR's one block, 0 where no FIR
+     * ran (the minimum-phase kernel adds none of its own) and before the first chunk. Pacing thread.
+     */
+    var delayFrames: Int = 0
+        private set
 
     /** One native state's end-of-stream tail: block + taps - 1 while its graphic FIR is live (the block reads 0 otherwise), else 0. */
     private fun endOfStreamTail(handle: Long): Int {

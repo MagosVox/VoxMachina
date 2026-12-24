@@ -235,6 +235,9 @@ class ConvolverProcessor internal constructor(
 
         var drained = 0
 
+        /** The frame of this form's IR peak: where the room's direct sound lands. Set off the pacing thread. */
+        var peakFrame = 0
+
         /** Back to the freshly constructed layer: no partial block, one block of zeros in the ring (a seek, a cold restart). */
         fun resetRebuffer() {
             inputAccumFill = 0
@@ -260,7 +263,7 @@ class ConvolverProcessor internal constructor(
     private enum class Edge { NONE, COLD_FADE_IN, FADE_OUT, FLIP }
     private enum class Phase { IDLE, WARMING, CATCHUP, WINDOW }
 
-    private var primary: WetForm = WetForm(nativeHandle.get())
+    private var primary: WetForm = WetForm(nativeHandle.get()).also { it.peakFrame = peakFrameOf(ir) }
     private var incoming: WetForm? = null
     private var incomingTaps = 0
 
@@ -572,7 +575,7 @@ class ConvolverProcessor internal constructor(
         if (handle == 0L) return null
         // The handle is private to this call until commit or discard: no lock needed to read its figure.
         return PreparedFlip(
-            handle, newIr, WetForm(handle), FloatArray(ROOM_HISTORY_FRAMES * channelCount),
+            handle, newIr, WetForm(handle).also { it.peakFrame = peakFrameOf(newIr) }, FloatArray(ROOM_HISTORY_FRAMES * channelCount),
             ops.partitionCount(handle), peakGainOf(handle),
         )
     }
@@ -652,6 +655,27 @@ class ConvolverProcessor internal constructor(
             val taps = if (phase == Phase.WINDOW) maxOf(primaryTaps, incomingTaps) else primaryTaps
             return blockSize + taps - 1
         }
+
+    /**
+     * Frames the playing room delays the stream by: the rebuffering block plus its kernel's peak. 0 after [destroy] and
+     * once the fade to dry has completed. Pacing thread.
+     */
+    val delayFrames: Int
+        get() = if (nativeHandle.get() == 0L || isRetireDue) 0 else blockSize + primary.peakFrame
+
+    /** The frame holding the largest sample of [ir], over all its channels. Never called on the pacing thread. */
+    private fun peakFrameOf(ir: ConvolverIr): Int {
+        var best = 0
+        var peak = 0f
+        for (i in ir.samples.indices) {
+            val level = kotlin.math.abs(ir.samples[i])
+            if (level > peak) {
+                peak = level
+                best = i
+            }
+        }
+        return best / ir.channels.coerceAtLeast(1)
+    }
 
     /** Idempotent destroy. Subsequent calls and any in-flight [process] are no-ops. */
     fun destroy() {

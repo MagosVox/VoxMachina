@@ -126,7 +126,7 @@ Cited as `charter.§I.<n>`.
 | `charter.B7` | Contained heresy | `charter.md` |
 | `charter.B8` | Withhold only on certainty | `charter.md` |
 | `charter.C1` | Transforms are source-side only | `charter.md` |
-| `charter.C1(a)` | The Passage (Wide-only fade inside session) | `charter.md` |
+| `charter.C1(a)` | The Passage (Wide-only fade inside session; the outgoing tail may be tempo-stretched) | `charter.md` |
 | `charter.C2` | Each transform preserves lawful contracts | `charter.md` |
 | `charter.C3` | Channel-shape transforms precede rate-shape transforms | `charter.md` |
 | `charter.C4` | Transformed sources must be re-evaluable | `charter.md` |

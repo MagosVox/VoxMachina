@@ -59,6 +59,22 @@ internal object PassageAdmission {
     /** The highest benched DSD source rate: DSD256, 11.2896 MHz. */
     const val MAX_DSD_SOURCE_RATE_HZ = 11_289_600
 
+    /** The incoming tempo may differ from the outgoing one by this fraction of the outgoing tempo. */
+    const val TEMPO_LIMIT = 0.10
+
+    // The limit itself is admitted; this covers the division's rounding.
+    private const val TEMPO_SLACK = 1e-9
+
+    /**
+     * Whether the outgoing track's held tail may be stretched to the incoming tempo: both periods are beats, the tempo
+     * ratio B over A is within [TEMPO_LIMIT], and the output rate is within the crossfade's own [MAX_OUTPUT_RATE_HZ].
+     */
+    fun admitsStretch(aPeriodSec: Double, bPeriodSec: Double, outputRateHz: Int): Boolean {
+        if (!(aPeriodSec > 0.0 && bPeriodSec > 0.0) || outputRateHz !in 1..MAX_OUTPUT_RATE_HZ) return false
+        val tempo = aPeriodSec / bPeriodSec
+        return tempo >= 1.0 - TEMPO_LIMIT - TEMPO_SLACK && tempo <= 1.0 + TEMPO_LIMIT + TEMPO_SLACK
+    }
+
     /**
      * Whether a pair with this source and output rate is inside the benched envelope.
      *

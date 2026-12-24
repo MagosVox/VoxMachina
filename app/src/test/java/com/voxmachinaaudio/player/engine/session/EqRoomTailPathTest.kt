@@ -32,6 +32,7 @@ import com.voxmachinaaudio.player.engine.dsp.EqMode
 import com.voxmachinaaudio.player.engine.dsp.EqNativeOps
 import com.voxmachinaaudio.player.engine.dsp.EqProcessor
 import com.voxmachinaaudio.player.engine.dsp.FilterType
+import com.voxmachinaaudio.player.audio.source.SwappablePcmSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -194,6 +195,95 @@ class EqRoomTailPathTest {
         )
         assertEquals("a parametric EQ adds no tail", 3_135, drain(a, 1024).size)
         room.destroy()
+        eq.destroy()
+    }
+
+    /**
+     * TA1: the assembler with a passage host, a graphic EQ (block 256) and a room whose peak is at frame 300; asserts
+     *   the host's chain delay and busy flag after a chunk, again while the room fades to dry, once it has retired,
+     *   and with the EQ parametric.
+     * TA2: the beat match accounts for the delay of whatever processing is on, and waits while it changes.
+     * TA3: local contract: delay = EQ block + room block + peak; a retired or delay-free stage adds 0.
+     */
+    @Test
+    fun `the host is told the chain's delay and whether a stage is changing`() {
+        val peaked = ConvolverIr(FloatArray(512).also { it[300] = 1f }, 512, 1, 44100, 44100, 0f, "peaked", null, FloatArray(512))
+        val eq = EqProcessor(44100, EqFirOps(256, 4_096))
+        eq.configure(listOf(BiquadBand(1000f, 6f, 1f, FilterType.PEAK)), 0f, 0f, EqMode.GRAPHIC)
+        val room = ConvolverProcessor(44100, 2, 1024, peaked, RoomFirOps())
+        val a = FloatPayloadAssembler(
+            source = endedSource(100_000), spec = spec, framesPerChunk = 1024, bitPerfect = false,
+            eqProcessorProvider = { eq }, convolverProcessorProvider = { room }, ledger = IntegrityLedger(16),
+        )
+        val host = PassageHost(2, 1024, 44100)
+        a.passageHost = host
+        val packed = ByteArray(1024 * 2 * 3)
+        a.assembleChunk(1024, packed)
+        assertEquals(256 + 1024 + 300, host.chainDelayFrames)
+        assertFalse(host.chainBusy)
+        assertTrue(room.beginFadeOut())
+        a.assembleChunk(1024, packed)
+        assertTrue(host.chainBusy)
+        var chunks = 0
+        while (!room.isRetireDue && chunks++ < 60) a.assembleChunk(1024, packed)
+        a.assembleChunk(1024, packed)
+        assertEquals("a retired room adds nothing", 256, host.chainDelayFrames)
+        eq.configure(listOf(BiquadBand(1000f, 6f, 1f, FilterType.PEAK)), 0f, 0f, EqMode.PARAMETRIC)
+        a.assembleChunk(1024, packed)
+        assertEquals(0, host.chainDelayFrames)
+        room.destroy()
+        eq.destroy()
+    }
+
+    /**
+     * TA1: the assembler with a passage host and a graphic EQ (block 256, 1,024 taps), a plan latched on the outgoing
+     *   track, which is read to its end before the next one is staged, so the EQ's ring-out enters the hold; asserts
+     *   that the arm drops the plan and mixes unmatched over the h held frames (span h, no stretch), and that the
+     *   frames written are both tracks, both ring-outs, less h.
+     * TA2: a next track that is ready too late still crossfades the ordinary way, and nothing of either track is lost.
+     * TA3: local contract: the assembler reports its ring-out to the host, and ring-out in the hold voids the plan.
+     */
+    @Test
+    fun `ring-out in the hold turns a planned crossfade into the unmatched one`() {
+        val outgoing = 100_000
+        val incoming = 60_000
+        val eq = EqProcessor(44100, EqFirOps(256, 1_024))
+        eq.configure(listOf(BiquadBand(1000f, 6f, 1f, FilterType.PEAK)), 0f, 0f, EqMode.GRAPHIC)
+        val tail = eq.tailFrames
+        assertEquals(256 + 1_024 - 1, tail)
+        val source = SwappablePcmSource(endedSource(outgoing))
+        val a = FloatPayloadAssembler(
+            source = source, spec = spec, framesPerChunk = 1024, bitPerfect = false,
+            eqProcessorProvider = { eq }, ledger = IntegrityLedger(16),
+        )
+        val host = PassageHost(2, 1024, 44100)
+        a.passageHost = host
+        val packed = ByteArray(1024 * 2 * 3)
+        var written = 0
+        fun read(): AssembleResult = a.assembleChunk(1024, packed).also {
+            if (it is AssembleResult.Produced) written += it.framesProduced
+        }
+        read()
+        val config = PassageSeam.configFor(44_100L, 44100, seconds = 1).copy(beats = beatsOf(0.5, 0.0, 0.525, 0.0))
+        assertTrue(host.engage(config, 1_000_000 * 6, 6, (outgoing - written).toLong()))
+        val h = host.plannedStretch!!.heldFrames
+
+        var guard = 0
+        while (read() !is AssembleResult.Exhausted && guard++ < 1_000) Unit
+        assertFalse("the ring-out voids the plan", host.planHolds())
+        assertEquals(h, host.heldFrames)
+
+        var span = -1
+        var stretched = true
+        source.prepareSwap(endedSource(incoming), incoming.toLong(), 0L, { 0L }, {
+            span = host.armMix(1f, 1f)
+            stretched = host.plannedStretch != null
+        })
+        while (read() !is AssembleResult.Exhausted && guard++ < 2_000) Unit
+
+        assertEquals(h, span)
+        assertFalse(stretched)
+        assertEquals(outgoing + tail + incoming + tail - h, written)
         eq.destroy()
     }
 }
