@@ -102,7 +102,7 @@ internal class HereticalStreamingSession(
      * Surfaced via [HereticalLifecycleManager] → [HereticalMediaSyncProjection] so the
      * seek bar and lock-screen length display the real track length instead of −1.
      */
-    val probedDurationMs: Long = -1L,
+    probedDurationMs: Long = -1L,
     /**
      * Injected event dispatcher (no engine.* event types).
      * The service adapts HereticalPipelineEvent to its own event buses.
@@ -213,16 +213,22 @@ internal class HereticalStreamingSession(
      * null otherwise. Read by [endedAtShapeChange].
      */
     private val decodeEndWitness: com.voxmachinaaudio.player.common.DecodeEndWitness? = null,
+    /** The library id of the song the session is created for. */
+    songId: Long? = null,
+    /** That song's decode chain, where it sits under [sessionSource]. */
+    firstChain: HereticalDspChainSource? = sessionSource as? HereticalDspChainSource,
 ) {
 
     /** True when the session's decoder source ended where a decoded frame changed shape. */
-    val endedAtShapeChange: Boolean get() = decodeEndWitness?.endedAtShapeChange == true
+    val endedAtShapeChange: Boolean get() = heard.record.decodeEndWitness?.endedAtShapeChange == true
 
     internal companion object {
         private const val TAG = "HereticalStreamingSession"
 
         /** Number of output frames per audio-write chunk. 4096 frames × stereo × 2B = 16 384 bytes. */
         internal const val CHUNK_FRAMES = 4096
+        private const val STARVED_JOIN_LIMIT_NS = 3_000_000_000L
+        private const val WAKE_LOCK_PER_SONG_MS = 12L * 60L * 60L * 1000L + 10_000L
 
         /** Pause-poll interval in nanoseconds (100 ms). Mirrors PacedStreamingSession. */
         private const val PAUSE_PARK_NS = 100_000_000L
@@ -257,7 +263,7 @@ internal class HereticalStreamingSession(
 
     /** Snapshot of [diagnosticSnapshot] enriched with the current [_codecShiftHistory]. */
     fun currentDiagSnapshot(): HereticalDiagnosticsSnapshot =
-        diagnosticSnapshot.copy(codecShiftHistory = _codecShiftHistory.toList())
+        heard.record.diagnostics.copy(codecShiftHistory = _codecShiftHistory.toList())
 
     /**
      * Live posture flow from the underlying sink.
@@ -280,7 +286,56 @@ internal class HereticalStreamingSession(
      * reported position must reflect the absolute track offset. [seekBaseFrames] carries
      * the seek target so seekbar truth is maintained across restart boundaries.
      */
-    fun playbackHeadPositionFrames(): Long = sink.playbackHeadPositionFrames() + seekBaseFrames
+    fun playbackHeadPositionFrames(): Long {
+        val song = heard
+        return (headFrames() - song.startFrame).coerceAtLeast(0L) + song.record.seekBaseFrames
+    }
+
+    /**
+     * The output's play head on the session's own frame count. The track's counter is 32 bits and, in a session of
+     * many songs, wraps: it is unwrapped against the frames written ([HereticalAudioTrackSink] does the same).
+     */
+    private fun headFrames(): Long {
+        val base = headBase
+        val head = sink.playbackHeadPositionFrames()
+        val wraps = ((writtenFrames - base - head + (1L shl 31)) shr 32) shl 32
+        return base + wraps + head
+    }
+
+    /** Frames of this session handed to the sink; and the frame at which the sink's current track began. */
+    @Volatile private var writtenFrames = 0L
+    @Volatile private var headBase = 0L
+
+    /** What this session needs to run its song into the next; null when it cannot. Set by the factory. */
+    internal var joinSeat: HereticalJoinSeat? = null
+
+    /** The running join, attached before [start]; null for a session of one song. */
+    internal var join: HereticalJoin? = null
+
+    /** Told, on the pacing thread, when the listener begins to hear the next song. */
+    @Volatile internal var onSongHeard: ((previous: HereticalSongRecord) -> Unit)? = null
+
+    /** Set when the song heard must be restarted at this position: a join that could not be completed. */
+    @Volatile internal var restartAtFrames: Long? = null
+        private set
+
+    /** The song the listener hears, and the session's output frame at which it began. */
+    @Volatile var heard: HereticalHeard = HereticalHeard(
+        HereticalSongRecord(
+            entryId = null,
+            songId = songId,
+            chain = firstChain,
+            seekBaseFrames = seekBaseFrames,
+            probedDurationMs = probedDurationMs,
+            diagnostics = diagnosticSnapshot,
+            decodeEndWitness = decodeEndWitness,
+        ),
+        0L,
+    )
+        private set
+
+    /** The heard song's probed duration in milliseconds, or -1. */
+    val probedDurationMs: Long get() = heard.record.probedDurationMs
 
     /**
      * Live resampler reference for filter-mode hot-swap.
@@ -345,6 +400,7 @@ internal class HereticalStreamingSession(
         val readBuf  = if (!isFloatPath) ByteArray(chunkBytes)  else ByteArray(0)
 
         var framesWritten = 0L
+        var starvedSinceNanos = 0L
 
         try {
             // Stopped before it ever started (a superseded build releases it in place): run only the `finally` release below, which is safe on
@@ -407,12 +463,20 @@ internal class HereticalStreamingSession(
                         sink.pause()
                     }
                     LockSupport.parkNanos(PAUSE_PARK_NS)
+                    // A pause is not part of a starved wait.
+                    starvedSinceNanos = 0L
                     continue
                 }
 
                 if (_state.value == SessionState.PAUSED) {
                     _state.value = SessionState.STREAMING
                     sink.resume()
+                }
+
+                val joining = join
+                if (joining != null) {
+                    joining.tick(framesWritten)
+                    if (joining.restartHeard || joining.lapsed) break
                 }
 
                 val remainingFrames = targetFrames - framesWritten
@@ -424,8 +488,11 @@ internal class HereticalStreamingSession(
                 if (isFloatPath) {
                     // ── Float path: HereticalPcmSource.readFloat → sink.writeFloat ──────────
                     val pcmSource = source as? HereticalPcmSource
-                    val floatsRead = pcmSource?.readFloat(floatBuf, framesToRead) ?: 0
-                    if (floatsRead <= 0) break
+                    val floatsRead = readOrRestart { pcmSource?.readFloat(floatBuf, framesToRead) ?: 0 }
+                    if (floatsRead <= 0) {
+                        starvedSinceNanos = awaitJoinedSource(starvedSinceNanos) ?: break
+                        continue
+                    }
 
                     // Partial-write discipline for float (float overload).
                     var offsetInFloats = 0
@@ -468,8 +535,11 @@ internal class HereticalStreamingSession(
                 } else {
                     // ── Byte path: existing HereticalAudioSource.read → sink.write ──────────
                     val maxBytes = framesToRead * bytesPerFrame
-                    val bytesRead = source.read(readBuf, 0, maxBytes)
-                    if (bytesRead <= 0) break
+                    val bytesRead = readOrRestart { source.read(readBuf, 0, maxBytes) }
+                    if (bytesRead <= 0) {
+                        starvedSinceNanos = awaitJoinedSource(starvedSinceNanos) ?: break
+                        continue
+                    }
 
                     // Partial-write discipline
                     var offsetInBytes = 0
@@ -507,6 +577,9 @@ internal class HereticalStreamingSession(
                 }
 
                 framesWritten += framesThisChunk
+                writtenFrames = framesWritten
+                starvedSinceNanos = 0L
+                if (!stopRequested) join?.let { hearNext(it, headFrames()) }
 
                 // Volume debounce.
                 // Only applies when gainStage is null (legacy scalar path).
@@ -560,6 +633,13 @@ internal class HereticalStreamingSession(
             // escaping release() cannot starve the source/wake-lock releases below it (the
             // decoder/FD teardown) — mirrors the AAudio sibling
             // (HereticalAAudioStreamingSession.start's finally).
+            join?.let {
+                // A song that played to its end has been written whole and will be heard. A stopped one moves nothing.
+                if (!stopRequested && outcome == SessionOutcome.COMPLETED) hearNext(it, Long.MAX_VALUE)
+                it.end()
+                if (it.restartHeard && !stopRequested) restartAtFrames = playbackHeadPositionFrames()
+            }
+
             try { sink.close() } catch (t: Throwable) {
                 Log.w(TAG, "start: sink.close() threw — proceeding to source/wake-lock release", t)
             }
@@ -604,7 +684,60 @@ internal class HereticalStreamingSession(
      * The DSP chain's upstream content has ended; false with no chain (a pass-through). Once true the loop is no longer bound by
      * targetFrames: it runs on to the outer source's end so the room's decay and any resampler's overflow and flush are written.
      */
-    private fun chainContentEnded(): Boolean = (sessionSource as? HereticalDspChainSource)?.contentEnded == true
+    private fun chainContentEnded(): Boolean = (join?.writing ?: heard.record).chain?.contentEnded == true
+
+    /**
+     * One read of the source. A next song that fails after its commit and before it is heard costs the heard song a
+     * restart, not the session an error.
+     */
+    private inline fun readOrRestart(read: () -> Int): Int = try {
+        read()
+    } catch (e: Exception) {
+        val joining = join
+        if (joining == null || !joining.isUnheard) throw e
+        Log.w(TAG, "join refused: the next song could not be read", e)
+        joining.restartHeard = true
+        0
+    }
+
+    /**
+     * A read of nothing that is not the end, while a next song is staged or committed, waits a bounded time. Returns
+     * the wait's start to try again, or null to leave the loop. An expired wait ends the song as usual before the
+     * commit, and restarts the heard song after it.
+     */
+    private fun awaitJoinedSource(sinceNanos: Long): Long? {
+        val joining = join ?: return null
+        if (stopRequested) return null
+        // The head can cross the boundary during the wait.
+        val wasJoining = joining.isJoining
+        hearNext(joining, headFrames())
+        // A wait already started runs its length, also when the next song becomes the heard one in it.
+        if (source.isExhausted || (sinceNanos == 0L && !wasJoining) || joining.restartHeard || joining.lapsed) return null
+        val now = System.nanoTime()
+        val since = if (sinceNanos == 0L) now else sinceNanos
+        if (now - since > STARVED_JOIN_LIMIT_NS) {
+            Log.w(TAG, "join refused: no audio within the wait")
+            if (joining.isUnheard) joining.restartHeard = true
+            return null
+        }
+        LockSupport.parkNanos(1_000_000L)
+        return since
+    }
+
+    /** Move on to the next song once the output has played up to it. */
+    private fun hearNext(joining: HereticalJoin, head: Long) {
+        val song = joining.hear(head) ?: return
+        val previous = heard.record
+        val next = song.record
+        heard = song
+        // The wake lock's cap is counted again from each song.
+        try { wakeLock?.acquire(WAKE_LOCK_PER_SONG_MS) } catch (t: Throwable) { Log.w(TAG, "wake lock renewal threw", t) }
+        sink.followOriginDepth(next.originDepthBits)
+        onSongHeard?.invoke(previous)
+        if (previous.decodeEndWitness?.endedAtShapeChange == true) {
+            dispatchEvent(com.voxmachinaaudio.player.heretical.HereticalPipelineEvent.SessionCompleted(0L, endedAtShapeChange = true))
+        }
+    }
 
     /**
      * Recover from an AudioTrack DEAD_OBJECT (-6) by
@@ -675,6 +808,9 @@ internal class HereticalStreamingSession(
 
             Log.i(TAG, "recoverDeadAudioTrack: recovered on attempt ${attempt + 1} " +
                 "(routedId=$routedId)")
+            // The new track counts from zero. What the lost one still held died with it, a boundary included.
+            headBase = writtenFrames
+            if (!stopRequested) join?.let { hearNext(it, Long.MAX_VALUE) }
             return true
         }
         Log.w(TAG, "recoverDeadAudioTrack: all $DEAD_OBJECT_MAX_ATTEMPTS attempts exhausted — stopping")

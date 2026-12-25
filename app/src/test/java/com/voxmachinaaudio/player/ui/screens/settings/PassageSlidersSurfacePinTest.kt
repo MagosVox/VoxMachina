@@ -174,6 +174,7 @@ class PassageSlidersSurfacePinTest {
             listOf(
                 "crossfadeHeading -> PASSAGE_TRANSITION_LABEL",
                 "skipOnlyFade -> PASSAGE_SEAMLESS_LABEL",
+                "currentPolicy == FidelityPolicy.HERETICAL -> \"Seamless\"",
                 "currentPolicy.isHeretical() -> \"Handoff\"",
                 "creedCurrent -> ModulatedDsdCopy.TRANSITION_LABEL",
                 "else -> \"Seamless\"",

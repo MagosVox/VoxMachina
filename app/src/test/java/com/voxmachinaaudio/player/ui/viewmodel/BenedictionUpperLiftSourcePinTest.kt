@@ -99,7 +99,7 @@ class BenedictionUpperLiftSourcePinTest {
         // are: deleting either assignment fails here (the B7 pin pattern of HereticalG4CureFactoryTest).
         val factory = code(mainFile("heretical/session/HereticalSessionFactory.kt").readText())
         assertEquals("two assignments of the snapshot figure", 2, Regex("""temperedUpperLiftDb\s*=""").findAll(factory).count())
-        assertEquals("the ordinary site, ungated as liftDb is", 1, Regex(Regex.escape("temperedUpperLiftDb = sourceResult.temperedLevel?.upperLiftDb")).findAll(factory).count())
+        assertEquals("the ordinary site, ungated as liftDb is", 1, Regex(Regex.escape("temperedUpperLiftDb = result.temperedLevel?.upperLiftDb")).findAll(factory).count())
         assertEquals("the Penitent site, gated on the live stage", 1, Regex(Regex.escape("temperedUpperLiftDb = sourceResult.temperedLevel?.takeIf { dsp.temperedActive }?.upperLiftDb")).findAll(factory).count())
     }
 

@@ -282,7 +282,7 @@ class SettingsPlaybackTransitionHeadingComposeTest {
      * TA1 (what tested): Session on Wide, Heretical selected, L=0, S=2; asserts the Seamless body plus the "set under
      *   Wide" skip clause, no "Handoff" label and no "The Engine hands off" text.
      * TA2 (user-observable): The heading tells the truth of the running Wide session (a skip fades), not the selected
-     *   Heretical road's Handoff copy.
+     *   Heretical road's own copy.
      * TA3 (semantics): the Regent's 2026-11-05 rulings "Seamless + skip clause" (the skip-only Seamless label takes precedence over the
      *   heretical and creed branches) and "Point to Wide" (sliders hidden under the selected Heretical, so "set under Wide").
      */
@@ -293,40 +293,41 @@ class SettingsPlaybackTransitionHeadingComposeTest {
         rule.onAllNodesWithText("Handoff").assertCountEquals(0)
     }
 
-    private val handoffBody =
-        "The Engine hands off one track at a time, and goes no further. " +
-            "The mechanisms of the sacred paths refuse the unwitnessed road."
+    // The Heretical road stages the next track too; it has no transport to restart, so no format clause.
+    private val hereticalBody = "The next track is decoded and staged before the current one ends."
 
     /**
      * TA1 (what tested): Renders the real SettingsScreen with Heretical selected, a session active, a non-null witness
      *   `sessionPolicy` of WIDE (the device still carries a scan-time WIDE stamp), `usbPipelineActive = false` (a Heretical session) and L = 4 s; asserts the
-     *   label "Handoff" exists once, the body is exactly the Heretical handoff text, and there is no "Crossfade" node and
+     *   label "Seamless" exists once, the body is exactly the Heretical staged-next-track text, and there is no "Crossfade" node and
      *   no "set under Wide" or "set above" text.
      * TA2 (user-observable): A listener playing through the Heretical road with a DAC attached and a crossfade length
-     *   stored under Wide reads the Handoff copy, not a "Crossfade" heading for a blend the Heretical road never performs.
+     *   stored under Wide reads the Heretical copy, not a "Crossfade" heading for a blend the Heretical road never performs.
      * TA3 (semantics): the Regent's lock-base law (`ui_canonical_registry.md`: a greyed control keys to the SESSION's
      *   policy) and fidelity truth: the lock base is the witness (`sessionPolicy`, Concordant Postures G2), and a non-USB session never reads it even when it is non-null (the `takeIf { usbPipelineActive }` guard).
      */
-    @Test fun a_heretical_session_with_the_stale_wide_stamp_and_a_crossfade_length_reads_handoff() {
+    @Test fun a_heretical_session_with_the_stale_wide_stamp_and_a_crossfade_length_reads_seamless() {
         renderScreen(usbPipelineActive = false, l = 4, s = 0)
         assertCrossfadeLabel(0)
-        rule.onAllNodesWithText("Handoff").assertCountEquals(1)
-        assertBodyOnly(handoffBody, "transition length set", "skip length set", "A skip is blended")
+        rule.onAllNodesWithText("Seamless").assertCountEquals(1)
+        rule.onAllNodesWithText("Handoff").assertCountEquals(0)
+        assertBodyOnly(hereticalBody, "The Engine hands off", "transition length set", "skip length set", "A skip is blended")
     }
 
     /**
      * TA1 (what tested): The same real screen with a non-null WIDE witness, `usbPipelineActive = false`, L = 0 and S = 2 s;
-     *   asserts the label "Handoff", the exact Heretical body, and no "A skip is blended" text and no "Crossfade" node.
+     *   asserts the label "Seamless", the exact Heretical body, and no "A skip is blended" text and no "Crossfade" node.
      * TA2 (user-observable): The same listener with only a skip length stored is not told that a skip blends into the
      *   next track, which the Heretical road never does.
      * TA3 (semantics): lock-base law as above; the Regent's 2026-11-05 closing-fold ruling "Heading + A1 + A2 + A3" (the heading reads the session policy only while a
      *   USB pipeline is active, so the skip clause belongs to a running Wide USB session only).
      */
-    @Test fun a_heretical_session_with_the_stale_wide_stamp_and_a_skip_length_reads_handoff_without_the_clause() {
+    @Test fun a_heretical_session_with_the_stale_wide_stamp_and_a_skip_length_reads_seamless_without_the_clause() {
         renderScreen(usbPipelineActive = false, l = 0, s = 2)
         assertCrossfadeLabel(0)
-        rule.onAllNodesWithText("Handoff").assertCountEquals(1)
-        assertBodyOnly(handoffBody, "A skip is blended", "transition length set", "skip length set")
+        rule.onAllNodesWithText("Seamless").assertCountEquals(1)
+        rule.onAllNodesWithText("Handoff").assertCountEquals(0)
+        assertBodyOnly(hereticalBody, "The Engine hands off", "A skip is blended", "transition length set", "skip length set")
     }
 
     /**

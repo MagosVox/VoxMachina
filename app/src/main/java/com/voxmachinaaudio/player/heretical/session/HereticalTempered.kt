@@ -60,8 +60,8 @@ internal class HereticalTemperedSnapshot(
     val identityReason: String? = null,
 )
 
-/** The row's measured loudness, as the lane's own type (the want's inputs: `GainSourceCascade.select`'s `measuredLufs` and `measuredTruePeakDbtp`); [songId] is the row's own track, the key the service checks its loudness cache against for a credited session. */
-internal data class HereticalMeasuredLoudness(val lufs: Double, val truePeakDbtp: Double, val songId: Long? = null)
+/** The row's measured loudness, as the lane's own type (the want's inputs: `GainSourceCascade.select`'s `measuredLufs` and `measuredTruePeakDbtp`); [songId] is the row's own track, the key the service checks its loudness cache against for a session whose row was read, or a next song. */
+internal data class HereticalMeasuredLoudness(val lufs: Double?, val truePeakDbtp: Double?, val songId: Long? = null)
 
 /**
  * The stage's build input at the chain builder: [resolution] is the stage's instruction (null builds no stage); [fromRest] and [trackFrame]
@@ -99,8 +99,8 @@ internal data class HereticalRgStamp(
     val isOpus: Boolean,
     val creditDb: Float,
     /**
-     * The row's measured loudness from the snapshot that resolved the credited stage, kept only where [creditDb] is above 0: the want's fallback inputs when the
-     * service's own cache is not yet current for the track (so a refresh before the cache lands never drops a credited Measured want to the tag floor). The cache
+     * The row's measured loudness from this session's row read, with or without a credit: the want's fallback inputs when the
+     * service's own cache is not yet current for the track (so a refresh before the cache lands never drops a Measured want to the tag floor). The cache
      * wins once current, so a late measurement still moves the want.
      */
     val measured: HereticalMeasuredLoudness? = null,

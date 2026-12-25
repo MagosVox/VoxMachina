@@ -142,7 +142,7 @@ internal class HereticalSessionFactory(
      *
      * [creditDb] is an EXPLICIT argument of every call, the credit of the resolution the caller's own
      * `create` frame holds (never a factory field), so the seed at [buildAudioSource] carries the right credit from the first chunk. [measured] is the
-     * row's loudness from the SAME snapshot that resolved the stage (the want's inputs), or null where the service's own cache serves (a refresh).
+     * row's loudness from this create's row read (the want's inputs), or null where the service's own cache serves (a refresh).
      */
     private val computeRg: (
         trackGainDb: Float, trackPeak: Float,
@@ -811,6 +811,8 @@ internal class HereticalSessionFactory(
          * (the FFmpeg sources); null for every other decoder. Handed to the session.
          */
         val decodeEndWitness: com.voxmachinaaudio.player.common.DecodeEndWitness? = null,
+        /** The swappable source between the chain and the resampler; null on the deferred build. */
+        val swappable: com.voxmachinaaudio.player.heretical.source.SwappablePcmSource? = null,
         /**
          * The credit of the stage THIS session's chain holds, dB: 0 for identity, native DSD, integer
          * passthrough, a stage that failed to build, and the deferred (Penitent) early build. The COMMIT stamp reads it.
@@ -924,8 +926,8 @@ internal class HereticalSessionFactory(
     }
 
     /**
-     * The stage's row read for ONE [create]: a snapshot, or null. No read at all (the lambda is never invoked) at slider 0 ([notch] 0), under a
-     * policy that refuses the stage, with no [songId] (a SAF or file-picker source), or with no reader wired: the session is then bit-identical to today.
+     * The row read for ONE [create], at any notch (the row carries the measured loudness): a snapshot, or null. No read at all (the lambda is never invoked) under a
+     * policy that refuses the stage, with no [songId] (a SAF or file-picker source), or with no reader wired.
      * Otherwise a create at the same (songId, notch, policy) as the held read reuses it with no read, as USB's same-track relaunch keeps its row; any other is a suspend read bounded by [TEMPERED_READ_TIMEOUT_MS] that never blocks a thread, and a null is never held; a read that fails or times out
      * leaves the session dry and is cured at the next [create]. [create] runs on `Dispatchers.IO` on every path (`HereticalPipeline.play` launches
      * `HereticalQueueWorker.startTrack` there: a seek, a rebuild, a natural advance and a skip-next alike; `HereticalQueueWorker.previous` hops there itself), and the service's reader moves its own DAO work to IO, so
@@ -935,7 +937,7 @@ internal class HereticalSessionFactory(
         // A held read never outlives its song: a create for any other song (or none), whatever its early return, clears the slot, as USB's `published` is replaced at every cold start for a different song.
         if (heldTemperedRead?.songId != songId) heldTemperedRead = null
         val read = readTemperedSnapshot ?: return null
-        if (notch <= 0 || songId == null || songId == 0L || policy.refusesProcessorChain()) return null
+        if (songId == null || songId == 0L || policy.refusesProcessorChain()) return null
         // A same-track relaunch keeps the read already held for that song, with no read and no
         // wait (USB's `TemperedPublisher`: "A same-track relaunch ... keeps the row already held for that song"). The slot is ONE, as USB's `published`.
         heldTemperedRead?.takeIf { it.songId == songId && it.notch == notch && it.policy == policy }?.let { return it.snapshot }
@@ -955,7 +957,7 @@ internal class HereticalSessionFactory(
     /**
      * The last successful row read and what it was resolved at. The reader returns a snapshot already resolved at (songId, notch, policy) and the lane
      * holds no row to re-resolve (it imports nothing from `data.loudness`), so the key is all three: a slider release re-reads, where USB holds the raw row and
-     * re-resolves at the new slider. Like USB's held row it has no invalidation of its own: it is cleared by any [create] for another song.
+     * re-resolves at the new slider. Like USB's held row it has no invalidation of its own: it is cleared by any [create] for another song, and by a join into one.
      */
     private class HeldTemperedRead(val songId: Long, val notch: Int, val policy: FidelityPolicy, val snapshot: HereticalTemperedSnapshot)
 
@@ -1008,6 +1010,393 @@ internal class HereticalSessionFactory(
         val level = snapshot?.takeIf { it.tempered }?.resolveAt?.invoke(sourceRateHz) ?: return TemperedPlacement.NONE
         if (deferReset) return TemperedPlacement(HereticalTemperedBuild(level.resolution, fromRest = true, trackFrame = 0L, deferReset = true), level)
         return TemperedPlacement(HereticalTemperedBuild(level.resolution, fromRest = requestedFrame == 0L, trackFrame = requestedFrame), level)
+    }
+
+    /** Where and in what format the AudioTrack path plays [routeSelection] now. */
+    private fun resolveOutput(
+        routeSelection: HereticalRouteSelection,
+        targetFrames: Long,
+        displayName: String,
+        penitentDiscoveredRateHz: Int?,
+    ): ResolvedOutput {
+        // Route resolution (speaker floor).
+        // BuiltInSpeaker: short-circuit — do NOT attempt BT resolution at all.
+        // UsbShared:     no BT; preferredDevice is resolved by USB deviceId below.
+        // Bt:            resolve from preference against live route list.
+        // Missing/default state is BuiltInSpeaker; the factory never auto-picks a connected route.
+        // Under HERETICAL the service chooses an arrival by saving it as the selection first
+        // so it reaches here as an explicit Bt selection.
+        //
+        // UsbShared resolves to btRoute=null + a USB preferredDevice pin.
+        val explicitSpeaker = routeSelection is HereticalRouteSelection.BuiltInSpeaker
+        val explicitUsb = routeSelection is HereticalRouteSelection.UsbShared
+        val explicitWired = routeSelection is HereticalRouteSelection.WiredHeadset
+        val btRoute: BtRoute? = when {
+            explicitSpeaker -> {
+                // User explicitly chose the built-in speaker — skip BT resolution entirely.
+                Log.d(TAG, "create: BuiltInSpeaker selection — BT resolution skipped; " +
+                    "will pin TYPE_BUILTIN_SPEAKER via resolveBuiltinSpeaker()")
+                null
+            }
+            explicitUsb -> {
+                // User explicitly chose a USB DAC via the shared mixer — skip BT resolution.
+                // preferredDevice is resolved below by USB deviceId.
+                Log.d(TAG, "create: UsbShared selection — BT resolution skipped; " +
+                    "will pin USB device via resolveAudioDeviceInfo(deviceId)")
+                null
+            }
+            explicitWired -> {
+                // User explicitly chose the analog wired headphone output — skip BT resolution.
+                // preferredDevice is resolved below via resolveWiredHeadset().
+                Log.d(TAG, "create: WiredHeadset selection — BT resolution skipped; " +
+                    "will pin wired device via resolveWiredHeadset()")
+                null
+            }
+            else -> {
+                // Bt only: resolve the persisted route. If stale, fall through to the speaker floor.
+                val legacyPair: Pair<String, com.voxmachinaaudio.player.bt.BtProfile>? =
+                    when (routeSelection) {
+                        is HereticalRouteSelection.Bt ->
+                            routeSelection.productName to routeSelection.profile
+                        else -> null
+                    }
+                resolveRoute(legacyPair).also { route ->
+                    if (route != null) {
+                        Log.d(TAG, "create: BT route resolved — ${route.productName} " +
+                            "profile=${route.profile} codec=${route.codec} " +
+                            "sampleRate=${route.sampleRateHz} bitsPerSample=${route.bitsPerSample} " +
+                            "targetFrames=$targetFrames")
+                    } else {
+                        Log.d(TAG, "create: no BT route available — using selected-device floor " +
+                            "(§III.J always-available floor; not a rejection)")
+                    }
+                }
+            }
+        }
+
+        // ── Resolve codec target + diagnostics at construction time ──────────────
+        // When a BT route is available, use its codec format. Otherwise use the safe
+        // fallback (48 kHz / 16-bit) which is correct for the selected-device floor.
+        val format: HereticalAudioFormat
+        val diagSnapshot: HereticalDiagnosticsSnapshot
+
+        if (btRoute != null) {
+            val resolved = resolveFormatAndDiagnostics(btRoute)
+            format = resolved.first
+            diagSnapshot = resolved.second
+            if (!diagSnapshot.isCodecWitnessed) {
+                Log.w(TAG, "create: BT codec unwitnessed — safe-fallback applied: " +
+                    "${diagSnapshot.sampleRateHz}Hz / ${diagSnapshot.bitsPerSample}-bit " +
+                    "(codec=${diagSnapshot.codec}, route.sampleRateHz=${btRoute.sampleRateHz})")
+            } else {
+                Log.d(TAG, "create: BT codec witnessed — ${diagSnapshot.codec?.displayName} " +
+                    "${diagSnapshot.sampleRateHz}Hz / ${diagSnapshot.bitsPerSample}-bit " +
+                    "encoding=${format.encoding}")
+            }
+        } else {
+            // Speaker/wired/USB-shared floor: negotiate encoding at the fallback sample rate.
+            // Float encoding is preferred where the platform supports it; 16-bit is the fallback.
+            //
+            // Discovered-rate threading: when the PENITENT petition declined
+            // because the output realized a DIFFERENT rate (RATE_NOT_HONORED), resample the heretical
+            // fallback to THAT discovered rate (witnessed, known-accepted) rather than the blind 48 kHz
+            // codec fallback. penitentDiscoveredRateHz is non-null only on that decline; null on every
+            // other path (HERETICAL policy, hard-fail, unsupported-format) → CODEC_FALLBACK_SAMPLE_RATE_HZ.
+            val floorRateHz = penitentDiscoveredRateHz ?: CODEC_FALLBACK_SAMPLE_RATE_HZ
+            val floorEncoding = if (isFloatEncodingSupported(floorRateHz)) {
+                AudioFormat.ENCODING_PCM_FLOAT
+            } else {
+                CODEC_FALLBACK_ENCODING
+            }
+            val bufferSize = HereticalAudioTrackSink.computeBufferSizeBytes(
+                floorRateHz, floorEncoding,
+            )
+            format = HereticalAudioFormat(
+                sampleRateHz = floorRateHz,
+                encoding = floorEncoding,
+                bufferSizeBytes = bufferSize,
+            )
+            // Diagnostics: route witnessed live after play() via onRouteChanged callback.
+            // For USB-shared, use the persisted productName as the initial device label so the
+            // construction-time snapshot is honest before the AudioRouting callback fires.
+            // The USB case is distinguished from Speaker/Wired in the initial snapshot;
+            // WiredHeadset gets its own initial label.
+            val initialDeviceName = when {
+                explicitUsb -> (routeSelection as HereticalRouteSelection.UsbShared).productName
+                explicitWired -> "Wired Headphones / Headset"
+                else -> "Speaker"
+            }
+            diagSnapshot = HereticalDiagnosticsSnapshot(
+                codec = null,
+                // Report the floor rate actually used — the discovered realized
+                // rate on a RATE_NOT_HONORED decline, else the codec fallback. The snapshot must not
+                // claim 48 kHz when the AudioTrack was opened at the discovered rate.
+                sampleRateHz = floorRateHz,
+                bitsPerSample = CODEC_FALLBACK_BITS_PER_SAMPLE,
+                isCodecWitnessed = false,
+                deviceProductName = initialDeviceName,
+                profile = null,
+            )
+            val routeLabel = when {
+                explicitUsb -> "USB-shared"
+                explicitWired -> "WiredHeadset"
+                else -> "speaker"
+            }
+            Log.d(TAG, "create: $routeLabel floor — " +
+                "${floorRateHz}Hz" +
+                (if (penitentDiscoveredRateHz != null) " (discovered native-petition rate)" else "") +
+                " / ${CODEC_FALLBACK_BITS_PER_SAMPLE}-bit / encoding=$floorEncoding " +
+                "buffer=${bufferSize}B ($displayName)")
+        }
+
+        // Preferred device lookup.
+        // BuiltInSpeaker: resolve the actual TYPE_BUILTIN_SPEAKER AudioDeviceInfo and pin it.
+        //   This is the ONLY path that guarantees the phone speaker is reached when BT is on.
+        // WiredHeadset: resolve TYPE_WIRED_HEADPHONES / TYPE_WIRED_HEADSET via resolveWiredHeadset().
+        //   Device absent → fall back to TYPE_BUILTIN_SPEAKER.
+        // UsbShared: resolve by deviceId (best-effort); fall through to productName scan if the
+        //   id is stale. Device absent → fall back to TYPE_BUILTIN_SPEAKER.
+        // Bt with resolved btRoute: resolve by deviceId (existing path).
+        // Bt with unresolved btRoute: pin TYPE_BUILTIN_SPEAKER as the deterministic floor.
+        val preferredDevice: AudioDeviceInfo? = when {
+            explicitSpeaker -> {
+                // Resolve TYPE_BUILTIN_SPEAKER from the output device list.
+                // Mirrors resolveAudioDeviceInfo() but filters by type, not by id.
+                val speakerDevice = resolveBuiltinSpeaker()
+                if (speakerDevice == null) {
+                    Log.w(TAG, "create: TYPE_BUILTIN_SPEAKER not found in output device list — " +
+                        "speaker-floor rejection will follow")
+                } else {
+                    Log.d(TAG, "create: BuiltInSpeaker — pinning device id=${speakerDevice.id} " +
+                        "type=${speakerDevice.type} productName=${speakerDevice.productName}")
+                }
+                speakerDevice
+            }
+            explicitWired -> {
+                // WiredHeadset: resolve TYPE_WIRED_HEADPHONES / TYPE_WIRED_HEADSET.
+                // When device is absent, fall back to the built-in speaker.
+                // The honest-abort path for PENITENT is handled in createForPenitent (deviceId <= 0).
+                val wiredDevice = resolveWiredHeadset()
+                if (wiredDevice == null) {
+                    Log.w(TAG, "create: WiredHeadset — no TYPE_WIRED_HEADPHONES/HEADSET found " +
+                        "in output device list — falling back to speaker")
+                    resolveBuiltinSpeaker()
+                } else {
+                    Log.d(TAG, "create: WiredHeadset — pinning device id=${wiredDevice.id} " +
+                        "type=${wiredDevice.type} productName=${wiredDevice.productName}")
+                    wiredDevice
+                }
+            }
+            explicitUsb -> {
+                // UsbShared: resolve by deviceId first (fast path); fall through to productName
+                // scan if id is stale (device was reconnected and id changed).
+                val usbSelection = routeSelection as HereticalRouteSelection.UsbShared
+                val byId = resolveAudioDeviceInfo(usbSelection.deviceId)
+                if (byId != null) {
+                    Log.d(TAG, "create: UsbShared — pinned by deviceId=${usbSelection.deviceId} " +
+                        "productName=${byId.productName}")
+                    byId
+                } else {
+                    // id is stale — scan by productName among USB-type outputs.
+                    val byName = resolveUsbDeviceByName(usbSelection.productName)
+                    if (byName != null) {
+                        Log.d(TAG, "create: UsbShared — deviceId stale; pinned by productName=" +
+                            "${usbSelection.productName} newId=${byName.id}")
+                    } else {
+                        Log.w(TAG, "create: UsbShared — device not found by id=${usbSelection.deviceId} " +
+                            "or productName=${usbSelection.productName} — falling back to speaker")
+                    }
+                    byName ?: resolveBuiltinSpeaker()
+                }
+            }
+            btRoute != null -> {
+                resolveAudioDeviceInfo(btRoute.deviceId) ?: run {
+                    Log.w(TAG, "create: AudioDeviceInfo not found for deviceId=${btRoute.deviceId} " +
+                        "(${btRoute.productName}) — falling back to speaker")
+                    resolveBuiltinSpeaker()
+                }
+            }
+            else -> {
+                val speakerDevice = resolveBuiltinSpeaker()
+                if (speakerDevice == null) {
+                    Log.w(TAG, "create: no selected device resolved; speaker device not reported")
+                } else {
+                    Log.d(TAG, "create: no selected device resolved; pinning speaker floor " +
+                        "id=${speakerDevice.id}")
+                }
+                speakerDevice
+            }
+        }
+
+        return ResolvedOutput(btRoute, format, diagSnapshot, preferredDevice)
+    }
+
+    private class ResolvedOutput(
+        val btRoute: BtRoute?,
+        val format: HereticalAudioFormat,
+        val diagnostics: HereticalDiagnosticsSnapshot,
+        val preferredDevice: AudioDeviceInfo?,
+    )
+
+    /** Whether any sound effect is configured to run (the BassPrint stage is the caller's to add). */
+    private fun effectsConfigured(): Boolean {
+        val eqCfg        = getEqConfiguration()
+        val convolverCfg = getConvolverConfiguration()
+        val convolverIr  = getLoadedConvolverIr()
+        val crossfeedCfg = getCrossfeedConfiguration()
+        val audCompCfg   = getAuditoryCompConfiguration()
+        return (eqCfg != null && eqCfg.enabled && !eqCfg.isFlat()) ||
+            (convolverCfg != null && convolverCfg.enabled && convolverIr != null) ||
+            (crossfeedCfg != null && crossfeedCfg.enabled) ||
+            (audCompCfg != null && audCompCfg.enabled)
+    }
+
+    /** The facts of a running session a next song is admitted against. */
+    private class JoinContext(
+        val routeSelection: HereticalRouteSelection,
+        val preferredDeviceId: Int?,
+        val format: HereticalAudioFormat,
+        val diagnostics: HereticalDiagnosticsSnapshot,
+        val clipLedger: com.voxmachinaaudio.player.common.SessionClipLedger,
+    )
+
+    /**
+     * One song's facts, for a session's first song and for a next one: [base] with the song's source and stage rows,
+     * and the stamp its ReplayGain is computed from.
+     */
+    private fun songFacts(
+        base: HereticalDiagnosticsSnapshot,
+        result: AudioSourceResult,
+        notch: Int,
+        songId: Long?,
+        snapshot: HereticalTemperedSnapshot?,
+        measured: HereticalMeasuredLoudness?,
+        warnings: List<String>,
+    ): Pair<HereticalDiagnosticsSnapshot, HereticalRgStamp> {
+        val dsp = result.dspState
+        val diagnostics = base.copy(
+            sourceSampleRateHz = result.sourceSampleRateHz,
+            // Oracle-gated truth (null = lossy/unknown; 1 = DSD; N = lossless depth), never the float stride.
+            sourceBitsPerSample = result.sourceTruthBitDepth,
+            sourceBitrateKbps = result.sourceBitrateKbps,
+            sourceSampleEncoding = result.sourceSampleEncoding,
+            dspConstructionWarnings = warnings,
+            temperedActive = dsp.temperedActive,
+            temperedLiftDb = result.temperedLevel?.liftDb,
+            temperedNetLevelDb = result.temperedLevel?.netLevelDb,
+            temperedReachesTarget = result.temperedLevel?.reachesTarget ?: true,
+            temperedUpperLiftDb = result.temperedLevel?.upperLiftDb,
+            temperedSynthesisCornerHz = result.temperedLevel?.resolution?.let { benedictionSynthesisCornerHz(it.sigma, it.synthesisCornerHz) },
+            temperedShaping = result.temperedLevel?.resolution?.let { benedictionShaping(it.shapingGain) } ?: false,
+            temperedDryReason = temperedDryReasonOf(notch, songId, snapshot, dsp),
+            temperedBuiltNotch = notch,
+            // True source format label (DSD rate or PCM codec name)
+            sourceFormatLabel = result.sourceFormatLabel,
+            // DSD source metadata for the DECIMATION stage card
+            isDsdSource = result.isDsdSource,
+            dsdRateLabel = result.dsdRateLabel,
+            dsdFrequencyHz = result.dsdFrequencyHz,
+            // Decoder identity for SOURCE → DECODE "Decoder" row
+            decoderLabel = result.decoderLabel,
+            // Channel-conform witness — source channel count + conform action label
+            sourceChannelCount = result.sourceChannelCount,
+            channelConformLabel = result.channelConformLabel,
+            channelOrderWitnessed = result.channelOrderWitnessed,
+        )
+        // The tag floats and the credit of the stage the builder actually built, as ONE immutable object.
+        val stamp = HereticalRgStamp(
+            trackGainDb = result.rgTrackGainDb,
+            trackPeak = result.rgTrackPeak,
+            albumGainDb = result.rgAlbumGainDb,
+            albumPeak = result.rgAlbumPeak,
+            isOpus = result.isOpusSource,
+            creditDb = result.temperedCreditDb,
+            measured = measured,
+        )
+        return diagnostics to stamp
+    }
+
+    /**
+     * Build the next song's chain (decoder, channel conform, BassPrint, at its own rate) for the running session, and
+     * read its first frames. Null, with the reason logged, when a session created for it now would not play on the
+     * same device, in the same format, as PCM. Every read is of [next]'s own request and no per-session slot is
+     * written. The effects already run above the resampler and are not built again.
+     */
+    private suspend fun stageNextSong(next: HereticalNextTrack, context: JoinContext): HereticalStagedSong? {
+        fun refused(reason: String): HereticalStagedSong? {
+            Log.i(TAG, "join refused: $reason (entry=${next.entryId})")
+            return null
+        }
+        val request = next.request()
+        val songId = request.songId
+        val notch = getTemperedNotch().coerceAtLeast(0)
+        val read = readTemperedSnapshot
+        // The row is read whether or not BassPrint is on: it carries the song's measured loudness.
+        val row = if (read == null || songId == null || songId == 0L) {
+            null
+        } else {
+            withTimeoutOrNull(TEMPERED_READ_TIMEOUT_MS) { read(songId, notch, FidelityPolicy.HERETICAL) }
+        }
+        val snapshot = row?.takeIf { notch > 0 }
+        val dsdInfo = (request.dsdWitness as? HereticalDsdWitness.Present)?.info
+        val dsdRate = dsdInfo?.dsdRate
+        if (dsdInfo != null && dsdRate != null && dsdInfo.channelCount == 2 &&
+            NativeDsdEligibility.shouldAttemptNativeDsd(
+                isDsd = true,
+                sourceChannelCount = dsdInfo.channelCount,
+                route = context.routeSelection,
+                dspActive = effectsConfigured() || snapshot?.tempered == true,
+                probeSupported = HereticalNativeDsdProbe.probe(dsdRate.bitRateHz.toInt(), dsdInfo.channelCount).supported,
+            )
+        ) return refused("it would play as native DSD")
+        val output = resolveOutput(
+            context.routeSelection, Long.MAX_VALUE / 2, next.displayName ?: "unknown", penitentDiscoveredRateHz = null,
+        )
+        if (output.preferredDevice?.id != context.preferredDeviceId) return refused("another output device")
+        // Only what describes the samples: the buffer size is asked of the system anew and may differ.
+        if (output.format.sampleRateHz != context.format.sampleRateHz || output.format.encoding != context.format.encoding) return refused("another output format")
+        val built = buildAudioSource(
+            context.format, 0L, deferOutputChain = true, clipLedger = context.clipLedger,
+            temperedSnapshot = snapshot, request = request, effectsAheadOfResampler = false,
+        )
+        val result = when (built) {
+            is BuildResult.Ok -> built.result
+            is BuildResult.Failed -> return refused(built.reason.displayMessage)
+        }
+        val chain = result.resamplerInnerChain as HereticalDspChainSource
+        val primed = try {
+            PrimedPcmFloatSource.prime(chain, CHUNK_FRAMES)
+        } catch (e: Exception) {
+            chain.close()
+            throw e
+        }
+        if (primed == null) {
+            chain.close()
+            return refused("it gave no audio")
+        }
+        // The stamp names this song, measured or not, so its gain is never computed from the queue's current one.
+        val measured = row?.measured ?: HereticalMeasuredLoudness(null, null, songId)
+        val base = context.diagnostics
+        val warnings = base.dspConstructionWarnings.filterNot { it.startsWith("TemperedProcessor") } + result.dspWarnings
+        // The deferred build's result carries no credit; this chain holds the stage, so the stamp states it.
+        val credited = result.copy(temperedCreditDb = result.temperedLevel?.creditDb ?: 0f)
+        val (diagnostics, stamp) = songFacts(base, credited, notch, songId, snapshot, measured, warnings)
+        return HereticalStagedSong(
+            source = primed,
+            record = HereticalSongRecord(
+                entryId = next.entryId,
+                songId = songId,
+                chain = chain,
+                seekBaseFrames = 0L,
+                probedDurationMs = result.probedDurationMs,
+                diagnostics = diagnostics,
+                decodeEndWitness = result.decodeEndWitness,
+                rgStamp = stamp,
+                originDepthBits = result.sourceTruthBitDepth?.takeIf { it in 2..32 } ?: 0,
+            ),
+            sampleRateHz = result.sourceSampleRateHz,
+            durationFrames = result.probedDurationMs.coerceAtLeast(0L) * result.sourceSampleRateHz / 1000L,
+        )
     }
 
     /**
@@ -1071,14 +1460,15 @@ internal class HereticalSessionFactory(
         clipLedger = sessionClipLedger
         // The stage's ONE row read, and a clean credit.
         // The previous session's credit never carries over: the stamp's credit is 0 from here until THIS create's own stage says otherwise. The slider's
-        // notch and the request's songId are read ONCE here and carried through create (selection equals construction); at notch 0, under a refusing policy
-        // or with no songId the lambda is never invoked. The Tempered bit is `resolve(row, notch, policy, tiers, null)` with THIS call's own policy
+        // notch and the request's songId are read ONCE here and carried through create (selection equals construction); under a refusing policy or with
+        // no songId the lambda is never invoked. The Tempered bit is `resolve(row, notch, policy, tiers, null)` with THIS call's own policy
         // parameter, never a live read.
         clearStampedCredit()
         val temperedNotch = getTemperedNotch().coerceAtLeast(0)
         val request = readRequestIdentity() // The request's identity, taken ONCE, before any suspension, and used for the whole call
         val requestSongId = request.songId
-        val temperedSnapshot = readTemperedSnapshotForCreate(temperedNotch, requestSongId, policy)
+        val row = readTemperedSnapshotForCreate(temperedNotch, requestSongId, policy)
+        val temperedSnapshot = row?.takeIf { temperedNotch > 0 } // the stage's own input: none at notch 0
         val temperedWanted = temperedSnapshot?.tempered == true
         // Compute dspActive from live config.
         // dspActive is INTERNALLY derived from the same lambda accessors the factory holds
@@ -1115,16 +1505,7 @@ internal class HereticalSessionFactory(
         // A startup restore of the saved room still pending is out of time: abandoned here, just ahead of the first
         // room read (nothing above reads the room or returns), so this create builds without it (the card states it).
         abandonRoomRestore()
-        val eqCfg        = getEqConfiguration()
-        val convolverCfg = getConvolverConfiguration()
-        val convolverIr  = getLoadedConvolverIr()
-        val crossfeedCfg = getCrossfeedConfiguration()
-        val audCompCfg   = getAuditoryCompConfiguration()
-        val dspActive = (eqCfg != null && eqCfg.enabled && !eqCfg.isFlat()) ||
-            (convolverCfg != null && convolverCfg.enabled && convolverIr != null) ||
-            (crossfeedCfg != null && crossfeedCfg.enabled) ||
-            (audCompCfg != null && audCompCfg.enabled) ||
-            temperedWanted
+        val dspActive = effectsConfigured() || temperedWanted
         val displayName = getDisplayName() ?: "unknown"
 
         // PRE-EMPTIVE NATIVE-DSD FORK
@@ -1383,214 +1764,14 @@ internal class HereticalSessionFactory(
             }
         }
 
-        // Route resolution (speaker floor).
-        // BuiltInSpeaker: short-circuit — do NOT attempt BT resolution at all.
-        // UsbShared:     no BT; preferredDevice is resolved by USB deviceId below.
-        // Bt:            resolve from preference against live route list.
-        // Missing/default state is BuiltInSpeaker; the factory never auto-picks a connected route.
-        // Under HERETICAL the service chooses an arrival by saving it as the selection first
-        // so it reaches here as an explicit Bt selection.
-        //
-        // UsbShared resolves to btRoute=null + a USB preferredDevice pin.
+        val output = resolveOutput(routeSelection, targetFrames, displayName, penitentDiscoveredRateHz)
         val explicitSpeaker = routeSelection is HereticalRouteSelection.BuiltInSpeaker
         val explicitUsb = routeSelection is HereticalRouteSelection.UsbShared
         val explicitWired = routeSelection is HereticalRouteSelection.WiredHeadset
-        val btRoute: BtRoute? = when {
-            explicitSpeaker -> {
-                // User explicitly chose the built-in speaker — skip BT resolution entirely.
-                Log.d(TAG, "create: BuiltInSpeaker selection — BT resolution skipped; " +
-                    "will pin TYPE_BUILTIN_SPEAKER via resolveBuiltinSpeaker()")
-                null
-            }
-            explicitUsb -> {
-                // User explicitly chose a USB DAC via the shared mixer — skip BT resolution.
-                // preferredDevice is resolved below by USB deviceId.
-                Log.d(TAG, "create: UsbShared selection — BT resolution skipped; " +
-                    "will pin USB device via resolveAudioDeviceInfo(deviceId)")
-                null
-            }
-            explicitWired -> {
-                // User explicitly chose the analog wired headphone output — skip BT resolution.
-                // preferredDevice is resolved below via resolveWiredHeadset().
-                Log.d(TAG, "create: WiredHeadset selection — BT resolution skipped; " +
-                    "will pin wired device via resolveWiredHeadset()")
-                null
-            }
-            else -> {
-                // Bt only: resolve the persisted route. If stale, fall through to the speaker floor.
-                val legacyPair: Pair<String, com.voxmachinaaudio.player.bt.BtProfile>? =
-                    when (routeSelection) {
-                        is HereticalRouteSelection.Bt ->
-                            routeSelection.productName to routeSelection.profile
-                        else -> null
-                    }
-                resolveRoute(legacyPair).also { route ->
-                    if (route != null) {
-                        Log.d(TAG, "create: BT route resolved — ${route.productName} " +
-                            "profile=${route.profile} codec=${route.codec} " +
-                            "sampleRate=${route.sampleRateHz} bitsPerSample=${route.bitsPerSample} " +
-                            "targetFrames=$targetFrames")
-                    } else {
-                        Log.d(TAG, "create: no BT route available — using selected-device floor " +
-                            "(§III.J always-available floor; not a rejection)")
-                    }
-                }
-            }
-        }
-
-        // ── Resolve codec target + diagnostics at construction time ──────────────
-        // When a BT route is available, use its codec format. Otherwise use the safe
-        // fallback (48 kHz / 16-bit) which is correct for the selected-device floor.
-        val format: HereticalAudioFormat
-        val diagSnapshot: HereticalDiagnosticsSnapshot
-
-        if (btRoute != null) {
-            val resolved = resolveFormatAndDiagnostics(btRoute)
-            format = resolved.first
-            diagSnapshot = resolved.second
-            if (!diagSnapshot.isCodecWitnessed) {
-                Log.w(TAG, "create: BT codec unwitnessed — safe-fallback applied: " +
-                    "${diagSnapshot.sampleRateHz}Hz / ${diagSnapshot.bitsPerSample}-bit " +
-                    "(codec=${diagSnapshot.codec}, route.sampleRateHz=${btRoute.sampleRateHz})")
-            } else {
-                Log.d(TAG, "create: BT codec witnessed — ${diagSnapshot.codec?.displayName} " +
-                    "${diagSnapshot.sampleRateHz}Hz / ${diagSnapshot.bitsPerSample}-bit " +
-                    "encoding=${format.encoding}")
-            }
-        } else {
-            // Speaker/wired/USB-shared floor: negotiate encoding at the fallback sample rate.
-            // Float encoding is preferred where the platform supports it; 16-bit is the fallback.
-            //
-            // Discovered-rate threading: when the PENITENT petition declined
-            // because the output realized a DIFFERENT rate (RATE_NOT_HONORED), resample the heretical
-            // fallback to THAT discovered rate (witnessed, known-accepted) rather than the blind 48 kHz
-            // codec fallback. penitentDiscoveredRateHz is non-null only on that decline; null on every
-            // other path (HERETICAL policy, hard-fail, unsupported-format) → CODEC_FALLBACK_SAMPLE_RATE_HZ.
-            val floorRateHz = penitentDiscoveredRateHz ?: CODEC_FALLBACK_SAMPLE_RATE_HZ
-            val floorEncoding = if (isFloatEncodingSupported(floorRateHz)) {
-                AudioFormat.ENCODING_PCM_FLOAT
-            } else {
-                CODEC_FALLBACK_ENCODING
-            }
-            val bufferSize = HereticalAudioTrackSink.computeBufferSizeBytes(
-                floorRateHz, floorEncoding,
-            )
-            format = HereticalAudioFormat(
-                sampleRateHz = floorRateHz,
-                encoding = floorEncoding,
-                bufferSizeBytes = bufferSize,
-            )
-            // Diagnostics: route witnessed live after play() via onRouteChanged callback.
-            // For USB-shared, use the persisted productName as the initial device label so the
-            // construction-time snapshot is honest before the AudioRouting callback fires.
-            // The USB case is distinguished from Speaker/Wired in the initial snapshot;
-            // WiredHeadset gets its own initial label.
-            val initialDeviceName = when {
-                explicitUsb -> (routeSelection as HereticalRouteSelection.UsbShared).productName
-                explicitWired -> "Wired Headphones / Headset"
-                else -> "Speaker"
-            }
-            diagSnapshot = HereticalDiagnosticsSnapshot(
-                codec = null,
-                // Report the floor rate actually used — the discovered realized
-                // rate on a RATE_NOT_HONORED decline, else the codec fallback. The snapshot must not
-                // claim 48 kHz when the AudioTrack was opened at the discovered rate.
-                sampleRateHz = floorRateHz,
-                bitsPerSample = CODEC_FALLBACK_BITS_PER_SAMPLE,
-                isCodecWitnessed = false,
-                deviceProductName = initialDeviceName,
-                profile = null,
-            )
-            val routeLabel = when {
-                explicitUsb -> "USB-shared"
-                explicitWired -> "WiredHeadset"
-                else -> "speaker"
-            }
-            Log.d(TAG, "create: $routeLabel floor — " +
-                "${floorRateHz}Hz" +
-                (if (penitentDiscoveredRateHz != null) " (discovered native-petition rate)" else "") +
-                " / ${CODEC_FALLBACK_BITS_PER_SAMPLE}-bit / encoding=$floorEncoding " +
-                "buffer=${bufferSize}B ($displayName)")
-        }
-
-        // Preferred device lookup.
-        // BuiltInSpeaker: resolve the actual TYPE_BUILTIN_SPEAKER AudioDeviceInfo and pin it.
-        //   This is the ONLY path that guarantees the phone speaker is reached when BT is on.
-        // WiredHeadset: resolve TYPE_WIRED_HEADPHONES / TYPE_WIRED_HEADSET via resolveWiredHeadset().
-        //   Device absent → fall back to TYPE_BUILTIN_SPEAKER.
-        // UsbShared: resolve by deviceId (best-effort); fall through to productName scan if the
-        //   id is stale. Device absent → fall back to TYPE_BUILTIN_SPEAKER.
-        // Bt with resolved btRoute: resolve by deviceId (existing path).
-        // Bt with unresolved btRoute: pin TYPE_BUILTIN_SPEAKER as the deterministic floor.
-        val preferredDevice: AudioDeviceInfo? = when {
-            explicitSpeaker -> {
-                // Resolve TYPE_BUILTIN_SPEAKER from the output device list.
-                // Mirrors resolveAudioDeviceInfo() but filters by type, not by id.
-                val speakerDevice = resolveBuiltinSpeaker()
-                if (speakerDevice == null) {
-                    Log.w(TAG, "create: TYPE_BUILTIN_SPEAKER not found in output device list — " +
-                        "speaker-floor rejection will follow")
-                } else {
-                    Log.d(TAG, "create: BuiltInSpeaker — pinning device id=${speakerDevice.id} " +
-                        "type=${speakerDevice.type} productName=${speakerDevice.productName}")
-                }
-                speakerDevice
-            }
-            explicitWired -> {
-                // WiredHeadset: resolve TYPE_WIRED_HEADPHONES / TYPE_WIRED_HEADSET.
-                // When device is absent, fall back to the built-in speaker.
-                // The honest-abort path for PENITENT is handled in createForPenitent (deviceId <= 0).
-                val wiredDevice = resolveWiredHeadset()
-                if (wiredDevice == null) {
-                    Log.w(TAG, "create: WiredHeadset — no TYPE_WIRED_HEADPHONES/HEADSET found " +
-                        "in output device list — falling back to speaker")
-                    resolveBuiltinSpeaker()
-                } else {
-                    Log.d(TAG, "create: WiredHeadset — pinning device id=${wiredDevice.id} " +
-                        "type=${wiredDevice.type} productName=${wiredDevice.productName}")
-                    wiredDevice
-                }
-            }
-            explicitUsb -> {
-                // UsbShared: resolve by deviceId first (fast path); fall through to productName
-                // scan if id is stale (device was reconnected and id changed).
-                val usbSelection = routeSelection as HereticalRouteSelection.UsbShared
-                val byId = resolveAudioDeviceInfo(usbSelection.deviceId)
-                if (byId != null) {
-                    Log.d(TAG, "create: UsbShared — pinned by deviceId=${usbSelection.deviceId} " +
-                        "productName=${byId.productName}")
-                    byId
-                } else {
-                    // id is stale — scan by productName among USB-type outputs.
-                    val byName = resolveUsbDeviceByName(usbSelection.productName)
-                    if (byName != null) {
-                        Log.d(TAG, "create: UsbShared — deviceId stale; pinned by productName=" +
-                            "${usbSelection.productName} newId=${byName.id}")
-                    } else {
-                        Log.w(TAG, "create: UsbShared — device not found by id=${usbSelection.deviceId} " +
-                            "or productName=${usbSelection.productName} — falling back to speaker")
-                    }
-                    byName ?: resolveBuiltinSpeaker()
-                }
-            }
-            btRoute != null -> {
-                resolveAudioDeviceInfo(btRoute.deviceId) ?: run {
-                    Log.w(TAG, "create: AudioDeviceInfo not found for deviceId=${btRoute.deviceId} " +
-                        "(${btRoute.productName}) — falling back to speaker")
-                    resolveBuiltinSpeaker()
-                }
-            }
-            else -> {
-                val speakerDevice = resolveBuiltinSpeaker()
-                if (speakerDevice == null) {
-                    Log.w(TAG, "create: no selected device resolved; speaker device not reported")
-                } else {
-                    Log.d(TAG, "create: no selected device resolved; pinning speaker floor " +
-                        "id=${speakerDevice.id}")
-                }
-                speakerDevice
-            }
-        }
+        val btRoute = output.btRoute
+        val format = output.format
+        val diagSnapshot = output.diagnostics
+        val preferredDevice = output.preferredDevice
 
         if (preferredDevice == null) {
             val reason = RejectionReason.SPEAKER_DEVICE_NOT_FOUND
@@ -1609,6 +1790,7 @@ internal class HereticalSessionFactory(
             format, seekFramePosition, deferOutputChain = false, clipLedger = sessionClipLedger,
             temperedSnapshot = temperedSnapshot,
             request = request,
+            measured = row?.measured,
         )
         val sourceResult = when (buildResult) {
             is BuildResult.Ok -> buildResult.result
@@ -1650,17 +1832,12 @@ internal class HereticalSessionFactory(
         // stage is identity (sourceResult.temperedCreditDb is the credit of the stage the builder actually built and reset). Under Penitent the service
         // forces REPLAYGAIN, a source with no credit arm.
         val sessionCreditDb = sourceResult.temperedCreditDb
-        // The snapshot's measured loudness serves the want only where a credit is held (credit 0 keeps today's path exactly: the service's cache).
-        val sessionMeasured = if (sessionCreditDb > 0f) temperedSnapshot?.measured else null
-        rgStamp = HereticalRgStamp(
-            trackGainDb = sourceResult.rgTrackGainDb,
-            trackPeak = sourceResult.rgTrackPeak,
-            albumGainDb = sourceResult.rgAlbumGainDb,
-            albumPeak = sourceResult.rgAlbumPeak,
-            isOpus = sourceResult.isOpusSource,
-            creditDb = sessionCreditDb,
-            measured = sessionMeasured,
+        // The row's measured loudness serves the want with or without a credit, as a staged next song's does.
+        val sessionMeasured = row?.measured
+        val (songDiag, songStamp) = songFacts(
+            diagSnapshot, sourceResult, temperedNotch, requestSongId, temperedSnapshot, sessionMeasured, dspWarnings,
         )
+        rgStamp = songStamp
         val commitRg = computeRg(
             sourceResult.rgTrackGainDb, sourceResult.rgTrackPeak,
             sourceResult.rgAlbumGainDb, sourceResult.rgAlbumPeak,
@@ -1668,14 +1845,7 @@ internal class HereticalSessionFactory(
             sessionCreditDb,
             sessionMeasured,
         )
-        val finalDiag = diagSnapshot.copy(
-            sourceSampleRateHz = sourceRateHz,
-            // Oracle-gated truth (null = lossy/unknown; 1 = DSD; N = lossless depth).
-            // Reads sourceTruthBitDepth — NEVER sourceResult.sourceBitDepth (that is the float stride).
-            sourceBitsPerSample = sourceResult.sourceTruthBitDepth,
-            sourceBitrateKbps   = sourceResult.sourceBitrateKbps,
-            sourceSampleEncoding = sourceResult.sourceSampleEncoding,
-            dspConstructionWarnings = dspWarnings,
+        val finalDiag = songDiag.copy(
             resamplerFilterMode = sourceResult.resamplerFilterMode,
             eqActive = dsp.eqActive,
             eqBandCount = dsp.eqBandCount,
@@ -1699,29 +1869,8 @@ internal class HereticalSessionFactory(
             replayGainActive = commitRg.active,
             replayGainMode   = commitRg.modeLabel,
             normalizationSource = commitRg.source,
-            // The stage's truth and the returned level from the SAME call that formed the gain.
-            temperedActive = dsp.temperedActive,
-            temperedLiftDb = sourceResult.temperedLevel?.liftDb,
-            temperedNetLevelDb = sourceResult.temperedLevel?.netLevelDb,
+            // The returned level from the SAME call that formed the gain.
             temperedReturnedDb = commitRg.returnedDb,
-            temperedReachesTarget = sourceResult.temperedLevel?.reachesTarget ?: true,
-            temperedUpperLiftDb = sourceResult.temperedLevel?.upperLiftDb,
-            temperedSynthesisCornerHz = sourceResult.temperedLevel?.resolution?.let { benedictionSynthesisCornerHz(it.sigma, it.synthesisCornerHz) },
-            temperedShaping = sourceResult.temperedLevel?.resolution?.let { benedictionShaping(it.shapingGain) } ?: false,
-            temperedDryReason = temperedDryReasonOf(temperedNotch, requestSongId, temperedSnapshot, dsp),
-            temperedBuiltNotch = temperedNotch,
-            // True source format label (DSD rate or PCM codec name)
-            sourceFormatLabel = sourceResult.sourceFormatLabel,
-            // DSD source metadata for the DECIMATION stage card
-            isDsdSource = sourceResult.isDsdSource,
-            dsdRateLabel = sourceResult.dsdRateLabel,
-            dsdFrequencyHz = sourceResult.dsdFrequencyHz,
-            // Decoder identity for SOURCE → DECODE "Decoder" row
-            decoderLabel = sourceResult.decoderLabel,
-            // Channel-conform witness — source channel count + conform action label
-            sourceChannelCount = sourceResult.sourceChannelCount,
-            channelConformLabel = sourceResult.channelConformLabel,
-            channelOrderWitnessed = sourceResult.channelOrderWitnessed,
             // Under PENITENT policy the AudioTrack fallback carries
             // PenitentDenied posture, NEVER Resigned. If penitentDenial is non-null, the FSM
             // ABORTed and we must embed the denial so the badge reads "PENITENT · DENIED".
@@ -1814,12 +1963,36 @@ internal class HereticalSessionFactory(
             seekBaseFrames = seekFramePosition, // offset so reported position = absolute track position
             gainStage = gainStage, // float-domain gain stage; null = legacy scalar path
             outputEncoding = format.encoding, // drives pacing loop write-path selection
-            sessionSource = sourceResult.resamplerInnerChain, // resampler-unowned sub-chain; must be closed by session
+            sessionSource = sourceResult.swappable ?: sourceResult.resamplerInnerChain, // resampler-unowned sub-chain; must be closed by session
+            songId = requestSongId,
+            firstChain = sourceResult.resamplerInnerChain as? HereticalDspChainSource,
             resampler = sourceResult.resampler, // live ref for filter-mode hot-swap
             resolvedDeviceKey = resolvedDeviceKey, // covenant-witnessed canonical device key; null for non-USB routes
             deviceStillPresentFn = deviceStillPresentFn, // DEAD_OBJECT recovery device-gone guard
             decodeEndWitness = sourceResult.decodeEndWitness,
         )
+
+        val swappable = sourceResult.swappable
+        val resampler = sourceResult.resampler
+        val chain = sourceResult.resamplerInnerChain as? HereticalDspChainSource
+        if (policy == FidelityPolicy.HERETICAL && swappable != null && resampler != null && chain != null && gainStage != null) {
+            val context = JoinContext(routeSelection, preferredDevice.id, format, finalDiag, sessionClipLedger)
+            session.joinSeat = HereticalJoinSeat(
+                swappable = swappable,
+                resampler = resampler,
+                gainStage = gainStage,
+                stage = { next -> stageNextSong(next, context) },
+                computeGain = { song ->
+                    val t = song.rgStamp
+                    computeRg(t.trackGainDb, t.trackPeak, t.albumGainDb, t.albumPeak, t.isOpus, t.creditDb, t.measured)
+                },
+                stamp = {
+                    rgStamp = it
+                    // A row read for an earlier song is dropped; one a concurrent create made for this song is kept.
+                    if (heldTemperedRead?.songId != it.measured?.songId) heldTemperedRead = null
+                },
+            )
+        }
 
         return CreateResult.Success(session)
     }
@@ -3190,6 +3363,9 @@ internal class HereticalSessionFactory(
         clipLedger: com.voxmachinaaudio.player.common.SessionClipLedger,
         temperedSnapshot: HereticalTemperedSnapshot? = null, // the ONE snapshot of this create
         request: RequestIdentity, // the request's identity, taken once by [create]
+        /** Whether EQ, crossfeed, compensation and room run in the chain ahead of the resampler. */
+        effectsAheadOfResampler: Boolean = deferOutputChain,
+        measured: HereticalMeasuredLoudness? = null, // the row's loudness, for the gain seed
     ): BuildResult { // returns a named BuildResult
         val sourceSampleRateHz: Int
         val baseSource: PcmFloatSource
@@ -3689,13 +3865,13 @@ internal class HereticalSessionFactory(
             snapshot = temperedSnapshot,
             sourceRateHz = sourceSampleRateHz,
             requestedFrame = seekRequestedFrame,
-            deferReset = deferOutputChain,
+            deferReset = deferOutputChain && effectsAheadOfResampler,
         )
 
         // ── DSP chain ahead of the resampler, at SOURCE rate ────────────────
         // The BassPrint stage always runs here. EQ, crossfeed, compensation and room run here only on the deferred (AAudio) build; on the AudioTrack
-        // path they are built below, over the resampler's output.
-        fun <T> aheadOfResampler(get: () -> T?): () -> T? = if (deferOutputChain) get else ({ null })
+        // path they are built below, over the resampler's output, once per session: a next song's chain carries none.
+        fun <T> aheadOfResampler(get: () -> T?): () -> T? = if (effectsAheadOfResampler) get else ({ null })
         val (chainSource, dspWarnings, dspState) = HereticalDspChainBuilder.build(
             baseSource = conformedSource,
             sourceSampleRateHz = sourceSampleRateHz,
@@ -3710,7 +3886,6 @@ internal class HereticalSessionFactory(
         // (The credit is read here for the deferred Penitent build too; its early return below simply does not carry it on its result.)
         val temperedLevel = temperedPlacement.level?.takeIf { dspState.temperedActive }
         val temperedCreditDb = temperedLevel?.creditDb ?: 0f
-        val seedMeasured = if (temperedCreditDb > 0f) temperedSnapshot?.measured else null
 
         // Deferred construction split.
         // When deferOutputChain=true (Penitent early build): return ONLY chainSource + metadata.
@@ -3773,9 +3948,11 @@ internal class HereticalSessionFactory(
         val filterMode = getResamplerFilterMode()
         // A resampler that cannot be built (memory ceiling, or no native handle) is a
         // typed rejection, never a source that plays silence. The decode chain opened above is released first.
+        // The swappable source sits under the resampler, so a next song's chain can take this one's place.
+        val swappable = com.voxmachinaaudio.player.heretical.source.SwappablePcmSource(chainSource)
         val ironFurnace = try {
             HotSwappableResamplerSource(
-                inner = chainSource,
+                inner = swappable,
                 inputRateHz = sourceSampleRateHz,
                 outputRateHz = format.sampleRateHz,
                 filterMode = filterMode,
@@ -3828,7 +4005,7 @@ internal class HereticalSessionFactory(
         // RG is per-track → the per-track session rebuild automatically refreshes the seed.
         // The seed carries this session's credit from the first chunk (the credit is an explicit argument, from the resolution held in this frame).
         val initialGainState = GainState(
-            rgLinear = computeRg(srcRgTrackGainDb, srcRgTrackPeak, srcRgAlbumGainDb, srcRgAlbumPeak, srcIsOpus, temperedCreditDb, seedMeasured).linear,
+            rgLinear = computeRg(srcRgTrackGainDb, srcRgTrackPeak, srcRgAlbumGainDb, srcRgAlbumPeak, srcIsOpus, temperedCreditDb, measured).linear,
         )
         val gainStage = HereticalGainStage(
             upstream = effectsSource,
@@ -3865,6 +4042,7 @@ internal class HereticalSessionFactory(
             channelOrderWitnessed = channelOrderWitnessed,
             resamplerInnerChain = chainSource, // session owns this so native handle is released on teardown
             resampler = ironFurnace, // live ref for offerFilterMode hot-swap
+            swappable = swappable,
             sourceBytesPerSample = sourceBytesPerSample, // true decoder stride, not bitDepth/8
             sourceBitDepth = sourceBitDepthActual, // actual header bit depth (stride; DSD=32)
             isIntegerEligibleDecoder = isIntegerEligibleDecoder, // integer eligibility settled at open

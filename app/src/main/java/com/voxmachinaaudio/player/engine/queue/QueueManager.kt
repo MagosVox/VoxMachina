@@ -56,11 +56,33 @@ class QueueManager(
     /** Stable entry IDs — parallel to [_tracks]. Survives removals and shuffles. */
     private val _entryIds: MutableList<Long> = (0L until tracks.size).toMutableList()
 
+    /**
+     * [trueNextEntryId] as of the last change (null under RepeatMode.ONE), rewritten by every change in the caller's
+     * own lock hold, for a reader that may not take that lock.
+     */
+    @Volatile var publishedNextEntryId: Long? = null
+        private set
+
     init {
         if (shuffleMode == ShuffleMode.ON && _tracks.isNotEmpty()) {
             activateShuffle()
         }
+        publishNext()
     }
+
+    private fun publishNext() {
+        publishedNextEntryId = if (_repeatMode == RepeatMode.ONE) null else trueNextEntryId()
+    }
+
+    /** The request of the entry [entryId], or null when it has left the queue. */
+    fun trackOfEntryId(entryId: Long): OneFilePlaybackRequest? = _tracks.getOrNull(_entryIds.indexOf(entryId))
+
+    /**
+     * Move the pointer to [to] only when the current entry is [from] and the true next one is [to]. Same lock rule as
+     * every other mutator: the caller holds the queue lock.
+     */
+    fun advanceIfNext(from: Long, to: Long): Boolean =
+        currentEntryId() == from && trueNextEntryId() == to && advanceToEntryId(to)
 
 
     fun currentTrack(): OneFilePlaybackRequest? =
@@ -113,7 +135,9 @@ class QueueManager(
         if (_tracks.isEmpty()) return null
         if (_repeatMode == RepeatMode.ONE) return currentEntryId()
         val position = if (_shuffleMode == ShuffleMode.ON) {
-            _shuffleOrder?.indexOf(_currentIndex)?.takeIf { it >= 0 } ?: return null
+            val order = _shuffleOrder ?: return null
+            if (order.getOrNull(_shufflePosition) == _currentIndex) _shufflePosition
+            else order.indexOf(_currentIndex).takeIf { it >= 0 } ?: return null
         } else {
             _shufflePosition
         }
@@ -141,6 +165,7 @@ class QueueManager(
         if (_shuffleMode == ShuffleMode.ON) {
             advanceShufflePosition()
         }
+        publishNext()
     }
 
     /**
@@ -156,6 +181,7 @@ class QueueManager(
         if (_shuffleMode == ShuffleMode.ON) {
             retreatShufflePosition()
         }
+        publishNext()
     }
 
     /** Jump to specific index. Clamps to valid range. */
@@ -166,6 +192,7 @@ class QueueManager(
             val pos = _shuffleOrder?.indexOf(_currentIndex)
             if (pos != null && pos >= 0) _shufflePosition = pos
         }
+        publishNext()
     }
 
     /**
@@ -205,10 +232,14 @@ class QueueManager(
         if (_shuffleMode == ShuffleMode.ON && _tracks.isNotEmpty()) {
             activateShuffle()
         }
+        publishNext()
     }
 
 
-    fun setRepeatMode(mode: RepeatMode) { _repeatMode = mode }
+    fun setRepeatMode(mode: RepeatMode) {
+        _repeatMode = mode
+        publishNext()
+    }
 
     /**
      * Toggle shuffle mode. Law Q7, Q9.
@@ -225,6 +256,7 @@ class QueueManager(
             _shuffleOrder = null
             _shufflePosition = 0
         }
+        publishNext()
     }
 
 
@@ -242,6 +274,7 @@ class QueueManager(
                 order.add(insertPos, newIdx)
             }
         }
+        publishNext()
     }
 
     /**
@@ -272,6 +305,7 @@ class QueueManager(
                 }
             }
         }
+        publishNext()
     }
 
     fun removeTrack(index: Int) {
@@ -291,6 +325,7 @@ class QueueManager(
             _shuffleOrder = null
             _shufflePosition = 0
         }
+        publishNext()
     }
 
     /** Peek N tracks ahead without mutating state.
@@ -356,6 +391,7 @@ class QueueManager(
                 if (pos >= 0) _shufflePosition = pos
             }
         }
+        publishNext()
         return true
     }
 
@@ -423,6 +459,7 @@ class QueueManager(
             _shufflePosition = if (order.getOrNull(shifted) == _currentIndex) shifted
                 else order.indexOf(_currentIndex).coerceAtLeast(0)
         }
+        publishNext()
     }
 
     /** Resolve a stable entry id to its current raw index, or -1 if absent.

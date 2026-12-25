@@ -125,7 +125,7 @@ internal data class HereticalDspChainState(
  *
  * ## Thread safety
  *
- * All methods are called from the heretical pacing thread only.
+ * Called from the heretical pacing thread. A next song's staged chain is primed on IO before it is handed over.
  */
 internal class HereticalDspChainSource(
     private val upstream: PcmFloatSource,
@@ -156,7 +156,13 @@ internal class HereticalDspChainSource(
      */
     override val isExhausted: Boolean
         get() = upstream.isExhausted &&
-            (if (tailRemaining == TAIL_UNARMED) liveTailFrames() == 0 else tailRemaining == 0)
+            (endsAtContent || if (tailRemaining == TAIL_UNARMED) liveTailFrames() == 0 else tailRemaining == 0)
+
+    /**
+     * True while a next song's chain is installed to take this one's place: this chain then ends with its content,
+     * so no tail-only frames separate the two songs. Cleared if that next song is given up, which restores the tail.
+     */
+    @Volatile var endsAtContent = false
 
     /**
      * True once the chain's upstream content has ended (monotonic: it never turns false). The session loops read it to lift
@@ -185,7 +191,7 @@ internal class HereticalDspChainSource(
         if (readFrames > 0) {
             tailRemaining = TAIL_UNARMED // real audio flowed (a seek or swap rejoined the stream): any armed tail is void
             actualFrames = readFrames
-        } else if (upstream.isExhausted) {
+        } else if (upstream.isExhausted && !endsAtContent) {
             // Upstream ended; feed zeros through the chain for exactly its delay so the
             // withheld last program frames emerge. Not on seek, pause or stop (those never reach an exhausted upstream).
             if (tailRemaining == TAIL_UNARMED) tailRemaining = liveTailFrames()

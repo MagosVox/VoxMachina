@@ -136,4 +136,18 @@ public interface HereticalQueueSource {
      * leaves [currentTrackUri] pointing at the first track (no underflow).
      */
     public fun previous()
+
+    /** The stable id of the entry the queue points at; null when unknown. */
+    public val currentEntryId: Long?
+        get() = null
+
+    /**
+     * The stable id of the entry that plays next, as the queue last published it; null when nothing follows or one
+     * track repeats. Read without the queue's lock.
+     */
+    public val publishedNextEntryId: Long?
+        get() = null
+
+    /** Move the pointer from [from] to [to], only while it rests on [from] and [to] is still the next entry. */
+    public fun advanceIfNext(from: Long, to: Long): Boolean = false
 }

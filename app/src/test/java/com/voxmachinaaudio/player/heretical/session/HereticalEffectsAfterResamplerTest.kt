@@ -107,7 +107,7 @@ class HereticalEffectsAfterResamplerTest {
     @Test
     fun `the factory builds BassPrint ahead of the resampler and the effects after it`() {
         assertEquals(2, occurrences("HereticalDspChainBuilder.build("))
-        assertEquals(1, occurrences("fun <T> aheadOfResampler(get: () -> T?): () -> T? = if (deferOutputChain) get else ({ null })"))
+        assertEquals(1, occurrences("fun <T> aheadOfResampler(get: () -> T?): () -> T? = if (effectsAheadOfResampler) get else ({ null })"))
         assertEquals(
             1,
             occurrences(
@@ -132,7 +132,7 @@ class HereticalEffectsAfterResamplerTest {
         assertEquals(1, occurrences("HereticalGainStage( upstream = effectsSource,"))
         assertEquals(1, occurrences("resampler = ironFurnace,"))
         assertEquals(1, occurrences("resamplerInnerChain = chainSource, resampler = ironFurnace,"))
-        assertEquals(1, occurrences("sessionSource = sourceResult.resamplerInnerChain,"))
+        assertEquals(1, occurrences("sessionSource = sourceResult.swappable ?: sourceResult.resamplerInnerChain,"))
     }
 
     /**

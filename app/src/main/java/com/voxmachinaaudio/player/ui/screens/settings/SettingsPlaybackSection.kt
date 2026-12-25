@@ -404,12 +404,9 @@ internal fun SettingsPlaybackSection(
     Spacer(modifier = Modifier.height(4.dp))
     Column(modifier = Modifier.padding(start = PolicyOptionTextIndent)) {
         // The sacred three stage the next track ahead (PlaybackQueueCoordinator drain-swap,
-        // PREWARMED_HARD_CUT) — "Seamless" is earned there. The wayward roads (heretical /
-        // penitent) are segregated from that machinery: HereticalQueueWorker restarts a cold
-        // session per track, so there is no pre-staging. Showing "Seamless" on the wayward
-        // road would be a fidelity-truth lie; the wayward copy keeps the handoff register of
-        // the policy line above and discloses the seam without claiming a magnitude we have
-        // not witnessed.
+        // PREWARMED_HARD_CUT) — "Seamless" is earned there. So does the Heretical road (HereticalJoin: the next chain
+        // is built and swapped in under the one running AudioTrack), without the transport clause. The Penitent road
+        // restarts a session per track and keeps the handoff register.
         // The creed's truth (each modulated track is its own loop
         // instance, reset at every splice; no continuity is claimed) - "Seamless" would overclaim.
         val creedCurrent = currentPolicy == FidelityPolicy.MODULATED_DSD
@@ -426,6 +423,7 @@ internal fun SettingsPlaybackSection(
         val transitionLabel = when {
             crossfadeHeading -> PASSAGE_TRANSITION_LABEL
             skipOnlyFade -> PASSAGE_SEAMLESS_LABEL
+            currentPolicy == FidelityPolicy.HERETICAL -> "Seamless"
             currentPolicy.isHeretical() -> "Handoff"
             creedCurrent -> ModulatedDsdCopy.TRANSITION_LABEL
             else -> "Seamless"
@@ -436,6 +434,8 @@ internal fun SettingsPlaybackSection(
             if (slidersShown) PASSAGE_TRANSITION_BODY else PASSAGE_TRANSITION_BODY_UNDER_WIDE
         } else if (skipOnlyFade) {
             seamlessBody + if (slidersShown) PASSAGE_SKIP_CLAUSE else PASSAGE_SKIP_CLAUSE_UNDER_WIDE
+        } else if (currentPolicy == FidelityPolicy.HERETICAL) {
+            "The next track is decoded and staged before the current one ends. Native DSD requires a brief restart."
         } else if (currentPolicy.isHeretical()) {
             "The Engine hands off one track at a time, and goes no further. " +
                 "The mechanisms of the sacred paths refuse the unwitnessed road."

@@ -688,6 +688,8 @@ class DsdReservoirReachRigTest {
         bridgeSet(r.bridge, "setPendingRecoverySeekMs", { _: Long? -> })
         bridgeSet(r.bridge, "setPendingStartSeekFrame", { _: Long? -> })
         bridgeSet(r.bridge, "setPendingStartSeekPositionMs", { _: Long? -> })
+        // The parked start reads it when the test cancels its scope.
+        bridgeSet(r.bridge, "setPendingDvSnapshot", { _: Boolean? -> })
         bridgeSet(r.bridge, "activePrewarmedPayload", AtomicReference<SessionPayload?>(null))
         val noDispatch = object : CoroutineDispatcher() {
             override fun dispatch(context: CoroutineContext, block: Runnable) = Unit

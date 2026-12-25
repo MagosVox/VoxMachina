@@ -17,9 +17,31 @@
 
 package com.voxmachinaaudio.player.heretical.transform
 
+import android.media.AudioFormat
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import com.voxmachinaaudio.player.heretical.HereticalQueueSource
+import com.voxmachinaaudio.player.heretical.diagnostics.HereticalDiagnosticsSnapshot
 import com.voxmachinaaudio.player.heretical.native.NativeResamplerBridge
+import com.voxmachinaaudio.player.heretical.session.GainState
+import com.voxmachinaaudio.player.heretical.session.HereticalAudioFormat
+import com.voxmachinaaudio.player.heretical.session.HereticalAudioSource
+import com.voxmachinaaudio.player.heretical.session.HereticalAudioTrackSink
+import com.voxmachinaaudio.player.heretical.session.HereticalDspChainSource
+import com.voxmachinaaudio.player.heretical.session.HereticalGainStage
+import com.voxmachinaaudio.player.heretical.session.HereticalJoin
+import com.voxmachinaaudio.player.heretical.session.HereticalJoinSeat
+import com.voxmachinaaudio.player.heretical.session.HereticalNextTrack
+import com.voxmachinaaudio.player.heretical.session.HereticalRgStamp
+import com.voxmachinaaudio.player.heretical.session.HereticalSongRecord
+import com.voxmachinaaudio.player.heretical.session.HereticalStagedSong
+import com.voxmachinaaudio.player.heretical.session.HereticalStreamingSession
+import com.voxmachinaaudio.player.heretical.session.PrimedPcmFloatSource
+import com.voxmachinaaudio.player.heretical.session.RgComputed
+import com.voxmachinaaudio.player.heretical.session.SessionOutcome
 import com.voxmachinaaudio.player.heretical.source.PcmFloatSource
 import com.voxmachinaaudio.player.heretical.source.SwappablePcmSource
 import org.junit.Assert.assertEquals
@@ -289,6 +311,192 @@ class HereticalHotSwappableResamplerSourceSwapWitnessTest {
             assertEquals("track A is raw output: total = nA + ceil(nB*R/rB)", 50_000 + ceilDiv(30_001, 44_100), r.totalFrames)
         }
     }
+
+    // ---- Three songs through one wrapper, two joins ----
+
+    /**
+     * Songs as (rate, frames), played through ONE swap and ONE resampler wrapper, each next song staged once the previous one has
+     * committed. Neighbours of one rate continue one signal, so their expected output is one standalone run of the two together;
+     * every change of rate starts a new standalone segment.
+     */
+    private fun assertThreeSongs(label: String, songs: List<Pair<Int, Int>>, mode: ResamplerFilterMode, req: Int) {
+        val runs = ArrayList<Triple<Int, Int, Int>>()  // rate, start index, frames
+        val starts = ArrayList<Int>()
+        var next = 0
+        for ((rate, frames) in songs) {
+            starts.add(next)
+            val last = runs.lastOrNull()
+            if (last != null && last.first == rate) runs[runs.lastIndex] = Triple(rate, last.second, last.third + frames)
+            else runs.add(Triple(rate, next, frames))
+            next += frames
+        }
+        val tracks = songs.mapIndexed { i, (rate, frames) -> Track(rate, frames, starts[i]) }
+        val inner = SwappablePcmSource(tracks[0])
+        val hws = HotSwappableResamplerSource(inner, songs[0].first, OUT, mode)
+        fun stage(i: Int) {
+            if (i < songs.size) {
+                inner.prepareSwap(tracks[i], songs[i].second.toLong(), 0L, { 0L }, { hws.reconfigure(songs[i].first); stage(i + 1) })
+            }
+        }
+        stage(1)
+        val got = try { drain(hws, req).samples() } finally { hws.close() }
+        val want = runs.map { (rate, start, frames) -> standalone(rate, start, frames, mode, req) }
+        assertEquals("$label: frames delivered", want.sumOf { it.size } / CH, got.size / CH)
+        var at = 0
+        for ((i, segment) in want.withIndex()) {
+            assertEquals("$label: segment $i is bit-identical to its songs alone", -1, firstBitMismatch(got, at, segment, 0, segment.size))
+            at += segment.size
+        }
+        var zeros = 0
+        var longest = 0
+        for (f in 0 until got.size / CH) {
+            zeros = if (got[f * CH] == 0f && got[f * CH + 1] == 0f) zeros + 1 else 0
+            longest = maxOf(longest, zeros)
+        }
+        assertTrue("$label: $longest consecutive silent frames", longest < 8)
+    }
+
+    // TA1: three songs of 44.1k on a 48k output (both modes, reads of 777 and 4096): the whole output is bit-identical to the three run as one signal; then three rates (44.1k, 96k, 48k direct) and (48k direct, 44.1k, 48k direct): each song bit-identical to itself alone; every case exact in frame count, with no silent run.
+    // TA2: an album plays through without a gap or a lost instant at any join, including songs of different sample rates.
+    // TA3: local contract: a join adds, drops and repeats no frame; audio continuity (charter I.1); the device half of HereticalJoinAddsNoSilenceTest.
+    @Test
+    fun threeSongsThroughOneWrapper_sameRateAndChangingRate_everyFrameOnceInOrder() {
+        for (mode in MODES) for (req in READ_SIZES) {
+            assertThreeSongs("same rate $mode req=$req", listOf(44_100 to 20_011, 44_100 to 3_001, 44_100 to 17_003), mode, req)
+            assertThreeSongs("changing $mode req=$req", listOf(44_100 to 20_011, 96_000 to 30_001, OUT to 17_003), mode, req)
+            assertThreeSongs("from direct $mode req=$req", listOf(OUT to 20_011, 44_100 to 30_001, OUT to 17_003), mode, req)
+        }
+    }
+
+    // ---- The same three songs through a whole session ----
+
+    /** The queue of the device session: entries 0, 1, 2 in order. */
+    private class ThreeEntries : HereticalQueueSource {
+        var at = 0L
+        val handOvers = ArrayList<Long>()
+        override val currentTrackUri: String get() = "content://song/$at"
+        override val currentTrackTitle: String? = null
+        override val currentTrackArtist: String? = null
+        override val currentTrackAlbumArtUri: String? = null
+        override val currentTrackDurationMs: Long = -1L
+        override val currentEntryId: Long get() = at
+        override val publishedNextEntryId: Long? get() = if (at < 2) at + 1 else null
+        override fun advance() {}
+        override fun previous() {}
+        override fun advanceIfNext(from: Long, to: Long): Boolean {
+            if (from != at || to != publishedNextEntryId) return false
+            at = to
+            handOvers.add(to)
+            return true
+        }
+    }
+
+    // TA1: the real session, join, swap, resampler, effects wrapper, gain stage and AudioTrack over three songs of about a second (one rate; then 44.1k, 96k, 48k): the frames pulled for the output are exactly the standalone runs back to back, the queue is handed on twice and two songs are heard.
+    // TA2: on a phone, three songs play through as one stream, with no gap and no lost instant.
+    // TA3: local contract: a join adds, drops and repeats no frame. The decoders are scripted and the next song is built by the test (the factory needs real files).
+    @Test
+    fun threeSongsThroughAWholeSession_everyFrameOnceInOrder() {
+        val cases = listOf(
+            listOf(44_100 to 44_101, 44_100 to 43_001, 44_100 to 45_003),
+            listOf(44_100 to 44_101, 96_000 to 96_001, OUT to 48_003),
+        )
+        for (songs in cases) {
+            val runs = ArrayList<Triple<Int, Int, Int>>()  // rate, start index, frames
+            val starts = ArrayList<Int>()
+            var next = 0
+            for ((rate, frames) in songs) {
+                starts.add(next)
+                val last = runs.lastOrNull()
+                if (last != null && last.first == rate) runs[runs.lastIndex] = Triple(rate, last.second, last.third + frames)
+                else runs.add(Triple(rate, next, frames))
+                next += frames
+            }
+            val got = playSession(songs, starts)
+            val want = runs.map { (rate, start, frames) -> standalone(rate, start, frames, ResamplerFilterMode.MATHEMATICAL, 4096) }
+            assertEquals("$songs: frames delivered", want.sumOf { it.size } / CH, got.frames)
+            val samples = got.samples()
+            var at = 0
+            for ((i, segment) in want.withIndex()) {
+                assertEquals("$songs: segment $i", -1, firstBitMismatch(samples, at, segment, 0, segment.size))
+                at += segment.size
+            }
+        }
+    }
+
+    private fun playSession(songs: List<Pair<Int, Int>>, starts: List<Int>): Collected {
+        val scope = CoroutineScope(SupervisorJob())
+        val queue = ThreeEntries()
+        fun chain(i: Int) = HereticalDspChainSource(Track(songs[i].first, songs[i].second, starts[i]), null, null, null, null)
+        fun record(i: Int, entry: Long?, chain: HereticalDspChainSource) = HereticalSongRecord(
+            entryId = entry, songId = i.toLong(), chain = chain, seekBaseFrames = 0L,
+            probedDurationMs = songs[i].second * 1000L / songs[i].first, diagnostics = sessionSnapshot(),
+            decodeEndWitness = null, rgStamp = HereticalRgStamp(0f, 1f, 0f, 1f, false, 0f, null), originDepthBits = 24,
+        )
+        val first = chain(0)
+        val swappable = SwappablePcmSource(first)
+        val resampler = HotSwappableResamplerSource(swappable, songs[0].first, OUT, ResamplerFilterMode.MATHEMATICAL)
+        val gain = HereticalGainStage(HereticalDspChainSource(resampler, null, null, null, null), GainState(1f))
+        val collected = Collected()
+        val pulled = object : HereticalAudioSource {
+            private val tmp = FloatArray(4096 * CH)
+            override val isExhausted: Boolean get() = gain.isExhausted
+            override fun read(buf: ByteArray, offsetInBytes: Int, maxBytes: Int): Int {
+                val n = gain.readInterleaved(tmp, minOf(maxBytes / 4, 4096))
+                if (n <= 0) return 0
+                collected.append(tmp, n)
+                buf.fill(0)  // the phone plays silence; the float frames are what is judged
+                return n * 4
+            }
+            override fun close() = gain.close()
+        }
+        val session = HereticalStreamingSession(
+            sink = HereticalAudioTrackSink(
+                format = HereticalAudioFormat(
+                    OUT, AudioFormat.ENCODING_PCM_16BIT,
+                    HereticalAudioTrackSink.computeBufferSizeBytes(OUT, AudioFormat.ENCODING_PCM_16BIT),
+                ),
+                preferredDevice = null, onRoutingChanged = { _, _ -> },
+            ),
+            source = pulled, targetFrames = Long.MAX_VALUE / 2, sampleRateHz = OUT, wakeLock = null,
+            diagnosticSnapshot = sessionSnapshot(), dispatchEvent = {}, gainStage = gain, sessionSource = swappable,
+            songId = 0L, firstChain = first,
+        )
+        val join = HereticalJoin(
+            seat = HereticalJoinSeat(
+                swappable = swappable, resampler = resampler, gainStage = gain,
+                stage = { track ->
+                    val i = track.entryId.toInt()
+                    val built = chain(i)
+                    PrimedPcmFloatSource.prime(built, HereticalStreamingSession.CHUNK_FRAMES)?.let {
+                        HereticalStagedSong(it, record(i, track.entryId, built), songs[i].first, songs[i].second.toLong())
+                    }
+                },
+                computeGain = { RgComputed(1f, false, null) },
+                stamp = {},
+            ),
+            first = session.heard.record, entryId = 0L, queue = queue,
+            readNextTrack = {
+                queue.publishedNextEntryId?.let { id -> HereticalNextTrack(id, "content://song/$id", null) { error("unused") } }
+            },
+            mayJoin = { true }, scope = scope, sampleRateHz = OUT,
+        )
+        session.join = join
+        var heard = 0
+        session.onSongHeard = { heard++ }
+        try {
+            session.start()
+        } finally {
+            scope.cancel()
+        }
+        assertEquals(SessionOutcome.COMPLETED, session.terminalOutcome())
+        assertEquals("the queue was handed on twice", listOf(1L, 2L), queue.handOvers)
+        assertEquals("two further songs were heard", 2, heard)
+        return collected
+    }
+
+    private fun sessionSnapshot() = HereticalDiagnosticsSnapshot(
+        codec = null, sampleRateHz = OUT, bitsPerSample = 16, isCodecWitnessed = false, deviceProductName = "Speaker", profile = null,
+    )
 
     // ---- (i)-(ii) at a mid-track filter change: the splice dip, CURED by the warm replay (Rite of the Even Interval, G2) ----
 

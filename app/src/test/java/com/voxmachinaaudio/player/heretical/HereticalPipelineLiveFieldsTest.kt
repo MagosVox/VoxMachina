@@ -17,6 +17,8 @@
 
 package com.voxmachinaaudio.player.heretical
 
+import com.voxmachinaaudio.player.heretical.session.HereticalHeard
+import com.voxmachinaaudio.player.heretical.session.HereticalSongRecord
 import com.voxmachinaaudio.player.heretical.diagnostics.HereticalCodecShift
 import com.voxmachinaaudio.player.heretical.diagnostics.HereticalDiagnostics
 import com.voxmachinaaudio.player.heretical.diagnostics.HereticalDiagnosticsSnapshot
@@ -95,6 +97,10 @@ class HereticalPipelineLiveFieldsTest {
         val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").also { it.isAccessible = true }.get(null) as Unsafe
         val session = unsafe.allocateInstance(HereticalStreamingSession::class.java) as HereticalStreamingSession
         setField(session, "diagnosticSnapshot", born)
+        setField(
+            session, "heard",
+            HereticalHeard(HereticalSongRecord(null, null, null, 0L, -1L, born, null), 0L),
+        )
         setField(session, "_codecShiftHistory", CopyOnWriteArrayList<HereticalCodecShift>())
         setField(getField(pipeline, "lifecycleManager"), "activeSession", session)
         @Suppress("UNCHECKED_CAST")

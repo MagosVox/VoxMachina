@@ -71,7 +71,6 @@ internal class HereticalLuminousTap {
             )
             if (h > 0L) {
                 handle = h
-                cursorFrames = 0L
                 armedHint = true
             }
             h > 0L
@@ -143,8 +142,9 @@ internal class HereticalLuminousTap {
         }
     }
 
-    /** Release the ring. Idempotent. */
-    fun close() {
+    /** Release the ring. Idempotent. [sameTrack]: it is reopened over the same AudioTrack, so the cursor counts on. */
+    fun close(sameTrack: Boolean = false) {
+        if (!sameTrack) cursorFrames = 0L
         val h = handle
         handle = 0L
         if (h == 0L || dead) return

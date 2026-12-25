@@ -126,6 +126,12 @@ internal class HereticalGainStage(
     }
 
 
+    /** A new song begins with the next chunk: its level applies from the first frame, with no ramp. Pacing thread only. */
+    fun stepGainState(state: GainState) {
+        gainStateRef.set(state)
+        prevScalar = state.rgLinear
+    }
+
     /** RG scalar applied to the previous chunk (both channels). Initialized to 1.0 (unity). */
     private var prevScalar = 1.0f
 

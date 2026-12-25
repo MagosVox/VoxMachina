@@ -149,7 +149,7 @@ class SeekPositionTruthTest {
             "playbackHeadPositionFrames() body must call sink.playbackHeadPositionFrames().\n" +
                 "Actual body:\n$bodyText",
             true,
-            bodyText.contains("sink.playbackHeadPositionFrames()"),
+            bodyText.contains("headFrames()") && resolveSessionFile().readText().substringAfter("fun headFrames(").substringBefore("\n    }").contains("sink.playbackHeadPositionFrames()"),
         )
         assertEquals(
             "playbackHeadPositionFrames() body must contain `+ seekBaseFrames` (the seek offset addition).\n" +

@@ -107,8 +107,10 @@ internal class HereticalAudioTrackSink(
      * Luminous tap flag the float image of a positive full-scale code (1 - 2^-(n-1)), which a bare
      * |x| >= 1.0 test never sees (L10 "full scale exactly"). Ignored for integer encodings.
      */
-    private val originDepthBits: Int = 0,
+    originDepthBits: Int = 0,
 ) : HereticalSink {
+
+    private var originDepthBits: Int = originDepthBits
 
     internal companion object {
         private const val TAG = "HereticalAudioTrackSink"
@@ -648,6 +650,15 @@ internal class HereticalAudioTrackSink(
     }
 
     // ── Luminous tap helpers (control thread only: the pacing thread, never a real-time thread) ─────────
+
+    /** A new song is heard: the Luminous tap is reopened when its source depth differs. Pacing thread only. */
+    fun followOriginDepth(bits: Int) {
+        if (bits == originDepthBits) return
+        originDepthBits = bits
+        if (format.encoding != AudioFormat.ENCODING_PCM_FLOAT || !luminousTap.isOpen) return
+        luminousTap.close(sameTrack = true)
+        lumBegin()
+    }
 
     /** Take the ring for this sink (first start only) and mark the route playing. Never throws. */
     private fun lumBegin() {

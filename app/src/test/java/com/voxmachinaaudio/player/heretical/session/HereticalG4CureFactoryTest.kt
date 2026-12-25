@@ -216,7 +216,7 @@ class HereticalG4CureFactoryTest : TemperedStageTestBase() {
 
         val svc = readCode("src/main/java/com/voxmachinaaudio/player/service/PlaybackService.kt")
         val body = svc.substringAfter("private fun computeHereticalGain(").substringBefore("\n    private suspend fun readHereticalTemperedSnapshot(")
-        assertTrue(body.contains("val songId = snapshotMeasured?.songId ?: hereticalQueueSourceRef.currentTrackSongId"))
+        assertTrue(body.contains("val songId = if (snapshotMeasured != null) snapshotMeasured.songId else hereticalQueueSourceRef.currentTrackSongId"))
         assertTrue("the refresh follows the session's own track", body.contains("refreshHereticalLoudnessSelectionIfStale(songId)"))
         assertTrue("the cache's currency is the session's own track", body.contains("val cacheIsCurrent = songId != null && cachedHereticalLoudnessSongId == songId"))
         assertTrue("the live pointer is read in exactly one place, as the fallback", Regex("""hereticalQueueSourceRef\.currentTrackSongId""").findAll(body).count() == 1)

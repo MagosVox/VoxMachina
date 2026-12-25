@@ -249,6 +249,7 @@ internal class RunningLoopRig(private val scopeJob: Job) {
         val ring = RingTransportSinkShadow.Ring
         ring.capacity = ringMs * rate / 1000 * RingTransportSinkShadow.BYTES_PER_FRAME
         ring.quietNs = 200_000_000L
+        ring.quietBeforeCutNs = 5_000_000_000L
         ring.hold((writtenSeconds * rate).toLong() * RingTransportSinkShadow.BYTES_PER_FRAME)
         set(rig.bridge, "tappedSkip", AtomicReference<Any?>(null))
         set(rig.bridge, "commitGuardLock", Any())

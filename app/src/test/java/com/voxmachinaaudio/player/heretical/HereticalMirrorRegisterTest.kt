@@ -596,7 +596,7 @@ class HereticalMirrorRegisterTest {
 
     /**
      * TA1 (what tested): in the Heretical tree every `HotSwappableResamplerSource(` construction (the class's own declaration file
-     *   excluded) lives in `heretical/session/HereticalSessionFactory.kt` and there are exactly 2; each passes `inner = chainSource`;
+     *   excluded) lives in `heretical/session/HereticalSessionFactory.kt` and there are exactly 2; one passes `inner = chainSource`, the other `inner = swappable` over that chain;
      *   `buildOutputChain` declares `chainSource: HereticalDspChainSource`; the other site's `chainSource` is the first component of
      *   `val (chainSource, dspWarnings, dspState) = HereticalDspChainBuilder.build(`; and `HereticalDspChainBuilder.build` returns
      *   `Triple<HereticalDspChainSource, ...>`.
@@ -623,7 +623,10 @@ class HereticalMirrorRegisterTest {
         val factory = sites.getValue(factoryFile)
         assertEquals("exactly two constructions", 2, ctor.findAll(factory).count())
         val inners = Regex("""\bHotSwappableResamplerSource\(\s*inner\s*=\s*([^,]+),""").findAll(factory).map { it.groupValues[1].trim() }.toList()
-        assertEquals("both constructions name their inner argument first", listOf("chainSource", "chainSource"), inners)
+        assertEquals("both constructions name their inner argument first", listOf("chainSource", "swappable"), inners)
+        // The second wraps the chain in the source a next song is swapped under; clearBufferEos reaches through it.
+        assertEquals(1, Regex("""SwappablePcmSource\(chainSource\)""").findAll(factory).count())
+        assertEquals(1, Regex("""\(inner as\? SwappablePcmSource\)\?\.clearBufferEos\(\)""").findAll(collapsed(tree.files.getValue(declFile))).count())
         assertEquals(
             "buildOutputChain takes the chain source typed",
             1, Regex("""fun buildOutputChain\(\s*chainSource: HereticalDspChainSource,""").findAll(factory).count(),

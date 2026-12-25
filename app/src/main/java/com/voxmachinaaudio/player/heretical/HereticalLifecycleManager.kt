@@ -140,6 +140,8 @@ internal class HereticalLifecycleManager(
      * Null (default) → posture changes are not forwarded.
      */
     private val onPostureChanged: ((HereticalPosture) -> Unit)? = null,
+    /** Told when the listener begins to hear the next song of a running session, with that song's diagnostics. */
+    private val onSongHeard: ((HereticalDiagnosticsSnapshot) -> Unit)? = null,
     /**
      * Wired short-circuit: lambda returning true when the wired output device is
      * still physically connected. Injected from the pipeline layer (wired to
@@ -391,6 +393,7 @@ internal class HereticalLifecycleManager(
             emitWaywardSessionStart(credit, session, sessionStartTs)
 
             activeSession = session
+            session.onSongHeard = { previous -> handOverListening(credit, session, previous) }
             // If the previous session was paused (rebuild/flip with pause preservation),
             // set pauseRequested on the new session and the controller before the pacing thread
             // starts. The pacing thread checks pauseRequested at the top of each read-write
@@ -416,6 +419,14 @@ internal class HereticalLifecycleManager(
                 // Start the pacing loop (blocking call — returns when session terminates).
                 session.start()
 
+                // A join that could not be completed restarts the heard song; it is not counted as finished.
+                val restartAt = session.restartAtFrames
+                if (restartAt != null) {
+                    emitWaywardTelemetry(credit, session, currentSessionStartTs, System.currentTimeMillis(), false, null)
+                    scope.launch { restartSession(session, restartAt) }
+                    return@launch
+                }
+
                 val outcome = session.terminalOutcome()
                 val event = when {
                     session.state.value == com.voxmachinaaudio.player.heretical.session.SessionState.COMPLETED ->
@@ -433,6 +444,7 @@ internal class HereticalLifecycleManager(
                 // (SessionState.COMPLETED). Skip / error / cancel / policy-switch do NOT
                 // reach the COMPLETED branch and therefore produce no completion row.
                 //
+                // In a session of several songs the queue already names the last one heard.
                 // songId is read from queueSource BEFORE controller.setStopped()
                 // and BEFORE onComplete() (which may call advance()). This captures the
                 // songId of the track that just completed, not the next track.
@@ -479,10 +491,10 @@ internal class HereticalLifecycleManager(
             // cancel+join in NonCancellable context covers both.
             snapshotPollJob = scope.launch(Dispatchers.IO) {
                 val sampleRateHz = session.sampleRateHz
-                val durationMs = session.probedDurationMs
                 while (!session.isTerminal) {
                     val snapshot = buildSnapshot(session)
-                    mediaSyncProjection.update(snapshot, sampleRateHz, durationMs)
+                    // The heard song's duration: a session may run into the next one.
+                    mediaSyncProjection.update(snapshot, sampleRateHz, session.probedDurationMs)
                     kotlinx.coroutines.delay(SNAPSHOT_POLL_MS)
                 }
             }
@@ -923,6 +935,37 @@ internal class HereticalLifecycleManager(
             controller.setStopped()
             mediaSyncProjection.reset()
         }
+    }
+
+    /**
+     * Restart [session]'s heard song at [framePosition], only while it is still the active session and the queue still
+     * names that song: otherwise a listener's act is under way and does its own restart.
+     */
+    private suspend fun restartSession(session: HereticalStreamingSession, framePosition: Long) {
+        sessionMutex.withLock {
+            val restartFn = onSeekRestart ?: return
+            if (activeSession !== session || queueSource?.currentEntryId != session.join?.heardEntryId) return
+            // A pause made since the loop ended is carried to the restarted session.
+            if (controller.state.value == HereticalControllerState.Paused) pauseNextSession = true
+            skipNextJoin = session.join?.nextSongFailed == true
+            stopActiveSession()
+            controller.setStopped()
+            restartFn(framePosition)
+        }
+    }
+
+    @Volatile private var skipNextJoin = false
+
+    /** True once, for the session that restarts a song whose next one failed. */
+    fun takeSkipJoin(): Boolean = skipNextJoin.also { skipNextJoin = false }
+
+    /** True while the gain stage writes a next song the listener has not yet heard. */
+    val isWritingUnheardSong: Boolean
+        get() = activeSession?.join?.boundary != null
+
+    /** Push the gain of the song being written while another is still heard; its record carries it to the readout. */
+    fun regainWritingSong(rg: com.voxmachinaaudio.player.heretical.session.RgComputed) {
+        activeSession?.join?.regain(rg)
     }
 
     suspend fun closeActiveSessionAndMarkPaused(): Long {
@@ -1500,7 +1543,7 @@ internal class HereticalLifecycleManager(
         // Read the base snapshot's sourceFormatLabel —
         // constructor-captured pre-playback, stable on completion AND error/cancel.
         // Do NOT use currentDiagSnapshot() — that rebuilds codec-shift history (unnecessary cost).
-        val sourceFormatLabel = session.diagnosticSnapshot.sourceFormatLabel
+        val sourceFormatLabel = session.heard.record.diagnostics.sourceFormatLabel
         when (credit) {
             WaywardCredit.HERETICAL -> {
                 if (startTs > 0L) emitter.recordHereticalListening(startTs, nowMs, deviceKey, sourceFormatLabel)
@@ -1512,6 +1555,31 @@ internal class HereticalLifecycleManager(
                 if (isCompletion) emitter.recordPenitentCompletion(nowMs, songId, deviceKey, grantState)
             }
         }
+    }
+
+    /**
+     * One song of a session has ended for the listener and the next has begun: close the first's listening row and
+     * completion, open the next's row, and publish the next's diagnostics. Pacing thread; the writers do not block.
+     */
+    private fun handOverListening(
+        credit: WaywardCredit,
+        session: HereticalStreamingSession,
+        previous: com.voxmachinaaudio.player.heretical.session.HereticalSongRecord,
+    ) {
+        val now = System.currentTimeMillis()
+        val startTs = currentSessionStartTs
+        sanctumWriter?.let { emitter ->
+            // Only HERETICAL sessions are joined.
+            if (credit == WaywardCredit.HERETICAL) {
+                val label = previous.diagnostics.sourceFormatLabel
+                if (startTs > 0L) emitter.recordHereticalListening(startTs, now, session.resolvedDeviceKey, label)
+                emitter.recordHereticalCompletion(now, previous.songId, session.resolvedDeviceKey)
+                emitter.recordHereticalSessionStart(now, session.resolvedDeviceKey)
+            }
+        }
+        currentSessionStartTs = now
+        // Through the session, so what it holds live (the codec history) is carried.
+        onSongHeard?.invoke(session.currentDiagSnapshot().copy(sessionStartTs = now))
     }
 
     /**

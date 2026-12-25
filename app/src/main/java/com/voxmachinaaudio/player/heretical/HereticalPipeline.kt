@@ -160,6 +160,8 @@ internal class HereticalPipeline(
      * Default: `{ FidelityPolicy.HERETICAL }` — safe for test contexts.
      */
     private val getPolicy: () -> FidelityPolicy = { FidelityPolicy.HERETICAL },
+    /** The queue's next entry, for running one song into the next; null when nothing follows. */
+    private val readNextTrack: () -> com.voxmachinaaudio.player.heretical.session.HereticalNextTrack? = { null },
     /**
      * The stage's two injected lambdas, threaded to [HereticalSessionFactory] (see its KDoc). Defaults leave the lane
      * exactly as it was: notch 0, no reader (no stage, no read).
@@ -350,6 +352,8 @@ internal class HereticalPipeline(
         // at reconnect time so HereticalReconnectWorker can short-circuit when the wired
         // device is gone — without importing bt.* inside the worker (charter.H1 preserved).
         wiredConnectedFn = { btRouteRepository.wiredConnected.value },
+        // The next song of a running session is heard: its diagnostics, on the route and filter that are live now.
+        onSongHeard = { snapshot -> handleSongHeard(snapshot) },
     )
 
     private val queueWorker = HereticalQueueWorker(
@@ -359,6 +363,7 @@ internal class HereticalPipeline(
         lifecycleManager = lifecycleManager,
         btRoutePreferencesFlow = btRoutePreferences.selectedRouteSelection(),
         getPolicy = getPolicy,
+        readNextTrack = readNextTrack,
     )
 
     /**
@@ -796,7 +801,10 @@ internal class HereticalPipeline(
         // native⇒wired witness invariant is NOT maintained here — it is derived at READ time
         // (HereticalDiagnosticsSnapshot.witnessesNativeDsd), so applyRouteToSnapshot is now just a
         // route/device setter. A surface can never over-claim regardless of this writer.
-        if (liveSnap != null) {
+        if (lifecycleManager.isWritingUnheardSong) {
+            // The pushed gain is the next song's, which is not yet heard: its record takes it, the readout waits.
+            lifecycleManager.regainWritingSong(freshRg)
+        } else if (liveSnap != null) {
             val rg = withLiveFields(liveSnap).copy(
                 replayGainLinear = freshRg.linear,
                 replayGainActive = freshRg.active,
@@ -1276,6 +1284,21 @@ internal class HereticalPipeline(
             replayGainMode = live.replayGainMode,
             normalizationSource = live.normalizationSource,
             sessionStartTs = live.sessionStartTs, // The birth stamp rides every re-emit unchanged
+        )
+    }
+
+    /** The next song of a running session is heard: publish it, keeping the posture, filter and route that are live. */
+    private fun handleSongHeard(snapshot: HereticalDiagnosticsSnapshot) {
+        val live = _diagnostics.value?.snapshot
+        val heard = snapshot.copy(
+            posture = live?.posture ?: snapshot.posture,
+            resamplerFilterMode = snapshot.resamplerFilterMode?.let {
+                lifecycleManager.runningResamplerFilterMode() ?: it
+            },
+        )
+        _diagnostics.value = HereticalDiagnostics(
+            if (live == null) heard
+            else applyRouteToSnapshot(heard, live.outputRoute, live.deviceProductName),
         )
     }
 

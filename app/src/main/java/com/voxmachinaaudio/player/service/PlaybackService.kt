@@ -2403,6 +2403,14 @@ class PlaybackService : Service() {
                 // Serialised under queueLock.
                 synchronized(ql) { qm.retreat(elapsedMs = 0L) }
             }
+            // ── The running session's join ──
+            override val currentEntryId: Long?
+                get() = synchronized(ql) { qm.currentEntryId() }
+            // Published by the queue at every change; read without queueLock, under the source's own lock.
+            override val publishedNextEntryId: Long?
+                get() = qm.publishedNextEntryId
+            override fun advanceIfNext(from: Long, to: Long): Boolean =
+                synchronized(ql) { qm.advanceIfNext(from, to) }
         }
         // Class-level reference so
         // computeHereticalGain (a class method) can read currentTrackSongId; see
@@ -2419,11 +2427,22 @@ class PlaybackService : Service() {
             // construction); the witness is probed from THAT track's URI, outside the lock (see probeActiveDsdWitness(): a tri-state).
             readRequestIdentity = {
                 val track = synchronized(engine.queueEventBridge.queueLock) { engine.queueEventBridge.queueManager.currentTrack() }
-                com.voxmachinaaudio.player.heretical.session.RequestIdentity(
-                    songId = track?.id?.takeIf { it != 0L },
-                    uri = track?.uriString,
-                    mime = track?.mimeType,
-                    dsdWitness = probeActiveDsdWitness(track),
+                hereticalRequestIdentity(track)
+            },
+            // The next entry of a running session: its id and request from ONE queueLock hold; the identity, which may
+            // parse the file, is built later, off the pacing thread.
+            readNextTrack = {
+                val (entryId, track) = synchronized(engine.queueEventBridge.queueLock) {
+                    val qm = engine.queueEventBridge.queueManager
+                    val id = qm.trueNextEntryId()
+                    id to id?.let(qm::trackOfEntryId)
+                }
+                if (entryId == null || track == null) null
+                else com.voxmachinaaudio.player.heretical.session.HereticalNextTrack(
+                    entryId = entryId,
+                    uri = track.uriString,
+                    displayName = track.displayName,
+                    request = { hereticalRequestIdentity(track) },
                 )
             },
             getDisplayName = { synchronized(engine.queueEventBridge.queueLock) { engine.queueEventBridge.queueManager.currentTrack()?.displayName } },
@@ -4785,7 +4804,7 @@ class PlaybackService : Service() {
      *
      * Coordinator-specific fields ([transitionPolicy], [prewarmState], [transitionFeasibility],
      * [lastCommitPath], [transitionActivity]) are set to inert sentinel values — the heretical
-     * pipeline has no prewarm machinery. [currentGeneration] is 0L (not meaningful under
+     * pipeline has no prewarm coordinator (its session runs songs into each other itself). [currentGeneration] is 0L (not meaningful under
      * HERETICAL; the carousel does not use it). [displayOrder] is populated so the queue
      * browser sees the correct ordered list.
      *
@@ -5228,10 +5247,10 @@ class PlaybackService : Service() {
             cachedNormalizationSource
         }
 
-        // A credited session's loudness is keyed by the track its stamp was written for ([snapshotMeasured].songId), never by the live queue pointer,
-        // which may already point at the next track while this session still plays (a skip in flight): the cache's currency and the refresh both follow the
-        // session's own track. A session holding no credit carries no measured fallback, and reads the live pointer exactly as it always did.
-        val songId = snapshotMeasured?.songId ?: hereticalQueueSourceRef.currentTrackSongId
+        // A stamp that names its track ([snapshotMeasured]: a session whose row was read, and every next song of a running session) keys the loudness by that
+        // track, never by the live queue pointer, which names another song while a skip is in flight or a next song is being written. A null songId
+        // there is a track with no library row. Without one the live pointer is read.
+        val songId = if (snapshotMeasured != null) snapshotMeasured.songId else hereticalQueueSourceRef.currentTrackSongId
         if (songId != null && effectiveNormalizationSource == com.voxmachinaaudio.player.engine.gain.NormalizationSource.LOUDNESS) {
             refreshHereticalLoudnessSelectionIfStale(songId)
         }
@@ -5240,9 +5259,9 @@ class PlaybackService : Service() {
         // cache (still resolving a prior track, or no library songId at all) reads as
         // "no measurement," never a stale prior track's value.
         val cacheIsCurrent = songId != null && cachedHereticalLoudnessSongId == songId
-        // A credited session carries the row's loudness from the SAME snapshot that resolved its stage
+        // A session whose row was read carries that row's loudness, with or without a credit
         // ([snapshotMeasured]); it is the want's input only until the cache is current for the track, so a late measurement still moves the want (T5) and a
-        // refresh that lands before the cache never drops a credited Measured want to the tag floor. Without a credit it is null and the path is today's.
+        // refresh that lands before the cache never drops a Measured want to the tag floor. Without a row it is null and the cache alone serves.
         val measuredLufs = if (cacheIsCurrent) cachedHereticalMeasuredLufs else snapshotMeasured?.lufs
         val measuredTruePeakDbtp = if (cacheIsCurrent) cachedHereticalMeasuredTruePeakDbtp else snapshotMeasured?.truePeakDbtp
 
@@ -5266,8 +5285,8 @@ class PlaybackService : Service() {
      * The stage's row read for ONE heretical `create`, resolved here (outside the seal) through the
      * engine's one pure resolver and handed over as heretical-owned primitives ([com.voxmachinaaudio.player.heretical.session.HereticalTemperedSnapshot]).
      * A suspend read per [songId] on `Dispatchers.IO` (it never goes through [refreshHereticalLoudnessSelectionIfStale]'s global single-flight, which drops a second
-     * songId), so a rapid skip with another read in flight still reads for B. The factory bounds it with its named timeout and never calls it at slider 0 or with
-     * no songId. The Tempered bit is `resolve(row, notch, policy, tiers, null)`: no rate; [com.voxmachinaaudio.player.heretical.session.HereticalTemperedSnapshot.resolveAt]
+     * songId), so a rapid skip with another read in flight still reads for B. The factory bounds it with its named timeout and calls it at any slider notch,
+     * never with no songId. The Tempered bit is `resolve(row, notch, policy, tiers, null)`: no rate; [com.voxmachinaaudio.player.heretical.session.HereticalTemperedSnapshot.resolveAt]
      * resolves again at the chain's true source rate, the same row and notch, and is the only resolution that feeds the credit.
      */
     private suspend fun readHereticalTemperedSnapshot(
@@ -6843,6 +6862,15 @@ class PlaybackService : Service() {
     private class DsdProbeCache(val uri: String, val witness: com.voxmachinaaudio.player.heretical.dsd.HereticalDsdWitness)
     @Volatile
     private var dsdProbeCache: DsdProbeCache? = null
+
+    private fun hereticalRequestIdentity(
+        track: com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest?,
+    ) = com.voxmachinaaudio.player.heretical.session.RequestIdentity(
+        songId = track?.id?.takeIf { it != 0L },
+        uri = track?.uriString,
+        mime = track?.mimeType,
+        dsdWitness = probeActiveDsdWitness(track),
+    )
 
     // [observed] is the track the caller read once under queueLock (the request identity's single observation); the header parse runs on it, outside the lock.
     private fun probeActiveDsdWitness(

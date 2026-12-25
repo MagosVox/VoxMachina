@@ -23,6 +23,7 @@ package com.voxmachinaaudio.player.heretical
 import android.util.Log
 import com.voxmachinaaudio.player.common.FidelityPolicy
 import com.voxmachinaaudio.player.heretical.route.HereticalRouteSelection
+import com.voxmachinaaudio.player.heretical.session.HereticalJoin
 import com.voxmachinaaudio.player.heretical.session.HereticalSessionFactory
 import com.voxmachinaaudio.player.heretical.session.HereticalSessionFactory.CreateResult
 // WaywardCredit must be derived from policy BEFORE create().
@@ -81,6 +82,8 @@ internal class HereticalQueueWorker(
      * Default: [FidelityPolicy.HERETICAL] (safe for test contexts).
      */
     private val getPolicy: () -> FidelityPolicy = { FidelityPolicy.HERETICAL },
+    /** The queue's next entry, for running one song into the next; null when nothing follows. */
+    private val readNextTrack: () -> com.voxmachinaaudio.player.heretical.session.HereticalNextTrack? = { null },
 ) {
 
     private companion object {
@@ -128,7 +131,9 @@ internal class HereticalQueueWorker(
         seekFramePosition: Long = 0L,
         onEvent: (HereticalPipelineEvent) -> Unit,
     ) {
-        launchBuild { startTrack(routeSelection, outputSampleRateHz, seekFramePosition, onEvent) }
+        // Taken here, before the build, so a build cancelled early cannot leave it for a later song.
+        val skipJoin = lifecycleManager.takeSkipJoin()
+        launchBuild { startTrack(routeSelection, outputSampleRateHz, seekFramePosition, onEvent, skipJoin) }
     }
 
     /** Cancel the build in flight and wait until it has ended (and so everything it handed over is owned by the lifecycle manager). */
@@ -165,6 +170,7 @@ internal class HereticalQueueWorker(
         outputSampleRateHz: Int,
         seekFramePosition: Long = 0L,
         onEvent: (HereticalPipelineEvent) -> Unit,
+        skipJoin: Boolean = false,
     ) {
         val uri = queueSource.currentTrackUri
         if (uri == null) {
@@ -177,6 +183,9 @@ internal class HereticalQueueWorker(
             onEvent(HereticalPipelineEvent.SessionEmpty)
             return
         }
+
+        // Read before the create, so a join knows which entry its first song is.
+        val entryId = queueSource.currentEntryId
 
         // The content target is always the unknown ceiling: a track ends only when
         // its source ends; no length, stored or declared, bounds what is played.
@@ -244,7 +253,20 @@ internal class HereticalQueueWorker(
                 }
             }
             is CreateResult.Success -> {
-                lifecycleManager.launchSession(result.session, credit) { event ->
+                val session = result.session
+                session.join = session.joinSeat?.takeUnless { skipJoin }?.let { seat ->
+                    HereticalJoin(
+                        seat = seat,
+                        first = session.heard.record,
+                        entryId = entryId,
+                        queue = queueSource,
+                        readNextTrack = readNextTrack,
+                        mayJoin = { !suppressNextAutoAdvanceForRouteDisconnect && getPolicy() == FidelityPolicy.HERETICAL },
+                        scope = scope,
+                        sampleRateHz = session.sampleRateHz,
+                    )
+                }
+                lifecycleManager.launchSession(session, credit) { event ->
                     // On natural completion, advance the queue and start the next track.
                     // startTrack is now suspend; launch it on scope so the non-suspend
                     // onComplete lambda can trigger the next session without blocking.

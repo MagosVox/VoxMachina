@@ -552,8 +552,8 @@ class DspParityTest {
     @Test
     fun eqProcessorParity_honestSkipIfNativeAbsent() {
         val nativeAvailable: Boolean = try {
-            com.voxmachinaaudio.player.heretical.native.NativeEqBridge.nativeCreate(1, 1, 48000)
-                .also { com.voxmachinaaudio.player.heretical.native.NativeEqBridge.nativeDestroy(it) }
+            // The library is probed directly: a failed first use of the bridge object would leave it unusable for every later test in this JVM.
+            System.loadLibrary("voxmachina_secundus_transport")
             true
         } catch (_: Throwable) {
             false

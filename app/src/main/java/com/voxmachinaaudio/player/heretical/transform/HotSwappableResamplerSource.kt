@@ -18,9 +18,9 @@
 // MIRROR: copied from audio/source/HotSwappableResamplerSource.kt per charter.H1.
 // Diff on DSP/transport changes.
 // HERETICAL DELTA: imports heretical.source.{PcmFloatSource, BufferedPcmFloatSource, SwappablePcmSource}
-//   and heretical.transform.{NativeResamplingPcmSource, ResamplePlan, ResamplerFilterMode}. The lane has no boundary
-//   index, no T14 immediate-cut path and no seek-reset (seek is a restart: a new session, a new wrapper), so `reconfigure` takes no
-//   keepOutgoingTail and there is no `atOutgoingEnd`. The filter-mode toggle is the PRODUCTION path of the warm replay
+//   and heretical.transform.{NativeResamplingPcmSource, ResamplePlan, ResamplerFilterMode}. The lane has no T14
+//   immediate-cut path and no seek-reset (seek is a restart: a new session, a new wrapper), so `reconfigure` takes no
+//   keepOutgoingTail. `stagedFor` is the lane's own. The filter-mode toggle is the PRODUCTION path of the warm replay
 //   (the engine lane's toggle rides an Apply Now seek). `offerTargetRate` stays (no production caller, declared).
 package com.voxmachinaaudio.player.heretical.transform
 
@@ -259,6 +259,19 @@ public class HotSwappableResamplerSource(
     private var tail = FloatArray(0)
     private var tailPos = 0  // sample index of the next unserved sample in [tail]
 
+    // ---- The boundary index (pacing-thread-only) ----
+    // The wrapper's own output stream is counted: [emitted] is every frame [readInterleaved] has returned. A drain-swap
+    // boundary is an INDEX in that stream, computed exactly at the commit from the resampler's exact totals: the
+    // output owed to the outgoing track is ceil(inputConsumed * outputRate / inputRate), counted from the resampler's
+    // (re)start. Reads are truncated AT the index, and the registered action runs when [emitted] reaches it.
+    private class Boundary(val index: Long, val action: () -> Unit)
+
+    private val boundaries = ArrayDeque<Boundary>()
+    private var emitted = 0L
+    private var readBase = 0L          // [emitted] at the start of the read in progress
+    private var inRead = false
+    private var commitBoundaryIndex: Long? = null  // set by [reconfigure] inside a read; taken by [atOutgoingEnd]
+
     // The active resampler's input counter (its wrapper) and the output frames it has produced on the track's axis
     // (returned, queued or discarded by a replay). Null / 0 in bypass.
     private var activeWrapper: NonOwningWrapper? = null
@@ -347,25 +360,113 @@ public class HotSwappableResamplerSource(
         closeDeferred()
         drainPendingTargetRate()   // drain rate offer before filter mode
         drainPendingFilterMode()
+        val base = emitted
+        readBase = base
+        inRead = true
+        val count = try {
+            readWithinBoundary(target, requestedFrames)
+        } finally {
+            inRead = false
+        }
+        return finishRead(target, count, base)
+    }
+
+    /** One read, never asking for more than lies before the next pending boundary. */
+    private fun readWithinBoundary(target: FloatArray, requestedFrames: Int): Int {
+        val room = boundaries.firstOrNull()?.let { minOf(requestedFrames.toLong(), maxOf(1L, it.index - emitted)).toInt() }
+        val limit = room ?: requestedFrames
         // The tail a retired resampler owed is served first, alone (a short read; the caller reads again).
-        if (tailFrames() > 0) return serveTail(target, 0, requestedFrames)
+        if (tailFrames() > 0) return serveTail(target, 0, limit)
         if (fade?.budgeted != true) applyCatchUpMode()  // the tail is served: the old mode's last frame is behind us, the successor's first is next
-        if (fade != null) return readFading(target, requestedFrames)
+        if (fade != null) return readFading(target, limit)
         val resampler = activeResampler
         val epoch = swapEpoch
         if (resampler != null && discardDebt > 0L) {
             // A replayed successor owes its first outputs to the discard, processed here in one catch-up: a 0 read is
             // a benign starved iteration (the pacing loop parks and calls again).
-            discardReplayed(resampler, target, requestedFrames, epoch)
-            if (epoch != swapEpoch) return settleSwapDuringRead(resampler, target, 0, requestedFrames)
+            discardReplayed(resampler, target, limit, epoch)
+            if (epoch != swapEpoch) return settleSwapDuringRead(resampler, target, 0, limit)
             if (discardDebt > 0L) return 0
         }
-        val read = resampler?.readInterleaved(target, requestedFrames)
-            ?: inner.readInterleaved(target, requestedFrames)
+        val read = resampler?.readInterleaved(target, limit)
+            ?: inner.readInterleaved(target, limit)
         // A resampler replaced inside that very read (the drain-swap): settle what it left behind.
-        if (epoch != swapEpoch) return settleSwapDuringRead(resampler, target, read, requestedFrames)
+        if (epoch != swapEpoch) return settleSwapDuringRead(resampler, target, read, limit)
         if (resampler != null) activeDelivered += read
         return read
+    }
+
+    /**
+     * Close a read of [count] frames at the start of [target], taken at stream index [base]: run the boundary actions
+     * that are due AT [base] (the chunk about to be written opens the incoming track), then truncate the read at the
+     * next boundary, queueing the frames beyond it at the head of the tail (they are served, in order, after the
+     * action ran at the top of the next read). A short read is lawful; the caller reads again.
+     */
+    private fun finishRead(target: FloatArray, count: Int, base: Long): Int {
+        runDueBoundaries()
+        var kept = count
+        val next = boundaries.firstOrNull()
+        if (next != null && base + count > next.index) {
+            kept = (next.index - base).toInt().coerceAtLeast(0)
+            prependTail(target, kept, count - kept)
+        }
+        emitted = base + kept
+        return kept
+    }
+
+    /**
+     * Register [action] to run at the exact write position where the outgoing track's output ends and the incoming
+     * track's first frame begins. Pacing-thread-only, called from inside the commit, which only ever runs inside a
+     * [readInterleaved], after [reconfigure] has computed the boundary index.
+     */
+    internal fun atOutgoingEnd(action: () -> Unit) {
+        val index = commitBoundaryIndex ?: readBase
+        commitBoundaryIndex = null
+        boundaries.addLast(Boundary(index, action))
+    }
+
+    private fun runDueBoundaries() {
+        while (true) {
+            val head = boundaries.firstOrNull() ?: return
+            if (head.index > emitted) return
+            boundaries.removeFirst()
+            head.action()
+        }
+    }
+
+    /**
+     * The stream index at which the resampler about to be replaced (or kept) stops owing the outgoing track's output,
+     * computed at the commit, inside the read in progress: [readBase] plus what it still owes beyond what it has
+     * delivered. A bypassed outgoing track has delivered everything it read, so it owes nothing.
+     */
+    private fun outgoingEndIndex(): Long {
+        val wrapper = activeWrapper
+        if (activeResampler == null || wrapper == null || currentInputRateHz <= 0) return readBase
+        val rate = currentInputRateHz.toLong()
+        val total = (wrapper.framesRead * outputRateHz + rate - 1) / rate
+        return readBase + (total - activeDelivered - discardDebt + tailFrames()).coerceAtLeast(0L)
+    }
+
+    /** Queue [frames] interleaved frames of [source] starting at frame [fromFrame] AHEAD of the tail. */
+    private fun prependTail(source: FloatArray, fromFrame: Int, frames: Int) {
+        if (frames <= 0) return
+        val ch = inner.channelCount.coerceAtLeast(1)
+        val head = source.copyOfRange(fromFrame * ch, (fromFrame + frames) * ch)
+        tail = head + tail.copyOfRange(tailPos, tail.size)
+        tailPos = 0
+    }
+
+    /**
+     * Whether [reconfigure] to [rateHz] can run without building: true when no kernel is needed or the staged one is
+     * built under the mode and channels [reconfigure] would ask for, false while it is building or after those
+     * changed, null when its build was refused.
+     */
+    internal fun stagedFor(rateHz: Int): Boolean? {
+        if (rateHz == outputRateHz || rateHz == currentInputRateHz) return true
+        val st = staged.get()?.takeIf {
+            it.src == rateHz && it.done && it.mode == fitMode(rateHz) && it.channels == inner.channelCount
+        } ?: return false
+        return if (st.refusal == null) true else null
     }
 
     /** Read and drop the successor's first outputs, up to the debt; [target] is the scratch (it is overwritten after). */
@@ -498,6 +599,7 @@ public class HotSwappableResamplerSource(
 
     override fun close() {
         closed = true
+        boundaries.clear()
         staged.getAndSet(null)?.discard()  // a staged-but-uninstalled kernel is destroyed with the session
         stagedToggle.getAndSet(null)?.discard()
         if (ownsExecutor) ownedExecutor?.shutdown()
@@ -1031,6 +1133,9 @@ public class HotSwappableResamplerSource(
         val deferDrop = discardReading && owedDiscard > 0L
         if (deferDrop) deferredTailDrop = owedDiscard
         val tailDrop = if (deferDrop) 0L else owedDiscard
+        // Inside a read this is the drain-swap commit: fix the boundary index NOW, from the outgoing resampler's
+        // totals, before anything is replaced or reset (see [atOutgoingEnd]).
+        if (inRead) commitBoundaryIndex = outgoingEndIndex()
         if (newInputRateHz == currentInputRateHz) {
             // The retained kernel's catch-up (consumeRingInto) held it to the ring; it reads the inner source again.
             activeWrapper?.tee = false

@@ -202,6 +202,25 @@ class HereticalQueueWorkerOneBuildTest {
     // ------------------------------------------------------------------------------------------------------------------------------ tests
 
     /**
+     * TA1: the manager holds the mark that the restart is to run without a next song; the restart's build is launched and cancelled
+     *   before its create returns: the mark is gone, so a later song's build does not take it.
+     * TA2: after a broken next file and a quick skip, the song skipped to still runs into its successor.
+     * TA3: local contract: the mark belongs to the build it was made for.
+     */
+    @Test
+    fun `the mark to run without a next song does not outlive a cancelled restart build`() = within {
+        val r = rig(listOf(1L))
+        val manager = HereticalQueueWorker::class.java.getDeclaredField("lifecycleManager").also { it.isAccessible = true }
+            .get(r.worker) as HereticalLifecycleManager
+        HereticalLifecycleManager::class.java.getDeclaredField("skipNextJoin").also { it.isAccessible = true }.setBoolean(manager, true)
+        r.launch()
+        r.build()!!.cancel()
+        r.gates.getValue(1L).complete(Unit)
+        r.awaitBuildEnd()
+        assertFalse(manager.takeSkipJoin())
+    }
+
+    /**
      * TA1 (d, control): a single unraced build runs its create once and hands its (ordinary) rejection over once; no build is alive afterwards.
      */
     @Test

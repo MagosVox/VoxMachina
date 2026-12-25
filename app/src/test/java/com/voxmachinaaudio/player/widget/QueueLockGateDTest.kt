@@ -369,7 +369,9 @@ class QueueLockGateDSourceTest {
     fun `session-factory lambdas readRequestIdentity and getDisplayName are each wrapped in synchronized queueLock, the identity in ONE locked read`() {
         val source = readPlaybackServiceSource()
         val region = extractSessionFactoryLambdas(source)
-        val identity = region.substringBefore("getDisplayName")
+        val identity = region.substringBefore("readNextTrack = {")
+        val nextTrack = region.substringAfter("readNextTrack = {").substringBefore("getDisplayName")
+        val built = source.substringAfter("private fun hereticalRequestIdentity(").substringBefore("private fun probeActiveDsdWitness(")
         assertTrue(
             "Gate D rev2 site-2a/2b: the readRequestIdentity lambda runs on the IO/session-build thread and bypasses the locked adapter, so its one currentTrack() read " +
                 "must sit inside synchronized(...queueLock).",
@@ -378,8 +380,11 @@ class QueueLockGateDSourceTest {
         assertEquals("the request identity is ONE read of the current track (one currentTrack() call in the lambda)", 1, Regex("""currentTrack\(\)""").findAll(identity).count())
         assertEquals("ONE locked block in the identity lambda", 1, Regex("""synchronized\(""").findAll(identity).count())
         for (field in listOf("songId = track?.id?.takeIf { it != 0L }", "uri = track?.uriString", "mime = track?.mimeType", "dsdWitness = probeActiveDsdWitness(track)")) {
-            assertTrue("the identity's field is derived from that one track: $field", identity.contains(field))
+            assertTrue("the identity's field is derived from that one track: $field", built.contains(field))
         }
+        assertTrue("the observed track is what the identity is built from", identity.contains("hereticalRequestIdentity(track)"))
+        assertEquals("the next entry's id and request come from ONE locked block", 1, Regex("""synchronized\(""").findAll(nextTrack).count())
+        assertEquals("the builder reads no queue of its own", 0, Regex("""queueManager""").findAll(built).count())
         assertTrue(
             "Gate D rev2 site-2c: getDisplayName lambda must contain synchronized(...queueLock).",
             region.contains("getDisplayName") &&

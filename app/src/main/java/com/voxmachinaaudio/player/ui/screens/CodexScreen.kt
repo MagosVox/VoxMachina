@@ -1232,8 +1232,8 @@ private fun LazyListScope.codexEntryItems(
                 "The crossfade runs under the Wide policy only, on the Engine’s own USB transport through " +
                 "its reservoir, in the floating-point domain, after the Engine’s processing has done its " +
                 "work. It never runs under Bit Perfect or Source Matching, never on DSD carried as DSD, and " +
-                "never on the handed-off road of Entry XXXIII, where the Engine passes each track to Android on " +
-                "its own and holds no continuous stream within which to blend. Where it does not run, nothing " +
+                "never on the handed-off road of Entry XXXIII, where the Engine hands its stream to Android and " +
+                "blends nothing within it. Where it does not run, nothing " +
                 "is blended; the lengths are offered only under Wide, and lengths once set are kept, to resume should the listener return to it.\n\n" +
                 "A single track set to repeat restarts cold from its beginning, with no fade. A queue that " +
                 "loops, or is shuffled back to its beginning, crossfades at the wrap as at any other " +

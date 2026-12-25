@@ -225,10 +225,8 @@ class HereticalRoomRestoreAbandonTest {
             val identity = t.indexOf("readRequestIdentity()")
             val tempered = t.indexOf("readTemperedSnapshotForCreate(temperedNotch")
             val abandon = t.indexOf(call)
-            val eq = t.indexOf("getEqConfiguration()")
-            val convolverCfg = t.indexOf("getConvolverConfiguration()")
-            val room = t.indexOf("getLoadedConvolverIr()")
-            return identity in 0 until tempered && tempered < abandon && abandon < eq && eq < convolverCfg && convolverCfg < room
+            val effects = t.indexOf("val dspActive = effectsConfigured()")
+            return identity in 0 until tempered && tempered < abandon && abandon < effects
         }
         assertTrue("the placement: after the tempered read, before the eq / convolver reads", ordered(create))
         assertEquals("exactly one abandon call in create", 1, Regex("abandonRoomRestore\\(\\)").findAll(create).count())
@@ -237,9 +235,13 @@ class HereticalRoomRestoreAbandonTest {
         val atTop = without.replace("val request = readRequestIdentity()", "abandonRoomRestore()\n        val request = readRequestIdentity()")
         assertTrue("control: the mutant edit landed", atTop.contains(call))
         assertFalse("mutant: back at the top of create (ahead of the tempered read)", ordered(atTop))
-        val afterEq = without.replace("val eqCfg        = getEqConfiguration()", "val eqCfg        = getEqConfiguration()\n        abandonRoomRestore()")
+        val afterEq = without.replace("val dspActive = effectsConfigured() || temperedWanted", "val dspActive = effectsConfigured() || temperedWanted\n        abandonRoomRestore()")
         assertTrue("control: the mutant edit landed", afterEq.contains(call))
-        assertFalse("mutant: moved after the eq read", ordered(afterEq))
+        assertFalse("mutant: moved after the effect reads", ordered(afterEq))
+        val reads = src.substringAfter("private fun effectsConfigured(): Boolean {").substringBefore("\n    }")
+        for (read in listOf("getEqConfiguration()", "getConvolverConfiguration()", "getLoadedConvolverIr()")) {
+            assertTrue("the effect reads include $read", reads.contains(read))
+        }
         assertFalse("no wait remains in the factory", src.contains("awaitRoomRestore"))
         val pipeline = code(readMain("heretical/HereticalPipeline.kt"))
         assertEquals("the pipeline threads it to the factory", 1, Regex("abandonRoomRestore = abandonRoomRestore").findAll(pipeline).count())

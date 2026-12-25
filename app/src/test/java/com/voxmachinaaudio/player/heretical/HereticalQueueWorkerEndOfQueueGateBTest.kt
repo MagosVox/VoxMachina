@@ -250,7 +250,7 @@ class HereticalQueueWorkerEndOfQueueGateBTest {
         val idx = source.indexOf(aaudioMarker)
         assertTrue("AAudio completion log marker must exist in HereticalQueueWorker", idx >= 0)
         // Extract next 300 chars after the marker as the handler body.
-        val region = source.substring(idx, minOf(idx + 300, source.length))
+        val region = source.substring(idx, minOf(idx + 600, source.length))
         assertTrue(
             "INV-B5: AAudio completion path must call advanceOrStop after SessionCompleted",
             region.contains("advanceOrStop("),
@@ -291,7 +291,7 @@ class HereticalQueueWorkerEndOfQueueGateBTest {
             audioTrackIdx >= 0,
         )
         // Extract the handler region: 300 chars from the AudioTrack marker covers the call site.
-        val region = afterAaudioBlock.substring(audioTrackIdx, minOf(audioTrackIdx + 300, afterAaudioBlock.length))
+        val region = afterAaudioBlock.substring(audioTrackIdx, minOf(audioTrackIdx + 600, afterAaudioBlock.length))
         assertTrue(
             "INV-B5: AudioTrack completion path must call advanceOrStop after SessionCompleted",
             region.contains("advanceOrStop("),

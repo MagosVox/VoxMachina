@@ -128,6 +128,13 @@ class RingTransportSinkShadow {
         /** How long without a write before the rest counts as heard. */
         var quietNs = 1_000_000_000L
 
+        /**
+         * A longer quiet to apply while nothing has been withdrawn; 0 for none. A test that cuts a running writer sets it, so
+         * that a writer merely descheduled on a loaded machine is not taken for one that has stopped, which would leave the
+         * cut less to take.
+         */
+        var quietBeforeCutNs = 0L
+
         /** Holds the writer at this many writes after a withdrawal; 0 for none. */
         @Volatile var holdAfterWithdrawal = 0
         @Volatile private var holding = false
@@ -156,6 +163,7 @@ class RingTransportSinkShadow {
             go.drainPermits()
             capacity = CAPACITY
             quietNs = 1_000_000_000L
+            quietBeforeCutNs = 0L
             holdAfterWithdrawal = 0
             holding = false
             writesAfter = 0
@@ -216,7 +224,8 @@ class RingTransportSinkShadow {
 
         @Synchronized
         fun depth(): Int {
-            if (!paused && !holding && System.nanoTime() - lastWriteNs > quietNs) heard = written
+            val quiet = if (withdrawals.isEmpty()) maxOf(quietNs, quietBeforeCutNs) else quietNs
+            if (!paused && !holding && System.nanoTime() - lastWriteNs > quiet) heard = written
             return (written - heard).toInt()
         }
 

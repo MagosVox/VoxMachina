@@ -217,18 +217,18 @@ class HereticalTemperedFactoryTest : TemperedStageTestBase() {
     // ------------------------------------------------------------------------------------------------------------------------------ G4-I6
 
     /**
-     * TA1: G4-I6, table-driven: `create` never calls the row reader at slider 0, under a refusing policy (BIT_PERFECT, MODULATED_DSD), with no songId (null or 0:
+     * TA1: G4-I6, table-driven: `create` never calls the row reader under a refusing policy (BIT_PERFECT, MODULATED_DSD), with no songId (null or 0:
      *   SAF and file-picker sources) or with no reader wired; each such session is then bit-identical to today (the clean stamp's credit is 0, the rejection is the
-     *   ordinary one). With the slider above 0, a library songId and a permitting policy the reader is called exactly once with the request's songId, the notch read
-     *   at the top of `create` and `create`'s OWN policy parameter (HERETICAL and PENITENT alike).
+     *   ordinary one). With a library songId and a permitting policy the reader is called exactly once, at slider 0 too (the row carries the measured loudness), with the
+     *   request's songId, the notch read at the top of `create` (never below 0) and `create`'s OWN policy parameter (HERETICAL and PENITENT alike).
      */
     @Test
-    fun `G4-I6 no read at slider 0, under a refusing policy, with no songId or no reader, and one read otherwise`() = runTest(dispatcher) {
+    fun `G4-I6 no read under a refusing policy, with no songId or no reader, and one read otherwise`() = runTest(dispatcher) {
         data class Cell(val notch: Int, val songId: Long?, val policy: FidelityPolicy, val wired: Boolean, val reads: Int)
         val table = listOf(
-            Cell(0, 42L, FidelityPolicy.HERETICAL, true, 0),
-            Cell(0, 42L, FidelityPolicy.PENITENT, true, 0),
-            Cell(-3, 42L, FidelityPolicy.HERETICAL, true, 0),
+            Cell(0, 42L, FidelityPolicy.HERETICAL, true, 1),
+            Cell(0, 42L, FidelityPolicy.PENITENT, true, 1),
+            Cell(-3, 42L, FidelityPolicy.HERETICAL, true, 1),
             Cell(5, 42L, FidelityPolicy.BIT_PERFECT, true, 0),
             Cell(5, 42L, FidelityPolicy.MODULATED_DSD, true, 0),
             Cell(5, null, FidelityPolicy.HERETICAL, true, 0),
@@ -245,10 +245,31 @@ class HereticalTemperedFactoryTest : TemperedStageTestBase() {
             val result = createOn(f, c.policy)
             assertTrue("$c: the ordinary rejection follows, got $result", result is HereticalSessionFactory.CreateResult.Rejected)
             assertEquals("$c: reads", c.reads, w.reads.size)
-            if (c.reads == 1) assertEquals("$c: the read's arguments", Read(c.songId!!, c.notch, c.policy), w.reads.single())
+            if (c.reads == 1) assertEquals("$c: the read's arguments", Read(c.songId!!, c.notch.coerceAtLeast(0), c.policy), w.reads.single())
             f.computeRgFromCache()
             assertEquals("$c: the session's credit is 0", 0f, w.rgCalls.last().first, 0f)
         }
+    }
+
+    /**
+     * TA1: with BassPrint off (slider 0), a create for a library song whose row is measured reads that row and holds its measurement,
+     *   with no credit. The stamp it becomes is written after the decoder, which the JVM does not run, so that the first song's
+     *   stamp and level seed take the row's measurement whatever the credit is pinned in the source.
+     * TA2: under loudness normalisation the first song of a session starts at its own measured level, not at the unmeasured one.
+     * TA3: local contract: the first song of a session carries its own row's measurement, as a staged one does.
+     */
+    @Test
+    fun `the first song's row is read for its loudness with BassPrint off`() = runTest(dispatcher) {
+        val w = Wiring(notch = 0, songId = 42L, snapshot = snapshotOf(row, 0, FidelityPolicy.HERETICAL))
+        val f = factory(w)
+        createOn(f)
+        assertEquals(measured, heldSnapshot(f)!!.measured)
+        f.computeRgFromCache()
+        assertEquals(0f, w.rgCalls.last().first, 0f)
+
+        val src = readCode("src/main/java/com/voxmachinaaudio/player/heretical/session/HereticalSessionFactory.kt")
+        assertTrue("the stamp's measurement is not tied to a credit", src.contains("val sessionMeasured = row?.measured\n"))
+        assertTrue("the level seed is given the row's measurement", src.contains("measured = row?.measured,"))
     }
 
     /**
@@ -363,7 +384,7 @@ class HereticalTemperedFactoryTest : TemperedStageTestBase() {
     }
 
     /**
-     * TA1 (behavioural, P2-b d): the early returns run BEFORE the held slot: with a read held for (42, 5, HERETICAL), a create at notch 0, under a refusing policy (BIT_PERFECT,
+     * TA1 (behavioural, P2-b d): the early returns run BEFORE the held slot: with a read held for (42, 5, HERETICAL), a create under a refusing policy (BIT_PERFECT,
      *   MODULATED_DSD) invokes no read, the session's credit stays 0 (G4-I6 holds with the slot populated) and the same-song held slot is untouched; no songId (null, 0) also invokes no read but CLEARS a slot held for another song (F1); a factory
      *   with no reader wired reads and holds nothing.
      */
@@ -377,7 +398,6 @@ class HereticalTemperedFactoryTest : TemperedStageTestBase() {
         assertNotNull(held)
         data class Cell(val notch: Int, val songId: Long?, val policy: FidelityPolicy)
         for (c in listOf(
-            Cell(0, 42L, FidelityPolicy.HERETICAL), Cell(-2, 42L, FidelityPolicy.HERETICAL),
             Cell(5, 42L, FidelityPolicy.BIT_PERFECT), Cell(5, 42L, FidelityPolicy.MODULATED_DSD),
         )) {
             w.notch = c.notch; w.songId = c.songId
@@ -800,15 +820,16 @@ class HereticalTemperedFactoryTest : TemperedStageTestBase() {
         assertTrue(src.contains("val sessionCreditDb = sourceResult.temperedCreditDb"))
         assertTrue("Penitent's own commit stamps credit 0", src.contains("creditDb    = 0f,"))
         assertTrue("native DSD computes with credit 0", src.contains("Float.NaN, Float.NaN, Float.NaN, Float.NaN, false, 0f, null,"))
-        assertTrue("the seed carries the session's credit", src.contains("computeRg(srcRgTrackGainDb, srcRgTrackPeak, srcRgAlbumGainDb, srcRgAlbumPeak, srcIsOpus, temperedCreditDb, seedMeasured).linear"))
+        assertTrue("the seed carries the session's credit", src.contains("computeRg(srcRgTrackGainDb, srcRgTrackPeak, srcRgAlbumGainDb, srcRgAlbumPeak, srcIsOpus, temperedCreditDb, measured).linear"))
         val clear = src.indexOf("clearStampedCredit()\n        val temperedNotch")
-        val read = src.indexOf("val temperedSnapshot = readTemperedSnapshotForCreate(")
-        val dsp = src.indexOf("val dspActive = (eqCfg != null")
+        val read = src.indexOf("val row = readTemperedSnapshotForCreate(")
+        val dsp = src.indexOf("val dspActive = effectsConfigured()")
         assertTrue("the credit is cleared, then the read, then dspActive", clear in 0 until read && read < dsp)
         assertTrue("the stamp is ONE object", src.contains("rgStamp = HereticalRgStamp("))
-        assertEquals("one write of the stamp per commit arm plus the clear", 2, Regex("""rgStamp = HereticalRgStamp\(""").findAll(src).count())
+        assertTrue("the decoder arm writes the one stamp its song's facts built", src.contains("rgStamp = songStamp\n"))
+        assertEquals("Penitent's integer arm writes its own", 1, Regex("""rgStamp = HereticalRgStamp\(""").findAll(src).count())
         assertTrue(src.contains("temperedWanted"))
-        assertTrue("dspActive includes the stage's one resolved value", src.contains("(audCompCfg != null && audCompCfg.enabled) ||\n            temperedWanted"))
+        assertTrue("dspActive includes the stage's one resolved value", src.contains("val dspActive = effectsConfigured() || temperedWanted"))
         val svc = readCode("src/main/java/com/voxmachinaaudio/player/service/PlaybackService.kt")
         assertTrue("under Penitent the service forces REPLAYGAIN (a source with no credit arm), the one guarantee that Penitent applies credit 0", svc.contains("val effectiveNormalizationSource = if (selectedPolicy.value == FidelityPolicy.PENITENT) {\n            com.voxmachinaaudio.player.engine.gain.NormalizationSource.REPLAYGAIN"))
         assertFalse("the service's credit carries no policy ternary", svc.contains("creditDb = if (selectedPolicy.value == FidelityPolicy.PENITENT) 0f else creditDb"))

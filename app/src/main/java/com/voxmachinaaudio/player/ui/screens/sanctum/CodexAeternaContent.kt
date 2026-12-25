@@ -135,7 +135,7 @@ private val CODEX_AETERNA_ENTRIES: List<CodexAeternaEntry> = listOf(
         numeral = "IX",
         name = "The Silent Seam",
         citations = listOf("charter.§I.4", "charter.C5", "queue.T14", "charter.C1(a)"),
-        body = "Outside Wide, the Engine refuses crossfade. One session reaches the converter at any moment; two streams mixing is contamination, forbidden by the same discipline that defines bit-perfect. Gapless is achieved by construction. The next session is built at the moment the current source ends; the previous reservoir drains; handoff lands at a single frame boundary. Before the boundary, only the outgoing track reaches the DAC; after, only the incoming. No overlap. No synthetic blend. The seam is silent because the seam is single-frame. Only Wide, which promises no faithfulness, may blend the seam, and the Engine says so when it does.",
+        body = "Outside Wide, the Engine refuses crossfade. One session reaches the converter at any moment; two streams mixing is contamination, forbidden by the same discipline that defines bit-perfect. Gapless is achieved by construction. The next track is committed at the moment the current source ends; the previous reservoir drains; handoff lands at a single frame boundary. Before the boundary, only the outgoing track reaches the DAC; after, only the incoming. No overlap. No synthetic blend. The seam is silent because the seam is single-frame. Only Wide, which promises no faithfulness, may blend the seam, and the Engine says so when it does.",
     ),
     CodexAeternaEntry(
         numeral = "X",
