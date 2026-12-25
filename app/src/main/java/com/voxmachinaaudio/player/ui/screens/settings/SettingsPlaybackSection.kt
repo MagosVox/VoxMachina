@@ -180,7 +180,7 @@ internal fun SettingsPlaybackSection(
             )
             Text(
                 "The crossfade applies to every transition, continuous albums included, " +
-                    "and takes effect at the next track.",
+                    "and takes effect at the next track. Shuffle favours songs whose beats match.",
                 style = MaterialTheme.typography.bodySmall,
                 color = DimWhite,
             )

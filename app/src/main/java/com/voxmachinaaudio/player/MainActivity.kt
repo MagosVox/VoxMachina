@@ -2850,7 +2850,7 @@ private fun LibraryRoute(
             val requests = tracks.shuffled().map { it.toPlaybackRequest() }
             if (requests.isNotEmpty()) {
                 viewModel.setQueueScope(currentFolderNode?.name)
-                viewModel.startQueuePlayback(requests)
+                viewModel.startQueuePlayback(requests, shuffled = true)
             }
         },
         folderSortMode = folderSortMode,
@@ -2898,7 +2898,7 @@ private fun LibraryRoute(
             val tracks = songs.shuffled().map { it.toPlaybackRequest() }
             if (tracks.isNotEmpty()) {
                 viewModel.setQueueScope(null) // Full library — no scope
-                viewModel.startQueuePlayback(tracks)
+                viewModel.startQueuePlayback(tracks, shuffled = true)
             }
         },
         // Filter pill + dialog wire-up.
@@ -7235,7 +7235,7 @@ private fun AuguryDetailPaneRoute(
             }.shuffled().map { it.toPlaybackRequest() }
             if (tracks.isNotEmpty()) {
                 playbackVm.setQueueScope(slug)
-                playbackVm.startQueuePlayback(tracks)
+                playbackVm.startQueuePlayback(tracks, shuffled = true)
                 onShowNowPlaying()
             }
         },
@@ -7500,7 +7500,7 @@ private fun PlaylistsRoute(
             val tracks = songs.shuffled().map { it.toPlaybackRequest() }
             if (tracks.isNotEmpty()) {
                 viewModel.setQueueScope(playlist.name)
-                viewModel.startQueuePlayback(tracks)
+                viewModel.startQueuePlayback(tracks, shuffled = true)
             }
         },
         onDeletePlaylist = { viewModel.deletePlaylist(it.id) },
@@ -7532,7 +7532,7 @@ private fun PlaylistsRoute(
             val tracks = RootedScrollViews.playOrder(view).shuffled().map { it.toPlaybackRequest() }
             if (tracks.isNotEmpty()) {
                 viewModel.setQueueScope(view.rule.name)
-                viewModel.startQueuePlayback(tracks)
+                viewModel.startQueuePlayback(tracks, shuffled = true)
             }
         },
         // Deleting a folder playlist removes its rule alone; no file is touched. A rule already gone is as good as
@@ -7607,7 +7607,7 @@ private fun PlaylistsRoute(
                 .map { it.toPlaybackRequest() }
             if (tracks.isNotEmpty()) {
                 viewModel.setQueueScope(card.title)
-                viewModel.startQueuePlayback(tracks)
+                viewModel.startQueuePlayback(tracks, shuffled = true)
             }
         },
     )
@@ -7912,7 +7912,7 @@ private fun RootedDetailRoute(
             val tracks = playOrder.shuffled().map { it.toPlaybackRequest() }
             if (tracks.isNotEmpty()) {
                 viewModel.setQueueScope(rule?.name.orEmpty())
-                viewModel.startQueuePlayback(tracks)
+                viewModel.startQueuePlayback(tracks, shuffled = true)
             }
         },
         onBack = onBack,
@@ -8155,7 +8155,7 @@ private fun PlaylistDetailRoute(
             if (tracks.isNotEmpty()) {
                 viewModel.setQueueScope(scopeName)
                 if (isBitPerfect) viewModel.startBitPerfectPlayback(tracks)
-                else viewModel.startQueuePlayback(tracks)
+                else viewModel.startQueuePlayback(tracks, shuffled = true)
             }
         },
         onRemoveTrackAt = if (!isBitPerfect && playlist != null) { resolvedIdx, songId ->
@@ -8293,7 +8293,7 @@ private fun ArtistDetailRoute(
             val tracks = artistSongs.shuffled().map { it.toPlaybackRequest() }
             if (tracks.isNotEmpty()) {
                 viewModel.setQueueScope(artistName)
-                viewModel.startQueuePlayback(tracks)
+                viewModel.startQueuePlayback(tracks, shuffled = true)
             }
         },
         onPlayNext = { songs ->
@@ -8426,7 +8426,7 @@ private fun AlbumDetailRoute(
             val requestTracks = tracks.shuffled().map { it.toPlaybackRequest() }
             if (requestTracks.isNotEmpty()) {
                 viewModel.setQueueScope(album.albumName)
-                viewModel.startQueuePlayback(requestTracks)
+                viewModel.startQueuePlayback(requestTracks, shuffled = true)
             }
         },
         // Per-section play/shuffle, wired only for a split
@@ -8444,7 +8444,7 @@ private fun AlbumDetailRoute(
             val requestTracks = sectionTracks.shuffled().map { it.toPlaybackRequest() }
             if (requestTracks.isNotEmpty()) {
                 viewModel.setQueueScope(sectionLabel)
-                viewModel.startQueuePlayback(requestTracks)
+                viewModel.startQueuePlayback(requestTracks, shuffled = true)
             }
         },
         onPlayNext = { songs ->

@@ -7501,13 +7501,17 @@ class PlaybackViewModel : ViewModel() {
      * the caller's track list verbatim. Dead URIs surface as engine error
      * cards via the standard `_errors` pipeline.
      */
-    fun startQueuePlayback(tracks: List<OneFilePlaybackRequest>, startIndex: Int = 0) {
+    fun startQueuePlayback(tracks: List<OneFilePlaybackRequest>, startIndex: Int = 0, shuffled: Boolean = false) {
         cancelPendingNetworkTap()
-        viewModelScope.launch { startQueuePlaybackResolved(tracks, startIndex) }
+        viewModelScope.launch { startQueuePlaybackResolved(tracks, startIndex, shuffled) }
     }
 
     /** Internal — invoked from the public wrapper's [viewModelScope.launch]. */
-    private suspend fun startQueuePlaybackResolved(tracks: List<OneFilePlaybackRequest>, startIndex: Int) {
+    private suspend fun startQueuePlaybackResolved(
+        tracks: List<OneFilePlaybackRequest>,
+        startIndex: Int,
+        shuffled: Boolean = false,
+    ) {
         val saved = _policyBeforeBitPerfectOverride
         if (saved != null) {
             // The round trip creed -> BIT_PERFECT -> creed restores the
@@ -7532,9 +7536,9 @@ class PlaybackViewModel : ViewModel() {
         // Fall back to engine-direct only when the service is not yet bound.
         val svc = playbackService
         if (svc != null) {
-            svc.requestStartQueuePlayback(tracks, startIndex)
+            svc.requestStartQueuePlayback(tracks, startIndex, shuffled)
         } else {
-            engine?.startQueuePlayback(tracks, startIndex)
+            engine?.startQueuePlayback(tracks, startIndex, shuffled = shuffled)
         }
     }
 

@@ -277,12 +277,17 @@ internal class QueueEventBridge(
     // { normalizationGainDbForHvc }; why its value is unread is stated at that wiring.
     private val getReplayGainDbForHvc: () -> Float,
     // The two slider lengths, whole seconds, clamped by the engine's setter.
-    // Read only by [publishPassageConfig], and only once the session's policy has been found Wide.
+    // Read by [publishPassageConfig], once the session's policy has been found Wide, and by [beatOrderApplies].
     private val getTransitionSecondsLive: () -> Int = { 0 },
     private val getSkipSecondsLive: () -> Int = { 0 },
     // A library song's tempo grid, or null (no row, a stale row, a failed read). Suspends on the database: called off
     // the pacing thread only. Null (the default): no beats are ever fetched.
     private val resolveTempoGridLive: (suspend (Long) -> com.voxmachinaaudio.player.audio.assay.TempoGrid?)? = null,
+    // The beat periods of library songs, for arranging a shuffle; a song with no usable grid is absent. Suspends on the
+    // database. Null (the default): no shuffle is arranged.
+    private val resolveTempoEndsLive: (suspend (List<Long>) -> Map<Long, BeatOrder.Ends>)? = null,
+    // True while the USB pipeline owns the output. A bare volatile read: it is made under [queueLock].
+    private val usbOwnsOutputLive: () -> Boolean = { false },
     // The live track level (one linear scalar) the Passage's heard law compares.
     // Read by the placement of an armed Passage, once before the normalization bracket (A) and once after (B), and by the skip's level
     // callback ([levelAtSkipMix]) for B.
@@ -1351,7 +1356,7 @@ internal class QueueEventBridge(
      * Publish sites (each calls here, after the causal sequence it follows and outside [queueLock] and the
      * swappable's `pendingLock`): the session's transport settling (session start,
      * [PacedStreamingSession.onTransportSettled]); every audible boundary ([applyBoundaryTransition]); the T14
-     * ack ([executeQueueImmediateCutSwap]); queue changes ([dispatchQueueEvent]); and the engine's policy,
+     * ack ([executeQueueImmediateCutSwap]); queue changes ([dispatchQueueEvent]); an arranged shuffle ([landBeatOrder]); and the engine's policy,
      * transport and slider changes ([com.voxmachinaaudio.player.engine.PlaybackEngine]). As none holds
      * either lock, the lock order below is never inverted.
      *
@@ -1687,7 +1692,7 @@ internal class QueueEventBridge(
         }
 
     /**
-     * The one body of a staged-swap withdrawal (shared with the pick). The caller holds `synchronized(queueLock) { withSwapExcluded { ... } }` (the lock OUTSIDE,
+     * The one body of a staged-swap withdrawal (shared with the pick and the arranged shuffle). The caller holds `synchronized(queueLock) { withSwapExcluded { ... } }` (the lock OUTSIDE,
      * the swap exclusion inside it) with no commit in flight, and passes that hold's
      * `discardPending`. In this same hold: cancels the staged swap, reverses the drain-phase extension once (claimed
      * with `getAndSet`; only when its generation is still current) and clears the drain-swap signal, then claims the
@@ -1743,10 +1748,7 @@ internal class QueueEventBridge(
     internal fun withdrawStagedSuccessorForTemperedCrossing(): Boolean {
         val cleanup = synchronized(queueLock) {
             withSwapExcluded { commitInFlight, discardPending ->
-                val withdraws = !commitInFlight &&
-                    getActiveSwappableSource()?.isJoinCrossed != true &&
-                    pendingTransitionCount.get() == 0 &&
-                    !queueCoordinator.isImmediateCutPending
+                val withdraws = !isHandOverOpen(commitInFlight) && !queueCoordinator.isImmediateCutPending
                 if (!withdraws) return@withSwapExcluded null
                 withdrawStagedSwapLocked(discardPending).also { queueCoordinator.withdrawPrewarmIntent() }
             }
@@ -1754,6 +1756,117 @@ internal class QueueEventBridge(
         Log.i(TAG, "Staged successor withdrawn: the tempered slider crossed 0 on a DSD session (no generation or epoch bump)")
         runWithdrawCleanup(cleanup)
         return true
+    }
+
+    /**
+     * One track is handing over to the next: a commit in flight, the join crossed, or a transition pending. The caller
+     * holds [queueLock] with the swappable's exclusion inside it and passes that hold's `commitInFlight`.
+     */
+    private fun isHandOverOpen(commitInFlight: Boolean): Boolean =
+        commitInFlight || getActiveSwappableSource()?.isJoinCrossed == true || pendingTransitionCount.get() != 0
+
+    // What one ask was made against. [needsShuffle]: the shuffle button was ON, so the answer is dropped once it is
+    // OFF. [generation]: a pending cut is one the order may be arranged under only while this is still current.
+    private class BeatAsk(
+        val entryIds: List<Long>,
+        val songIds: List<Long?>,
+        val generation: Long,
+        val needsShuffle: Boolean,
+    )
+
+    /** True when a shuffle is arranged by tempo: USB owns the output, the policy is Wide and a crossfade length is set. */
+    internal fun beatOrderApplies(): Boolean =
+        usbOwnsOutputLive() && getActiveFidelityPolicy() == FidelityPolicy.WIDE &&
+            (getTransitionSecondsLive() > 0 || getSkipSecondsLive() > 0)
+
+    /**
+     * Ask for the upcoming part of the shuffle to be arranged by tempo. Called after the shuffle's own dispatch has
+     * returned: the queue is read here, in one [queueLock] hold, and the beats on IO ([landBeatOrder]). A queue start
+     * asks only when its list is [shuffled] or the shuffle button is ON; a press asks only while the button is ON.
+     */
+    private fun askBeatOrder(shuffled: Boolean = false) {
+        val resolve = resolveTempoEndsLive ?: return
+        val ask = synchronized(queueLock) {
+            val shuffleOn = queueManager.shuffleMode == ShuffleMode.ON
+            if (!(shuffled || shuffleOn) || !beatOrderApplies()) return
+            val window = queueManager.displayWindow(BeatOrder.MAX_ARRANGED)
+            if (window.size < 2) return
+            BeatAsk(
+                entryIds = window.map { it.entryId },
+                songIds = window.map { entry -> entry.request.takeIf { it.isLibrarySong() }?.id },
+                generation = queueCoordinator.currentGeneration.get(),
+                needsShuffle = shuffleOn,
+            )
+        }
+        val wanted = ask.songIds.filterNotNull().distinct()
+        if (wanted.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            val ends = try {
+                resolve(wanted)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Beat order: the tempo read failed; the order stands (${e.message})", e)
+                return@launch
+            }
+            val inOrder = ask.songIds.map { id -> id?.let { ends[it] } }
+            // Which of the two applies is known only in the landing's hold.
+            val fromCurrent = BeatOrder.picks(inOrder[0], inOrder.drop(1))
+            val fromNext = BeatOrder.picks(inOrder[1], inOrder.drop(2))
+            if (fromCurrent.any { it != 0 } || fromNext.any { it != 0 }) landBeatOrder(ask, fromCurrent, fromNext)
+        }
+    }
+
+    /**
+     * Arrange the queue [ask] was read from, or drop the answer whole. It takes [queueLock] with the swap exclusion
+     * inside, never waits, keeps the current entry and every entry id, and moves no generation or epoch. Dropped when
+     * [beatOrderApplies] is false, the shuffle button that asked is OFF, the entries differ from those read, or a cut
+     * is pending from a later generation than the one read. A cut pending from the generation read is arranged under:
+     * the current entry is already its target and the pointer does not move. Nothing is withdrawn then, as for an edit,
+     * and while the new queue is not yet published the cut publishes it.
+     *
+     * [fromCurrent] arranges every upcoming entry. While one track is handing over to the next, [fromNext] applies
+     * instead: the next entry keeps its place and the order starts from it, so the true next does not change.
+     */
+    private fun landBeatOrder(ask: BeatAsk, fromCurrent: IntArray, fromNext: IntArray) {
+        var publish = false
+        var cleanup: WithdrawCleanup? = null
+        val applied = synchronized(queueLock) {
+            withSwapExcluded { commitInFlight, discardPending ->
+                if (!beatOrderApplies()) return@withSwapExcluded false
+                if (ask.needsShuffle && queueManager.shuffleMode != ShuffleMode.ON) return@withSwapExcluded false
+                val window = queueManager.displayWindow(BeatOrder.MAX_ARRANGED)
+                if (window.map { it.entryId } != ask.entryIds) return@withSwapExcluded false
+                val cutPending = queueCoordinator.isImmediateCutPending
+                if (cutPending && queueCoordinator.currentGeneration.get() != ask.generation) return@withSwapExcluded false
+                val held = isHandOverOpen(commitInFlight)
+                val picks = if (held) fromNext else fromCurrent
+                if (picks.all { it == 0 }) return@withSwapExcluded false
+                val trueNextBefore = queueManager.trueNextEntryId()
+                val first = window.first().displayIndex + if (held) 2 else 1
+                for (i in picks.indices) {
+                    if (picks[i] != 0) queueManager.moveDisplayEntry(first + i + picks[i], first + i)
+                }
+                if (!cutPending && queueManager.trueNextEntryId() != trueNextBefore) {
+                    cleanup = withdrawStagedSwapLocked(discardPending)
+                    queueCoordinator.withdrawPrewarmIntent()
+                    Log.i(TAG, "Staged swap withdrawn: the arranged shuffle changed the true next track")
+                }
+                // A pending cut whose queue is not yet on screen publishes the arranged queue itself.
+                publish = !(cutPending && isRailStaleLocked())
+                true
+            }
+        }
+        if (!applied) return
+        cleanup?.let { runWithdrawCleanup(it) }
+        if (publish) executeQueueCommand(QueueCommand.PublishSnapshot(synchronized(queueLock) { queueCoordinator.snapshot() }))
+        publishPassageConfig("queue")
+    }
+
+    /** Publish the queue as it stands, after the output returns to USB: its edits meanwhile were not published here. */
+    internal fun publishQueueAfterReturn() {
+        if (synchronized(queueLock) { queueManager.currentTrack() } == null) return
+        executeQueueCommand(QueueCommand.PublishSnapshot(synchronized(queueLock) { queueCoordinator.snapshot() }))
     }
 
     /** The blocking or async half of a withdrawal, against references CAPTURED in the hold; a re-fire's attempt is never touched. */
@@ -7709,8 +7822,17 @@ internal class QueueEventBridge(
      * The claimed staged pipeline is stopped in a `finally` that opens before the claim, so any throw after the claim
      * still stops it; on the normal path the blocking stop runs after the dispatch (the latch is set by then). Otherwise
      * the entry is exactly the cold start it was: no cancel, no stamp, no withdrawal.
+     *
+     * After the dispatch, a start whose list is [shuffled], or made while shuffle is ON, asks for the upcoming part to
+     * be arranged by tempo ([askBeatOrder]). [keepOrder] restarts the queue's own tracks: entry ids stand, the order
+     * stands except for the start entry ([QueueManager.resumeAt]), and nothing is asked.
      */
-    fun startQueuePlayback(tracks: List<OneFilePlaybackRequest>, startIndex: Int = 0) {
+    fun startQueuePlayback(
+        tracks: List<OneFilePlaybackRequest>,
+        startIndex: Int = 0,
+        shuffled: Boolean = false,
+        keepOrder: Boolean = false,
+    ) {
         // Cancel any in-flight file probe/pipeline — queue mode supersedes.
         // (filePrepJob cancellation handled by PlaybackEngine shell)
 
@@ -7784,10 +7906,13 @@ internal class QueueEventBridge(
                 }
             }
 
-            dispatchQueueEvent(QueueEvent.PlayQueue(tracks, startIndex, continuous, fromOverride = soundingAtTap))
+            dispatchQueueEvent(
+                QueueEvent.PlayQueue(tracks, startIndex, continuous, fromOverride = soundingAtTap, keepOrder = keepOrder),
+            )
         } finally {
             claimedStagedDsd?.stopAndJoin()
         }
+        if (!keepOrder) askBeatOrder(shuffled)
     }
 
     /**
@@ -7944,9 +8069,12 @@ internal class QueueEventBridge(
         dispatchQueueEvent(QueueEvent.SetRepeatMode(mode))
     }
 
+    /** Also acts with no session running (after a stop, or a return to USB) while the queue holds tracks. */
     fun setShuffleMode(mode: ShuffleMode) {
-        if (!queueMode) return
+        if (!queueMode && !(usbOwnsOutputLive() && synchronized(queueLock) { queueManager.currentTrack() } != null)) return
+        val turnsOn = mode == ShuffleMode.ON && synchronized(queueLock) { queueManager.shuffleMode } != ShuffleMode.ON
         dispatchQueueEvent(QueueEvent.SetShuffleMode(mode))
+        if (turnsOn) askBeatOrder()
     }
 
     /** Append tracks to end of current queue. */

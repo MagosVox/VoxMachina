@@ -18,6 +18,7 @@
 package com.voxmachinaaudio.player.service
 
 import com.voxmachinaaudio.player.data.loudness.describesAudioOf
+import com.voxmachinaaudio.player.data.loudness.describesAudioOfSong
 import com.voxmachinaaudio.player.data.loudness.rekickBackfillForTempo
 import com.voxmachinaaudio.player.VoxMachinaApplication
 import com.voxmachinaaudio.player.R
@@ -2158,6 +2159,22 @@ class PlaybackService : Service() {
             )
         }
 
+        // The same grids for many songs at once, for arranging a shuffle by tempo, and who owns the output.
+        engine.tempoEndsResolver = { songIds ->
+            com.voxmachinaaudio.player.data.db.AppDatabase.getInstance(applicationContext)
+                .loudnessMeasurementDao()
+                .tempoRows(songIds)
+                .mapNotNull { row ->
+                    val grid = row.tempoGrid?.takeIf { row.describesAudioOfSong() } ?: return@mapNotNull null
+                    row.songId to com.voxmachinaaudio.player.engine.queue.BeatOrder.Ends(
+                        grid.head.periodSec,
+                        grid.tail.periodSec,
+                    )
+                }
+                .toMap()
+        }
+        engine.usbOwnsOutput = { outputOwner == OutputOwner.Usb }
+
         // Tempo-row resolver injection, for the beat-matched crossfade. A failed read is a track without beats.
         engine.tempoGridResolver = resolver@{ songId ->
             try {
@@ -3902,6 +3919,8 @@ class PlaybackService : Service() {
         // as the three lambdas immediately above.
         engine.loudnessSelectionResolver = null
         engine.tempoGridResolver = null
+        engine.tempoEndsResolver = null
+        engine.usbOwnsOutput = null
         engine.temperedRowResolver = null
         // Null out heretical pipeline callback before release (the
         // service retains no callbacks into a dying scope after onDestroy).
@@ -4359,6 +4378,8 @@ class PlaybackService : Service() {
             // I-COLD-START-NO-SPURIOUS-CLAIM: acquireUsb() arms USB receivers only now
             // (owner!=Usb→Usb).
             acquireUsb(policy)
+            // After the USB adapter is the active pipeline again, so observers take the queue.
+            if (outputOwner == OutputOwner.Usb) engine.queueEventBridge.publishQueueAfterReturn()
         } catch (e: Exception) {
             Log.e(TAG, "flipHereticalToUsb: exception during heretical-release leg — owner=$outputOwner", e)
         } finally {
@@ -4447,6 +4468,7 @@ class PlaybackService : Service() {
     fun requestStartQueuePlayback(
         tracks: List<com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest>,
         startIndex: Int = 0,
+        shuffled: Boolean = false,
     ) {
         if (outputOwner == OutputOwner.Heretical) {
             // Populate the shared QueueManager — this is the ONLY queue state mutation under HERETICAL.
@@ -4471,7 +4493,7 @@ class PlaybackService : Service() {
             return
         }
         // USB path — unchanged (engine.startQueuePlayback handles coordinator/prewarm machinery).
-        engine.startQueuePlayback(tracks, startIndex)
+        engine.startQueuePlayback(tracks, startIndex, shuffled)
     }
 
     /**

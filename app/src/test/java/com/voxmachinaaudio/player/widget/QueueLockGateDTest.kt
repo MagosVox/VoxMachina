@@ -271,7 +271,7 @@ class QueueLockGateDSourceTest {
      */
     private fun extractStartQueuePlaybackHereticalArm(source: String): String {
         val fnMarker = "fun requestStartQueuePlayback("
-        val covenantEnd = "engine.startQueuePlayback(tracks, startIndex)"
+        val covenantEnd = "engine.startQueuePlayback(tracks, startIndex, shuffled)"
         val start = source.indexOf(fnMarker)
         require(start >= 0) { "requestStartQueuePlayback not found in PlaybackService.kt" }
         val end = source.indexOf(covenantEnd, start)

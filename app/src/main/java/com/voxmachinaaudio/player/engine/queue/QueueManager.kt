@@ -18,6 +18,7 @@
 package com.voxmachinaaudio.player.engine.queue
 
 import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest
+import java.util.Collections
 import kotlin.random.Random
 
 /**
@@ -64,6 +65,8 @@ class QueueManager(
 
     fun currentTrack(): OneFilePlaybackRequest? =
         if (_currentIndex in _tracks.indices) _tracks[_currentIndex] else null
+
+    val shuffleMode: ShuffleMode get() = _shuffleMode
 
     /**
      * Peek at the next track without advancing.
@@ -165,6 +168,19 @@ class QueueManager(
         }
     }
 
+    /**
+     * [jumpTo] for a restart of this queue. Under shuffle a start entry further on in the play order is first moved to
+     * directly before the pointer's entry, so the pointer's entry plays after it and none is passed over; the order of the others
+     * stands. [moveDisplayEntry] cannot do this, as it never moves onto the pointer's place.
+     */
+    fun resumeAt(index: Int) {
+        val order = _shuffleOrder
+        if (_shuffleMode == ShuffleMode.ON && order != null) {
+            val target = order.indexOf(index.coerceAtMost(_tracks.lastIndex))
+            if (target > _shufflePosition) Collections.rotate(order.subList(_shufflePosition, target + 1), 1)
+        }
+        jumpTo(index)
+    }
 
     /**
      * Replace the current track list and reset navigation state.
@@ -356,8 +372,7 @@ class QueueManager(
      * Also rejects no-op moves ([fromDisplay] == [toDisplay]).
      *
      * No [currentGeneration] is touched here — reorder is a queue-shape
-     * mutation only. Coordinator must emit a [QueueCommand.PublishSnapshot]
-     * after calling this.
+     * mutation only. The caller publishes.
      */
     fun moveDisplayEntry(fromDisplay: Int, toDisplay: Int) {
         val currentDisplayIndex = if (_shuffleMode == ShuffleMode.ON) _shufflePosition else _currentIndex
@@ -366,6 +381,10 @@ class QueueManager(
             fromDisplay == currentDisplayIndex ||
             toDisplay == currentDisplayIndex
         ) return
+
+        // Only the span between the two places moves, so the cost does not grow with the queue.
+        val span = minOf(fromDisplay, toDisplay)..maxOf(fromDisplay, toDisplay)
+        val distance = if (fromDisplay < toDisplay) -1 else 1
 
         // Move convention: removeAt(from) then add(to, …) with `to` used DIRECTLY —
         // the dragged element ends up at display index `to` in the final list. This
@@ -379,10 +398,8 @@ class QueueManager(
             val from = fromDisplay
             val to = toDisplay
 
-            val movedTrack = _tracks.removeAt(from)
-            _tracks.add(to, movedTrack)
-            val movedId = _entryIds.removeAt(from)
-            _entryIds.add(to, movedId)
+            Collections.rotate(_tracks.subList(span.first, span.last + 1), distance)
+            Collections.rotate(_entryIds.subList(span.first, span.last + 1), distance)
 
             // Repin _currentIndex if a cross-boundary move shifts it. Standard
             // removeAt(from)+add(to) index-tracking; the guard excludes from/to ==
@@ -398,12 +415,13 @@ class QueueManager(
             // (the shuffle owns only the permutation — Q-law).
             val order = _shuffleOrder ?: return
 
-            val raw = order.removeAt(fromDisplay)
-            order.add(toDisplay, raw)
+            Collections.rotate(order.subList(span.first, span.last + 1), distance)
 
-            // Recompute _shufflePosition so it still indexes the playing raw track.
-            // Mirrors the rebuildShuffleAfterRemoval recompute pattern.
-            _shufflePosition = order.indexOf(_currentIndex).coerceAtLeast(0)
+            // Keep _shufflePosition on the playing raw track: it shifts by one only when the move crosses it, and the
+            // whole-order search is the fallback.
+            val shifted = _shufflePosition + if (_shufflePosition in span) distance else 0
+            _shufflePosition = if (order.getOrNull(shifted) == _currentIndex) shifted
+                else order.indexOf(_currentIndex).coerceAtLeast(0)
         }
     }
 
@@ -441,6 +459,21 @@ class QueueManager(
                 QueueDisplayEntry(idx, idx, _entryIds[idx], req)
             }
             entries to _currentIndex
+        }
+    }
+
+    /**
+     * The current entry followed by at most [limit] later ones, in play order (no Repeat ALL wrap). Empty when there
+     * is no current entry. Costs the window, not the queue.
+     */
+    fun displayWindow(limit: Int): List<QueueDisplayEntry> {
+        if (_currentIndex !in _tracks.indices) return emptyList()
+        val order = if (_shuffleMode == ShuffleMode.ON) _shuffleOrder else null
+        val position = if (order != null) _shufflePosition else _currentIndex
+        val last = minOf(position + limit, (order?.size ?: _tracks.size) - 1)
+        return (position..last).map { display ->
+            val raw = order?.get(display) ?: display
+            QueueDisplayEntry(display, raw, _entryIds[raw], _tracks[raw])
         }
     }
 

@@ -70,7 +70,13 @@ internal object PassageAdmission {
      * ratio B over A is within [TEMPO_LIMIT], and the output rate is within the crossfade's own [MAX_OUTPUT_RATE_HZ].
      */
     fun admitsStretch(aPeriodSec: Double, bPeriodSec: Double, outputRateHz: Int): Boolean {
-        if (!(aPeriodSec > 0.0 && bPeriodSec > 0.0) || outputRateHz !in 1..MAX_OUTPUT_RATE_HZ) return false
+        if (outputRateHz !in 1..MAX_OUTPUT_RATE_HZ) return false
+        return tempoMatches(aPeriodSec, bPeriodSec)
+    }
+
+    /** Whether both periods are beats and B's tempo is within [TEMPO_LIMIT] of A's. A period of 0 or NaN never matches. */
+    fun tempoMatches(aPeriodSec: Double, bPeriodSec: Double): Boolean {
+        if (!(aPeriodSec > 0.0 && bPeriodSec > 0.0)) return false
         val tempo = aPeriodSec / bPeriodSec
         return tempo >= 1.0 - TEMPO_LIMIT - TEMPO_SLACK && tempo <= 1.0 + TEMPO_LIMIT + TEMPO_SLACK
     }

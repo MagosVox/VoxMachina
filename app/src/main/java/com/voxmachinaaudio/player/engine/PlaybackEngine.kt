@@ -559,6 +559,8 @@ class PlaybackEngine(
         getTransitionSecondsLive = { transitionSecondsLive },
         getSkipSecondsLive = { skipSecondsLive },
         resolveTempoGridLive = { songId -> tempoGridResolver?.invoke(songId) },
+        resolveTempoEndsLive = { songIds -> tempoEndsResolver?.invoke(songIds).orEmpty() },
+        usbOwnsOutputLive = { usbOwnsOutput?.invoke() == true },
         // The track level the Passage's heard law compares (read around the bracket)
         getPassageLevelLinear = { passageLevelLinear() },
         // The DAC's own volume. Each answers null / unity unless the sink is HARDWARE and the DAC has a usable volume control.
@@ -879,6 +881,16 @@ class PlaybackEngine(
      * [loudnessSelectionResolver]. Called off the pacing thread.
      */
     @Volatile internal var tempoGridResolver: (suspend (songId: Long) -> com.voxmachinaaudio.player.audio.assay.TempoGrid?)? = null
+
+    /**
+     * The beat periods of library songs, for arranging a shuffle by tempo; a song with no usable grid is absent.
+     * Assigned by [PlaybackService], as [tempoGridResolver].
+     */
+    @Volatile internal var tempoEndsResolver:
+        (suspend (songIds: List<Long>) -> Map<Long, com.voxmachinaaudio.player.engine.queue.BeatOrder.Ends>)? = null
+
+    /** True while the USB pipeline owns the output, which only [PlaybackService] knows. Unassigned reads false. */
+    @Volatile internal var usbOwnsOutput: (() -> Boolean)? = null
 
     // Scrobble event listener + active track metadata.
     @Volatile var scrobbleListener: ScrobbleEventListener? = null
@@ -3567,11 +3579,16 @@ class PlaybackEngine(
         fileMode = false
         publishWorkflowSnapshot()
     }
-    fun startQueuePlayback(tracks: List<OneFilePlaybackRequest>, startIndex: Int = 0) {
+    fun startQueuePlayback(
+        tracks: List<OneFilePlaybackRequest>,
+        startIndex: Int = 0,
+        shuffled: Boolean = false,
+        keepOrder: Boolean = false,
+    ) {
         // Cancel any in-flight file probe/pipeline — queue mode supersedes.
         filePrepJob?.cancel()
         filePrepJob = null
-        queueEventBridge.startQueuePlayback(tracks, startIndex)
+        queueEventBridge.startQueuePlayback(tracks, startIndex, shuffled, keepOrder)
     }
 
     fun skipNext() = queueEventBridge.skipNext()
@@ -3652,7 +3669,7 @@ class PlaybackEngine(
 
         // Restart queue playback at bookmarked track index
         // (startQueuePlayback clears any stale pendingRecoverySeekMs)
-        startQueuePlayback(tracks, startIndex = bookmark.queueIndex)
+        startQueuePlayback(tracks, startIndex = bookmark.queueIndex, keepOrder = true)
 
         // Stage deferred seek AFTER startQueuePlayback (which clears stale seeks).
         // executeStartSession() runs asynchronously later and consumes this.
@@ -3683,7 +3700,7 @@ class PlaybackEngine(
         Log.i(TAG, "tryAutoPlay: starting from queue idx=${queueSnap.currentIndex}")
 
         // Re-initialize queue playback from existing tracks at last-known position
-        startQueuePlayback(queueSnap.tracks, startIndex = queueSnap.currentIndex)
+        startQueuePlayback(queueSnap.tracks, startIndex = queueSnap.currentIndex, keepOrder = true)
         return true
     }
     private fun dispatchQueueEvent(event: QueueEvent) {

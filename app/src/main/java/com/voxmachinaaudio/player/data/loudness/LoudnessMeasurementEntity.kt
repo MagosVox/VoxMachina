@@ -484,5 +484,21 @@ fun lowBandScalarsAbsent(
  * edit changes none of them.
  */
 internal fun LoudnessMeasurementEntity.describesAudioOf(song: com.voxmachinaaudio.player.data.db.SongEntity): Boolean =
-    com.voxmachinaaudio.player.data.dedup.fingerprintHasDuration(fingerprint, song.durationMs) &&
-        bitDepth == song.bitDepth && sampleRate == song.sampleRate && mimeType == song.mimeType
+    sameAudio(fingerprint, bitDepth, sampleRate, mimeType, song.durationMs, song.bitDepth, song.sampleRate, song.mimeType)
+
+/** [describesAudioOf] for a [TempoRow], which carries the song's side of the comparison. */
+internal fun TempoRow.describesAudioOfSong(): Boolean =
+    sameAudio(fingerprint, bitDepth, sampleRate, mimeType, durationMs, songBitDepth, songSampleRate, songMimeType)
+
+private fun sameAudio(
+    fingerprint: String,
+    bitDepth: Int?,
+    sampleRate: Int?,
+    mimeType: String?,
+    songDurationMs: Long,
+    songBitDepth: Int?,
+    songSampleRate: Int?,
+    songMimeType: String?,
+): Boolean =
+    com.voxmachinaaudio.player.data.dedup.fingerprintHasDuration(fingerprint, songDurationMs) &&
+        bitDepth == songBitDepth && sampleRate == songSampleRate && mimeType == songMimeType

@@ -20,6 +20,7 @@ package com.voxmachinaaudio.player.ui.viewmodel
 import com.voxmachinaaudio.player.data.loudness.AnchorCandidateRow
 import com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementDao
 import com.voxmachinaaudio.player.data.loudness.LoudnessMeasurementEntity
+import com.voxmachinaaudio.player.data.loudness.TempoRow
 import com.voxmachinaaudio.player.data.loudness.LoudnessProvenance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -157,6 +158,7 @@ class PlaybackViewModelSourceTruePeakDbtpTest {
 
         override fun observeBySongId(songId: Long): kotlinx.coroutines.flow.Flow<LoudnessMeasurementEntity?> = kotlinx.coroutines.flow.flowOf(rowToReturn)
         override suspend fun upsert(row: LoudnessMeasurementEntity) {}
+        override suspend fun tempoRows(songIds: List<Long>): List<TempoRow> = emptyList()
         override suspend fun anchorCandidatesByFingerprint(fingerprint: String): List<AnchorCandidateRow> = emptyList()
         override suspend fun reKeyWithFileSizeRefresh(oldSongId: Long, newSongId: Long, newFileSize: Long?) {}
         override suspend fun reKeySongIdOnly(oldSongId: Long, newSongId: Long) {}

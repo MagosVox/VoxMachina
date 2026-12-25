@@ -10,7 +10,7 @@ The engine plays one file. This charter governs playing many — with pre-warmed
 **How to apply:** All queue implementation must satisfy the laws enumerated here. Generation commit boundaries (G1) govern all async work. TransitionPolicy/TransitionState must never be conflated. PREWARMED_HARD_CUT is the only delivered policy of the queue foundation.
 
 **Key laws** (an index of IDs; each law's text is its clause below):
-- Queue foundation laws: L1, L2, L3, Q1-Q9, TP1, TP2, TP4, R1, R2, R3, G1, G2, G3, P1, P2, P4, P5, S1-S2, S3, D1, D2, D3, C1-C3, T11, T12, T13
+- Queue foundation laws: L1, L2, L3, Q1-Q10, TP1, TP2, TP4, R1, R2, R3, G1, G2, G3, P1, P2, P4, P5, S1-S2, S3, D1, D2, D3, C1-C3, T11, T12, T13
 - Fifth Amendment — Drain-Swap Doctrine: §TR6, §TR6(a), §TR6(b), §TR6(c), §TR6(d), §TR6(e), §PS1–PS7, §TR7, §TR8, §TR9
 - Sixth Amendment — Synchronous Crossing Doctrine: §T14 (with its implementation scope and its STOPGAP), §T14(b), §T14(c), §T15, §T15(a)–(c), §CP1–CP4
 
@@ -33,6 +33,8 @@ A navigation (skip, previous, jump, stop, a queue start, or a restart of the cur
 **L3:** Pre-warm is pipeline-only — no transport, no USB resources
 
 **Q1-Q9:** Queue data model, repeat/shuffle policy, Fisher-Yates permutation owned by queue
+
+**Q10:** Under WIDE, with a transition or skip crossfade length above zero and the USB pipeline owning the output, the queue arranges the upcoming part of a shuffle so that neighbouring tempos match. It is asked only by a press that turns shuffle on, and by a queue start made by hand that is shuffled or made while shuffle is on. The shuffle applies at once and the arrangement follows. At most the next 500 entries are arranged: each place takes the first of the ten earliest remaining whose head tempo matches the tail of the track before it, else the earliest remaining. The current entry and every entry id stand, and no entry is added or dropped. The arrangement has its own landing. The entry ids it was read against are its witness, checked in the hold that applies it, in place of G1's generation; it increments none. It is dropped whole when the condition no longer holds, those ids differ, the press it answers has been undone, or a cut made after it was asked is pending. While one track is handing over to the next, the next entry also keeps its place and the arrangement starts from it. No change of fidelity policy or crossfade length, no scan and no restart of the queue's own tracks reorders the queue; a restart at an entry further on in a shuffled order only brings that entry forward, so that none is passed over.
 
 **TP1:** TransitionPolicy (PREWARMED_HARD_CUT, GAPLESS reserved, CROSSFADE declared 2026-11-04, reported on the transition event at the audible boundary of an armed, mixing Passage and in the snapshot as a read-only projection while its mix sounds; see TP2) vs TransitionState (Idle, Pending, Crossfading reserved, AbortingCrossfade) — orthogonal, never conflated
 

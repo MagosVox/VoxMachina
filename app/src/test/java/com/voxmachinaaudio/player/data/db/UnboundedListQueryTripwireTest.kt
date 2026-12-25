@@ -418,6 +418,7 @@ class UnboundedListQueryTripwireTest {
             "EnrichmentCandidateDao.findBySongId" to "at most 6 rows for one song",
             "DiscogsCandidateDao.findBySongId" to "at most 5 rows for one song",
             "LoudnessMeasurementDao.anchorCandidatesByFingerprint" to "bounded by one fingerprint",
+            "LoudnessMeasurementDao.tempoRows" to "bounded by the caller's id list, at most 501",
             // Rediscovery
             "RediscoveryDao.getVisibleMaterializations" to "rows are per shelf per day",
             "RediscoveryDao.getRecentAppearanceDayKeys" to "rows are per shelf, song and day over a 7-day window (one shelf and one song here); no production caller",

@@ -22,6 +22,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.TypeConverters
+import com.voxmachinaaudio.player.audio.assay.TempoGrid
 import com.voxmachinaaudio.player.data.FilesystemScanPolicy
 import com.voxmachinaaudio.player.data.db.SONGS_PAGE_SIZE
 import com.voxmachinaaudio.player.data.db.drainKeyset
@@ -55,6 +57,18 @@ interface LoudnessMeasurementDao {
      */
     @Query("SELECT * FROM loudness_measurements WHERE songId = :songId")
     fun observeBySongId(songId: Long): kotlinx.coroutines.flow.Flow<LoudnessMeasurementEntity?>
+
+    /**
+     * The beat grids of [songIds] that have a row and a song, with the columns that say whether the row still
+     * describes the song. One `IN` list: the caller keeps it below the bind-parameter limit.
+     */
+    @Query(
+        "SELECT m.songId AS songId, m.tempoGrid AS tempoGrid, m.fingerprint AS fingerprint, m.bitDepth AS bitDepth, " +
+            "m.sampleRate AS sampleRate, m.mimeType AS mimeType, s.durationMs AS durationMs, " +
+            "s.bitDepth AS songBitDepth, s.sampleRate AS songSampleRate, s.mimeType AS songMimeType " +
+            "FROM loudness_measurements m JOIN songs s ON s.id = m.songId WHERE m.songId IN (:songIds)"
+    )
+    suspend fun tempoRows(songIds: List<Long>): List<TempoRow>
 
     /**
      * Upsert (INSERT OR REPLACE, keyed on `songId` PK). Whole-row replace only
@@ -356,6 +370,21 @@ data class AnchorCandidateRow(
             ),
         )
 }
+
+/** One row of [LoudnessMeasurementDao.tempoRows]: a song's beat grid and both sides of the same-audio comparison. */
+@TypeConverters(TempoGridConverter::class)
+data class TempoRow(
+    val songId: Long,
+    val tempoGrid: TempoGrid?,
+    val fingerprint: String,
+    val bitDepth: Int?,
+    val sampleRate: Int?,
+    val mimeType: String?,
+    val durationMs: Long,
+    val songBitDepth: Int?,
+    val songSampleRate: Int?,
+    val songMimeType: String?,
+)
 
 /**
  * One bulk-remap instruction for [LoudnessMeasurementDao.bulkRemap].

@@ -32,12 +32,16 @@ sealed interface QueueEvent {
      * by the bridge before its pointer return ([QueueEventBridge.cancelSpeculation]). It becomes the cut's `fromTrack`,
      * which the listening record (SanctumWriter) uses to close the outgoing track's play, as [JumpTo]'s path does through
      * `handleJumpTo(fromOverride)`. Null: the queue's current track. Read only when [continuous].
+     *
+     * [keepOrder]: a restart of the queue's own tracks. The pointer moves to [startIndex] and entry ids stand. So
+     * does the order, except that under shuffle a start entry further on is first moved to directly before the pointer's entry.
      */
     data class PlayQueue(
         val tracks: List<OneFilePlaybackRequest>,
         val startIndex: Int = 0,
         val continuous: Boolean = false,
         val fromOverride: OneFilePlaybackRequest? = null,
+        val keepOrder: Boolean = false,
     ) : QueueEvent
 
     /** User requests next track. Generation incremented. */

@@ -17,19 +17,8 @@
 
 package com.voxmachinaaudio.player.engine.queue
 
-import com.voxmachinaaudio.player.audio.PcmFloatSource
-import com.voxmachinaaudio.player.audio.diagnostics.EngineDiagnosticsPublisher
-import com.voxmachinaaudio.player.audio.diagnostics.QueueSnapshot
 import com.voxmachinaaudio.player.audio.dsd.DsdContinuationTicket
-import com.voxmachinaaudio.player.audio.dsd.DsdJoinKey
-import com.voxmachinaaudio.player.audio.dsd.ExtendableDsdReader
-import com.voxmachinaaudio.player.audio.source.SwappablePcmSource
-import com.voxmachinaaudio.player.engine.coordinator.CoordinatorEvent
 import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -37,11 +26,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import sun.misc.Unsafe
-import java.util.concurrent.ConcurrentLinkedDeque
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.coroutines.CoroutineContext
 
 /**
  * Rite of the Unfolded Descent, G2-B ("Restart A cold", the Regent's ruling; contract 11.10 items 5 and 11): a queue edit that changes the true next track BETWEEN the producer's crossing of a same-format join and
@@ -57,86 +41,13 @@ import kotlin.coroutines.CoroutineContext
 @Config(sdk = [33])
 class QueueEventBridgeJoinWindowTest {
 
-    private val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").let { it.isAccessible = true; it.get(null) as Unsafe }
-
     private fun track(name: String) = OneFilePlaybackRequest(uriString = "content://test/$name", displayName = name)
     private val z = track("z"); private val a = track("a"); private val b = track("b"); private val c = track("c"); private val x = track("x")
 
-    private class Rig(
-        val bridge: QueueEventBridge,
-        val manager: QueueManager,
-        val coordinator: PlaybackQueueCoordinator,
-        val swappable: SwappablePcmSource,
-        val restarts: MutableList<String>,
-        val reader: ExtendableDsdReader,
-        val ticket: DsdContinuationTicket,
-        val stops: AtomicInteger,
-        val coldStarts: MutableList<String>,
-        /** The published queue snapshot as it stood at the instant each cold restart was requested (null = nothing had been published yet). */
-        val publishedAtRestart: MutableList<QueueSnapshot?>,
-        val publisher: EngineDiagnosticsPublisher,
-    )
+    /** Queue [Z, A, B, C], pointer on A (true next B), the swappable holding a ticket moved to [stage]. */
+    private fun rig(stage: String) = QueueShell(QueueManager(listOf(z, a, b, c)).also { it.jumpTo(1) }, stage)
 
-    private fun bridgeField(name: String) = QueueEventBridge::class.java.getDeclaredField(name).also { it.isAccessible = true }
-
-    /** Queue [Z, A, B, C], pointer on A (true next B), the swappable holding a ticket moved to [stage] ("staged", "primed", "crossed", "committed"). */
-    private fun rig(stage: String): Rig {
-        val manager = QueueManager(listOf(z, a, b, c)).also { it.jumpTo(1) }
-        val coordinator = PlaybackQueueCoordinator(manager)
-        PlaybackQueueCoordinator::class.java.getDeclaredField("_sessionActive").also { it.isAccessible = true }.set(coordinator, true)
-        val live = object : PcmFloatSource {
-            override val sampleRateHz = 1_000
-            override val channelCount = 2
-            override val sourceBitDepth = 32
-            override val isExhausted = false
-            override fun readInterleaved(target: FloatArray, requestedFrames: Int) = 0
-            override fun close() = Unit
-        }
-        val swappable = SwappablePcmSource(live)
-        val reader = ExtendableDsdReader(2, 100)
-        val ticket = DsdContinuationTicket(requireNotNull(com.voxmachinaaudio.player.audio.dsd.primedDsdReader(reader)), DsdJoinKey(5_644_800L, 2)) { true }
-        // "committed": the window has closed - the swappable holds no ticket (the commit clears it), so none is staged. Otherwise staged FIRST (the bridge's order), then primed / crossed by hand.
-        if (stage != "committed") check(swappable.stageContinuation(ticket, 100L, 0L, { 0L }, onSwapCommitted = { }, onDead = null))
-        if (stage == "crossed") check(ticket.cross() != null)
-        val restarts = mutableListOf<String>()
-        val publisher = EngineDiagnosticsPublisher()
-        val publishedAtRestart = mutableListOf<QueueSnapshot?>()
-        val bridge = unsafe.allocateInstance(QueueEventBridge::class.java) as QueueEventBridge
-        fun field(name: String, value: Any) = bridgeField(name).set(bridge, value)
-        field("passagePublishLock", Any())
-        field("pendingTransitionCount", AtomicInteger(0))
-        field("pendingTransitions", ConcurrentLinkedDeque<QueueEventBridge.PendingTransition>())
-        field("cancellationEpoch", AtomicInteger(0))
-        field("getActiveSession", { null })
-        field("getActiveSwappableSource", { swappable })
-        field("getActiveSwappableByteSource", { null })
-        field("getActiveSwappableDsdByteSource", { null })
-        field("stagedDrainExtension", AtomicReference<Pair<Long, Long>?>(null))
-        field("queueManager", manager)
-        field("queueCoordinator", coordinator)
-        field("queueLock", Any())
-        field("diagnosticsPublisher", publisher)
-        field("queueMode", true)
-        field("pendingStagedDsdPipeline", AtomicReference<Any?>(null))
-        field("prewarmController", PrewarmController(
-            pipelineBuilder = { _, _ -> error("no prewarm is built in this rig") },
-            currentGeneration = coordinator.currentGeneration,
-        ))
-        field("requestRestartCurrentCold", { reason: String -> restarts.add(reason); publishedAtRestart.add(publisher.diagnostics.value.queue); Unit })
-        // The cold-start door of a current-track removal (StopSession then StartTrack): the stop is counted and the start job is launched on a scope that drops its work.
-        val stops = AtomicInteger(0)
-        val coldStarts = mutableListOf<String>()
-        field("scope", CoroutineScope(SupervisorJob() + object : CoroutineDispatcher() {
-            override fun dispatch(context: CoroutineContext, block: Runnable) { coldStarts.add("start job dropped") }
-        } + CoroutineExceptionHandler { _, _ -> }))
-        field("getActiveSessionSpec", { null as com.voxmachinaaudio.player.audio.StreamSpec? })
-        field("dispatchCoordinatorEvent", { e: CoordinatorEvent -> if (e == CoordinatorEvent.StopRequested) stops.incrementAndGet(); Unit })
-        field("setPendingStartSeekFrame", { _: Long? -> })
-        field("setPendingStartSeekPositionMs", { _: Long? -> })
-        return Rig(bridge, manager, coordinator, swappable, restarts, reader, ticket, stops, coldStarts, publishedAtRestart, publisher)
-    }
-
-    private fun idOf(r: Rig, t: OneFilePlaybackRequest): Long = r.manager.displayOrderSnapshot().first.single { it.request === t }.entryId
+    private fun idOf(r: QueueShell, t: OneFilePlaybackRequest): Long = r.manager.displayOrderSnapshot().first.single { it.request === t }.entryId
 
     // TA1: ticket CROSSED (the window), queue [Z, A, B, C] on A (true next B). Through the REAL dispatchQueueEvent: (1) InsertAfterCurrent([X]) makes X the true next -> exactly ONE cold restart is requested, with the reason
     //      naming the join window; the edit WAS applied (the true next is X), the generation and the epoch are unchanged, the pointer stays on A, and the crossed ticket is untouched (still CROSSED, hasPendingSwap true, its reader
@@ -147,10 +58,10 @@ class QueueEventBridgeJoinWindowTest {
     //      and 11; I-ST-7 (no edit bumps the generation or the epoch).
     @Test
     fun `an edit that changes the next track inside the join window restarts the current track cold`() {
-        val cases = listOf<Pair<String, (Rig) -> QueueEvent>>(
-            Pair("insert after current", { _: Rig -> QueueEvent.InsertAfterCurrent(listOf(track("x"))) }),
-            Pair("remove the next", { r: Rig -> QueueEvent.RemoveTrackByEntryId(idOf(r, b)) }),
-            Pair("repeat one", { _: Rig -> QueueEvent.SetRepeatMode(RepeatMode.ONE) }),
+        val cases = listOf<Pair<String, (QueueShell) -> QueueEvent>>(
+            Pair("insert after current", { _: QueueShell -> QueueEvent.InsertAfterCurrent(listOf(track("x"))) }),
+            Pair("remove the next", { r: QueueShell -> QueueEvent.RemoveTrackByEntryId(idOf(r, b)) }),
+            Pair("repeat one", { _: QueueShell -> QueueEvent.SetRepeatMode(RepeatMode.ONE) }),
         )
         for ((label, build) in cases) {
             val r = rig("crossed")

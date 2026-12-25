@@ -270,6 +270,8 @@ class PlaybackQueueCoordinator(
     }
 
     /**
+     * With `keepOrder` the queue is not replaced: the pointer moves to the start index ([QueueManager.resumeAt]).
+     *
      * A [QueueEvent.PlayQueue] with `continuous` while a session is active replaces the
      * queue and cuts by T14 ([emitImmediateCut]): `fromTrack` is read before the load, no `StopSession`, the session
      * stays active, the new queue's snapshot is NOT published here (it is deferred to the cut, as in [handleSkipNext]:
@@ -305,7 +307,8 @@ class PlaybackQueueCoordinator(
         // and silently suppressing the next natural auto-advance.
         _immediateCutPending = false
 
-        queueManager.loadTracks(event.tracks, event.startIndex)
+        if (event.keepOrder) queueManager.resumeAt(event.startIndex)
+        else queueManager.loadTracks(event.tracks, event.startIndex)
         queueLoadEpoch++  // The displayed queue (if any) is now stale until the next publish.
 
         if (continuous) {

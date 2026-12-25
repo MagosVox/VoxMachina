@@ -55,7 +55,7 @@ Rows are sorted case-insensitively by prefix. Where the same prefix is reused ac
 | `Path` | bounded_egress_paths | Permitted application-layer network egress paths (Path I–VI) and the Bounding Contract (§II), cited as `bounded_egress_paths` Path <n> |
 | `PE` | charter | Platform Edge (PE1–PE5) |
 | `PS` | queue | Pending Slot and Position Duality (PS1–PS7), defined in `queue_charter.md` |
-| `Q` | queue | Queue Data Model (Q1–Q9, grouped) |
+| `Q` | queue | Queue Data Model (Q1–Q9, grouped; Q10) |
 | `R` | queue | Transition Regime (R1–R3) |
 | `registry` (external) | ui_canonical_registry | Registry clauses by section letter (H, A, E, V, B, N, T, C, D, P, S, M, O, L, K), e.g. `registry.L9`, `registry.L10`, `registry.L11`, `registry.V6`; retired IDs in its ID index; defined in `ui_canonical_registry.md`; not compendium-mirrored |
 | `S` | queue | Skip (S1–S3) |
@@ -290,11 +290,12 @@ Home: `queue_charter.md`. Each row names the law and its home file; the home fil
 | `queue.L2` | Queue coordinator is a pure state machine | `queue_charter.md` |
 | `queue.L3` | Pre-warm is pipeline-only | `queue_charter.md` |
 
-### Queue Data Model (Q1–Q9)
+### Queue Data Model (Q1–Q10)
 
 | ID | Law | Home |
 |---|---|---|
 | `queue.Q1-Q9` | Queue data model (grouped, not enumerated) | `queue_charter.md` |
+| `queue.Q10` | A shuffle under WIDE with crossfade on is arranged by tempo | `queue_charter.md` |
 
 ### Transition Policy (TP1, TP2, TP4)
 
