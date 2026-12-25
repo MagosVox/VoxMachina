@@ -38,6 +38,7 @@ import com.voxmachinaaudio.player.heretical.session.SongSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -104,6 +105,8 @@ class PlaybackServiceJoinWindowTest {
         field(PlaybackService::class.java, service, "hereticalPipeline", pipeline)
         field(PlaybackService::class.java, service, "_activePipeline", MutableStateFlow(transport))
         field(PlaybackService::class.java, service, "serviceScope", scope)
+        // An edit signals the published queue view; nothing collects it here.
+        field(PlaybackService::class.java, service, "queueViewSignals", MutableSharedFlow<Unit>(extraBufferCapacity = 16))
         val heretical = Class.forName("com.voxmachinaaudio.player.service.PlaybackService\$OutputOwner\$Heretical")
             .getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)
         field(PlaybackService::class.java, service, "outputOwner", heretical)

@@ -17,6 +17,8 @@
 
 package com.voxmachinaaudio.player.audio.assay
 
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

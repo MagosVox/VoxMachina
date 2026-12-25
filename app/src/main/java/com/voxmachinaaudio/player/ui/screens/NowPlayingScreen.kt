@@ -1243,9 +1243,9 @@ fun NowPlayingScreen(
     // and remain covered by the rebind key, as before.
     // SCOPE: this generation cure reaches
     // only the USB engine-coordinator path. Under HERETICAL the snapshot is
-    // synthesized with currentGeneration = 0L forever (PlaybackService.kt
-    // currentSharedQueueSnapshot) and an identical snapshot is StateFlow-deduped
-    // before recomposition — this key CANNOT fire there. The heretical-path cure
+    // synthesized with a revision that rises only when the entries or the current
+    // index change (PlaybackService.currentSharedQueueSnapshot), so a no-op skip
+    // leaves it unchanged — this key CANNOT fire for it there. The heretical-path cure
     // for the ONE no-op skip is the direct dispatch-site recenter in the settle
     // effect below.
     LaunchedEffect(processionWindow.rebindKey, queueSnapshot?.currentGeneration) {
@@ -1341,8 +1341,8 @@ fun NowPlayingScreen(
     //      `skipDispatchedThisCycle` latched (reset only at center), making
     //      every subsequent settle a no-op. Cured twice over: (1) the recenter
     //      key widened with `queueSnapshot.currentGeneration` (Law S2 — USB
-    //      engine-coordinator path only; heretical synthesizes generation 0L
-    //      forever) and (2) the dispatch-site direct recenter in the SkipNext
+    //      engine-coordinator path only; the heretical revision does not rise on a
+    //      no-op) and (2) the dispatch-site direct recenter in the SkipNext
     //      arm below (both paths — the ONE no-op needs no engine confirmation
     //      to be content-safe). The leaked `manualSkipInFlight` is cleared at
     //      the dispatch-site recenter (both paths) and by the recenter effect's
@@ -1407,12 +1407,12 @@ fun NowPlayingScreen(
                     // engine no-op with a ratified same-track restart — no
                     // rebind can come, and NEITHER content nor generation is
                     // guaranteed to change on the confirming snapshot: the
-                    // HERETICAL path synthesizes its QueueSnapshot with
-                    // currentGeneration = 0L forever (PlaybackService.kt
-                    // currentSharedQueueSnapshot), and an identical synthesized
-                    // snapshot is deduped by the StateFlow before the composable
-                    // ever recomposes. Waiting for engine confirmation here
-                    // means waiting forever on that path. So recenter DIRECTLY:
+                    // HERETICAL path raises its QueueSnapshot's revision only
+                    // when the entries or the current index change
+                    // (PlaybackService.currentSharedQueueSnapshot), and an
+                    // identical snapshot is deduped by the StateFlow before the
+                    // composable ever recomposes. Waiting for engine
+                    // confirmation here means waiting forever on that path. So recenter DIRECTLY:
                     // every slot the snap traverses displays the current track
                     // (the ONE freeze feature), making the instant return
                     // content-invisible. The manual latch is cleared here for

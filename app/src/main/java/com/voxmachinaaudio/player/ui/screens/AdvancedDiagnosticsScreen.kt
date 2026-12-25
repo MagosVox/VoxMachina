@@ -850,13 +850,6 @@ fun AdvancedDiagnosticsScreen(
                 if (loudnessCoverageSnapshot.unsupportedFormatTracks > 0) {
                     DiagLine("Unsupported format", loudnessCoverageSnapshot.unsupportedFormatTracks.toString())
                 }
-                // Heretical queue-domain disclosure — QUEUE_SCAN prioritization is scoped to
-                // the standard playback path; a Heretical session still
-                // converges via BACKFILL, disclosed here in plain terms rather than
-                // silently.
-                if (hereticalDiag != null) {
-                    DiagLine("Queue priority scan", "Not prioritized on Heretical (converges via background measurement)")
-                }
             }
         }
 

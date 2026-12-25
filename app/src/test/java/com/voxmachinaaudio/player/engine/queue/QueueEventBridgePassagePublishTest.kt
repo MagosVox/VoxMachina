@@ -30,7 +30,7 @@ import com.voxmachinaaudio.player.engine.session.PassageConfig
 import com.voxmachinaaudio.player.engine.session.PassageEligibility
 import com.voxmachinaaudio.player.engine.session.PassageNextFacts
 import com.voxmachinaaudio.player.engine.session.PassageSessionFacts
-import com.voxmachinaaudio.player.engine.session.PassageSourceKind
+import com.voxmachinaaudio.player.common.PassageSourceKind
 import com.voxmachinaaudio.player.engine.session.StreamingSession
 import com.voxmachinaaudio.player.engine.session.fillUnstubbedSeams
 import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest

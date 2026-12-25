@@ -168,6 +168,9 @@ internal class HereticalPipeline(
      */
     private val getTemperedNotch: () -> Int = { 0 },
     private val readTemperedSnapshot: (suspend (songId: Long, notch: Int, policy: FidelityPolicy) -> HereticalTemperedSnapshot?)? = null,
+    /** The transition length set now, in seconds, and a track's beat grid: both threaded to the factory for the crossfade. */
+    private val getTransitionSeconds: () -> Int = { 0 },
+    private val readTempoGrid: (suspend (songId: Long) -> com.voxmachinaaudio.player.common.TempoGrid?)? = null,
     /**
      * Abandons a startup restore of the saved room that is still pending, threaded to the factory
      * ([HereticalSessionFactory.create] calls it at its top, so no create waits). Wired in the service (this lane must not import
@@ -327,6 +330,8 @@ internal class HereticalPipeline(
         getTemperedNotch = getTemperedNotch,
         readTemperedSnapshot = readTemperedSnapshot,
         abandonRoomRestore = abandonRoomRestore,
+        getTransitionSeconds = getTransitionSeconds,
+        readTempoGrid = readTempoGrid,
     )
 
     private val lifecycleManager: HereticalLifecycleManager = HereticalLifecycleManager(
@@ -354,6 +359,7 @@ internal class HereticalPipeline(
         wiredConnectedFn = { btRouteRepository.wiredConnected.value },
         // The next song of a running session is heard: its diagnostics, on the route and filter that are live now.
         onSongHeard = { snapshot -> handleSongHeard(snapshot) },
+        onCrossfadeAudible = { onCrossfadeAudible?.invoke() },
     )
 
     private val queueWorker = HereticalQueueWorker(
@@ -1142,6 +1148,15 @@ internal class HereticalPipeline(
      * Must be set before [acquireOutput] is called. Nullable so the pipeline can be constructed before the service wires it.
      */
     public var onPipelineEvent: ((HereticalPipelineEvent) -> Unit)? = null
+
+    /** Told, on the pacing thread, when a crossfade starts or stops being heard. Set by the service. */
+    var onCrossfadeAudible: (() -> Unit)? = null
+
+    /** True while the play head lies within a crossfade and the session is playing. */
+    val isCrossfadeAudible: Boolean get() = lifecycleManager.isCrossfadeAudible
+
+    /** True while the output is being written a song other than the one heard. */
+    val isHandOverOpen: Boolean get() = lifecycleManager.isHandOverOpen
 
     /**
      * Acquire audio output — called by the service after USB release is confirmed

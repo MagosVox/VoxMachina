@@ -20,6 +20,7 @@ package com.voxmachinaaudio.player.engine.session
 import com.voxmachinaaudio.player.audio.PayloadFormat
 import com.voxmachinaaudio.player.audio.StreamSpec
 import com.voxmachinaaudio.player.audio.SyncType
+import com.voxmachinaaudio.player.common.PassageLaw
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

@@ -17,8 +17,12 @@
 
 package com.voxmachinaaudio.player.engine.session
 
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.LatchedStretchPlan
+import com.voxmachinaaudio.player.common.PassageAdmission
+import com.voxmachinaaudio.player.common.PassageBeats
+import com.voxmachinaaudio.player.common.PassageStretchPlan
+import com.voxmachinaaudio.player.common.TempoGrid
 import kotlin.math.roundToLong
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

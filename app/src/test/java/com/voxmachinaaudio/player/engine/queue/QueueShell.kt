@@ -75,6 +75,8 @@ internal class QueueShell(
     var usbOwns = true
     var transitionSeconds = 0
     var skipSeconds = 2
+    /** The Android path as the arrangement sees it; null when it does not own the output. */
+    var lane: LaneShuffle? = null
     var session: PacedStreamingSession? = null
 
     val coordinator = PlaybackQueueCoordinator(manager)
@@ -208,5 +210,6 @@ internal class QueueShell(
         set("getSkipSecondsLive", { skipSeconds })
         set("usbOwnsOutputLive", { usbOwns })
         set("resolveTempoEndsLive", ends)
+        set("getLaneShuffle", { lane })
     }
 }

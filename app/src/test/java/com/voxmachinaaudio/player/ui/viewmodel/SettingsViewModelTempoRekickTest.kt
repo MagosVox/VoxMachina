@@ -114,18 +114,19 @@ class SettingsViewModelTempoRekickTest {
     }
 
     /**
-     * TA1: the same first commit under every policy other than Wide.
-     * TA2: outside Wide, moving a crossfade slider starts no work.
+     * TA1: the same first commit under every policy, Heretical asking once and the others, Wide apart, never.
+     * TA2: under Wide or Heretical, raising a length starts the tempo work; elsewhere it starts none.
      * TA3: local contract: the restart reads the one condition that governs tempo measurement.
      */
     @Test
-    fun `raising a length outside Wide asks for nothing`() {
+    fun `raising a length outside Wide and Heretical asks for nothing`() {
         for (policy in FidelityPolicy.entries - FidelityPolicy.WIDE) {
             runBlocking {
                 PlaybackStateStore(context).saveFidelityPolicy(policy)
                 TransitionPreferenceStore.clearAllForTest(context)
             }
-            assertEquals("$policy", 0, boundViewModel().requestsFrom { setTransitionSeconds(5) })
+            val asked = if (policy == FidelityPolicy.HERETICAL) 1 else 0
+            assertEquals("$policy", asked, boundViewModel().requestsFrom { setTransitionSeconds(5) })
         }
         runBlocking { PlaybackStateStore(context).saveFidelityPolicy(FidelityPolicy.WIDE) }
     }

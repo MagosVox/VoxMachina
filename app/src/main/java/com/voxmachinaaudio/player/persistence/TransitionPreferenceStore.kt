@@ -44,8 +44,8 @@ private val Context.transitionPreferenceDataStore by preferencesDataStore(
  *   ("Seamless"): nothing is built for the fade and nothing changes from today.
  * - [skipSeconds] - the skip crossfade length S, 0-[MAX_SKIP_SECONDS]. **Default 0**, likewise.
  *
- * The two are independent in storage and in meaning. Neither is consulted off Wide: the
- * eligibility test ([com.voxmachinaaudio.player.engine.session.PassageEligibility]) reads the
+ * The two are independent in storage and in meaning. Neither is consulted off Wide and Heretical: the
+ * USB session's eligibility test ([com.voxmachinaaudio.player.engine.session.PassageEligibility]) reads the
  * session's policy before it reads either length. This store only remembers what the listener chose.
  *
  * **Out-of-range values are clamped on read** (a stale, hand-edited or future-version file never

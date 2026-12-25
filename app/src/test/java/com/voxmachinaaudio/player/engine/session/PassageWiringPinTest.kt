@@ -361,7 +361,7 @@ class PassageWiringPinTest {
     }
 
     /**
-     * TA1 (what tested): In `PassageHost.engage` there are two ring allocations, the unmatched hold's and the stretch
+     * TA1 (what tested): Behind `PassageHost.engage` there are two ring allocations in `PassageHold`, the unmatched hold's and the stretch
      *   plan's. The plan's sits in `allocatePlan` inside a `try` whose `OutOfMemoryError` handler latches the plan alone
      *   (`planRefusedEntryId`, never `lastEngagedEntryId`). The unmatched one is guarded by
      *   `if (ring.size < needed)`, written `ring = FloatArray(needed)` inside a `try` whose handler is exactly
@@ -379,24 +379,38 @@ class PassageWiringPinTest {
      */
     @Test
     fun `an out-of-memory hold ring declines the engagement and latches the pair`() {
+        val shared = code(source("common/PassageHold.kt"))
         val h = code(host)
         val e = code(between(h, "fun engage(", "private fun fadeFramesBound"))
-        assertEquals("the unmatched hold's and the plan's", 2, Regex("""FloatArray\(""").findAll(e).count())
-        val planned = code(between(h, "private fun allocatePlan(", "override fun read("))
-        val planTry = idx(planned, "try {")
-        val planAlloc = idx(planned, "ring = FloatArray(needed)", planTry)
-        val planHandler = idx(planned, "} catch (e: OutOfMemoryError) {", planAlloc)
-        assertTrue("a refused plan latches the plan", idx(planned, "planRefusedEntryId = config.nextEntryId", planHandler) > 0)
+        val holdEngage = code(between(shared, "fun engage(frames: Int)", "fun engagePlanned("))
+        val holdPlan = code(between(shared, "fun allocatePlan(", "fun adopt("))
+        assertEquals("the unmatched hold's and the plan's", 2, Regex("""FloatArray\(needed\)""").findAll(holdEngage + holdPlan).count())
+        assertFalse("and none left in the host's engage", e.contains("FloatArray("))
+        val planTry = idx(holdPlan, "try {")
+        val planAlloc = idx(holdPlan, "ring = FloatArray(needed)", planTry)
+        val planHandler = idx(holdPlan, "} catch (e: OutOfMemoryError) {", planAlloc)
+        assertTrue("a refused plan is answered false", idx(holdPlan, "false", planHandler) > 0)
+        val planned = code(between(h, "private fun allocatePlan(", "private fun fadeFramesBound"))
+        assertTrue(
+            "a refused plan latches the plan, on the false branch alone",
+            Regex("""if \(hold\.allocatePlan\(longestPlanFrames\(config\)\)\) return true\s+planRefusedEntryId = config\.nextEntryId\s+return false""")
+                .containsMatchIn(planned),
+        )
         assertFalse("and never the pair's unmatched fade", planned.contains("lastEngagedEntryId"))
-        val guard = idx(e, "if (ring.size < needed) {")
-        val alloc = idx(e, "ring = FloatArray(needed)", guard)
-        val tryAt = e.lastIndexOf("try {", alloc)
+        val guard = idx(holdEngage, "if (ring.size < needed) {")
+        val alloc = idx(holdEngage, "ring = FloatArray(needed)", guard)
+        val tryAt = holdEngage.lastIndexOf("try {", alloc)
         assertTrue("the allocation sits inside the try", tryAt > guard)
-        val handler = idx(e, "} catch (e: OutOfMemoryError) {", alloc)
-        val tail = e.substring(handler, idx(e, "state = PassageState.HOLD", handler))
+        val handler = idx(holdEngage, "} catch (e: OutOfMemoryError) {", alloc)
+        val declined = idx(holdEngage, "return false", handler)
+        assertTrue("the decline precedes the entry into HOLD", declined < idx(holdEngage, "begin(frames)", handler))
+        val refusal = idx(e, "if (!hold.engage(lf.toInt())) {")
+        val tail = e.substring(refusal, idx(e, "}", refusal))
         assertTrue("the handler latches the pair", tail.contains("lastEngagedEntryId = config.nextEntryId"))
         assertTrue("the handler declines", tail.contains("return false"))
-        assertFalse("the handler catches nothing wider", e.contains("Throwable") || e.contains("catch (_: Error)") || e.contains("catch (e: Error)"))
+        for (src in listOf(e, holdEngage, holdPlan)) {
+            assertFalse("the handler catches nothing wider", src.contains("Throwable") || src.contains("catch (_: Error)") || src.contains("catch (e: Error)"))
+        }
     }
 
     /**
@@ -681,7 +695,7 @@ class PassageWiringPinTest {
      */
     @Test
     fun `the host's hot path takes no lock, no atomic and allocates nothing`() {
-        val h = code(host)
+        val h = code(source("common/PassageHold.kt"))
         for (fn in listOf("fun process", "private fun fifo", "private fun mixIn", "fun drainTail", "fun serveRelease", "private fun push", "private fun pop")) {
             val start = idx(h, fn)
             val end = Regex("""\n    (private )?(fun |val |var |internal )""").find(h, start + fn.length)?.range?.first ?: h.length
@@ -690,7 +704,7 @@ class PassageWiringPinTest {
                 assertFalse("$fn allocates via '$alloc'", body.contains(alloc))
             }
         }
-        for (src in listOf(h, code(source("engine/session/PassageMix.kt")))) {
+        for (src in listOf(h, code(source("common/PassageMix.kt")))) {
             for (bad in listOf("synchronized", "Atomic", "ReentrantLock", "@Volatile", "compareAndSet", "incrementAndGet", "getAndAdd")) {
                 assertFalse("hot path must not contain '$bad'", src.contains(bad))
             }

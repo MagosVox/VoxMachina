@@ -142,6 +142,8 @@ internal class HereticalLifecycleManager(
     private val onPostureChanged: ((HereticalPosture) -> Unit)? = null,
     /** Told when the listener begins to hear the next song of a running session, with that song's diagnostics. */
     private val onSongHeard: ((HereticalDiagnosticsSnapshot) -> Unit)? = null,
+    /** Told when a session's crossfade starts or stops being heard. */
+    private val onCrossfadeAudible: (() -> Unit)? = null,
     /**
      * Wired short-circuit: lambda returning true when the wired output device is
      * still physically connected. Injected from the pipeline layer (wired to
@@ -394,6 +396,7 @@ internal class HereticalLifecycleManager(
 
             activeSession = session
             session.onSongHeard = { previous -> handOverListening(credit, session, previous) }
+            session.onCrossfadeAudible = { onCrossfadeAudible?.invoke() }
             // If the previous session was paused (rebuild/flip with pause preservation),
             // set pauseRequested on the new session and the controller before the pacing thread
             // starts. The pacing thread checks pauseRequested at the top of each read-write
@@ -959,6 +962,12 @@ internal class HereticalLifecycleManager(
     /** True once, for the session that restarts a song whose next one failed. */
     fun takeSkipJoin(): Boolean = skipNextJoin.also { skipNextJoin = false }
 
+    /** True while the play head lies within the playing session's crossfade. */
+    val isCrossfadeAudible: Boolean get() = activeSession?.crossfadeAudible == true
+
+    /** True while the playing session is writing a song other than the one heard. */
+    val isHandOverOpen: Boolean get() = activeSession?.join?.handOverOpen == true
+
     /** True while the gain stage writes a next song the listener has not yet heard. */
     val isWritingUnheardSong: Boolean
         get() = activeSession?.join?.boundary != null
@@ -1009,7 +1018,8 @@ internal class HereticalLifecycleManager(
     /**
      * Push a fresh [GainState] to the active session's gain stage.
      *
-     * Non-suspend: [HereticalGainStage.updateGainState] is a lock-free [AtomicReference] swap.
+     * Non-suspend: [HereticalStreamingSession.updateGain] swaps the gain stage's level, under the join's level lock when a
+     * join is attached; while a mix is sounding the change waits for its end.
      * No [sessionMutex] needed — this does NOT open or close AudioTracks. A concurrent
      * [launchSession] that nulls [activeSession] between the read and the call is benign:
      * [activeSession] is [@Volatile]; the null-safe `?.` call makes the update a no-op on the

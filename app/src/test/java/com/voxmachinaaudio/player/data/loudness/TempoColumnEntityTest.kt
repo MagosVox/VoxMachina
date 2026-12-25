@@ -17,8 +17,8 @@
 
 package com.voxmachinaaudio.player.data.loudness
 
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

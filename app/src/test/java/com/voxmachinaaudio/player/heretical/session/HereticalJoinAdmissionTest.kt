@@ -111,18 +111,18 @@ class HereticalJoinAdmissionTest {
         val deviceId = (field(output, "preferredDevice") as AudioDeviceInfo).id
 
         val contextClass = type.declaredClasses.first { it.simpleName == "JoinContext" }
-        val constructor = contextClass.declaredConstructors.first { it.parameterTypes.size == 5 }.apply { isAccessible = true }
+        val constructor = contextClass.declaredConstructors.first { it.parameterTypes.size == 6 }.apply { isAccessible = true }
         val stage = type.declaredMethods.first { it.name == "stageNextSong" }.apply { isAccessible = true }
 
         fun refusal(device: Int, asked: HereticalAudioFormat): String {
             ShadowLog.clear()
-            val context = constructor.newInstance(route, device, asked, snapshot("current", asked.sampleRateHz), SessionClipLedger())
+            val context = constructor.newInstance(route, device, asked, snapshot("current", asked.sampleRateHz), SessionClipLedger(), null)
             val next = HereticalNextTrack(7L, null, "next") { RequestIdentity(7L, null, null, HereticalDsdWitness.Absent) }
             val done = object : Continuation<Any?> {
                 override val context = EmptyCoroutineContext
                 override fun resumeWith(result: Result<Any?>) {}
             }
-            assertNull("nothing is staged", stage.invoke(factory, next, context, done))
+            assertNull("nothing is staged", stage.invoke(factory, next, null, context, done))
             return ShadowLog.getLogs().last { it.msg.startsWith("join refused") }.msg
         }
 

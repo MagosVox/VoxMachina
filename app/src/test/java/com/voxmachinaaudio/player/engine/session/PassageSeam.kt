@@ -17,7 +17,10 @@
 
 package com.voxmachinaaudio.player.engine.session
 
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.PassageBeats
+import com.voxmachinaaudio.player.common.PassageLaw
+import com.voxmachinaaudio.player.common.PassageMix
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin

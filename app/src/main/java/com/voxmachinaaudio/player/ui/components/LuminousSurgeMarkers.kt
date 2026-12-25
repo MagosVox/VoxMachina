@@ -49,7 +49,7 @@ import kotlin.math.abs
  * Residue, stated exactly. The engine publishes no record of HOW a change was made: `QueueSnapshot.lastCommitPath` says
  * only the commit MECHANISM (source swap, transport cycle, cold start; cold start covers skips, failed prewarms and
  * repeat-one restarts alike) and `currentGeneration` is a bare counter (bumped by skips, jumps and queue loads; the
- * HERETICAL snapshot is synthesized with commit path inert and generation 0). So with no pager dispatch (a media-key or
+ * HERETICAL snapshot is synthesized with commit path inert and a revision raised by any change of entries or index). So with no pager dispatch (a media-key or
  * notification skip) the 2-track wrap and a coalesced `size - 1` jump are ambiguous in the delta, and such a skip made
  * inside an announced window reads as the announced change (no second surge). To resolve them truthfully the coordinator
  * would have to publish, per change, a kind (skip next, skip previous, restart, jump, natural) and a sequence number, on

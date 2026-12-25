@@ -20,9 +20,9 @@ package com.voxmachinaaudio.player.data.loudness
 import android.content.Context
 import com.voxmachinaaudio.player.VoxLog
 import com.voxmachinaaudio.player.audio.PcmFloatSource
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
+import com.voxmachinaaudio.player.common.BeatGrid
 import com.voxmachinaaudio.player.audio.assay.TempoAccumulator
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.audio.decode.FfmpegPcmSource
 import com.voxmachinaaudio.player.audio.decode.FlacPcmSource
 import com.voxmachinaaudio.player.common.FidelityPolicy
@@ -129,12 +129,12 @@ internal class TempoDecodeTap(
 }
 
 /**
- * True when tempo is worth measuring: the Wide policy with at least one crossfade length above 0. A preference that
+ * True when tempo is worth measuring: the Wide or Heretical policy with at least one crossfade length above 0. A preference that
  * cannot be read counts as not wanted.
  */
 internal suspend fun isTempoMeasurementWanted(context: Context): Boolean =
     try {
-        PlaybackStateStore(context).loadFidelityPolicy() == FidelityPolicy.WIDE &&
+        PlaybackStateStore(context).loadFidelityPolicy().let { it == FidelityPolicy.WIDE || it == FidelityPolicy.HERETICAL } &&
             (TransitionPreferenceStore.readTransitionSecondsOnce(context) > 0 ||
                 TransitionPreferenceStore.readSkipSecondsOnce(context) > 0)
     } catch (e: CancellationException) {

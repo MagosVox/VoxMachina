@@ -334,7 +334,7 @@ class LoudnessMeasurementDecoderDsdBoundedMeasureTest {
         val estimate = tap.estimate(16_000L)
         assertEquals("$estimate", 0.5, estimate.head.periodSec, 0.001)
         assertEquals("$estimate", 0.5, estimate.tail.periodSec, 0.001)
-        assertEquals(estimate.copy(tail = com.voxmachinaaudio.player.audio.assay.BeatGrid.NONE), tap.estimate(17_000L))
+        assertEquals(estimate.copy(tail = com.voxmachinaaudio.player.common.BeatGrid.NONE), tap.estimate(17_000L))
         val stated = TempoDecodeTap::class.java.getDeclaredField("statedSeconds").apply { isAccessible = true }
         assertEquals(16.0, stated.getDouble(tap), 1e-9)
     }

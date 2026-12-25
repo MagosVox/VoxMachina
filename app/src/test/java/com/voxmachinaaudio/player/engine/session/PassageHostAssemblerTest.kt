@@ -27,6 +27,7 @@ import com.voxmachinaaudio.player.audio.SyncType
 import com.voxmachinaaudio.player.audio.TransportDiagnostics
 import com.voxmachinaaudio.player.audio.UsbByteSink
 import com.voxmachinaaudio.player.audio.diagnostics.IntegrityLedger
+import com.voxmachinaaudio.player.common.PassageState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

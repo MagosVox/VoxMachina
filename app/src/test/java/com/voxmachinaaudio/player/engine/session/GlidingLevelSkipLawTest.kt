@@ -17,6 +17,8 @@
 
 package com.voxmachinaaudio.player.engine.session
 
+import com.voxmachinaaudio.player.common.PassageLaw
+import com.voxmachinaaudio.player.common.PassageMix
 import com.voxmachinaaudio.player.engine.session.GlidingSeam.between
 import com.voxmachinaaudio.player.engine.session.GlidingSeam.closeOf
 import com.voxmachinaaudio.player.engine.session.GlidingSeam.code

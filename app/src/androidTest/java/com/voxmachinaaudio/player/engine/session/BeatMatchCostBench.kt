@@ -21,7 +21,8 @@ import android.os.Process
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.PassageBeats
 import com.voxmachinaaudio.player.engine.dsp.BiquadBand
 import com.voxmachinaaudio.player.engine.dsp.EqMode
 import com.voxmachinaaudio.player.engine.dsp.EqProcessor

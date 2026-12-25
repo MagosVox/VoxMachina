@@ -17,8 +17,8 @@
 
 package com.voxmachinaaudio.player.engine.queue
 
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.engine.session.ScriptedUsbDeviceConnectionShadow
 import com.voxmachinaaudio.player.engine.session.SessionPayload
 import kotlinx.coroutines.Job

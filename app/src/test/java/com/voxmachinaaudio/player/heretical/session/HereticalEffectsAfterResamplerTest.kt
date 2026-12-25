@@ -129,7 +129,8 @@ class HereticalEffectsAfterResamplerTest {
                     "getAuditoryCompConfiguration = getAuditoryCompConfiguration, )",
             ),
         )
-        assertEquals(1, occurrences("HereticalGainStage( upstream = effectsSource,"))
+        assertEquals(1, occurrences("HereticalCrossfadeSource(effectsSource,"))
+        assertEquals(1, occurrences("HereticalGainStage( upstream = crossfade,"))
         assertEquals(1, occurrences("resampler = ironFurnace,"))
         assertEquals(1, occurrences("resamplerInnerChain = chainSource, resampler = ironFurnace,"))
         assertEquals(1, occurrences("sessionSource = sourceResult.swappable ?: sourceResult.resamplerInnerChain,"))

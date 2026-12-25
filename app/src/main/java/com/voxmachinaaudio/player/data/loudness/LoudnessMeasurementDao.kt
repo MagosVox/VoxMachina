@@ -23,7 +23,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.TypeConverters
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.data.FilesystemScanPolicy
 import com.voxmachinaaudio.player.data.db.SONGS_PAGE_SIZE
 import com.voxmachinaaudio.player.data.db.drainKeyset

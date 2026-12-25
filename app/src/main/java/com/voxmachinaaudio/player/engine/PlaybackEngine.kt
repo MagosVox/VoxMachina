@@ -561,6 +561,7 @@ class PlaybackEngine(
         resolveTempoGridLive = { songId -> tempoGridResolver?.invoke(songId) },
         resolveTempoEndsLive = { songIds -> tempoEndsResolver?.invoke(songIds).orEmpty() },
         usbOwnsOutputLive = { usbOwnsOutput?.invoke() == true },
+        getLaneShuffle = { laneShuffle },
         // The track level the Passage's heard law compares (read around the bracket)
         getPassageLevelLinear = { passageLevelLinear() },
         // The DAC's own volume. Each answers null / unity unless the sink is HARDWARE and the DAC has a usable volume control.
@@ -880,7 +881,7 @@ class PlaybackEngine(
      * its audio, or the read failed. Assigned by [PlaybackService], which owns the database, like
      * [loudnessSelectionResolver]. Called off the pacing thread.
      */
-    @Volatile internal var tempoGridResolver: (suspend (songId: Long) -> com.voxmachinaaudio.player.audio.assay.TempoGrid?)? = null
+    @Volatile internal var tempoGridResolver: (suspend (songId: Long) -> com.voxmachinaaudio.player.common.TempoGrid?)? = null
 
     /**
      * The beat periods of library songs, for arranging a shuffle by tempo; a song with no usable grid is absent.
@@ -2342,10 +2343,14 @@ class PlaybackEngine(
 
 
     /** The natural crossfade length L, whole seconds, 0-[PassageConfig.MAX_TRANSITION_SECONDS]. Default 0 (Seamless). */
-    @Volatile private var transitionSecondsLive: Int = 0
+    @Volatile internal var transitionSecondsLive: Int = 0
+        private set
 
     /** The skip crossfade length S, whole seconds, 0-[PassageConfig.MAX_SKIP_SECONDS]. Default 0 (Seamless). */
     @Volatile private var skipSecondsLive: Int = 0
+
+    /** The Android path's side of a shuffle arranged by tempo. Assigned by [PlaybackService]. */
+    @Volatile internal var laneShuffle: com.voxmachinaaudio.player.engine.queue.LaneShuffle? = null
 
     /**
      * Set the two Passage slider lengths, in whole seconds, each clamped to its range (0-12 and 0-3), and
@@ -3068,7 +3073,7 @@ class PlaybackEngine(
 
     /**
      * The level the live normalization gives the track now sounding, as one linear
-     * scalar, for the Passage's heard law ([com.voxmachinaaudio.player.engine.session.PassageLaw]). The bridge reads it before the boundary's seed
+     * scalar, for the Passage's heard law ([com.voxmachinaaudio.player.common.PassageLaw]). The bridge reads it before the boundary's seed
      * (A's level) and after (B's). Read-only: it writes no HVC, DVC or native factor.
      * - DIGITAL: the level the native stage applies, `min(factor, ceiling / max(gL, gR))` against the live USER lever pair (no duck) ([GainController.passageLevelLinear], through the one level function [com.voxmachinaaudio.player.engine.gain.normalizationLevelLinear]);
      * - HARDWARE: the LEADING level (the most recently seeded track's HARDWARE correction), through the quantized arm: the step the Feature

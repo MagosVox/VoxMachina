@@ -61,28 +61,11 @@ import kotlinx.coroutines.flow.stateIn
  * explicit [kotlinx.coroutines.flow.flowOn] hop; see
  * that property's KDoc for the concrete mechanism.
  *
- * **Scope.** [PlaybackDiagnostics.queue] republishes
- * on every USB/covenant coordinator handler that changes `currentIndex` or
- * queue shape (skip/jump/drain-swap-commit/immediate-cut-commit/natural-
- * completion auto-advance — every such handler in `PlaybackQueueCoordinator.kt`
- * emits `QueueCommand.PublishSnapshot`). It does **NOT** republish for the
- * Heretical output path: `PlaybackService`'s `request*` methods
- * (`requestStartQueuePlayback`, `requestPlayNext`, `requestRemoveFromQueue`,
- * `requestMoveQueueEntry`, `requestAppendToQueue`, `requestJumpToQueueIndex`,
- * `requestSetShuffleMode`, `requestSetRepeatMode` — `PlaybackService.kt`
- * 4549-4684) mutate the SHARED `QueueManager` directly under
- * `outputOwner == OutputOwner.Heretical`, entirely bypassing
- * `PlaybackQueueCoordinator`/`QueueEventBridge`/`diagnosticsPublisher.updateQueue`.
- * `PlaybackService.kt`'s own `requestSetShuffleMode` comment states this
- * plainly: "The covenant path reconciles via coordinator → playbackDiagnostics
- * → onDiagnosticsChanged... The heretical fork bypasses that flow" (line 4663).
- * **This publisher's guarantee is therefore scoped to USB/covenant queue-mode
- * sessions only** — during an active Heretical session, [queueOrder] holds
- * whatever [QueueOrderSnapshot] was last live under USB/covenant mode
- * (stale, not re-derived) until the session returns to USB/covenant.
- * This publisher does not extend emission to the Heretical
- * fork's direct `QueueManager` mutations and does not modify
- * `PlaybackService.kt`.
+ * **Scope.** The queue read here is that of whichever path owns the output. Under USB, [PlaybackDiagnostics.queue]
+ * republishes on every coordinator handler that changes `currentIndex` or queue shape (every such handler in
+ * `PlaybackQueueCoordinator.kt` emits `QueueCommand.PublishSnapshot`). The Android path mutates the shared
+ * `QueueManager` without the coordinator, so while it owns the output the caller passes diagnostics carrying the
+ * service's published view of that queue instead (`PlaybackService.hereticalQueueView`, signalled on each change).
  *
  * **Sub-track pacing ticks do NOT re-emit here, within the USB/covenant scope
  * above (see `handlePacingUpdate`)** —

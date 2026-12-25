@@ -17,6 +17,8 @@
 
 package com.voxmachinaaudio.player.engine.session
 
+import com.voxmachinaaudio.player.common.TempoSource
+import com.voxmachinaaudio.player.common.TempoStretch
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

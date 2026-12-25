@@ -17,7 +17,7 @@
 
 package com.voxmachinaaudio.player.data.loudness
 
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import androidx.room.Room
 import com.voxmachinaaudio.player.data.db.AppDatabase
 import kotlinx.coroutines.runBlocking

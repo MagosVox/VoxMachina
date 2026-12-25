@@ -1980,7 +1980,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             AdvancedDiagnosticsScreen(
-                diagnosticsFlow = eng.playbackDiagnostics,
+                diagnosticsFlow = playbackVm.shownDiagnostics(eng),
                 // The build's own policy for the "Session policy" line (the witness).
                 sessionStructural = playbackVm.staticDiagnostics.collectAsStateWithLifecycle().value.structural,
                 // Merged pipeline-diag flow for heretical sections.
@@ -1993,7 +1993,7 @@ class MainActivity : ComponentActivity() {
                 currentSongFlow = playbackVm.currentSong,
                 onBack = { if (settingsNavController.currentBackStackEntry?.destination?.route == Screen.AdvancedDiagnostics.route) settingsNavController.popBackStack() },
                 onExport = {
-                    val diag = eng.playbackDiagnostics.value
+                    val diag = playbackVm.shownDiagnostics(eng).value
                     val diagText = buildDiagnosticsText(
                         diag,
                         eng.postSetCurDelayOverrideMs,

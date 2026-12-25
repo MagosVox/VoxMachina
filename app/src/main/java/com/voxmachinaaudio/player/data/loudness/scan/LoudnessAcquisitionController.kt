@@ -59,17 +59,9 @@ import kotlinx.coroutines.launch
  * worker loop already re-polls the governor every [QueueDomainScanner.GOVERNOR_POLL_MS]
  * regardless), never a correctness requirement.
  *
- * **QUEUE_SCAN is covenant-path-scoped.**
- * [QueueOrderPublisher] is built from [diagnostics] —
- * [com.voxmachinaaudio.player.engine.PlaybackEngine.playbackDiagnostics] —
- * whose `queue` field is populated ONLY for USB/covenant queue-mode sessions
- * (that publisher's own KDoc). This class does NOT
- * extend emission into the Heretical fork's `PlaybackService` `request*`
- * methods. A
- * Heretical session simply sees an empty/stale [QueueOrderSnapshot] and the
- * scanner's fan-out list degenerates to empty; Heretical listeners still
- * converge via BACKFILL + tag-bootstrap + safe-duck, disclosed structurally
- * via the coverage witness, never silently.
+ * **QUEUE_SCAN follows the path that owns the output.**
+ * [QueueOrderPublisher] is built from [diagnostics], whose `queue` field is the engine's under USB and the Android
+ * path's published view while that path owns the output (see that publisher's own KDoc).
  *
  * **sessionActive / isInteractive producers.**
  * [governorInputs] reads [engineSessionActive] (the SAME [StateFlow] this

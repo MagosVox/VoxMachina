@@ -17,11 +17,11 @@
 
 package com.voxmachinaaudio.player.engine.queue
 
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.common.FidelityPolicy
 import com.voxmachinaaudio.player.engine.session.PacedStreamingSession
-import com.voxmachinaaudio.player.engine.session.PassageBeats
+import com.voxmachinaaudio.player.common.PassageBeats
 import com.voxmachinaaudio.player.engine.session.StreamingSession
 import com.voxmachinaaudio.player.engine.session.beatsOf
 import com.voxmachinaaudio.player.engine.session.fillUnstubbedSeams

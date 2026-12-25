@@ -18,6 +18,8 @@
 package com.voxmachinaaudio.player.engine.session
 
 import com.voxmachinaaudio.player.common.FidelityPolicy
+import com.voxmachinaaudio.player.common.PassageAdmission
+import com.voxmachinaaudio.player.common.PassageSourceKind
 
 /**
  * What the eligibility test needs of the live session. Gathered lazily,

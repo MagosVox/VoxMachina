@@ -15,11 +15,8 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
-package com.voxmachinaaudio.player.engine.session
+package com.voxmachinaaudio.player.common
 
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
-import com.voxmachinaaudio.player.audio.diagnostics.CrossfadeStretch
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -30,18 +27,6 @@ import kotlin.math.roundToLong
  * decoded end) and the [incoming] track's head (its period and its first beat from its start).
  */
 internal data class PassageBeats(val outgoing: BeatGrid, val incoming: BeatGrid)
-
-/**
- * What a skip fade needs to match beats, carried by the T14 request: the [outgoing] track's grid, the [incoming] track's
- * head beat, whether the outgoing source seeks to the exact sample, and the publication of the figures of a mix that
- * runs matched (called on the pacing thread at its first chunk).
- */
-internal class SkipMatch(
-    val outgoing: TempoGrid,
-    val incoming: BeatGrid,
-    val exactSeek: Boolean,
-    val onMatched: (CrossfadeStretch) -> Unit,
-)
 
 /**
  * How many of the outgoing track's frames a beat-matched crossfade holds. Pure; allocates nothing.

@@ -18,8 +18,8 @@
 package com.voxmachinaaudio.player.engine.queue
 
 import com.voxmachinaaudio.player.audio.PcmFloatSource
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.audio.diagnostics.DecoderPath
 import com.voxmachinaaudio.player.audio.diagnostics.SourceMetadataFactory
 import com.voxmachinaaudio.player.engine.gain.NormalizationSource
@@ -34,7 +34,7 @@ import com.voxmachinaaudio.player.engine.gain.DisplayedNormalization
 import com.voxmachinaaudio.player.engine.gain.LoudnessLevel
 import com.voxmachinaaudio.player.engine.gain.RgSink
 import com.voxmachinaaudio.player.engine.session.EqRoomTailPathTest
-import com.voxmachinaaudio.player.engine.session.PassageLaw
+import com.voxmachinaaudio.player.common.PassageLaw
 import com.voxmachinaaudio.player.engine.session.ScriptedUsbDeviceConnectionShadow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job

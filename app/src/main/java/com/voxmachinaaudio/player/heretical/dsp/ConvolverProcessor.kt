@@ -81,6 +81,27 @@ class ConvolverProcessor(
     val irChannels: Int = ir.channels
     val irSourceRateHz: Int = ir.originalRateHz
 
+    // Where the room's direct sound lands, found where the room is built.
+    private val peakFrame: Int = peakFrameOf(ir)
+
+    /** Frames the room delays the stream by: the rebuffering block plus the kernel's peak. 0 after [destroy]. */
+    val delayFrames: Int
+        get() = if (nativeHandle.get() == 0L) 0 else blockSize + peakFrame
+
+    /** The frame holding the largest sample of [ir], over all its channels. */
+    private fun peakFrameOf(ir: ConvolverIr): Int {
+        var best = 0
+        var peak = 0f
+        for (i in ir.samples.indices) {
+            val level = kotlin.math.abs(ir.samples[i])
+            if (level > peak) {
+                peak = level
+                best = i
+            }
+        }
+        return best / ir.channels.coerceAtLeast(1)
+    }
+
 
     private val inputAccum = FloatArray(blockSamples)
     private var inputAccumFill = 0

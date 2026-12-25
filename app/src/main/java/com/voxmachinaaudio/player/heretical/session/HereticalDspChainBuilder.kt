@@ -149,6 +149,9 @@ internal class HereticalDspChainSource(
     override val sampleRateHz: Int get() = upstream.sampleRateHz
     override val channelCount: Int get() = upstream.channelCount
     override val sourceBitDepth: Int get() = upstream.sourceBitDepth
+    /** The frames the live chain delays the stream by (the graphic EQ's block, the room's block and peak). */
+    val delayFrames: Int get() = (eqProcessor?.delayFrames ?: 0) + (convolverProcessor?.delayFrames ?: 0)
+
     /**
      * Not exhausted while the chain still owes its end-of-stream tail: the graphic EQ and the convolver hold their
      * last block of program audio and their ring-out (each block + taps - 1 frames: the EQ's FIR, the room's decay), until zeros are fed through them

@@ -464,7 +464,7 @@ class HereticalHotSwappableResamplerSourceSwapWitnessTest {
         val join = HereticalJoin(
             seat = HereticalJoinSeat(
                 swappable = swappable, resampler = resampler, gainStage = gain,
-                stage = { track ->
+                stage = { track, _ ->
                     val i = track.entryId.toInt()
                     val built = chain(i)
                     PrimedPcmFloatSource.prime(built, HereticalStreamingSession.CHUNK_FRAMES)?.let {

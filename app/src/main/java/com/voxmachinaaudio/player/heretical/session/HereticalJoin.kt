@@ -19,6 +19,7 @@ package com.voxmachinaaudio.player.heretical.session
 
 import android.util.Log
 import com.voxmachinaaudio.player.common.DecodeEndWitness
+import com.voxmachinaaudio.player.common.PassageState
 import com.voxmachinaaudio.player.heretical.HereticalQueueSource
 import com.voxmachinaaudio.player.heretical.diagnostics.HereticalDiagnosticsSnapshot
 import com.voxmachinaaudio.player.heretical.source.PcmFloatSource
@@ -30,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.max
 
 /** What is true of one song of a session. Codec, device, route and output format belong to the session. */
 internal class HereticalSongRecord(
@@ -45,6 +47,8 @@ internal class HereticalSongRecord(
     /** A next song's ReplayGain inputs, applied where it begins. */
     val rgStamp: HereticalRgStamp = HereticalRgStamp.EMPTY,
     val originDepthBits: Int = 0,
+    /** DST-compressed DSD, which is never read ahead of for a fade. */
+    val isDst: Boolean = false,
 )
 
 /** A song and the output frame of the session at which it begins. */
@@ -64,6 +68,8 @@ internal class HereticalStagedSong(
     val record: HereticalSongRecord,
     val sampleRateHz: Int,
     val durationFrames: Long,
+    /** What a crossfade into this song needs; null with no transition length. */
+    val fade: HereticalFadeStore? = null,
 )
 
 /** What the factory gives a session that may run one song into the next. */
@@ -72,9 +78,14 @@ internal class HereticalJoinSeat(
     val resampler: HotSwappableResamplerSource,
     val gainStage: HereticalGainStage,
     /** Builds the next song for this session's output; null when it would not be played on it. */
-    val stage: suspend (HereticalNextTrack) -> HereticalStagedSong?,
+    /** Builds the next song; the second argument is the library id of the song it follows, whose beats are read with its own. */
+    val stage: suspend (HereticalNextTrack, Long?) -> HereticalStagedSong?,
     val computeGain: (HereticalSongRecord) -> RgComputed,
     val stamp: (HereticalRgStamp) -> Unit,
+    /** The session's crossfade stage, under the gain stage; null joins without a blend. */
+    val crossfade: HereticalCrossfadeSource? = null,
+    /** The transition length set now, in seconds. */
+    val transitionSeconds: () -> Int = { 0 },
 )
 
 /** A chain whose first frames were already read: those are served first. */
@@ -144,6 +155,11 @@ internal class HereticalJoin(
         const val LEAD_MS = 2000L
         const val NETWORK_LEAD_MS = 8000L
         const val NO_ENTRY = -1L
+        /** Over the lead: a fade's length held, at up to two chunks read per chunk written, and a margin. */
+        const val FADE_LEAD_LENGTHS = 3L
+        const val FADE_LEAD_MARGIN_MS = 1000L
+        /** The highest DSD bit rate blended: DSD128 of the 48 kHz family. */
+        const val MAX_BLENDED_DSD_HZ = 6_144_000L
     }
 
     /** The staged build. [done] with no [song] is a refusal, held so the same entry is not built twice. */
@@ -178,19 +194,43 @@ internal class HereticalJoin(
     private var writingStart = 0L
     private var writePosition = 0L
     private var slot: Slot? = null
-    private var pendingEntry: Long? = null
-    private var pendingRateHz = 0
     private var ended = false
 
     /** A commit was refused on the read that ended the song's content: its tail is still to be read. */
     private var tailRestored = false
+
+    // The crossfade, pacing thread only: the staged song awaiting its commit, and the entry the hold was engaged for.
+    private var pendingStaged: HereticalStagedSong? = null
+    private var engagedEntry: Long? = null
+
+    // Non-null from a mix's arm until its end: the level the blend glides to, stepped to then (a song committing inside the
+    // mix replaces it with its own). [newerLevel] is a change made meanwhile, ramped to after that step. Both are guarded
+    // with the gain stage's level by [levelLock].
+    private var mixEndLevel: GainState? = null
+    private var newerLevel: GainState? = null
+    private val levelLock = Any()
+
+    /** The session's output frames the latest mix spans, from [mixStartFrame] to [mixEndFrame]; equal with none. */
+    @Volatile var mixStartFrame = 0L
+        private set
+    @Volatile var mixEndFrame = 0L
+        private set
+
+    /** True from a next song's commit until it is heard or refused: the output is being written a song other than the heard one. */
+    @Volatile var handOverOpen = false
+        private set
+
+    init {
+        seat.crossfade?.onMixEnded = ::applyMixEndLevel
+    }
 
     /** The written song has been committed and is not yet heard; never once [lapsed], when no restart is owed. */
     val isUnheard: Boolean get() = !lapsed && writing !== heardRecord
 
     /** A next song is staged or handed over, so a read of zero may not be the end. */
     val isJoining: Boolean
-        get() = pendingEntry != null || isUnheard || (tailRestored && writing.chain?.isExhausted == false)
+        get() = pendingStaged != null || isUnheard || (tailRestored && writing.chain?.isExhausted == false) ||
+            (seat.crossfade?.heldFrames ?: 0) > 0
 
     /** Before each read: [framesWritten] is the output frame that read will produce first. */
     fun tick(framesWritten: Long) {
@@ -204,23 +244,31 @@ internal class HereticalJoin(
             }
             return
         }
+        // An edit while the tail is held and not yet mixed gives the held frames back; in a mix the next entry is a third song.
+        if (engagedEntry != null && engagedEntry != nextId) {
+            seat.crossfade?.release()
+            engagedEntry = null
+        }
         slot?.let { if (it.entryId != nextId) retire() }
-        pendingEntry?.let {
+        pendingStaged?.let { pending ->
+            val it = pending.record.entryId!!
             if (it == nextId) {
                 // A filter change after staging drops the built kernel: stage it again while there is time.
-                if (seat.resampler.stagedFor(pendingRateHz) != true) seat.resampler.stageForRate(pendingRateHz)
+                if (seat.resampler.stagedFor(pending.sampleRateHz) != true) seat.resampler.stageForRate(pending.sampleRateHz)
+                engage(it, framesWritten)
                 return
             }
             seat.swappable.cancelPendingSwap()
             writing.chain?.endsAtContent = false
-            pendingEntry = null
+            pendingStaged = null
             Log.i(TAG, "join refused: the next entry changed")
         }
         val song = writing
         if (nextId == null || heardEntryId == null || !mayJoin() || song.probedDurationMs <= 0L) return
-        val playedFrames = framesWritten - writingStart + song.seekBaseFrames
-        val leftMs = song.probedDurationMs - playedFrames * 1000L / sampleRateHz
-        if (leftMs > NETWORK_LEAD_MS) return
+        val leftMs = song.probedDurationMs - readFrames(framesWritten) * 1000L / sampleRateHz
+        val seconds = seat.transitionSeconds()
+        val fadeLeadMs = if (seat.crossfade == null || seconds <= 0) 0L else FADE_LEAD_LENGTHS * seconds * 1000L + FADE_LEAD_MARGIN_MS
+        if (leftMs > NETWORK_LEAD_MS + fadeLeadMs) return
         val current = slot
         if (current != null) {
             install(current)
@@ -228,16 +276,44 @@ internal class HereticalJoin(
         }
         val track = readNextTrack() ?: return
         val network = track.uri?.startsWith("http", ignoreCase = true) == true
-        if (track.entryId != nextId || (!network && leftMs > LEAD_MS)) return
-        build(track)
+        if (track.entryId != nextId || (!network && leftMs > LEAD_MS + fadeLeadMs)) return
+        build(track, song.songId)
     }
 
-    private fun build(track: HereticalNextTrack) {
+    /** The written song's frames read from its chain: those written and, ahead of them, those held. */
+    private fun readFrames(framesWritten: Long): Long {
+        val held = seat.crossfade?.heldUnmixed ?: 0
+        return framesWritten - writingStart + writing.seekBaseFrames + held
+    }
+
+    /**
+     * Start holding the written song's tail for the staged next one. The length is the transition set now, within half of
+     * each song and half of what is left to read, which is what reading two chunks per chunk written can still reach.
+     */
+    private fun engage(entryId: Long, framesWritten: Long) {
+        val crossfade = seat.crossfade ?: return
+        if (engagedEntry == entryId || crossfade.state != PassageState.IDLE) return
+        val staged = pendingStaged ?: return
+        val seconds = seat.transitionSeconds()
+        if (seconds <= 0 || !blends(writing) || !blends(staged.record)) return
+        val outgoing = writing.probedDurationMs * sampleRateHz / 1000L
+        val incoming = staged.record.probedDurationMs * sampleRateHz / 1000L
+        val left = outgoing - readFrames(framesWritten)
+        val bound = minOf(seconds.toLong() * sampleRateHz, outgoing / 2, incoming / 2, left / 2)
+        // A matched hold may be longer than the mix, never past the half bounds.
+        if (crossfade.engage(staged.fade, bound, minOf(outgoing / 2, left / 2))) engagedEntry = entryId
+    }
+
+    // DST, and DSD above DSD128, decode too slowly to be read ahead of: joined without a blend.
+    private fun blends(song: HereticalSongRecord): Boolean =
+        !song.isDst && (!song.diagnostics.isDsdSource || song.diagnostics.dsdFrequencyHz <= MAX_BLENDED_DSD_HZ)
+
+    private fun build(track: HereticalNextTrack, outgoingSongId: Long?) {
         val staging = Slot(track.entryId)
         slot = staging
         staging.job = scope.launch(Dispatchers.IO) {
             val song = try {
-                seat.stage(track)
+                seat.stage(track, outgoingSongId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -270,8 +346,7 @@ internal class HereticalJoin(
         synchronized(staging) { staging.song = null } // the swappable source owns it now
         slot = null
         val entryId = staging.entryId
-        pendingEntry = entryId
-        pendingRateHz = staged.sampleRateHz
+        pendingStaged = staged
         writing.chain?.endsAtContent = true
         seat.swappable.prepareSwap(
             newSource = staged.source,
@@ -282,7 +357,8 @@ internal class HereticalJoin(
             onStaleGenDiscard = {
                 // The tail comes back, and the same entry is not built again.
                 writing.chain?.endsAtContent = false
-                pendingEntry = null
+                pendingStaged = null
+                handOverOpen = false
                 tailRestored = true
                 slot = Slot(entryId).also { it.done = true }
                 Log.i(TAG, "join refused at the commit: the next song is no longer admitted or its resampler is not ready")
@@ -299,21 +375,29 @@ internal class HereticalJoin(
         Log.i(TAG, "join refused: $reason")
     }
 
-    /** Runs under the swappable source's lock: volatile reads only. */
-    private fun admits(entryId: Long, rateHz: Int): Boolean =
-        !ended && queue.publishedNextEntryId == entryId && mayJoin() &&
+    /** Runs under the swappable source's lock: volatile reads and the hand-over flag only. */
+    private fun admits(entryId: Long, rateHz: Int): Boolean {
+        // Open before the read: a queue arranged from here on keeps the next entry.
+        handOverOpen = true
+        val admitted = !ended && queue.publishedNextEntryId == entryId && mayJoin() &&
             // So the commit never builds a resampler on the pacing thread.
             seat.resampler.stagedFor(rateHz) == true
+        if (!admitted) handOverOpen = false
+        return admitted
+    }
 
     private fun commit(staged: HereticalStagedSong) {
         val song = staged.record
-        pendingEntry = null
+        pendingStaged = null
+        engagedEntry = null
         tailRestored = false
+        handOverOpen = true
         try {
             seat.resampler.reconfigure(staged.sampleRateHz)
         } catch (e: ResamplerBuildRefusedException) {
             Log.w(TAG, "join refused at the commit: ${e.message}")
             restartHeard = true
+            handOverOpen = false
             return
         }
         song.diagnostics = song.diagnostics
@@ -324,11 +408,47 @@ internal class HereticalJoin(
             // Computed here, so the song starts at the level the settings give it now.
             val rg = seat.computeGain(song)
             song.diagnostics = song.diagnostics.withGain(rg)
-            seat.gainStage.stepGainState(GainState(rg.linear))
+            startAt(rg.linear)
             seat.stamp(song.rgStamp)
             writingStart = writePosition
             boundary = HereticalHeard(song, writePosition)
         }
+    }
+
+    /**
+     * The incoming song's frames begin here, at [level]. With a tail held they are mixed with it and the gain stage stands
+     * at the louder of the two levels until the mix ends; a song committing inside a mix only changes the level it ends at.
+     */
+    private fun startAt(level: Float) = synchronized(levelLock) {
+        val crossfade = seat.crossfade
+        if (crossfade?.state == PassageState.MIX) {
+            mixEndLevel = GainState(level)
+            newerLevel = null // [level] was computed from the settings as they are now
+            return@synchronized
+        }
+        val outgoing = seat.gainStage.level
+        val span = crossfade?.arm(outgoing, level) ?: 0
+        if (span <= 0) {
+            seat.gainStage.stepGainState(GainState(level))
+            return@synchronized
+        }
+        mixEndLevel = GainState(level)
+        seat.gainStage.stepGainState(GainState(max(outgoing, level)))
+        mixStartFrame = writePosition
+        mixEndFrame = writePosition + span
+    }
+
+    // Pacing thread, at the first read after the mix.
+    private fun applyMixEndLevel() = synchronized(levelLock) {
+        mixEndLevel?.let { seat.gainStage.stepGainState(it) }
+        newerLevel?.let { seat.gainStage.updateGainState(it) }
+        mixEndLevel = null
+        newerLevel = null
+    }
+
+    /** A change of the listener's level, from any thread: during a mix it is kept and applied at the mix's end. */
+    fun updateLevel(level: GainState) = synchronized(levelLock) {
+        if (mixEndLevel != null) newerLevel = level else seat.gainStage.updateGainState(level)
     }
 
     /** The gain of the song being written was recomputed: its record carries it to the readout when heard. */
@@ -355,7 +475,9 @@ internal class HereticalJoin(
         boundary = null
         val from = heardEntryId
         val to = next.record.entryId
-        if (from == null || to == null || !queue.advanceIfNext(from, to)) {
+        val advanced = from != null && to != null && queue.advanceIfNext(from, to)
+        handOverOpen = false
+        if (!advanced) {
             // With the pointer elsewhere a listener's act is under way; the song's own end would advance past it.
             if (from != null && queue.currentEntryId != from) restartHeard = true else lapsed = true
             Log.i(TAG, "join refused: the queue no longer leads to the written song")
@@ -370,6 +492,8 @@ internal class HereticalJoin(
     /** The session is ending: retire the staged build without waiting for it. */
     fun end() {
         ended = true
+        handOverOpen = false
+        pendingStaged = null
         retire()
     }
 

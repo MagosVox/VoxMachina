@@ -31,8 +31,8 @@ import com.voxmachinaaudio.player.audio.SyncType
 import com.voxmachinaaudio.player.engine.session.PacedStreamingSession
 import com.voxmachinaaudio.player.engine.session.PassageHost
 import com.voxmachinaaudio.player.engine.session.PassageSeam
-import com.voxmachinaaudio.player.engine.session.PassageState
-import com.voxmachinaaudio.player.engine.session.PassageStretchPlan
+import com.voxmachinaaudio.player.common.PassageState
+import com.voxmachinaaudio.player.common.PassageStretchPlan
 import com.voxmachinaaudio.player.engine.session.ScriptedUsbDeviceConnectionShadow
 import com.voxmachinaaudio.player.engine.session.SessionPayload
 import com.voxmachinaaudio.player.engine.session.beatsOf

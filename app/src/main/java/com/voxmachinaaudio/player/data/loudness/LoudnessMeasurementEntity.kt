@@ -19,7 +19,7 @@ package com.voxmachinaaudio.player.data.loudness
 
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey

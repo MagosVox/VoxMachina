@@ -15,7 +15,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
-package com.voxmachinaaudio.player.engine.session
+package com.voxmachinaaudio.player.common
 
 /** The kind of a track's source, as the Passage's cost ceiling distinguishes it. */
 internal enum class PassageSourceKind {

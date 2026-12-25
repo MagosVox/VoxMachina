@@ -111,6 +111,7 @@ import com.voxmachinaaudio.player.data.rooted.RootedScrollStore
 import com.voxmachinaaudio.player.data.rooted.RootedScrollViews
 import com.voxmachinaaudio.player.data.rooted.RootedScrolls
 import com.voxmachinaaudio.player.service.PlaybackService
+import com.voxmachinaaudio.player.service.diagnosticsWithLaneQueue
 import com.voxmachinaaudio.player.service.SleepTimerState
 import com.voxmachinaaudio.player.common.PipelineDiagnostics
 import com.voxmachinaaudio.player.common.TransportState
@@ -4674,12 +4675,25 @@ class PlaybackViewModel : ViewModel() {
      */
     private var hereticalDspRebuildDebounceJob: Job? = null
 
+    private var laneAwareDiagnostics: StateFlow<com.voxmachinaaudio.player.audio.diagnostics.PlaybackDiagnostics>? = null
+
+    /** [eng]'s diagnostics with the queue of whichever path owns the output, once [bindService] has run. */
+    internal fun shownDiagnostics(eng: PlaybackEngine): StateFlow<com.voxmachinaaudio.player.audio.diagnostics.PlaybackDiagnostics> =
+        laneAwareDiagnostics ?: eng.playbackDiagnostics
+
     fun bindService(service: PlaybackService, context: Context) {
         // Identity check, not null check — same service object → genuinely idempotent no-op.
         // Different service object (rare warm-restart path) → reseat the mirror.
         if (playbackService === service) return
 
         reseatServiceMirrors(service)
+
+        // The queue the diagnostics and the scan read: the Android path's published one while it owns the output, else the engine's.
+        laneAwareDiagnostics = combine(
+            service.engine.playbackDiagnostics,
+            service.hereticalQueueView,
+            ::diagnosticsWithLaneQueue,
+        ).stateIn(viewModelScope, SharingStarted.Eagerly, service.engine.playbackDiagnostics.value)
 
         // Engine init remains one-shot — protected by its own narrower guard. A rebind to a new service still seats the room's
         // intent for the NEW engine instance (its own seed, mirror and write-behind), above that guard, as the mirrors in [reseatServiceMirrors].
@@ -5344,7 +5358,7 @@ class PlaybackViewModel : ViewModel() {
         // the sibling one-shot collectors in [bindService] and [bindBenediction]. A rebind never re-runs this block: the engine guard turns it away first.
         val lnController = com.voxmachinaaudio.player.data.loudness.scan.LoudnessAcquisitionController(
             appContext = context.applicationContext,
-            diagnostics = eng.playbackDiagnostics,
+            diagnostics = shownDiagnostics(eng),
             engineSessionActive = eng.sessionActive,
             scope = viewModelScope,
             fullSpeedEnabled = lnPrefStore.fullSpeedEnabled,
@@ -6293,8 +6307,8 @@ class PlaybackViewModel : ViewModel() {
         // Two writers to _queueSnapshot exist (engine diagnostics collector above, this
         // heretical collector). They are mutually exclusive on a SINGLE edge:
         //   - Engine collector (above): writes only when activePipeline !is HereticalPipeline.
-        //   - This collector: subscribes to heretical mediaSyncState (live only when
-        //     activePipeline IS HereticalPipeline) and writes currentSharedQueueSnapshot().
+        //   - This collector: subscribes to the service's published heretical queue view (live only when
+        //     activePipeline IS HereticalPipeline) and writes it.
         //   Both guards are the flip-atomic pipeline identity, so exactly one writer is live
         //   at any instant.
         //   Under USB: emptyFlow() here — engine diagnostics collector is the sole source.
@@ -6308,15 +6322,14 @@ class PlaybackViewModel : ViewModel() {
         viewModelScope.launch {
             service.activePipeline.flatMapLatest { pipeline ->
                 if (pipeline is com.voxmachinaaudio.player.heretical.HereticalPipeline) {
-                    pipeline.mediaSyncState
+                    service.hereticalQueueView
                 } else {
                     // USB: engine playbackDiagnostics collector owns _queueSnapshot.
                     kotlinx.coroutines.flow.emptyFlow()
                 }
-            }.collect {
-                // Refresh _queueSnapshot from the shared QueueManager on every heretical
-                // mediaSyncState emission. Returns null if engine is not yet initialized.
-                _queueSnapshot.value = service.currentSharedQueueSnapshot()
+            }.collect { view ->
+                // Null only while the path is changing hands; the last queue shown stands.
+                if (view != null) _queueSnapshot.value = view
             }
         }
 

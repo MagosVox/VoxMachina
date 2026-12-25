@@ -17,8 +17,8 @@
 package com.voxmachinaaudio.player.data.loudness
 
 import com.voxmachinaaudio.player.audio.PcmFloatSource
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.audio.decode.FfmpegPcmSource
 import com.voxmachinaaudio.player.audio.decode.FlacPcmSource
 import com.voxmachinaaudio.player.common.FidelityPolicy
@@ -79,12 +79,12 @@ class TempoMeasurementSourceTest {
 
     /**
      * TA1: stores each fidelity policy with transition and skip lengths of (0,0), (4,0), (0,2) and (4,2) and reads
-     *   `isTempoMeasurementWanted`; asserts true only for Wide with a length above 0, and false with nothing stored.
+     *   `isTempoMeasurementWanted`; asserts true only for Wide or Heretical with a length above 0, and false with nothing stored.
      * TA2: nobody pays for a second look at their library for a crossfade they have off.
      * TA3: local contract: the one condition both the tap and the backfill lane read.
      */
     @Test
-    fun `tempo is wanted only under Wide with a crossfade length above zero`() = runBlocking {
+    fun `tempo is wanted only under Wide or Heretical with a crossfade length above zero`() = runBlocking {
         val state = PlaybackStateStore(context)
         val transitions = TransitionPreferenceStore(context, scope)
         TransitionPreferenceStore.clearAllForTest(context)
@@ -97,7 +97,7 @@ class TempoMeasurementSourceTest {
                 transitions.setSkipSeconds(skip)
                 assertEquals(
                     "$policy transition=$transition skip=$skip",
-                    policy == FidelityPolicy.WIDE && (transition > 0 || skip > 0),
+                    (policy == FidelityPolicy.WIDE || policy == FidelityPolicy.HERETICAL) && (transition > 0 || skip > 0),
                     isTempoMeasurementWanted(context),
                 )
             }

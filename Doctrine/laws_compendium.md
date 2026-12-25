@@ -126,7 +126,7 @@ Cited as `charter.§I.<n>`.
 | `charter.B7` | Contained heresy | `charter.md` |
 | `charter.B8` | Withhold only on certainty | `charter.md` |
 | `charter.C1` | Transforms are source-side only | `charter.md` |
-| `charter.C1(a)` | The Passage (Wide-only fade inside session; the outgoing tail may be tempo-stretched) | `charter.md` |
+| `charter.C1(a)` | The Passage (Wide and Heretical fade inside session; the outgoing tail may be tempo-stretched) | `charter.md` |
 | `charter.C2` | Each transform preserves lawful contracts | `charter.md` |
 | `charter.C3` | Channel-shape transforms precede rate-shape transforms | `charter.md` |
 | `charter.C4` | Transformed sources must be re-evaluable | `charter.md` |
@@ -295,7 +295,7 @@ Home: `queue_charter.md`. Each row names the law and its home file; the home fil
 | ID | Law | Home |
 |---|---|---|
 | `queue.Q1-Q9` | Queue data model (grouped, not enumerated) | `queue_charter.md` |
-| `queue.Q10` | A shuffle under WIDE with crossfade on is arranged by tempo | `queue_charter.md` |
+| `queue.Q10` | A shuffle under WIDE or HERETICAL with crossfade on is arranged by tempo | `queue_charter.md` |
 
 ### Transition Policy (TP1, TP2, TP4)
 

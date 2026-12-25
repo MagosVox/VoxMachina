@@ -15,7 +15,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
-package com.voxmachinaaudio.player.engine.session
+package com.voxmachinaaudio.player.common
 
 import kotlin.math.abs
 import kotlin.math.max

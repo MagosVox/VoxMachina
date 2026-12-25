@@ -16,8 +16,8 @@
 
 package com.voxmachinaaudio.player.data.loudness
 
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 
 /** A grid with a 0.5 s beat at both ends and no blocks, in values a 4-byte float holds exactly. */
 internal val foundTempo get() = TempoGrid(BeatGrid(0.5, 0.125), BeatGrid(0.5, 0.25), 0.0, 0.0, emptyList())

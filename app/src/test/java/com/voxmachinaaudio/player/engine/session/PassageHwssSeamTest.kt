@@ -31,6 +31,7 @@ import com.voxmachinaaudio.player.audio.source.HotSwappableResamplerSource
 import com.voxmachinaaudio.player.audio.source.SwappablePcmSource
 import com.voxmachinaaudio.player.audio.transform.ResamplerFilterMode
 import com.voxmachinaaudio.player.common.FidelityPolicy
+import com.voxmachinaaudio.player.common.PassageSourceKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

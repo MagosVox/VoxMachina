@@ -31,6 +31,8 @@ import com.voxmachinaaudio.player.bt.BtRoute
 import com.voxmachinaaudio.player.bt.BtRoutePreferences
 import com.voxmachinaaudio.player.bt.BtRouteRepository
 import com.voxmachinaaudio.player.common.FidelityPolicy
+import com.voxmachinaaudio.player.common.PassageBeats
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.common.benedictionShaping
 import com.voxmachinaaudio.player.common.benedictionSynthesisCornerHz
 import com.voxmachinaaudio.player.common.isHeretical
@@ -247,6 +249,10 @@ internal class HereticalSessionFactory(
      * no create waits. The lane never imports `engine.*`: the host supplies it (required).
      */
     private val abandonRoomRestore: () -> Unit,
+    /** The transition length set now, in seconds; 0 joins without a blend. Read where it is used, never held. */
+    private val getTransitionSeconds: () -> Int = { 0 },
+    /** A track's measured beat grid, or null; a crossfade with both tracks' beats matches them. */
+    private val readTempoGrid: (suspend (songId: Long) -> TempoGrid?)? = null,
 ) {
 
     /**
@@ -648,6 +654,8 @@ internal class HereticalSessionFactory(
         val sourceFormatLabel: String?,
         /** True when the source is a DSD file. */
         val isDsdSource: Boolean = false,
+        /** True when the DSD source is DST-compressed. */
+        val isDst: Boolean = false,
         /** DSD rate display label — "DSD64" etc. Non-null when [isDsdSource]. */
         val dsdRateLabel: String? = null,
         /** Raw DSD bit frequency in Hz. Non-zero when [isDsdSource]. */
@@ -820,6 +828,8 @@ internal class HereticalSessionFactory(
         val temperedCreditDb: Float = 0f,
         /** The level of the stage this session's chain holds: the readout's lift and net level; null when no stage is live. */
         val temperedLevel: HereticalTemperedLevel? = null,
+        /** The crossfade stage under the gain stage; null on the deferred build. */
+        val crossfade: HereticalCrossfadeSource? = null,
     )
 
     /**
@@ -1258,6 +1268,7 @@ internal class HereticalSessionFactory(
         val format: HereticalAudioFormat,
         val diagnostics: HereticalDiagnosticsSnapshot,
         val clipLedger: com.voxmachinaaudio.player.common.SessionClipLedger,
+        val crossfade: HereticalCrossfadeSource?,
     )
 
     /**
@@ -1322,7 +1333,7 @@ internal class HereticalSessionFactory(
      * same device, in the same format, as PCM. Every read is of [next]'s own request and no per-session slot is
      * written. The effects already run above the resampler and are not built again.
      */
-    private suspend fun stageNextSong(next: HereticalNextTrack, context: JoinContext): HereticalStagedSong? {
+    private suspend fun stageNextSong(next: HereticalNextTrack, outgoingSongId: Long?, context: JoinContext): HereticalStagedSong? {
         fun refused(reason: String): HereticalStagedSong? {
             Log.i(TAG, "join refused: $reason (entry=${next.entryId})")
             return null
@@ -1382,6 +1393,7 @@ internal class HereticalSessionFactory(
         val credited = result.copy(temperedCreditDb = result.temperedLevel?.creditDb ?: 0f)
         val (diagnostics, stamp) = songFacts(base, credited, notch, songId, snapshot, measured, warnings)
         return HereticalStagedSong(
+            fade = fadeStore(outgoingSongId, songId, context),
             source = primed,
             record = HereticalSongRecord(
                 entryId = next.entryId,
@@ -1393,10 +1405,28 @@ internal class HereticalSessionFactory(
                 decodeEndWitness = result.decodeEndWitness,
                 rgStamp = stamp,
                 originDepthBits = result.sourceTruthBitDepth?.takeIf { it in 2..32 } ?: 0,
+                isDst = result.isDst,
             ),
             sampleRateHz = result.sourceSampleRateHz,
             durationFrames = result.probedDurationMs.coerceAtLeast(0L) * result.sourceSampleRateHz / 1000L,
         )
+    }
+
+    // Read and allocated here, off the pacing thread: the beats of both songs, and the arrays the fade will need.
+    private suspend fun fadeStore(outgoingId: Long?, songId: Long?, context: JoinContext): HereticalFadeStore? {
+        val crossfade = context.crossfade ?: return null
+        val frames = getTransitionSeconds().toLong() * context.format.sampleRateHz
+        if (frames <= 0L) return null
+        val read = readTempoGrid
+        var beats: PassageBeats? = null
+        if (read != null && outgoingId != null && songId != null && outgoingId != 0L && songId != 0L) {
+            val outgoing = read(outgoingId)?.tail
+            val incoming = read(songId)?.head
+            if (outgoing != null && incoming != null && outgoing.periodSec > 0.0 && incoming.periodSec > 0.0) {
+                beats = PassageBeats(outgoing, incoming)
+            }
+        }
+        return HereticalFadeStore.of(frames, beats, context.format.sampleRateHz, crossfade.capacityFrames)
     }
 
     /**
@@ -1970,18 +2000,22 @@ internal class HereticalSessionFactory(
             resolvedDeviceKey = resolvedDeviceKey, // covenant-witnessed canonical device key; null for non-USB routes
             deviceStillPresentFn = deviceStillPresentFn, // DEAD_OBJECT recovery device-gone guard
             decodeEndWitness = sourceResult.decodeEndWitness,
+            isDst = sourceResult.isDst,
         )
 
         val swappable = sourceResult.swappable
         val resampler = sourceResult.resampler
         val chain = sourceResult.resamplerInnerChain as? HereticalDspChainSource
         if (policy == FidelityPolicy.HERETICAL && swappable != null && resampler != null && chain != null && gainStage != null) {
-            val context = JoinContext(routeSelection, preferredDevice.id, format, finalDiag, sessionClipLedger)
+            val crossfade = sourceResult.crossfade
+            val context = JoinContext(routeSelection, preferredDevice.id, format, finalDiag, sessionClipLedger, crossfade)
             session.joinSeat = HereticalJoinSeat(
                 swappable = swappable,
                 resampler = resampler,
                 gainStage = gainStage,
-                stage = { next -> stageNextSong(next, context) },
+                stage = { next, outgoingSongId -> stageNextSong(next, outgoingSongId, context) },
+                crossfade = crossfade,
+                transitionSeconds = getTransitionSeconds,
                 computeGain = { song ->
                     val t = song.rgStamp
                     computeRg(t.trackGainDb, t.trackPeak, t.albumGainDb, t.albumPeak, t.isOpus, t.creditDb, t.measured)
@@ -3372,6 +3406,7 @@ internal class HereticalSessionFactory(
         var probedDurationMs: Long = -1L
         var sourceFormatLabel: String? = null
         var isDsdSource = false
+        var isDst = false
         var dsdRateLabel: String? = null
         var dsdFrequencyHz: Long = 0L
         var decoderLabel: String? = null
@@ -3742,6 +3777,7 @@ internal class HereticalSessionFactory(
             // DSD source format label and metadata for snapshot + DECIMATION card stage.
             sourceFormatLabel = dsdRate.displayName  //  "DSD64" / "DSD128" / etc.
             isDsdSource = true
+            isDst = dsdInfo.compressionType.trimEnd() == "DST"
             dsdRateLabel = dsdRate.displayName
             dsdFrequencyHz = dsdRate.bitRateHz
             // Two-axis decoder label.
@@ -3909,6 +3945,7 @@ internal class HereticalSessionFactory(
                 gainStage           = null,           // built at COMMIT
                 sourceFormatLabel   = sourceFormatLabel,
                 isDsdSource         = isDsdSource,
+                isDst               = isDst,
                 dsdRateLabel        = dsdRateLabel,
                 dsdFrequencyHz      = dsdFrequencyHz,
                 decoderLabel        = decoderLabel,
@@ -4007,8 +4044,11 @@ internal class HereticalSessionFactory(
         val initialGainState = GainState(
             rgLinear = computeRg(srcRgTrackGainDb, srcRgTrackPeak, srcRgAlbumGainDb, srcRgAlbumPeak, srcIsOpus, temperedCreditDb, measured).linear,
         )
+        // The crossfade sits between the effects and the gain: idle, it passes the chain through.
+        val effectsDelay = effectsSource as? HereticalDspChainSource
+        val crossfade = HereticalCrossfadeSource(effectsSource, chainDelayFrames = { effectsDelay?.delayFrames ?: 0 })
         val gainStage = HereticalGainStage(
-            upstream = effectsSource,
+            upstream = crossfade,
             initialGainState = initialGainState,
         )
 
@@ -4034,6 +4074,7 @@ internal class HereticalSessionFactory(
             gainStage = gainStage,
             sourceFormatLabel = sourceFormatLabel,
             isDsdSource = isDsdSource,
+            isDst = isDst,
             dsdRateLabel = dsdRateLabel,
             dsdFrequencyHz = dsdFrequencyHz,
             decoderLabel = decoderLabel,
@@ -4059,6 +4100,7 @@ internal class HereticalSessionFactory(
             temperedCreditDb    = temperedCreditDb,
             temperedLevel       = temperedLevel,
             decodeEndWitness    = baseSource as? com.voxmachinaaudio.player.common.DecodeEndWitness,
+            crossfade           = crossfade,
         ))
     }
 

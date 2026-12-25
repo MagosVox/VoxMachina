@@ -26,6 +26,8 @@ import com.voxmachinaaudio.player.audio.transform.ResamplerFilterMode
 import com.voxmachinaaudio.player.audio.source.SwappablePcmSource
 import com.voxmachinaaudio.player.audio.StreamSpec
 import com.voxmachinaaudio.player.audio.SyncType
+import com.voxmachinaaudio.player.common.PassageStretchPlan
+import com.voxmachinaaudio.player.common.TempoStretch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

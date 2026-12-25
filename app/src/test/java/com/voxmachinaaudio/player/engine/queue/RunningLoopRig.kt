@@ -27,7 +27,7 @@ import com.voxmachinaaudio.player.audio.PayloadFormat
 import com.voxmachinaaudio.player.audio.PcmFloatSource
 import com.voxmachinaaudio.player.audio.StreamSpec
 import com.voxmachinaaudio.player.audio.SyncType
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.audio.diagnostics.DecoderPath
 import com.voxmachinaaudio.player.audio.diagnostics.EngineDiagnosticsPublisher
 import com.voxmachinaaudio.player.audio.diagnostics.SourceMetadata

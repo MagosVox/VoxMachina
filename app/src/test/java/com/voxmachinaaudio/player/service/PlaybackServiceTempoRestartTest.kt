@@ -44,7 +44,7 @@ import org.robolectric.shadows.ShadowLog
 import sun.misc.Unsafe
 
 /**
- * The background pass restart the service asks for when the policy becomes Wide, through the real
+ * The background pass restart the service asks for when the policy becomes Wide or Heretical, through the real
  * `applyFidelityPolicy` over a service and engine allocated without their constructors and owning no output. With
  * library measurement not consented to, every restart request ends in one "declined" log line, which counts them.
  * The allocated service's output owner is unset, so each apply saves and publishes the policy and then takes the
@@ -111,18 +111,25 @@ class PlaybackServiceTempoRestartTest {
     }
 
     /**
-     * TA1: a persisted change from each other policy to Wide, Wide applied over Wide, a change to Wide that is not
-     *   persisted, and a persisted change from Wide to another policy, each with a crossfade length set.
-     * TA2: choosing Wide starts the tempo measurement once; reapplying a stored policy does not.
-     * TA3: local contract: only a persisted change into Wide asks for the restart.
+     * TA1: a persisted change from each policy without a crossfade to Wide and to Heretical, between those two, a policy
+     *   applied over itself, a change that is not persisted, and a persisted change away, each with a length set.
+     * TA2: choosing a mode with a crossfade starts the tempo measurement once; moving between the two, or reapplying a
+     *   stored policy, does not.
+     * TA3: local contract: only a persisted change from no crossfade into one asks for the restart.
+     * Breaks caught: Heretical left out, a restart on every move between the two.
      */
     @Test
-    fun `only a persisted change to Wide asks for a restart`() {
-        for (from in FidelityPolicy.entries - FidelityPolicy.WIDE) {
-            assertEquals("$from to Wide", 1, requests(from, FidelityPolicy.WIDE, persist = true))
+    fun `only a persisted change into a crossfading policy asks for a restart`() {
+        val crossfading = setOf(FidelityPolicy.WIDE, FidelityPolicy.HERETICAL)
+        for (to in crossfading) {
+            for (from in FidelityPolicy.entries - crossfading) {
+                assertEquals("$from to $to", 1, requests(from, to, persist = true))
+            }
+            assertEquals("$to over $to", 0, requests(to, to, persist = true))
+            assertEquals("not persisted", 0, requests(FidelityPolicy.BIT_PERFECT, to, persist = false))
+            assertEquals("away from $to", 0, requests(to, FidelityPolicy.BIT_PERFECT, persist = true))
         }
-        assertEquals("Wide over Wide", 0, requests(FidelityPolicy.WIDE, FidelityPolicy.WIDE, persist = true))
-        assertEquals("not persisted", 0, requests(FidelityPolicy.BIT_PERFECT, FidelityPolicy.WIDE, persist = false))
-        assertEquals("away from Wide", 0, requests(FidelityPolicy.WIDE, FidelityPolicy.BIT_PERFECT, persist = true))
+        assertEquals("Wide to Heretical", 0, requests(FidelityPolicy.WIDE, FidelityPolicy.HERETICAL, persist = true))
+        assertEquals("Heretical to Wide", 0, requests(FidelityPolicy.HERETICAL, FidelityPolicy.WIDE, persist = true))
     }
 }

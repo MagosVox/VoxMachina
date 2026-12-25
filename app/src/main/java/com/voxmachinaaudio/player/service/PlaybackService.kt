@@ -84,6 +84,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -750,6 +751,20 @@ class PlaybackService : Service() {
      * receiver registration on this value rather than in [onCreate] unconditionally.
      */
     @Volatile private var outputOwner: OutputOwner = OutputOwner.Usb
+
+    // The published view of the Android path's queue: signalled, conflated, null while that path does not own the output.
+    private val queueViewSignals = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    internal lateinit var hereticalQueueView: StateFlow<QueueSnapshot?>
+        private set
+    // Far above any generation the engine's queue reaches, so a reader keyed on it never takes one queue for the other.
+    private val queueViewRevision = java.util.concurrent.atomic.AtomicLong(1L shl 32)
+    // What the last build showed, guarded by queueLock: the revision rises only when this changes.
+    private var queueViewEntryIds: LongArray? = null
+    private var queueViewIndex = 0
+
+    private fun signalQueueView() {
+        queueViewSignals.tryEmit(Unit)
+    }
 
     /**
      * Idempotency guard for [registerUsbReceivers] / [unregisterUsbReceivers].
@@ -2395,6 +2410,7 @@ class PlaybackService : Service() {
                 // advance() runs on the IO completion thread; must not race main-thread
                 // requestSetShuffleMode / requestSetRepeatMode or the toggle-handler snapshot read.
                 synchronized(ql) { qm.advance() }
+                signalQueueView()
             }
             override fun previous() {
                 // Pass 0L elapsed — always retreat (no 3-second restart threshold).
@@ -2402,6 +2418,7 @@ class PlaybackService : Service() {
                 // the PlaybackService caller (requestSkipPrevious), not the queue model.
                 // Serialised under queueLock.
                 synchronized(ql) { qm.retreat(elapsedMs = 0L) }
+                signalQueueView()
             }
             // ── The running session's join ──
             override val currentEntryId: Long?
@@ -2410,7 +2427,7 @@ class PlaybackService : Service() {
             override val publishedNextEntryId: Long?
                 get() = qm.publishedNextEntryId
             override fun advanceIfNext(from: Long, to: Long): Boolean =
-                synchronized(ql) { qm.advanceIfNext(from, to) }
+                synchronized(ql) { qm.advanceIfNext(from, to) }.also { signalQueueView() }
         }
         // Class-level reference so
         // computeHereticalGain (a class method) can read currentTrackSongId; see
@@ -2489,7 +2506,20 @@ class PlaybackService : Service() {
             // Every create abandons a startup restore still pending (it is out of time; the card states it).
             // The lane never imports engine.*; the call is handed over here.
             abandonRoomRestore = { engine.abandonRoomRestore() },
+            getTransitionSeconds = { engine.transitionSecondsLive },
+            readTempoGrid = { songId -> engine.tempoGridResolver?.invoke(songId) },
         )
+        hereticalPipeline.onCrossfadeAudible = { signalQueueView() }
+        engine.laneShuffle = object : com.voxmachinaaudio.player.engine.queue.LaneShuffle {
+            override val isLive: Boolean
+                get() = outputOwner == OutputOwner.Heretical && selectedPolicy.value == FidelityPolicy.HERETICAL
+            override val isHandOverOpen: Boolean get() = hereticalPipeline.isHandOverOpen
+            override fun onArranged() = signalQueueView()
+        }
+        // The published view is built off the main and pacing threads: it copies the whole queue under its lock.
+        hereticalQueueView = publishQueueView(queueViewSignals, CoroutineScope(serviceScope.coroutineContext + Dispatchers.Default)) {
+            if (outputOwner == OutputOwner.Heretical) currentSharedQueueSnapshot() else null
+        }
 
         // Seed activePipeline with the USB adapter (default). This is the correct
         // initial state because outputOwner boots as OutputOwner.Usb and _selectedPolicy boots
@@ -3257,6 +3287,7 @@ class PlaybackService : Service() {
                 val playStateChanged = state.isPlaying != lastPlaying
 
                 if (metadataChanged || playStateChanged) {
+                    signalQueueView()
                     syncMediaSessionAndNotification(state)
                     lastTitle = state.title
                     lastArtist = state.artist
@@ -4039,8 +4070,9 @@ class PlaybackService : Service() {
             // waiting for its first witnessed DAC.
             creedWitnessTrigger.clearPending()
         }
-        // A saved change to Wide can turn tempo measurement on. Off this thread and outside the flip.
-        if (persist && policy == FidelityPolicy.WIDE && previousPolicy != FidelityPolicy.WIDE) {
+        // A saved change to Wide or Heretical can turn tempo measurement on. Off this thread and outside the flip.
+        val crossfades = { p: FidelityPolicy -> p == FidelityPolicy.WIDE || p == FidelityPolicy.HERETICAL }
+        if (persist && crossfades(policy) && !crossfades(previousPolicy)) {
             serviceScope.launch(Dispatchers.IO) { rekickBackfillForTempo(applicationContext) }
         }
         _selectedPolicy.value = policy
@@ -4250,6 +4282,7 @@ class PlaybackService : Service() {
             outputOwner = OutputOwner.Heretical
             // Switch activePipeline to heretical at the same point outputOwner is set.
             _activePipeline.value = hereticalPipeline
+            signalQueueView()
             registerHereticalReceivers()
             Log.i(TAG, "acquireHeretical: complete — owner=Heretical activePipeline=HereticalPipeline")
         } catch (e: Exception) {
@@ -4377,6 +4410,7 @@ class PlaybackService : Service() {
             // Mirror the Usb→Heretical order symmetrically.
             // (2) Transitional state.
             outputOwner = OutputOwner.None
+            signalQueueView()
 
             // Disarm the codec-shift receiver before releasing heretical output.
             unregisterHereticalReceivers()
@@ -4499,6 +4533,8 @@ class PlaybackService : Service() {
             synchronized(engine.queueEventBridge.queueLock) {
                 engine.queueEventBridge.queueManager.loadTracks(tracks, startIndex)
             }
+            signalQueueView()
+            engine.queueEventBridge.askBeatOrderForLane(shuffled)
             Log.d(TAG, "requestStartQueuePlayback[heretical]: queue loaded " +
                 "tracks=${tracks.size} startIndex=$startIndex uri=${tracks.getOrNull(startIndex)?.uriString}")
             // Stop current session then play via activePipeline.
@@ -4553,6 +4589,7 @@ class PlaybackService : Service() {
             synchronized(engine.queueEventBridge.queueLock) {
                 engine.queueEventBridge.queueManager.insertAfterCurrent(tracks)
             }
+            signalQueueView()
             Log.d(TAG, "requestPlayNext[heretical]: inserted ${tracks.size} tracks after current")
             return
         }
@@ -4579,6 +4616,7 @@ class PlaybackService : Service() {
                 qm.removeTrack(rawIndex)
                 was to qm.currentTrack()
             }
+            signalQueueView()
             Log.d(TAG, "requestRemoveFromQueue[heretical]: removed rawIndex=$rawIndex wasCurrentIndex=$wasCurrentIndex")
             if (rawIndex == wasCurrentIndex) {
                 // Removed the playing track — restart on the new current (or stop if queue empty).
@@ -4630,6 +4668,7 @@ class PlaybackService : Service() {
                 qm.removeTrack(rawIndex)
                 newCurrentTrack = qm.currentTrack()
             }
+            signalQueueView()
             Log.d(TAG, "requestRemoveFromQueueByEntryId[heretical]: removed entryId=$entryId rawIndex=$rawIndex wasCurrentIndex=$wasCurrentIndex")
             if (rawIndex == wasCurrentIndex) {
                 serviceScope.launch {
@@ -4662,6 +4701,7 @@ class PlaybackService : Service() {
             synchronized(engine.queueEventBridge.queueLock) {
                 engine.queueEventBridge.queueManager.moveDisplayEntry(fromDisplay, toDisplay)
             }
+            signalQueueView()
             Log.d(TAG, "requestMoveQueueEntry[heretical]: from=$fromDisplay to=$toDisplay")
             return
         }
@@ -4687,6 +4727,7 @@ class PlaybackService : Service() {
                 val qm = engine.queueEventBridge.queueManager
                 for (track in tracks) qm.addTrack(track)
             }
+            signalQueueView()
             Log.d(TAG, "requestAppendToQueue[heretical]: appended ${tracks.size} tracks")
             return
         }
@@ -4712,6 +4753,7 @@ class PlaybackService : Service() {
                 qm.jumpTo(rawIndex)
                 qm.currentTrack()?.uriString to qm.currentTrack()
             }
+            signalQueueView()
             Log.d(TAG, "requestJumpToQueueIndex[heretical]: jumped to rawIndex=$rawIndex currentUri=$currentUri")
             // stop() is suspend — launch on serviceScope so teardown is
             // awaited before play() opens a new session.
@@ -4751,6 +4793,8 @@ class PlaybackService : Service() {
                 engine.queueEventBridge.queueManager.snapshot()
             }
             Log.d(TAG, "requestSetShuffleMode[heretical]: mode=$mode")
+            signalQueueView()
+            if (mode == com.voxmachinaaudio.player.engine.queue.ShuffleMode.ON) engine.queueEventBridge.askBeatOrderForLane()
             // A.2 — reconcile widget icons on the heretical road. The covenant path reconciles
             // via coordinator → playbackDiagnostics → onDiagnosticsChanged (the shuffle/repeat
             // write block inside onDiagnosticsChanged). The heretical fork bypasses that flow, so
@@ -4784,6 +4828,7 @@ class PlaybackService : Service() {
                 engine.queueEventBridge.queueManager.snapshot()
             }
             Log.d(TAG, "requestSetRepeatMode[heretical]: mode=$mode")
+            signalQueueView()
             // A.2 — reconcile widget icons on the heretical road (same rationale as
             // requestSetShuffleMode above — see that method's comment). Reads the live
             // post-mutation snapshot so both ordinals are always consistent.
@@ -4797,15 +4842,12 @@ class PlaybackService : Service() {
     /**
      * Synthesize a [QueueSnapshot] from the shared [QueueManager] for HERETICAL display.
      *
-     * Called by [PlaybackViewModel] whenever [hereticalMediaSyncState] emits a new track,
-     * so the in-app NowPlaying carousel reflects the heretical pipeline's current position
-     * in the shared queue. The engine queue collector at VM:2390 remains the sole source
-     * under USB (it is gated by the `flatMapLatest` branch in the VM).
+     * Read through [hereticalQueueView], which builds it on each signal; the engine's own queue is the source under USB.
      *
-     * Coordinator-specific fields ([transitionPolicy], [prewarmState], [transitionFeasibility],
-     * [lastCommitPath], [transitionActivity]) are set to inert sentinel values — the heretical
-     * pipeline has no prewarm coordinator (its session runs songs into each other itself). [currentGeneration] is 0L (not meaningful under
-     * HERETICAL; the carousel does not use it). [displayOrder] is populated so the queue
+     * [transitionPolicy] names CROSSFADE while the play head lies in a mix and the hard cut otherwise. The other
+     * coordinator fields ([prewarmState], [transitionFeasibility], [lastCommitPath], [transitionActivity]) are set to
+     * inert sentinel values: the heretical pipeline has no prewarm coordinator (its session runs songs into each other
+     * itself). [currentGeneration] is a revision that rises when the entries or the current index change. [displayOrder] is populated so the queue
      * browser sees the correct ordered list.
      *
      * Returns null if [engine] has not been initialized (pre-[onCreate] defensive guard).
@@ -4816,12 +4858,19 @@ class PlaybackService : Service() {
         // All five qm calls (snapshot/displayOrderSnapshot/
         // currentTrack/nextTrack/previousTrack) are wrapped in ONE synchronized block so the
         // composed snapshot is internally consistent — no torn read across the five calls.
-        // This is called from the VM main thread on every mediaSyncState emission; the lock hold
+        // This is called off the main thread, on each queue-view signal; the lock hold
         // is a brief in-memory snapshot copy with no IO, no suspension, and no nested lock
         // acquisition, so there is no ANR risk.
         return synchronized(engine.queueEventBridge.queueLock) {
             val snap = qm.snapshot()
             val (displayEntries, currentDisplayIdx) = qm.displayOrderSnapshot()
+            val entryIds = LongArray(displayEntries.size) { displayEntries[it].entryId }
+            // A renewal of the same queue keeps its revision: the Now Playing pager recentres on a new one.
+            if (currentDisplayIdx != queueViewIndex || !entryIds.contentEquals(queueViewEntryIds)) {
+                queueViewEntryIds = entryIds
+                queueViewIndex = currentDisplayIdx
+                queueViewRevision.incrementAndGet()
+            }
             QueueSnapshot(
                 currentIndex = snap.currentIndex,
                 queueSize = snap.tracks.size,
@@ -4830,11 +4879,15 @@ class PlaybackService : Service() {
                 previousTrack = qm.previousTrack(),
                 repeatMode = snap.repeatMode,
                 shuffleMode = snap.shuffleMode,
-                transitionPolicy = TransitionPolicy.PREWARMED_HARD_CUT,
+                transitionPolicy = if (::hereticalPipeline.isInitialized && hereticalPipeline.isCrossfadeAudible) {
+                    TransitionPolicy.CROSSFADE
+                } else {
+                    TransitionPolicy.PREWARMED_HARD_CUT
+                },
                 prewarmState = "Idle",
                 transitionFeasibility = null,
                 lastCommitPath = null,
-                currentGeneration = 0L,
+                currentGeneration = queueViewRevision.get(),
                 transitionActivity = TransitionActivityState.INACTIVE,
                 displayOrder = displayEntries,
                 currentDisplayIndex = currentDisplayIdx,

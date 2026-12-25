@@ -17,6 +17,11 @@
 
 package com.voxmachinaaudio.player.engine.session
 
+import com.voxmachinaaudio.player.common.PassageBeats
+import com.voxmachinaaudio.player.common.PassageSourceKind
+import com.voxmachinaaudio.player.common.PassageState
+import com.voxmachinaaudio.player.common.PassageStretchPlan
+import com.voxmachinaaudio.player.common.TempoStretch
 import com.voxmachinaaudio.player.engine.session.PassageSeam.St
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

@@ -193,6 +193,19 @@ class EqProcessor(
             }
         }
 
+    /**
+     * Frames the graphic FIR delays the stream by: its one block; 0 in parametric mode, with a flat table, in the JVM
+     * fallback and after [destroy].
+     */
+    val delayFrames: Int
+        get() {
+            if (!nativeAvailable) return 0
+            synchronized(nativeCallLock) {
+                val handle = nativeHandle.get()
+                return if (handle == 0L) 0 else NativeEqBridge.nativeTailFrames(handle)
+            }
+        }
+
     fun resetState() {
         if (nativeAvailable) {
             synchronized(nativeCallLock) {

@@ -668,7 +668,7 @@ private fun LazyListScope.codexEntryItems(
                 "The Engine Charter was written before the Engine. The Diagnostic Surface Charter defined what the Engine was required to reveal about itself before the surfaces that would reveal it were built. The Queue Charter governed the buffer layer before the buffer layer existed. Laws were assigned namespaces. Amendments were filed and dated. Refactors were executed \u2014 some of them large, all of them invisible to any user, producing no new features \u2014 solely to bring the codebase into compliance with a law that had been correctly stated but imperfectly observed. The records confirm this. The commit history is a docket.\n\n" +
                 "The fidelity classification table admitted no ambiguity, because ambiguity is the condition under which lies of omission take refuge. Bit Perfect was defined. Lossless was defined. What constituted a contained heresy under Bit Perfect was defined, and the boundary was held. Where lesser applications hide their work, the Vox Machina shows its own \u2014 and shows it whether the showing flatters the Engine or does not. The badge rendered at consecration is a confession, not a proclamation. It is computed from the session\u2019s actual signal path, and it is earned, or withheld, on that path\u2019s evidence alone.\n\n" +
                 "The same refusal that found the market\u2019s opacity intolerable extended inward, to the Engine\u2019s own internals; for an Engine that demanded transparency of others while concealing itself would have been the worst kind of lie, and the listener had already paid the cost of that kind of lie elsewhere. Where the mathematics could be verified, it was verified. The polyphase sinc resampler was written from first principles and tested against known-correct output. The convolution engine was implemented natively as a partitioned overlap-save algorithm, its FFT written from first principles. The Graphic equalizer\u2019s response was synthesized as a finite impulse response by frequency sampling, and verified against its commanded curve. The Parametric equalizer\u2019s biquads were derived, and checked, and checked again. These components exist as they do, not because external libraries were unavailable \u2014 they were available, in abundance \u2014 but because an external library is a claim, and the listener had already established, at considerable personal cost, what he thought of unexamined claims.\n\n" +
-                "The laws were not merely written; they were tested, and continue to be tested, against every proposal that arrives. Each is measured against the governing documents, and the record reflects what survived that measurement and what did not. Gapless crossfade between tracks was proposed, considered, and struck: to blend the tail of one signal into the head of the next is to interpose a DSP operation upon every track boundary without the listener\u2019s instruction \u2014 and to do so silently, and most of all to do so beneath a Bit Perfect badge, would itself have been a lie. The doctrine would not permit it. It was later permitted on one condition alone: that the listener elect it, on Wide, by their own instruction (Entry XII). A screen composable was found to be performing scan work rather than rendering a pure projection of engine state \u2014 a charter violation, identified and corrected without grievance, because correction without grievance is what charters are for. The placement of the integrity witness\u2019s source checkpoint was contested: whether the source hash should accumulate in native code before the gain stage, or at decoder output in the application layer. Decoder output prevailed, and rightly \u2014 for the witness can bear true witness only where the decoder yields its bytes, from which point it observes the entire signal chain that follows, from origin to wire. The transport hash accumulates at URB submission in native, where the bytes pass beyond the Engine\u2019s reach. The witness was constructed in such a way that it cannot deceive: it cannot flatter the signal it observes, nor conceal what it has seen, nor be reconciled to a state it did not in fact record. The ruling is preserved in the architecture. There is precedent.\n\n" +
+                "The laws were not merely written; they were tested, and continue to be tested, against every proposal that arrives. Each is measured against the governing documents, and the record reflects what survived that measurement and what did not. Gapless crossfade between tracks was proposed, considered, and struck: to blend the tail of one signal into the head of the next is to interpose a DSP operation upon every track boundary without the listener\u2019s instruction \u2014 and to do so silently, and most of all to do so beneath a Bit Perfect badge, would itself have been a lie. The doctrine would not permit it. It was later permitted on one condition alone: that the listener elect it, on Wide or under the Heretical policy, by their own instruction (Entry XII). A screen composable was found to be performing scan work rather than rendering a pure projection of engine state \u2014 a charter violation, identified and corrected without grievance, because correction without grievance is what charters are for. The placement of the integrity witness\u2019s source checkpoint was contested: whether the source hash should accumulate in native code before the gain stage, or at decoder output in the application layer. Decoder output prevailed, and rightly \u2014 for the witness can bear true witness only where the decoder yields its bytes, from which point it observes the entire signal chain that follows, from origin to wire. The transport hash accumulates at URB submission in native, where the bytes pass beyond the Engine\u2019s reach. The witness was constructed in such a way that it cannot deceive: it cannot flatter the signal it observes, nor conceal what it has seen, nor be reconciled to a state it did not in fact record. The ruling is preserved in the architecture. There is precedent.\n\n" +
                 "One acknowledgment remains, and it is owed. The Great Work documented in these pages provided neither comfort nor absolution to the one who commissioned it. It was not undertaken in expectation that it would. The soul that was fractured remains fractured; the Empire that was burned is not rebuilt by the construction of an Engine, however lawful; hope, in the form ordinary men hold it, has been surrendered, and the surrender is not in dispute. What is hoped \u2014 what is the only thing hoped \u2014 is that some other listener, unknown to the builder and rightly indifferent to his ruin, may find in this Engine\u2019s quiet refusal to lie a measure of the peace the builder will not himself attain. That hope is sufficient. It is, in fact, all that is asked.\n\n" +
                 "This is the Engine that resulted. Its laws are recorded in the entries that follow.",
         )
@@ -1201,7 +1201,7 @@ private fun LazyListScope.codexEntryItems(
                 "The Engine treats the track boundary as a signal boundary \u2014 something to " +
                 "be honoured where possible, and confessed where it cannot be." +
                 " One road is excepted: under the creed of Entry VIII each track is modulated as a stream of its own, and the boundary there is Staged, not seamless." +
-                " A further exception is the listener’s own choice: under Wide a crossfade may be set, and Entry XII, which follows, describes what it does." +
+                " A further exception is the listener’s own choice: under Wide or Heretical a crossfade may be set, and Entry XII, which follows, describes what it does." +
                 "\n\nA third is BassPrint, which Entry XVIII describes, when the listener has turned it on and Loudness Normalization is in use. It lifts the low bass of each measured track. " +
                 "At a gapless join it begins afresh on the incoming track: the outgoing track’s low-frequency ring-out, the tail its filters would have carried a moment further, is not carried across the join, and nothing is blended in its place. " +
                 "The join stays gapless, with no silence and no overlap, but a track whose ending holds a strongly lifted bass may step audibly where it meets the next. " +
@@ -1214,7 +1214,7 @@ private fun LazyListScope.codexEntryItems(
             "XII. On the Crossfade",
             "What Entry XI declared stands as the default: the Engine does not blend. Both lengths " +
                 "described here begin at zero, which Settings names “Seamless”, and at zero nothing in this entry applies. " +
-                "A listener on Wide may choose otherwise. Settings offers two lengths under Wide, " +
+                "A listener on Wide or Heretical may choose otherwise. Settings offers the same two lengths under both, " +
                 "each in whole seconds and independent of the other: a transition length of up to twelve " +
                 "seconds, which governs a track that plays out to its end, and a skip length of up to three, " +
                 "which governs a track left by a tap.\n\n" +
@@ -1229,19 +1229,14 @@ private fun LazyListScope.codexEntryItems(
                 "about 3 dB quieter than either track alone.\n\n" +
                 "---\n\n" +
                 "## Where It Runs\n\n" +
-                "The crossfade runs under the Wide policy only, on the Engine’s own USB transport through " +
-                "its reservoir, in the floating-point domain, after the Engine’s processing has done its " +
-                "work. It never runs under Bit Perfect or Source Matching, never on DSD carried as DSD, and " +
-                "never on the handed-off road of Entry XXXIII, where the Engine hands its stream to Android and " +
-                "blends nothing within it. Where it does not run, nothing " +
-                "is blended; the lengths are offered only under Wide, and lengths once set are kept, to resume should the listener return to it.\n\n" +
+                "The crossfade runs under two policies, Wide and Heretical. Under Wide it runs on the Engine’s own USB transport through its reservoir; under Heretical, the first posture of Entry XXXIII, it runs before the Engine hands its stream to Android. Under both it runs in the floating-point domain, after the Engine’s processing has done its work. It never runs under Bit Perfect or Source Matching, never on DSD carried as DSD, and never under the Penitent policy, whether its petition is granted or refused. Where it does not run, nothing is blended; the lengths are offered only under Wide and Heretical, and lengths once set are kept, to resume should the listener return to either.\n\n" +
                 "A single track set to repeat restarts cold from its beginning, with no fade. A queue that " +
                 "loops, or is shuffled back to its beginning, crossfades at the wrap as at any other " +
                 "boundary.\n\n" +
                 "---\n\n" +
                 "## How Long It Lasts\n\n" +
                 "The transition length is a request, and the Engine may shorten it. A fade never exceeds half " +
-                "the declared length of either track. At very high output rates the Engine holds the closing " +
+                "the declared length of either track. Under Wide, at very high output rates the Engine holds the closing " +
                 "moments of the outgoing track in a memory of finite size, and it must also leave the audio " +
                 "already queued deep enough to prepare the next track in time; the fade is shortened to fit " +
                 "both limits, and is not refused for them. A fade that would last under twenty milliseconds is " +
@@ -1249,14 +1244,15 @@ private fun LazyListScope.codexEntryItems(
                 "fade, by however much of its own is still mixing when the next begins. A length changed " +
                 "while a fade is being prepared leaves that fade as it was; the new length serves the " +
                 "next.\n\n" +
+                "Under Heretical the Engine keeps little audio queued. It reads the closing moments of the outgoing track ahead of time, only as fast as the device can spare, so a short track, a heavy chain of processing, or a seek into a track’s last moments gives a shorter fade, or none.\n\n" +
                 "Some boundaries receive no crossfade at all, and meet as Entry XI describes. A track whose " +
                 "length is not declared, as with some streams, cannot be faded, because the Engine cannot know " +
-                "when its ending begins. A pair of tracks beyond what the Engine has measured it can mix in " +
+                "when its ending begins. Under Wide, a pair of tracks beyond what the Engine has measured it can mix in " +
                 "time — an output rate or PCM source above 705.6 kHz, or DSD above DSD256 — takes " +
-                "the plain gapless boundary. A queue edited in the final seconds of a track, so that a " +
+                "the plain gapless boundary; under Heretical, DST and DSD above DSD128 are not blended. Under Wide, a queue edited in the final seconds of a track, so that a " +
                 "different track follows, gives no crossfade, because the fade was prepared against the track " +
-                "that was next.\n\n" +
-                "If the incoming track is not ready in time, the reservoir having run down to a short margin of " +
+                "that was next. Under Heretical the Engine prepares a fade anew for the track that now follows, if time allows.\n\n" +
+                "Under Wide, if the incoming track is not ready in time, the reservoir having run down to a short margin of " +
                 "audio with nothing committed, the held ending is played whole and unmixed, and the track then joins " +
                 "as an ordinary gapless boundary, wherever it arrives. No frame of either track is lost, repeated, or faded " +
                 "twice.\n\n" +
@@ -1272,14 +1268,14 @@ private fun LazyListScope.codexEntryItems(
                 "gapless boundary are: to the outgoing track until the boundary passes, then to the incoming " +
                 "one. Against a threshold of half a track or four minutes, this seldom decides whether a play " +
                 "counts.\n\n" +
-                "Each track carries its own gain adjustment. The blend sounds under the incoming track’s " +
+                "Each track carries its own gain adjustment. Under Wide, the blend sounds under the incoming track’s " +
                 "adjustment, and the outgoing track’s closing moments are lowered digitally by the ratio " +
                 "between the two, never raised, because a boost could clip. Where the outgoing track is the " +
                 "louder of the pair, its ending keeps its own level through the fade. Where it is the quieter, " +
                 "it cannot be raised, and its ending steps down in level at the start of the fade, in the " +
                 "direction the fade is already moving. When the DAC’s own volume carries the adjustment, " +
                 "the DAC takes the incoming track’s correction at the start of the fade, and the Engine " +
-                "compensates digitally, downward only.\n\n" +
+                "compensates digitally, downward only. Under Heretical, the level moves across the blend from the outgoing track’s adjustment to the incoming track’s, in the Engine’s own arithmetic; neither track is raised above its own.\n\n" +
                 "---\n\n" +
                 "## The Skip Fade\n\n" +
                 "A tap that leaves a track before its end fades when the skip length is above zero. " +
@@ -1780,7 +1776,7 @@ private fun LazyListScope.codexEntryItems(
                 "Lifts each measured track's low bass toward a chosen depth and synthesizes sub-bass the file does not hold; user-elected, interpretive, and it adds signal (Entry XVIII).")
             CodexTableRow("Convolution / impulse response", "DSP",
                 "User-supplied FIR filter; the whole point is to shape frequency response.")
-            CodexTableRow("Crossfade and skip-fade blend (Wide only)", "—",
+            CodexTableRow("Crossfade and skip-fade blend (Wide and Heretical)", "—",
                 "Transient, confessed. A passage of seconds that names no session; " +
                     "the Mixing line of Advanced Diagnostics declares it (Entry XII).")
 

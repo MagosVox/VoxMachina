@@ -210,7 +210,7 @@ class HereticalJoinCreditTest {
             val asFirst = stampOf(firstFactory)
 
             val joinedSeat = requireNotNull(create(factory(), 1L).joinSeat) { "a Heretical session can join" }
-            val staged = joinedSeat.stage(next(2L))
+            val staged = joinedSeat.stage(next(2L), null)
             assertNotNull("${cell.name}: the next song is staged", staged)
 
             assertEquals("${cell.name}: the stage is built", cell.built, first.diagnosticSnapshot.temperedActive)
@@ -245,7 +245,7 @@ class HereticalJoinCreditTest {
         create(f, 1L)
         assertEquals("a rebuild of the song playing reuses its read", listOf(1L), reads)
 
-        val staged = requireNotNull(seat.stage(next(2L)))
+        val staged = requireNotNull(seat.stage(next(2L), null))
         seat.stamp(staged.record.rgStamp)
         staged.source.close()
         reads.clear()
@@ -253,7 +253,7 @@ class HereticalJoinCreditTest {
         assertEquals("the earlier song is read again", listOf(1L), reads)
         assertEquals("and its own row serves", 1L, stampOf(f).measured?.songId)
 
-        val again = requireNotNull(seat.stage(next(2L)))
+        val again = requireNotNull(seat.stage(next(2L), null))
         seat.stamp(again.record.rgStamp)
         again.source.close()
         create(f, 2L)

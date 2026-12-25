@@ -86,38 +86,43 @@ class PassageSlidersSurfacePinTest {
 
     /**
      * TA1 (what tested): in `SettingsPlaybackSection.kt` the two `PassageSliderRow(` calls and the "takes effect at the
-     *   next track." caption sit inside the `if (currentPolicy == FidelityPolicy.WIDE) {` block (the SAME condition that
-     *   keys the Wide pickers), as the trailing content of `WideOutputSubBlock(`, and before the Source Matching
-     *   `PolicyOption(`; in `WideOutputPicker.kt` that trailing content (`afterPickers()`) is called after the
-     *   two-column `Row` of the two `WideOutputAxisRow(` pickers (each `Modifier.weight(1f)`) and before the sub-block's
-     *   reason lines; the rows are enabled unconditionally (`enabled = true`), nothing in the main tree names
-     *   `passageSlidersDisabledReason` or `passageReason`, `PassageSliderRow` has no `disabledReason`; and NO
-     *   `PassageSliderRow(` or slider caption appears in the Transition Policy block (from its `Text("Transition Policy"`
-     *   heading to the end of the section).
-     * TA2 (user-observable): The crossfade length and skip-fade sliders appear under Wide's Sample rate and Bit depth
-     *   pickers, only while Wide is the selected policy; on every other policy they are absent (not greyed), and the
-     *   Transition Policy block carries only its heading and text.
-     * TA3 (semantics): the Regent's G3 visual-rework rulings (2026-11-05: sliders inside the Wide sub-block, hidden off
-     *   Wide, keyed like the pickers; the disabled-reason gate and its reason line retired, amending F-II-6 / F-II-9);
-     *   `registry` sibling rule that the Wide pickers are keyed on the live policy. A source pin: it proves placement,
-     *   not rendering (the Regent's eye owns the look).
+     *   next track." caption sit in one `crossfadeLengths` block, rows always enabled, called exactly twice: inside the
+     *   `if (currentPolicy == FidelityPolicy.WIDE) {` block as the trailing content of `WideOutputSubBlock(`, and inside the
+     *   `if (currentPolicy == FidelityPolicy.HERETICAL) {` block after the route picker. In `WideOutputPicker.kt` that
+     *   trailing content (`afterPickers()`) follows the two-column picker `Row` and precedes the reason lines; nothing in
+     *   the main tree names `passageSlidersDisabledReason` or `passageReason`; no slider or caption is in the Transition
+     *   Policy block.
+     * TA2 (user-observable): The crossfade length and skip-fade sliders appear under Wide and under Heretical while that
+     *   policy is selected; on every other policy they are absent (not greyed).
+     * TA3 (semantics): one stored pair of lengths, offered under both crossfading policies and keyed like the pickers. A
+     *   source pin: it proves placement, not rendering.
      */
     @Test
-    fun `the sliders render only under the Wide condition after the pickers and none remain in the Transition block`() {
+    fun `the sliders render only under Wide and Heretical and none remain in the Transition block`() {
         val section = code("ui/screens/settings/SettingsPlaybackSection.kt")
         val rows = Regex("""(?<!fun )\bPassageSliderRow\(""").findAll(section).map { it.range.first }.toList()
         assertEquals("two rows: L and S", 2, rows.size)
 
+        val lambda = section.indexOf("val crossfadeLengths: @Composable () -> Unit = {")
+        val paths = section.indexOf("""SectionHeader("FIDELITY PATHS")""")
+        assertTrue("the shared block exists", lambda in 0 until paths)
+        assertTrue("both rows are in the shared block", rows.all { it > lambda && it < paths })
+        val caption = section.indexOf("takes effect at the next track.")
+        assertTrue("the caption follows the second row, in the shared block", caption > rows.last() && caption < paths)
+        assertEquals(1, Regex("""takes effect at the next track\.""").findAll(section).count())
+        assertEquals("both rows are always enabled where they exist", 2, Regex("""enabled = true""").findAll(section.substring(lambda, paths)).count())
+
+        val calls = Regex("""\bcrossfadeLengths\(\)""").findAll(section).map { it.range.first }.toList()
+        assertEquals("shown in two places", 2, calls.size)
         val wideIf = section.indexOf("if (currentPolicy == FidelityPolicy.WIDE) {")
-        assertTrue("the Wide condition exists", wideIf >= 0)
         val subBlock = section.indexOf("WideOutputSubBlock(", wideIf)
         val sourceMatching = section.indexOf("""name = "Source Matching"""")
-        assertTrue(subBlock in wideIf until sourceMatching)
-        assertTrue("both rows sit inside the Wide block, after the sub-block opens", rows.all { it > subBlock && it < sourceMatching })
-        val caption = section.indexOf("takes effect at the next track.")
-        assertTrue("the caption follows the second row, inside the Wide block", caption > rows.last() && caption < sourceMatching)
-        assertEquals(1, Regex("""takes effect at the next track\.""").findAll(section).count())
-        assertEquals("both rows are always enabled where they exist", 2, Regex("""enabled = true""").findAll(section.substring(subBlock, sourceMatching)).count())
+        assertTrue("the Wide condition exists", wideIf >= 0)
+        assertTrue("first under Wide, after the sub-block opens", calls[0] > subBlock && calls[0] < sourceMatching)
+        val hereticalIf = section.indexOf("if (currentPolicy == FidelityPolicy.HERETICAL) {", sourceMatching)
+        val routes = section.indexOf("OutputDevicePicker(", hereticalIf)
+        val transitionAt = section.indexOf("""Text("Transition Policy"""")
+        assertTrue("then under Heretical, after its route picker", hereticalIf >= 0 && calls[1] > routes && calls[1] < transitionAt)
 
         val picker = code("ui/screens/settings/WideOutputPicker.kt")
         val row = picker.indexOf("Row(Modifier.fillMaxWidth(), horizontalArrangement")
@@ -137,7 +142,7 @@ class PassageSlidersSurfacePinTest {
         assertFalse("PassageSliderRow draws no reason", sliders.contains("disabledReason"))
 
         val transition = section.substring(section.indexOf("""Text("Transition Policy""""))
-        assertFalse("no slider row in the Transition block", transition.contains("PassageSliderRow("))
+        assertFalse("no slider row in the Transition block", transition.contains("PassageSliderRow(") || transition.contains("crossfadeLengths()"))
         assertFalse("no slider caption in the Transition block", transition.contains("takes effect at the next track."))
         assertFalse("no reason line in the Transition block", transition.contains("Text(\n                passageReason"))
     }
@@ -153,7 +158,8 @@ class PassageSlidersSurfacePinTest {
      *   clause (`PASSAGE_SKIP_CLAUSE` / `PASSAGE_SKIP_CLAUSE_UNDER_WIDE`) on `skipOnlyFade`, then keeps the Heretical text,
      *   `ModulatedDsdCopy.TRANSITION_BODY` and plain `seamlessBody`; `seamlessBody` still holds the "decoded and staged" text;
      *   the constants say "set above" (sliders shown) and "set under Wide" (sliders hidden).
-     * TA2 (user-observable): The Transition Policy heading says Crossfade only while a Wide session has a crossfade length
+     *   With Heretical selected and a transition length above 0 it says Crossfade over its own body.
+     * TA2 (user-observable): The Transition Policy heading says Crossfade while Heretical is selected with a length, or a Wide session has a crossfade length
      *   above zero, says Seamless with a skip clause while it has only a skip length, and points to the sliders only when
      *   they are on screen; on every other path the heading and text are the ones the listener has always read.
      * TA3 (semantics): the Regent's 2026-11-05 rulings "the heading is derived" and the skip-only clause; the static
@@ -167,13 +173,15 @@ class PassageSlidersSurfacePinTest {
         once("""val wideLocked = lockPolicy == FidelityPolicy\.WIDE\n""")
         once("""val crossfadeHeading = wideLocked && transitionSeconds > 0\n""")
         once("""val skipOnlyFade = wideLocked && transitionSeconds == 0 && skipSeconds > 0\n""")
-        once("""val slidersShown = currentPolicy == FidelityPolicy\.WIDE\n""")
+        once("""val slidersShown = currentPolicy == FidelityPolicy\.WIDE \|\| currentPolicy == FidelityPolicy\.HERETICAL\n""")
+        once("""val hereticalCrossfade = currentPolicy == FidelityPolicy\.HERETICAL && transitionSeconds > 0\n""")
         val label = section.substringAfter("val transitionLabel = when {").substringBefore("\n        }")
         val branches = label.lines().map { it.trim() }.filter { it.isNotEmpty() }
         assertEquals(
             listOf(
                 "crossfadeHeading -> PASSAGE_TRANSITION_LABEL",
                 "skipOnlyFade -> PASSAGE_SEAMLESS_LABEL",
+                "hereticalCrossfade -> PASSAGE_TRANSITION_LABEL",
                 "currentPolicy == FidelityPolicy.HERETICAL -> \"Seamless\"",
                 "currentPolicy.isHeretical() -> \"Handoff\"",
                 "creedCurrent -> ModulatedDsdCopy.TRANSITION_LABEL",
@@ -181,7 +189,7 @@ class PassageSlidersSurfacePinTest {
             ),
             branches,
         )
-        assertEquals(1, Regex("""PASSAGE_TRANSITION_LABEL""").findAll(section).count())
+        assertEquals(2, Regex("""PASSAGE_TRANSITION_LABEL""").findAll(section).count())
 
         val seamlessDecl = section.substringAfter("val seamlessBody = ").substringBefore("val transitionBody")
         assertTrue(seamlessDecl.contains("The next track is decoded and staged before the current one ends."))
@@ -197,9 +205,11 @@ class PassageSlidersSurfacePinTest {
         val consts = code("ui/screens/settings/PassageSliders.kt")
         assertTrue(consts.contains("""internal const val PASSAGE_TRANSITION_LABEL = "Crossfade""""))
         assertTrue("the body points up to the sliders", consts.contains("for up to the transition length set above."))
-        assertTrue(consts.contains("for up to the transition length set under Wide."))
+        assertTrue(consts.contains("for up to the transition length set under Wide or Heretical."))
+        assertTrue(body.contains("} else if (hereticalCrossfade) { PASSAGE_TRANSITION_BODY_HERETICAL }"))
+        assertTrue(consts.contains("set above. Native DSD requires a brief restart. Where DSD is converted to PCM, DST and rates above DSD128 are joined without a blend."))
         assertTrue(consts.contains("""" A skip is blended into the next track for up to the skip length set above.""""))
-        assertTrue(consts.contains("""" A skip is blended into the next track for up to the skip length set under Wide.""""))
+        assertTrue(consts.contains("""" A skip is blended into the next track for up to the skip length set under Wide or Heretical.""""))
     }
 
     /**

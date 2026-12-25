@@ -19,6 +19,7 @@ package com.voxmachinaaudio.player.heretical.session
 
 import android.media.AudioFormat
 import android.media.AudioTrack
+import com.voxmachinaaudio.player.common.PassageBeats
 import com.voxmachinaaudio.player.engine.queue.QueueManager
 import com.voxmachinaaudio.player.engine.queue.RepeatMode
 import com.voxmachinaaudio.player.engine.queue.ShuffleMode
@@ -51,6 +52,8 @@ internal object ScriptedOutput {
     @Volatile var flushes = 0
     /** The next write answers this error once (0: writes succeed). */
     @Volatile var writeError = 0
+    /** The track's own capacity in frames. */
+    @Volatile var bufferFrames = 1024
     var onFlush: () -> Unit = {}
     /** Where float writes are delivered. */
     @Volatile var onFloats: (FloatArray, Int, Int) -> Unit = { _, _, _ -> }
@@ -59,6 +62,7 @@ internal object ScriptedOutput {
         head = { 0L }
         flushes = 0
         writeError = 0
+        bufferFrames = 1024
         onFlush = {}
         onFloats = { _, _, _ -> }
     }
@@ -69,6 +73,9 @@ internal object ScriptedOutput {
 class ScriptedAudioTrack : ShadowAudioTrack() {
     @Implementation
     override fun getPlaybackHeadPosition(): Int = ScriptedOutput.head().toInt()
+
+    @Implementation
+    protected fun getBufferSizeInFrames(): Int = ScriptedOutput.bufferFrames
 
     @Implementation
     override fun flush() {
@@ -104,7 +111,18 @@ internal class SongSpec(
     /** Reads that give nothing before the first frames, as a decoder filling its buffers does. */
     val leadingZeros: Int = 0,
     val value: (Int) -> Float,
-)
+) {
+    /** The length the container declares, which is what the fade is sized on; [frames] is what the decoder gives. */
+    var declaredFrames: Int = frames
+    /** Set for a DSD song: its DSD rate in Hz and the decoder that names itself in the readout. */
+    var dsd: Pair<Long, String>? = null
+    /** The song record's DST mark. */
+    var dst = false
+    var onClose: (() -> Unit)? = null
+}
+
+/** The one place the tests give a stage its answer to "does the track still hold enough to read ahead?". */
+internal fun HereticalCrossfadeSource.supplyRoom(answer: () -> Boolean) { trackHoldsEnough = answer }
 
 /** The decoder edge. */
 internal class FakeDecoder(private val spec: SongSpec) : PcmFloatSource {
@@ -125,7 +143,10 @@ internal class FakeDecoder(private val spec: SongSpec) : PcmFloatSource {
         at += n
         return n
     }
-    override fun close() { closes++ }
+    override fun close() {
+        spec.onClose?.invoke()
+        closes++
+    }
 }
 
 /**
@@ -268,6 +289,10 @@ internal class JoinRig(
     stageExecutor: java.util.concurrent.Executor = java.util.concurrent.Executor { it.run() },
     /** The 32-bit float path of the session, through the real quantizer, instead of the 16-bit byte path. */
     private val float: Boolean = false,
+    /** The transition length in seconds; 0 sets no crossfade. */
+    @Volatile var fadeSeconds: Int = 0,
+    /** Both songs' beats, handed to every staged song's fade. */
+    private val beats: PassageBeats? = null,
 ) {
     /** Runs at the start of every resampler build, on the building thread. */
     @Volatile var onKernelBuild: () -> Unit = {}
@@ -289,6 +314,10 @@ internal class JoinRig(
     /** Set for a head that keeps moving after the writing has stopped. */
     @Volatile var headKeepsMoving = false
     var beforeRead: (read: Int) -> Unit = {}
+    /** The stage's answer, given before every read; null leaves what the session itself bound. */
+    var room: (() -> Boolean)? = { true }
+    /** The length staged songs' fades are built for, when not the one set at staging. */
+    var storeSeconds: Int? = null
 
     private val written = ArrayList<Float>()
     val frames: Int get() = written.size / 2
@@ -302,9 +331,21 @@ internal class JoinRig(
         temperedStage = if (n in tempered) lowEndStage(songs[n].rate) else null,
     )
 
+    private fun songRows(n: Int): HereticalDiagnosticsSnapshot {
+        val rows = snapshot("song $n", outRate)
+        val dsd = songs[n].dsd ?: return rows
+        return rows.copy(isDsdSource = true, dsdFrequencyHz = dsd.first, decoderLabel = dsd.second)
+    }
+
+    // Set by name: the first song's record is the session's own.
+    private fun markDst(n: Int, record: HereticalSongRecord) {
+        if (songs[n].dst) HereticalSongRecord::class.java.getDeclaredField("isDst").apply { isAccessible = true }.setBoolean(record, true)
+    }
+
     private fun record(n: Int, entryId: Long?, chain: HereticalDspChainSource) = HereticalSongRecord(
         entryId = entryId, songId = 100L + n, chain = chain, seekBaseFrames = 0L,
-        probedDurationMs = songs[n].frames * 1000L / songs[n].rate, diagnostics = snapshot("song $n", outRate),
+        probedDurationMs = songs[n].declaredFrames * 1000L / songs[n].rate,
+        diagnostics = songRows(n),
         decodeEndWitness = null,
         // The level rides in the track-gain field: computeGain below reads it back as the linear scalar.
         rgStamp = HereticalRgStamp(songs[n].gain, 1f, 0f, 1f, false, 0f, null),
@@ -338,7 +379,8 @@ internal class JoinRig(
         },
         null, null, null, null,
     )
-    private val gain = HereticalGainStage(effects, GainState(songs[0].gain))
+    val crossfade = HereticalCrossfadeSource(effects)
+    private val gain = HereticalGainStage(crossfade, GainState(songs[0].gain))
 
     private val recorder = object : HereticalAudioSource {
         private val tmp = FloatArray(4096 * 2)
@@ -346,6 +388,7 @@ internal class JoinRig(
         override val isExhausted: Boolean get() = gain.isExhausted
         override fun read(buf: ByteArray, offsetInBytes: Int, maxBytes: Int): Int {
             if (awaitStaging) settle()
+            room?.let { crossfade.supplyRoom(it) }
             beforeRead(reads++)
             val n = gain.readInterleaved(tmp, minOf(maxBytes / 4, 4096))
             if (n <= 0) return 0
@@ -360,6 +403,7 @@ internal class JoinRig(
         private var reads = 0
         override fun readInterleaved(target: FloatArray, requestedFrames: Int): Int {
             if (awaitStaging) settle()
+            room?.let { crossfade.supplyRoom(it) }
             beforeRead(reads++)
             return gain.readInterleaved(target, requestedFrames)
         }
@@ -378,7 +422,7 @@ internal class JoinRig(
             onRoutingChanged = { _, _ -> },
         ),
         source = source, targetFrames = Long.MAX_VALUE / 2, sampleRateHz = outRate, wakeLock = null,
-        diagnosticSnapshot = snapshot("song 0", outRate), probedDurationMs = songs[0].frames * 1000L / songs[0].rate,
+        diagnosticSnapshot = songRows(0), probedDurationMs = songs[0].declaredFrames * 1000L / songs[0].rate,
         dispatchEvent = {}, gainStage = gain, outputEncoding = encoding, sessionSource = swappable, resolvedDeviceKey = "1234:abcd",
         songId = 100L, firstChain = firstChain,
     )
@@ -388,9 +432,11 @@ internal class JoinRig(
 
     val seat = HereticalJoinSeat(
         swappable = swappable, resampler = resampler, gainStage = gain,
-        stage = { next -> build(next) },
+        stage = { next, _ -> build(next) },
         computeGain = { RgComputed(levelOverride ?: it.rgStamp.trackGainDb, true, "Track") },
         stamp = {},
+        crossfade = crossfade,
+        transitionSeconds = { fadeSeconds },
     )
 
     val readNextTrack: () -> HereticalNextTrack? = {
@@ -406,6 +452,8 @@ internal class JoinRig(
     )
 
     init {
+        markDst(0, session.heard.record)
+        session.joinSeat = seat
         session.join = join
         session.onSongHeard = { previous -> heardChanges += previous.entryId to session.heard.record.entryId }
         ScriptedOutput.reset()
@@ -426,7 +474,8 @@ internal class JoinRig(
         if (n >= songs.size) return null
         val built = chain(decoder(n), n)
         val primed = PrimedPcmFloatSource.prime(built, HereticalStreamingSession.CHUNK_FRAMES) ?: return null
-        return HereticalStagedSong(primed, record(n, next.entryId, built), songs[n].rate, songs[n].frames.toLong())
+        val fade = HereticalFadeStore.of((storeSeconds ?: fadeSeconds).toLong() * outRate, beats, outRate, crossfade.capacityFrames)
+        return HereticalStagedSong(primed, record(n, next.entryId, built).also { markDst(n, it) }, songs[n].rate, songs[n].declaredFrames.toLong(), fade)
     }
 
     /** Wait for every build in flight. */

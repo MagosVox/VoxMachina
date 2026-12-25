@@ -252,22 +252,33 @@ class GlidingLevelRitePinTest {
     @Test
     fun `the host takes and nulls the level callback at the first mix chunk, never on a prefix, and dispose drops it`() {
         val h = host
+        val shared = code(GlidingSeam.source("common/PassageHold.kt"))
         val loadParams = callArgs(h, "fun loadSkip(")
         assertTrue("loadSkip takes a third parameter, the level callback (a function type)", loadParams.size >= 3 && loadParams[2].contains("->"))
-        val mixBody = GlidingSeam.bodyOf(h, "fun mixIn(")
-        val take = Regex("""val (\w+) = (\w+)\s*\n\s*\2 = null""").find(mixBody)
-        assertNotNull("mixIn takes the callback and nulls it in the next statement", take)
+        // The shared mix runs the hook it was loaded with, once, before mixing.
+        val mixBody = GlidingSeam.bodyOf(shared, "fun mixIn(")
+        val gate = idx(mixBody, "outside != null && mixIndex == 0")
+        val hook = Regex("""val (\w+) = (\w+)\s*\n\s*\2 = null""").find(mixBody)
+        assertNotNull("mixIn takes the hook and nulls it in the next statement", hook)
+        assertTrue("inside the first-chunk gate", gate < hook!!.range.first)
+        val run = Regex("""\b${hook.groupValues[1]}(\?\.invoke|\.invoke|\()""").find(mixBody, hook.range.last)
+        assertNotNull("the hook is run after being taken", run)
+        assertTrue("before mixing", run!!.range.first < idx(mixBody, "PassageMix.mix("))
+        // The host's hook takes and nulls the level callback.
+        assertTrue("loadSkip hands the hook to the shared load", GlidingSeam.bodyOf(h, "fun loadSkip(").contains("hold.load(span, skipSource, skipMixStart)"))
+        assertTrue("the hook starts the skip's mix", h.contains("skipMixStart: () -> Unit = { startSkipMix() }"))
+        val startBody = GlidingSeam.bodyOf(h, "fun startSkipMix(")
+        val take = Regex("""val (\w+) = (\w+)\s*\n\s*\2 = null""").find(startBody)
+        assertNotNull("the callback is taken and nulled in the next statement", take)
         val local = take!!.groupValues[1]; val field = take.groupValues[2]
-        val gate = idx(mixBody, "skipLoaded && mixIndex == 0")
-        assertTrue("inside the first-chunk gate", gate < take.range.first)
-        val call = Regex("""\b$local(\?\.invoke|\.invoke|\()""").find(mixBody, take.range.last)
-        assertNotNull("the callback is called after being taken", call)
-        assertTrue("before mixing", call!!.range.first < idx(mixBody, "PassageMix.mix("))
+        assertNotNull("and called after", Regex("""\b$local(\?\.invoke|\.invoke|\()""").find(startBody, take.range.last))
         assertTrue("loadSkip stores it", Regex("""\b$field = \w+""").containsMatchIn(GlidingSeam.bodyOf(h, "fun loadSkip(")))
         assertTrue("dispose drops it", GlidingSeam.bodyOf(h, "fun dispose(").contains("$field = null"))
+        assertTrue("and the shared dispose drops the hook", GlidingSeam.bodyOf(shared, "fun dispose(").contains("${hook.groupValues[2]} = null"))
         assertFalse("the prefix never touches it", GlidingSeam.bodyOf(h, "fun takePrefix(").contains(field))
         assertFalse("armMix never touches it", GlidingSeam.bodyOf(h, "fun armMix(").contains(field))
-        assertTrue("drainTail enters through mixIn", GlidingSeam.bodyOf(h, "fun drainTail(").contains("mixIn("))
+        assertFalse("nor does the shared arm run the hook", GlidingSeam.bodyOf(shared, "fun armMix(").contains(hook.groupValues[2]))
+        assertTrue("drainTail enters through mixIn", GlidingSeam.bodyOf(shared, "fun drainTail(").contains("mixIn("))
     }
 
     /**

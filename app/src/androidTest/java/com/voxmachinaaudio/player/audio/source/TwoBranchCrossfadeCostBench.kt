@@ -543,7 +543,7 @@ class TwoBranchCrossfadeCostBench {
             fun oneSecond() {
                 var idx = 0
                 repeat(chunks) {
-                    com.voxmachinaaudio.player.engine.session.PassageMix.mix(a, 0, b, 0, o, 0, chunk, CH, idx, span, com.voxmachinaaudio.player.engine.session.PassageLaw.of(0.9f, 1.0f))
+                    com.voxmachinaaudio.player.common.PassageMix.mix(a, 0, b, 0, o, 0, chunk, CH, idx, span, com.voxmachinaaudio.player.common.PassageLaw.of(0.9f, 1.0f))
                     idx += chunk
                 }
             }
@@ -610,7 +610,7 @@ class TwoBranchCrossfadeCostBench {
                 var mixed = 0
                 while (mixed < span) { System.arraycopy(b, 0, buf, 0, b.size); h2.process(buf, chunk); mixed += chunk }
                 mix[i] = System.nanoTime() - m0
-                assertEquals(com.voxmachinaaudio.player.engine.session.PassageState.IDLE, h2.state)
+                assertEquals(com.voxmachinaaudio.player.common.PassageState.IDLE, h2.state)
             }
             val secondsMix = lfSeen.toDouble() / rate
             emit(String.format(Locale.ROOT, "[bench] PassageHost | %7d Hz stereo | Lf %d frames | HOLD FIFO median %.3f ms per second of audio | MIX median %.3f ms per second of audio | engage(12 s request) median %.3f ms, max %.3f ms",

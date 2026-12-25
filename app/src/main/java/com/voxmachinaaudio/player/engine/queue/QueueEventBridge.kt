@@ -56,16 +56,16 @@ import com.voxmachinaaudio.player.engine.regime.prewarmAdmits
 import com.voxmachinaaudio.player.engine.regime.integerSwapChannelsLawful
 import com.voxmachinaaudio.player.engine.regime.monoDupeFanOut
 import com.voxmachinaaudio.player.engine.session.PacedStreamingSession
-import com.voxmachinaaudio.player.engine.session.PassageBeats
+import com.voxmachinaaudio.player.common.PassageBeats
 import com.voxmachinaaudio.player.engine.session.PassageConfig
 import com.voxmachinaaudio.player.engine.session.SkipMatch
 import com.voxmachinaaudio.player.engine.session.PassageEligibility
 import com.voxmachinaaudio.player.engine.session.PassageHost
-import com.voxmachinaaudio.player.engine.session.PassageLaw
+import com.voxmachinaaudio.player.common.PassageLaw
 import com.voxmachinaaudio.player.engine.session.PassageNextFacts
 import com.voxmachinaaudio.player.engine.session.PassageSessionFacts
-import com.voxmachinaaudio.player.engine.session.PassageSourceKind
-import com.voxmachinaaudio.player.engine.session.PassageState
+import com.voxmachinaaudio.player.common.PassageSourceKind
+import com.voxmachinaaudio.player.common.PassageState
 import com.voxmachinaaudio.player.engine.session.SessionCreationDispatcher
 import com.voxmachinaaudio.player.engine.session.SessionOutcome
 import com.voxmachinaaudio.player.engine.session.SessionPayload
@@ -282,12 +282,13 @@ internal class QueueEventBridge(
     private val getSkipSecondsLive: () -> Int = { 0 },
     // A library song's tempo grid, or null (no row, a stale row, a failed read). Suspends on the database: called off
     // the pacing thread only. Null (the default): no beats are ever fetched.
-    private val resolveTempoGridLive: (suspend (Long) -> com.voxmachinaaudio.player.audio.assay.TempoGrid?)? = null,
+    private val resolveTempoGridLive: (suspend (Long) -> com.voxmachinaaudio.player.common.TempoGrid?)? = null,
     // The beat periods of library songs, for arranging a shuffle; a song with no usable grid is absent. Suspends on the
     // database. Null (the default): no shuffle is arranged.
     private val resolveTempoEndsLive: (suspend (List<Long>) -> Map<Long, BeatOrder.Ends>)? = null,
     // True while the USB pipeline owns the output. A bare volatile read: it is made under [queueLock].
     private val usbOwnsOutputLive: () -> Boolean = { false },
+    private val getLaneShuffle: () -> LaneShuffle? = { null },
     // The live track level (one linear scalar) the Passage's heard law compares.
     // Read by the placement of an armed Passage, once before the normalization bracket (A) and once after (B), and by the skip's level
     // callback ([levelAtSkipMix]) for B.
@@ -1774,10 +1775,20 @@ internal class QueueEventBridge(
         val needsShuffle: Boolean,
     )
 
-    /** True when a shuffle is arranged by tempo: USB owns the output, the policy is Wide and a crossfade length is set. */
+    /**
+     * True when a shuffle is arranged by tempo: a crossfade length is set, and either USB owns the output under Wide or
+     * the Android path owns it under Heretical.
+     */
     internal fun beatOrderApplies(): Boolean =
-        usbOwnsOutputLive() && getActiveFidelityPolicy() == FidelityPolicy.WIDE &&
-            (getTransitionSecondsLive() > 0 || getSkipSecondsLive() > 0)
+        (getTransitionSecondsLive() > 0 || getSkipSecondsLive() > 0) &&
+            (usbOwnsOutputLive() && getActiveFidelityPolicy() == FidelityPolicy.WIDE || isLaneShuffle())
+
+    private fun isLaneShuffle(): Boolean = getLaneShuffle()?.isLive == true
+
+    /** The ask of a press that turned shuffle on, or of a queue start, made on the Android path, whose queue is not dispatched here. */
+    internal fun askBeatOrderForLane(shuffled: Boolean = false) {
+        if (isLaneShuffle()) askBeatOrder(shuffled)
+    }
 
     /**
      * Ask for the upcoming part of the shuffle to be arranged by tempo. Called after the shuffle's own dispatch has
@@ -1831,15 +1842,17 @@ internal class QueueEventBridge(
     private fun landBeatOrder(ask: BeatAsk, fromCurrent: IntArray, fromNext: IntArray) {
         var publish = false
         var cleanup: WithdrawCleanup? = null
+        // On the Android path nothing is cut, staged, prewarmed or published here: its session reads the queue itself.
+        val lane = getLaneShuffle()?.takeIf { it.isLive }
         val applied = synchronized(queueLock) {
             withSwapExcluded { commitInFlight, discardPending ->
                 if (!beatOrderApplies()) return@withSwapExcluded false
                 if (ask.needsShuffle && queueManager.shuffleMode != ShuffleMode.ON) return@withSwapExcluded false
                 val window = queueManager.displayWindow(BeatOrder.MAX_ARRANGED)
                 if (window.map { it.entryId } != ask.entryIds) return@withSwapExcluded false
-                val cutPending = queueCoordinator.isImmediateCutPending
+                val cutPending = lane == null && queueCoordinator.isImmediateCutPending
                 if (cutPending && queueCoordinator.currentGeneration.get() != ask.generation) return@withSwapExcluded false
-                val held = isHandOverOpen(commitInFlight)
+                val held = lane?.isHandOverOpen ?: isHandOverOpen(commitInFlight)
                 val picks = if (held) fromNext else fromCurrent
                 if (picks.all { it == 0 }) return@withSwapExcluded false
                 val trueNextBefore = queueManager.trueNextEntryId()
@@ -1847,17 +1860,21 @@ internal class QueueEventBridge(
                 for (i in picks.indices) {
                     if (picks[i] != 0) queueManager.moveDisplayEntry(first + i + picks[i], first + i)
                 }
-                if (!cutPending && queueManager.trueNextEntryId() != trueNextBefore) {
+                if (lane == null && !cutPending && queueManager.trueNextEntryId() != trueNextBefore) {
                     cleanup = withdrawStagedSwapLocked(discardPending)
                     queueCoordinator.withdrawPrewarmIntent()
                     Log.i(TAG, "Staged swap withdrawn: the arranged shuffle changed the true next track")
                 }
                 // A pending cut whose queue is not yet on screen publishes the arranged queue itself.
-                publish = !(cutPending && isRailStaleLocked())
+                publish = lane == null && !(cutPending && isRailStaleLocked())
                 true
             }
         }
         if (!applied) return
+        if (lane != null) {
+            lane.onArranged()
+            return
+        }
         cleanup?.let { runWithdrawCleanup(it) }
         if (publish) executeQueueCommand(QueueCommand.PublishSnapshot(synchronized(queueLock) { queueCoordinator.snapshot() }))
         publishPassageConfig("queue")

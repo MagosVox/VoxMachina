@@ -18,14 +18,14 @@
 package com.voxmachinaaudio.player.engine.queue
 
 import com.voxmachinaaudio.player.audio.PcmFloatSource
-import com.voxmachinaaudio.player.audio.assay.BeatGrid
-import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.common.BeatGrid
+import com.voxmachinaaudio.player.common.TempoGrid
 import com.voxmachinaaudio.player.audio.diagnostics.CrossfadeStretch
 import com.voxmachinaaudio.player.audio.diagnostics.EngineDiagnosticsPublisher
 import com.voxmachinaaudio.player.audio.source.HotSwappableResamplerSource
 import com.voxmachinaaudio.player.audio.source.SwappablePcmSource
 import com.voxmachinaaudio.player.engine.session.PacedStreamingSession
-import com.voxmachinaaudio.player.engine.session.PassageStretchPlan
+import com.voxmachinaaudio.player.common.PassageStretchPlan
 import com.voxmachinaaudio.player.engine.session.ScriptedUsbDeviceConnectionShadow
 import com.voxmachinaaudio.player.engine.session.SessionPayload
 import kotlinx.coroutines.Job

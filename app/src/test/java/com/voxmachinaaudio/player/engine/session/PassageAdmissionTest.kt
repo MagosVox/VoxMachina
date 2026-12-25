@@ -17,6 +17,8 @@
 
 package com.voxmachinaaudio.player.engine.session
 
+import com.voxmachinaaudio.player.common.PassageAdmission
+import com.voxmachinaaudio.player.common.PassageSourceKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

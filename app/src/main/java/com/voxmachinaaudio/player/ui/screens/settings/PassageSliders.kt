@@ -52,9 +52,8 @@ import kotlin.math.roundToInt
  * [max] is the slider's last whole second; `steps = max - 1` yields one detent per whole second from 0 to [max].
  * Zero is "Seamless", the default and today's behaviour; any other value reads "N s".
  *
- * The crossfade sliders are offered only while Wide is the selected policy (Settings renders them in the Wide
- * sub-block's `afterPickers` slot, keyed as the pickers are) and are absent, not greyed, on every other policy; the
- * stored lengths are kept. Both pass [enabled] true. The custom crossfeed sliders are always shown and pass
+ * The crossfade sliders are offered only while Wide or Heretical is the selected policy (Settings renders them in that
+ * option's own block) and are absent, not greyed, on every other policy; the stored lengths are kept. Both pass [enabled] true. The custom crossfeed sliders are always shown and pass
  * [enabled] false while Custom is not the chosen preset (or the preset rows are gated). [enabled] false greys the
  * row's own label colours and the slider (the ChannelBalance idiom in `SettingsOutputSection.kt`); no reason
  * line is drawn. [description] is a plain line under the title (normal
@@ -134,20 +133,24 @@ internal fun PassageSliderRow(
     }
 }
 
-/** The Transition Policy heading and body while a crossfade is set on Wide (the heading is derived, not latched). */
+/** The Transition Policy heading and body while a crossfade is set on Wide or Heretical (the heading is derived, not latched). */
 internal const val PASSAGE_TRANSITION_LABEL = "Crossfade"
 
 internal const val PASSAGE_TRANSITION_BODY =
     "The closing seconds of each track are blended into the opening of the next, for up to the transition length set above."
 
-/** The same body when the sliders are hidden (a Wide session runs while another policy is selected): it points to Wide instead of "above". */
+/** The same body when the sliders are hidden (a Wide session runs while another policy is selected): it points to Wide or Heretical instead of "above". */
 internal const val PASSAGE_TRANSITION_BODY_UNDER_WIDE =
-    "The closing seconds of each track are blended into the opening of the next, for up to the transition length set under Wide."
+    "The closing seconds of each track are blended into the opening of the next, for up to the transition length set under Wide or Heretical."
+
+/** The body while Heretical is selected and a transition length is set. */
+internal const val PASSAGE_TRANSITION_BODY_HERETICAL =
+    "The closing seconds of each track are blended into the opening of the next, for up to the transition length set above. Native DSD requires a brief restart. Where DSD is converted to PCM, DST and rates above DSD128 are joined without a blend."
 
 /** The clause appended to the Seamless body while only a skip fade is set on Wide (sliders shown / hidden). */
 internal const val PASSAGE_SKIP_CLAUSE = " A skip is blended into the next track for up to the skip length set above."
 internal const val PASSAGE_SKIP_CLAUSE_UNDER_WIDE =
-    " A skip is blended into the next track for up to the skip length set under Wide."
+    " A skip is blended into the next track for up to the skip length set under Wide or Heretical."
 
 /** One-line descriptions under the two row titles. */
 internal const val PASSAGE_TRANSITION_DESCRIPTION = "The blend between tracks that play through to their end."

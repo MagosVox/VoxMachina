@@ -17,6 +17,8 @@
 
 package com.voxmachinaaudio.player.engine.session
 
+import com.voxmachinaaudio.player.common.PassageBeats
+
 /**
  * The immutable value the bridge publishes to the live session for the Passage.
  *
@@ -25,8 +27,8 @@ package com.voxmachinaaudio.player.engine.session
  * on it (`queue_charter.md` section T15(a) is not engaged; the `_drainSwapPending` precedent), and no
  * lock or read-modify-write atomic sits in the hot path (`arch.DSP.1(b)`).
  *
- * Built only by [PassageEligibility], which reads the session's policy FIRST: off Wide the result is
- * [NONE] before any queue peek, lock or duration read. The pacing thread reads it once per chunk
+ * Built only by [PassageEligibility], for the USB session, which reads the session's policy FIRST: off Wide the result is
+ * [NONE] before any queue peek, lock or duration read (the Android path's Heretical crossfade takes no config). The pacing thread reads it once per chunk
  * (the hold's engagement); the arm's validation reads none of it.
  *
  * @property transitionSeconds the natural crossfade length L, whole seconds (0 = Seamless).

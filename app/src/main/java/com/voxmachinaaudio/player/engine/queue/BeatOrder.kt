@@ -17,7 +17,7 @@
 
 package com.voxmachinaaudio.player.engine.queue
 
-import com.voxmachinaaudio.player.engine.session.PassageAdmission
+import com.voxmachinaaudio.player.common.PassageAdmission
 
 /** Arranges the upcoming part of a shuffle so that neighbouring tempos match. */
 internal object BeatOrder {

@@ -213,6 +213,7 @@ internal class HereticalStreamingSession(
      * null otherwise. Read by [endedAtShapeChange].
      */
     private val decodeEndWitness: com.voxmachinaaudio.player.common.DecodeEndWitness? = null,
+    isDst: Boolean = false,
     /** The library id of the song the session is created for. */
     songId: Long? = null,
     /** That song's decode chain, where it sits under [sessionSource]. */
@@ -311,6 +312,17 @@ internal class HereticalStreamingSession(
 
     /** The running join, attached before [start]; null for a session of one song. */
     internal var join: HereticalJoin? = null
+        set(value) {
+            field = value
+            crossfade?.trackHoldsEnough = ::trackHoldsEnough
+        }
+
+    // Frames written and not yet passed by the head, against two thirds of what the track can hold.
+    private fun trackHoldsEnough(): Boolean =
+        (writtenFrames - headFrames()) * 3L >= sink.bufferCapacityFrames * 2L
+
+    /** The crossfade stage under the gain stage, where the session has one. */
+    private val crossfade: HereticalCrossfadeSource? get() = joinSeat?.crossfade
 
     /** Told, on the pacing thread, when the listener begins to hear the next song. */
     @Volatile internal var onSongHeard: ((previous: HereticalSongRecord) -> Unit)? = null
@@ -329,6 +341,7 @@ internal class HereticalStreamingSession(
             probedDurationMs = probedDurationMs,
             diagnostics = diagnosticSnapshot,
             decodeEndWitness = decodeEndWitness,
+            isDst = isDst,
         ),
         0L,
     )
@@ -461,6 +474,7 @@ internal class HereticalStreamingSession(
                     if (_state.value != SessionState.PAUSED) {
                         _state.value = SessionState.PAUSED
                         sink.pause()
+                        noteCrossfadeAudible(false)
                     }
                     LockSupport.parkNanos(PAUSE_PARK_NS)
                     // A pause is not part of a starved wait.
@@ -579,7 +593,13 @@ internal class HereticalStreamingSession(
                 framesWritten += framesThisChunk
                 writtenFrames = framesWritten
                 starvedSinceNanos = 0L
-                if (!stopRequested) join?.let { hearNext(it, headFrames()) }
+                if (!stopRequested) {
+                    join?.let {
+                        val head = headFrames()
+                        hearNext(it, head)
+                        noteCrossfadeAudible(head >= it.mixStartFrame && head < it.mixEndFrame)
+                    }
+                }
 
                 // Volume debounce.
                 // Only applies when gainStage is null (legacy scalar path).
@@ -637,6 +657,7 @@ internal class HereticalStreamingSession(
                 // A song that played to its end has been written whole and will be heard. A stopped one moves nothing.
                 if (!stopRequested && outcome == SessionOutcome.COMPLETED) hearNext(it, Long.MAX_VALUE)
                 it.end()
+                noteCrossfadeAudible(false)
                 if (it.restartHeard && !stopRequested) restartAtFrames = playbackHeadPositionFrames()
             }
 
@@ -717,11 +738,28 @@ internal class HereticalStreamingSession(
         val since = if (sinceNanos == 0L) now else sinceNanos
         if (now - since > STARVED_JOIN_LIMIT_NS) {
             Log.w(TAG, "join refused: no audio within the wait")
-            if (joining.isUnheard) joining.restartHeard = true
-            return null
+            if (joining.isUnheard) {
+                joining.restartHeard = true
+                return null
+            }
+            // Inside a mix the held tail is still owed: it is played out alone before the song ends.
+            return if (crossfade?.abandonMix() == true) since else null
         }
         LockSupport.parkNanos(1_000_000L)
         return since
+    }
+
+    /** True while the play head lies within a mix's span: what is heard is two songs. */
+    @Volatile var crossfadeAudible = false
+        private set
+
+    /** Told, on the pacing thread, when [crossfadeAudible] changes. */
+    @Volatile internal var onCrossfadeAudible: (() -> Unit)? = null
+
+    private fun noteCrossfadeAudible(audible: Boolean) {
+        if (audible == crossfadeAudible) return
+        crossfadeAudible = audible
+        onCrossfadeAudible?.invoke()
     }
 
     /** Move on to the next song once the output has played up to it. */
@@ -836,14 +874,16 @@ internal class HereticalStreamingSession(
     /**
      * Push a fresh [GainState] to the float-domain gain stage.
      *
-     * Forwards [state] to [HereticalGainStage.updateGainState], which performs an
-     * [AtomicReference] swap — zero locking, no session rebuild, no AudioTrack interaction.
-     * The new gain is applied at the next chunk boundary in the pacing IO thread.
+     * Forwards [state] to [HereticalGainStage.updateGainState], an [AtomicReference] swap applied at the next chunk
+     * boundary in the pacing IO thread: no session rebuild, no AudioTrack interaction. With a join attached it goes
+     * through the join's level lock, and while a mix is sounding it is kept and applied at the mix's end.
      *
      * No-op when [gainStage] is null (or degraded fallback path).
      */
     fun updateGain(state: GainState) {
-        gainStage?.updateGainState(state)
+        // During a mix the gain stands at the louder of the two levels: a change waits for its end.
+        val joining = join
+        if (joining != null) joining.updateLevel(state) else gainStage?.updateGainState(state)
     }
 
     /**

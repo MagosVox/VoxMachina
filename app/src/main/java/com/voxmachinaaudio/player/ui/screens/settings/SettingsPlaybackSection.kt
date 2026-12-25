@@ -117,7 +117,7 @@ internal fun SettingsPlaybackSection(
     onWideTargetSelected: ((com.voxmachinaaudio.player.common.WideOutputTargetState) -> Unit)? = null,
     /**
      * The stored crossfade lengths in whole seconds (0 = Seamless), kept when the
-     * sliders are hidden off Wide (the stored values still key the derived transition heading), and the doors that
+     * sliders are hidden off Wide and Heretical (the stored values still key the derived transition heading), and the doors that
      * commit a new length. Defaulted so existing callers compile.
      */
     transitionSeconds: Int = 0,
@@ -139,6 +139,34 @@ internal fun SettingsPlaybackSection(
     val sessionActive = isSessionActive.collectAsStateWithLifecycle().value
     val lockPolicy = if (sessionActive) sessionPolicy ?: currentPolicy else currentPolicy
 
+    // The crossfade lengths, shown inside whichever of Wide and Heretical is selected: one stored pair, always enabled
+    // there, absent elsewhere and kept.
+    val crossfadeLengths: @Composable () -> Unit = {
+        PassageSliderRow(
+            title = "Transition length",
+            description = PASSAGE_TRANSITION_DESCRIPTION,
+            value = transitionSeconds,
+            max = TransitionPreferenceStore.MAX_TRANSITION_SECONDS,
+            onCommit = onTransitionSecondsChange,
+            enabled = true,
+        )
+        PassageSliderRow(
+            title = "Skip length",
+            description = PASSAGE_SKIP_DESCRIPTION,
+            value = skipSeconds,
+            max = TransitionPreferenceStore.MAX_SKIP_SECONDS,
+            onCommit = onSkipSecondsChange,
+            enabled = true,
+        )
+        Text(
+            "The crossfade applies to every transition, continuous albums included, " +
+                "and takes effect at the next track. Shuffle favours songs whose beats match. " +
+                "Wide and Heretical share these two lengths.",
+            style = MaterialTheme.typography.bodySmall,
+            color = DimWhite,
+        )
+    }
+
     SectionHeader("FIDELITY PATHS")
 
     // Two named groups, each with a plain-fact line saying whether a USB DAC is
@@ -157,33 +185,9 @@ internal fun SettingsPlaybackSection(
     )
     if (currentPolicy == FidelityPolicy.WIDE) {
         WideOutputSubBlock(wide, policyChangeEnabled, onWideTargetSelected) {
-            // The crossfade lengths live under Wide, after the two
-            // pickers and before the sub-block's reason lines, and are shown only while Wide is selected (keyed exactly
-            // as the pickers are). Under Wide they are always enabled; elsewhere they are absent and the stored
-            // lengths are kept.
+            // The crossfade lengths, after the two pickers and before the sub-block's reason lines.
             Spacer(modifier = Modifier.height(voxDims.spacerSm))
-            PassageSliderRow(
-                title = "Transition length",
-                description = PASSAGE_TRANSITION_DESCRIPTION,
-                value = transitionSeconds,
-                max = TransitionPreferenceStore.MAX_TRANSITION_SECONDS,
-                onCommit = onTransitionSecondsChange,
-                enabled = true,
-            )
-            PassageSliderRow(
-                title = "Skip length",
-                description = PASSAGE_SKIP_DESCRIPTION,
-                value = skipSeconds,
-                max = TransitionPreferenceStore.MAX_SKIP_SECONDS,
-                onCommit = onSkipSecondsChange,
-                enabled = true,
-            )
-            Text(
-                "The crossfade applies to every transition, continuous albums included, " +
-                    "and takes effect at the next track. Shuffle favours songs whose beats match.",
-                style = MaterialTheme.typography.bodySmall,
-                color = DimWhite,
-            )
+            crossfadeLengths()
         }
     }
     PolicyOption(
@@ -268,6 +272,9 @@ internal fun SettingsPlaybackSection(
                 onHereticalWiredSelected = onHereticalWiredSelected,
                 hereticalRouteSettledFlow = hereticalRouteSettledFlow,
             )
+
+            Spacer(modifier = Modifier.height(voxDims.spacerSm))
+            crossfadeLengths()
 
             // On the HERETICAL path, ReplayGain IS applied and is the ONLY
             // gain stage — but the toggle and Track/Album mode picker are
@@ -413,16 +420,19 @@ internal fun SettingsPlaybackSection(
         // The heading reads "Crossfade" on Wide with a transition
         // length above zero (crossfadeHeading), and "Seamless" with a skip clause on Wide with transition zero and a skip
         // length above zero (skipOnlyFade); both are judged by lockPolicy (registry "one lock base") and outrank the
-        // heretical / creed branches, being the running Wide session's truth. The sliders show only when currentPolicy
-        // is WIDE (hidden, not greyed, elsewhere; the stored lengths are kept): when they show, the body reads
-        // "set above"; elsewhere it reads "set under Wide". Every other branch's label and body stand EXACTLY.
+        // heretical / creed branches, being the running Wide session's truth. Under HERETICAL the heading and body follow
+        // the selection. The sliders show only under WIDE or HERETICAL (hidden, not greyed, elsewhere; the stored lengths
+        // are kept): when they show, the body reads "set above"; elsewhere it reads "set under Wide or Heretical". Every
+        // other branch's label and body stand.
         val wideLocked = lockPolicy == FidelityPolicy.WIDE
         val crossfadeHeading = wideLocked && transitionSeconds > 0
         val skipOnlyFade = wideLocked && transitionSeconds == 0 && skipSeconds > 0
-        val slidersShown = currentPolicy == FidelityPolicy.WIDE
+        val slidersShown = currentPolicy == FidelityPolicy.WIDE || currentPolicy == FidelityPolicy.HERETICAL
+        val hereticalCrossfade = currentPolicy == FidelityPolicy.HERETICAL && transitionSeconds > 0
         val transitionLabel = when {
             crossfadeHeading -> PASSAGE_TRANSITION_LABEL
             skipOnlyFade -> PASSAGE_SEAMLESS_LABEL
+            hereticalCrossfade -> PASSAGE_TRANSITION_LABEL
             currentPolicy == FidelityPolicy.HERETICAL -> "Seamless"
             currentPolicy.isHeretical() -> "Handoff"
             creedCurrent -> ModulatedDsdCopy.TRANSITION_LABEL
@@ -434,6 +444,8 @@ internal fun SettingsPlaybackSection(
             if (slidersShown) PASSAGE_TRANSITION_BODY else PASSAGE_TRANSITION_BODY_UNDER_WIDE
         } else if (skipOnlyFade) {
             seamlessBody + if (slidersShown) PASSAGE_SKIP_CLAUSE else PASSAGE_SKIP_CLAUSE_UNDER_WIDE
+        } else if (hereticalCrossfade) {
+            PASSAGE_TRANSITION_BODY_HERETICAL
         } else if (currentPolicy == FidelityPolicy.HERETICAL) {
             "The next track is decoded and staged before the current one ends. Native DSD requires a brief restart."
         } else if (currentPolicy.isHeretical()) {

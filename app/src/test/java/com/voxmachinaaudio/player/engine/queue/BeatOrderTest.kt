@@ -17,7 +17,7 @@
 
 package com.voxmachinaaudio.player.engine.queue
 
-import com.voxmachinaaudio.player.engine.session.PassageAdmission
+import com.voxmachinaaudio.player.common.PassageAdmission
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

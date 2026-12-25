@@ -649,6 +649,10 @@ internal class HereticalAudioTrackSink(
         return track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
     }
 
+    /** The frames the track can hold: its own figure, else the size it was asked for. */
+    val bufferCapacityFrames: Int
+        get() = audioTrack?.bufferSizeInFrames?.takeIf { it > 0 } ?: (format.bufferSizeBytes / format.bytesPerFrame)
+
     // ── Luminous tap helpers (control thread only: the pacing thread, never a real-time thread) ─────────
 
     /** A new song is heard: the Luminous tap is reopened when its source depth differs. Pacing thread only. */
