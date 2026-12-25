@@ -280,7 +280,7 @@ class AcoustIdSubmissionViewModelTest {
         // Rite of the Retired Offering, Gate 2 — the just-attested row drops
         // out of the LIVE Unsubmitted stream with no explicit refresh call
         // (RO-INV-2's "a row leaves the Unsubmitted pool at ATTESTATION").
-        val remaining = awaitCondition(vm.unsubmittedCandidates) { true }
+        val remaining = awaitCondition(vm.unsubmittedCandidates) { it.isEmpty() }
         assertTrue(remaining.isEmpty())
     }
 
