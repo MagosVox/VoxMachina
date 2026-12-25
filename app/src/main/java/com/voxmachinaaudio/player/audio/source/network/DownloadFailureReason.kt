@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.audio.source.network
 
+import com.voxmachinaaudio.player.common.NETWORK_CONNECTION_LOST_COPY
 import com.voxmachinaaudio.player.network.security.SsrfGuardInterceptor
 
 /**
@@ -215,7 +216,7 @@ fun DownloadFailureReason.userVisibleCopy(): String = when (this) {
         "Server requires authentication — not yet supported."
     }
     is DownloadFailureReason.NetworkError ->
-        "Network error — connection lost or server unreachable."
+        NETWORK_CONNECTION_LOST_COPY
     is DownloadFailureReason.ContentLengthUnknown ->
         "Server is sending a transcoded or chunked stream — cannot be archived."
     // Teaching register, matching ProbeFailureReason.userVisibleCopy's TranscodingRejected arm: the

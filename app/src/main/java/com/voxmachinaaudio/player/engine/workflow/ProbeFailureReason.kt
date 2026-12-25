@@ -17,6 +17,7 @@
 
 package com.voxmachinaaudio.player.engine.workflow
 
+import com.voxmachinaaudio.player.common.NETWORK_CONNECTION_LOST_COPY
 import com.voxmachinaaudio.player.network.security.SsrfGuardInterceptor
 import com.voxmachinaaudio.player.network.stream.NetworkInputStream
 
@@ -374,7 +375,7 @@ fun ProbeFailureReason.userVisibleCopy(): String = when (this) {
     else
         ENROLLED_SERVER_AUTH_DECLINED_COPY
     is ProbeFailureReason.NetworkError ->
-        "Network error — connection lost or server unreachable."
+        NETWORK_CONNECTION_LOST_COPY
     // The SAME teaching copy
     // as the NetworkOpenFailed/NetworkAuthRequired 401 branches above (a
     // credential was presented and refused after one refresh-and-retry

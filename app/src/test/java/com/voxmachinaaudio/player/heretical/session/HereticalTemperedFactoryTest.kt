@@ -724,8 +724,8 @@ class HereticalTemperedFactoryTest : TemperedStageTestBase() {
     /**
      * TA1: the path proof, composed from the real parts the factory composes (placement by reflection on the real factory, `HereticalDspChainBuilder`, the real
      *   `computeRg` resolver, `HereticalGainStage` over the lane's resampler in bypass at the source rate):
-     * - AudioTrack float arm: a measured row and a credit (3 dB) give a seeded gain stage whose first chunk ramps (as every session's first chunk does, from the stage's
-     *   unity `prevScalar`) to the credited scalar `10^(applied/20)` and whose second chunk is the credited scalar throughout; the stage was reset at the requested frame;
+     * - AudioTrack float arm: a measured row and a credit (3 dB) give a seeded gain stage whose first and second chunks are the credited scalar `10^(applied/20)`
+     *   throughout, the first frame included; the stage was reset at the requested frame;
      * - Penitent float arm: the stage is built with its reset deferred and credit 0, whatever the level: the seeded scalar is the uncredited one;
      * - native DSD (no stage placed), an integer-passthrough session (no float chain, so no stage), a failed build (a stage whose construction throws is null and
      *   inactive): credit 0.
@@ -761,12 +761,7 @@ class HereticalTemperedFactoryTest : TemperedStageTestBase() {
         val n = 2048
         val first = FloatArray(n * 2)
         assertEquals(n, gain.readInterleaved(first, n))
-        val invN = 1f / n
-        for (i in 0 until n * 2) {
-            val frame = i / 2
-            val ramp = 1.0f + (seeded.linear - 1.0f) * (frame * invN)
-            assertEquals("first chunk sample $i: the stage's output through the first chunk's ramp to the credited scalar", staged[i] * ramp, first[i], 1e-6f)
-        }
+        for (i in 0 until n * 2) assertEquals("first chunk sample $i carries the credited scalar from the first frame", staged[i] * seeded.linear, first[i], 1e-6f)
         val second = FloatArray(n * 2)
         assertEquals(n, gain.readInterleaved(second, n))
         for (i in 0 until n * 2) assertEquals("second chunk sample $i carries the credited scalar throughout", staged[n * 2 + i] * seeded.linear, second[i], 1e-6f)

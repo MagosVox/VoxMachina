@@ -369,6 +369,17 @@ internal fun buildLoudnessCoverageLine(snapshot: LoudnessCoverageWitness.Snapsho
     }
 
 /**
+ * The beat scan's line under the coverage line, on the same denominator; null with no track still to be checked.
+ */
+internal fun buildBeatMatchingLine(snapshot: LoudnessCoverageWitness.Snapshot): String? {
+    if (snapshot.staleTempoTracks <= 0) return null
+    val checked = (snapshot.measuredTracks - snapshot.staleTempoTracks).coerceAtLeast(0)
+    val noun = if (snapshot.measurableDenominator == 1L) "track" else "tracks"
+    return "Beats measured in ${formatThousands(checked.toLong())} of " +
+        "${formatThousands(snapshot.measurableDenominator)} $noun"
+}
+
+/**
  * §9.2 library-wide progress bar + number — INV-7's "the bar can reach a
  * true 100%" is enforced upstream by [LoudnessCoverageWitness]; this
  * composable only renders whatever percentage it is handed, plus the
@@ -421,6 +432,13 @@ private fun LibraryCoverageProgress(
                 style = MaterialTheme.typography.bodySmall,
                 color = LocalTextContrastColors.current.secondary,
             )
+            buildBeatMatchingLine(snapshot)?.let { beatLine ->
+                Text(
+                    beatLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalTextContrastColors.current.secondary,
+                )
+            }
             if (!acquisitionEnabled) {
                 Text(
                     "Measurement is paused. Leveling still applies wherever a track has already been measured.",
@@ -451,7 +469,8 @@ private fun LibraryCoverageProgress(
                         // (single source). snapshot is nullable in THIS
                         // block (it gates on acquisitionStatus, not snapshot), so a
                         // momentary null tick simply shows cog + dots with no %.
-                        centerPercent = snapshot?.coveragePercent,
+                        // No figure when only rescans remain: coverage already reads full.
+                        centerPercent = snapshot?.takeUnless { it.onlyStaleWorkRemains }?.coveragePercent,
                         // Measuring-slot base cog size,
                         // sized so "100%" fits at the fontScale-1.0 anchor (L8); no
                         // fontScale-driven resize is applied on top (Canon II.3).

@@ -135,8 +135,8 @@ internal class HereticalGainStage(
         prevScalar = state.rgLinear
     }
 
-    /** RG scalar applied to the previous chunk (both channels). Initialized to 1.0 (unity). */
-    private var prevScalar = 1.0f
+    /** RG scalar applied to the previous chunk (both channels). Seeded with the constructed level: the first frame has no ramp. */
+    private var prevScalar = initialGainState.rgLinear
 
 
     /**

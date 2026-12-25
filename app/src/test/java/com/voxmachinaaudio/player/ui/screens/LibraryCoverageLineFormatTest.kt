@@ -19,6 +19,7 @@ package com.voxmachinaaudio.player.ui.screens
 
 import com.voxmachinaaudio.player.data.loudness.LoudnessCoverageWitness
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -91,5 +92,40 @@ class LibraryCoverageLineFormatTest {
             "50 of 90 tracks measured · 5 unreadable · 5 excluded",
             buildLoudnessCoverageLine(snap(total = 100, measured = 50, unreadable = 5, unsupported = 5)),
         )
+    }
+
+    private fun beats(total: Long, measured: Int, stale: Int, unreadable: Int = 0) =
+        snap(total = total, measured = measured, unreadable = unreadable).copy(staleTempoTracks = stale)
+
+    /**
+     * TA1: 534 measured rows of which 120 await a beat figure: "414 of 534".
+     * TA2: the screen says how far beat matching has come.
+     * TA3: local contract: measured minus awaiting, of the measurable tracks.
+     */
+    @Test
+    fun `beat line counts the measured tracks that have their beats`() {
+        assertEquals("Beats measured in 414 of 534 tracks", buildBeatMatchingLine(beats(534, 534, 120)))
+        assertEquals("Beats measured in 414 of 534 tracks", buildBeatMatchingLine(beats(537, 534, 120, unreadable = 3)))
+    }
+
+    @Test
+    fun `beat line groups thousands`() {
+        assertEquals("Beats measured in 12,345 of 1,234,567 tracks", buildBeatMatchingLine(beats(1_234_567, 12_400, 55)))
+    }
+
+    @Test
+    fun `beat line uses the singular for one track`() {
+        assertEquals("Beats measured in 0 of 1 track", buildBeatMatchingLine(beats(1, 1, 1)))
+    }
+
+    @Test
+    fun `beat line is absent with nothing left to check`() {
+        assertNull(buildBeatMatchingLine(beats(534, 534, 0)))
+        assertNull(buildBeatMatchingLine(beats(534, 200, 0)))
+    }
+
+    @Test
+    fun `beat line never goes below zero`() {
+        assertEquals("Beats measured in 0 of 10 tracks", buildBeatMatchingLine(beats(10, 4, 9)))
     }
 }

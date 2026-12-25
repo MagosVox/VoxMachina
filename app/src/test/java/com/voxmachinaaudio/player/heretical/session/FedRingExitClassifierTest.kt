@@ -157,18 +157,18 @@ class FedRingExitClassifierTest {
 
     // ── §5: Drain call is guarded by COMPLETED and precedes sink.stop() ─────────────────────────
     //
-    // Drain must fire ONLY on genuine EOF (COMPLETED). It must also execute BEFORE sink.stop() so
+    // Drain fires ONLY on genuine EOF (COMPLETED) or on a cut stream, whose decoded frames are all heard. It must also execute BEFORE sink.stop() so
     // the AAudio stream is still running while the ring drains — stopping first would starve the
     // data callback and the ring would never drain.
 
     @Test
-    fun `drain call is guarded by outcome COMPLETED`() {
+    fun `drain call is guarded by completion or a cut stream`() {
         val src = strip(readSource("src/main/java/com/voxmachinaaudio/player/heretical/session/HereticalAAudioStreamingSession.kt"))
         assertTrue(
-            "drainToEmpty must be called inside an `if (outcome == SessionOutcome.COMPLETED)` guard",
+            "drainToEmpty must be called inside an `if (outcome == SessionOutcome.COMPLETED || cutMessage != null)` guard",
             // Window widened to {0,800} (FIX 4): intervening source between the COMPLETED guard
             // and the drainToEmpty call can exceed 200 chars once logging/comments are stripped.
-            Regex("""if\s*\(\s*outcome\s*==\s*SessionOutcome\.COMPLETED\s*\)[\s\S]{0,800}?drainToEmpty""")
+            Regex("""if\s*\(\s*outcome\s*==\s*SessionOutcome\.COMPLETED\s*\|\|\s*cutMessage\s*!=\s*null\s*\)[\s\S]{0,800}?drainToEmpty""")
                 .containsMatchIn(src),
         )
     }

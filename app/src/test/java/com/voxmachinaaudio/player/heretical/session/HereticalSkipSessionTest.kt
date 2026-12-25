@@ -1498,6 +1498,77 @@ class HereticalSkipSessionTest {
         assertShortGap("decoder fault", faulty.spec, run, 1L)
     }
 
+    // ---------------------------------------------------------------------------------------- a stream that is cut
+
+    private val cutAt = 400_000
+
+    /**
+     * A two-song run with no skip length whose first song's stream is cut after [cutAt] frames: the decoder gives them and
+     * then the typed failure. The declared length ends shortly after, so the next song is staged before the cut and, with
+     * a transition, the fade has not yet begun.
+     */
+    private fun cutRun(fade: Int): Pair<Run, SongSpec> {
+        val cut = song(0, cutAt).also { it.declaredFrames = cutAt + if (fade == 0) RATE * 3 / 2 else RATE * 3; it.cut = ::cutFailure }
+        return Run(listOf(cut, song(1, T)), skip = 0, fade = fade) to cut
+    }
+
+    private fun assertEndedCut(label: String, run: Run, cut: SongSpec) {
+        assertTrue("$label: the next song was staged", run.r.decoders[1].orEmpty().isNotEmpty())
+        assertEquals("$label: outcome", SessionOutcome.ERROR, run.r.session.terminalOutcome())
+        assertEquals("$label: the notice", CUT_SENTENCE, run.r.session.lastError())
+        assertArrayEquals("$label: every frame before the cut, once, and nothing after", samples(cut), run.r.left(), EPS)
+        assertEquals("$label: the queue stays", 0L, run.r.qm.currentEntryId())
+        assertTrue("$label: no hand-over", run.r.queue.handOvers.isEmpty())
+        assertTrue("$label: no completion row, ${run.ledger.rows}", run.ledger.rows.none { it.startsWith("completed") })
+    }
+
+    /**
+     * TA1: the stream is cut with the next song staged for a gapless join: every frame before the cut is written, the
+     *   session ends ERROR with the sentence, and the next song neither sounds nor becomes the queue's.
+     * TA2: a lost connection says so and stays on the song, rather than moving on as if it had finished.
+     * TA3: local contract: a cut is a fault of the sounding song, never its end. The fault is at the decoder edge.
+     * Breaks caught: the cut read as completion, an advance, or a join into the next song.
+     */
+    @Test
+    fun `a cut stream ends in error and does not advance`() {
+        val (run, cut) = cutRun(fade = 0)
+        run.play()
+        assertEndedCut("gapless", run, cut)
+    }
+
+    /**
+     * TA1: the same cut with a two second transition: nothing of the next song is blended into what was held.
+     * TA2: no fade into the next song out of a dropped connection.
+     * TA3: local contract: no blend follows a cut.
+     * Breaks caught: the held tail mixed with the next song.
+     */
+    @Test
+    fun `a cut stream is not blended into the next song`() {
+        val (run, cut) = cutRun(fade = 2)
+        run.play()
+        assertEndedCut("crossfade", run, cut)
+    }
+
+    /**
+     * TA1: the stream is cut while a skip is waiting for its song: the chosen song is started once from frame 0.
+     * TA2: a skip away from a stream that just dropped arrives.
+     * TA3: local contract: a pending skip takes the exit.
+     * Breaks caught: the session ending in error with the choice never started.
+     */
+    @Test
+    fun `a cut while a skip is pending starts the choice`() {
+        val a = song(0, A)
+        val run = Run(listOf(a, song(1, T)))
+        var failing = false
+        run.r.decoders.getValue(0).first().stalled = { if (failing) throw cutFailure() else false }
+        val never = CompletableDeferred<Unit>()
+        run.r.awaitStaging = false
+        run.r.beforeStage = { never.await(); true }
+        run.pressWhen(then = { failing = true }) { run.r.qm.advance() }
+        run.play()
+        assertShortGap("cut", a, run, 1L)
+    }
+
     // ------------------------------------------------------------------------------------------ the filter readout
 
     /**

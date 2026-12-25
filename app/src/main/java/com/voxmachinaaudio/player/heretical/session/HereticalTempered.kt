@@ -85,6 +85,8 @@ internal class RequestIdentity(
     val uri: String?,
     val mime: String?,
     val dsdWitness: HereticalDsdWitness,
+    /** The catalog's duration of the track, in ms; ≤ 0 when unknown. */
+    val catalogDurationMs: Long = -1L,
 )
 
 /**

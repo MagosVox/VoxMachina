@@ -28,6 +28,7 @@ import com.voxmachinaaudio.player.heretical.diagnostics.HereticalDiagnosticsSnap
 import com.voxmachinaaudio.player.heretical.diagnostics.HereticalPosture
 import com.voxmachinaaudio.player.heretical.route.HereticalRouteSelection
 import com.voxmachinaaudio.player.heretical.source.PcmFloatSource
+import com.voxmachinaaudio.player.heretical.source.StreamCutException
 import com.voxmachinaaudio.player.heretical.transform.HotSwappableResamplerSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -598,6 +599,9 @@ internal class HereticalAAudioStreamingSession(
 
     private var outcome: SessionOutcome? = null
 
+    /** Set when a cut stream ended the session. */
+    private var cutMessage: String? = null
+
     /**
      * Pacing-loop output-frame counter. Monotonically incremented by the pacing thread;
      * read cross-thread by [playbackHeadPositionFrames] from the lifecycle manager.
@@ -903,6 +907,7 @@ internal class HereticalAAudioStreamingSession(
         } catch (e: Exception) {
             Log.e(TAG, "start: session error", e)
             outcome = SessionOutcome.ERROR
+            cutMessage = (e as? StreamCutException)?.message
         } finally {
             // Close the reconnect signal channel so the lifecycle manager's
             // reconnect-launch coroutine (which is receiving from it) unblocks and exits.
@@ -912,12 +917,12 @@ internal class HereticalAAudioStreamingSession(
             _postureCollectionJob?.cancel()
             _postureCollectionJob = null
             // EOF-drain: drain the deep SPSC ring before stopping the AAudio stream.
-            // Fires ONLY on genuine EOF (outcome==COMPLETED). User-stop, seek, abort, and
-            // error all skip the drain so stale ring content is discarded immediately.
+            // Fires on a genuine end (outcome==COMPLETED) and on a cut stream, so everything decoded before the cut is
+            // heard. User stop, seek, abort and every other error skip it: stale ring content is discarded immediately.
             // drainToEmpty blocks until ring is empty OR kEofDrainTimeoutMs (300ms) elapses.
             // drainToEmpty does NOT feed silence — it only waits — so
             // framesOfferedToRing_ is never advanced and the Running watchdog is never tripped.
-            if (outcome == SessionOutcome.COMPLETED) {
+            if (outcome == SessionOutcome.COMPLETED || cutMessage != null) {
                 try { sink.drainToEmpty(HereticalAAudioSink.EOF_DRAIN_TIMEOUT_MS) }
                 catch (t: Throwable) { Log.w(TAG, "drainToEmpty() threw", t) }
             }
@@ -1012,11 +1017,11 @@ internal class HereticalAAudioStreamingSession(
      * Terminal error message, or null when the session ended cleanly.
      * Mirrors [HereticalStreamingSession.lastError].
      *
-     * Returns the hardcoded string `"AAudio session error"` — a placeholder.
+     * A cut stream carries its own sentence; every other error is `"AAudio session error"`.
      * Specific error diagnostics (e.g. the native error code from the pacing-loop exit path)
      * are a carry for a future gate that surfaces the pacing-loop's last [WriteResult] failure.
      */
-    fun lastError(): String? = if (outcome == SessionOutcome.ERROR) "AAudio session error" else null
+    fun lastError(): String? = if (outcome == SessionOutcome.ERROR) cutMessage ?: "AAudio session error" else null
 
     /**
      * Diagnostic snapshot — mirrors [HereticalStreamingSession.currentDiagSnapshot].

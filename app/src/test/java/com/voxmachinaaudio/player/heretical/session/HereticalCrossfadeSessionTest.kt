@@ -160,9 +160,6 @@ class HereticalCrossfadeSessionTest {
             assertEquals("levels $gA to $gB: the whole second was held", FADE, most)
             assertEquals("levels $gA to $gB: one short turn", 1, completions)
             val expected = faded(samples(a), samples(b), gA = gA, gB = gB)
-            // The session's very first chunk ramps from unity to the first song's level.
-            val dry = samples(a)
-            for (i in 0 until CHUNK) expected[i] = dry[i] * (1f + (gA - 1f) * (i * (1f / CHUNK)))
             assertPlayed("levels $gA to $gB", expected, r)
             assertEquals(listOf(1L), r.queue.handOvers)
             assertEquals(listOf(listOf(1), listOf(1)), listOf(r.closesOf(0), r.closesOf(1)))

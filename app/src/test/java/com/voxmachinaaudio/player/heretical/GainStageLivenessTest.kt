@@ -319,36 +319,47 @@ class GainStageLivenessTest { // V.6-sweep-fix FIX 3: revised for trimmed API
     // ── Test 6: intra-chunk ramp — last frame closest to target ──────────────────────
 
     /**
-     * The stage ramps linearly from prevScalar (1.0 after construction) to the new
-     * target over the chunk. The last frame must be closer to the target than the first.
-     *
-     * This guards that the ramp converges — it is not a flat step-function.
+     * TA1: a stage born at 0.2 over a constant 1.0: every sample of the first chunk, sample 0 included, is 0.2.
+     * TA2: a levelled song begins at its level: no burst at full level on the first frames.
+     * TA3: local contract of the gain stage: the initial state is the level already held, not a target.
+     * Breaks caught: a first chunk ramping from unity to the song's level.
      */
     @Test
-    fun intraChunkRamp_lastFrameCloserToTargetThanFirst() { // V.6-field-fix
-        val targetRg = 0.2f
-        val inputValue = 1.0f
-        val upstream = ConstantStereoSource(leftValue = inputValue, rightValue = inputValue)
+    fun firstFrameOfANewStage_isAlreadyAtTheInitialLevel() {
         val stage = HereticalGainStage(
-            upstream = upstream,
-            initialGainState = GainState(rgLinear = targetRg),
+            upstream = ConstantStereoSource(leftValue = 1.0f, rightValue = 1.0f),
+            initialGainState = GainState(rgLinear = 0.2f),
         )
 
         val buf = readChunk(stage, frames = FRAMES_PER_CHUNK)
 
-        // First frame (ramp start, prevScalar = 1.0):
-        val firstLeft = buf[0]
-        // Last frame (ramp end, approaching targetRg):
-        val lastLeft = buf[(FRAMES_PER_CHUNK - 1) * 2]
+        assertEquals("sample 0", 0.2f, buf[0], 0f)
+        assertEquals("sample 0, right", 0.2f, buf[1], 0f)
+        for (i in buf.indices) assertEquals("sample $i", 0.2f, buf[i], 1e-6f)
+    }
 
-        val distFirst = abs(firstLeft - targetRg)
-        val distLast  = abs(lastLeft  - targetRg)
-
-        assertTrue(
-            "Intra-chunk ramp: last frame ($lastLeft) must be closer to target ($targetRg) " +
-                "than first frame ($firstLeft). distFirst=$distFirst distLast=$distLast. " +
-                "If this fails, the ramp is not converging.",
-            distLast < distFirst,
+    /**
+     * TA1: born at 0.2, updated to 0.8 after one chunk: the next chunk starts at 0.2, climbs, and the one after is 0.8.
+     * TA2: a level change during a song slides, without a step.
+     * TA3: local contract of the gain stage: an update is ramped over one chunk.
+     * Breaks caught: the ramp removed together with the initial one.
+     */
+    @Test
+    fun aLaterLevelChange_stillRamps() {
+        val stage = HereticalGainStage(
+            upstream = ConstantStereoSource(leftValue = 1.0f, rightValue = 1.0f),
+            initialGainState = GainState(rgLinear = 0.2f),
         )
+        readChunk(stage, frames = FRAMES_PER_CHUNK)
+
+        stage.updateGainState(GainState(rgLinear = 0.8f))
+        val ramped = readChunk(stage, frames = FRAMES_PER_CHUNK)
+        val after = readChunk(stage, frames = FRAMES_PER_CHUNK)
+
+        val last = (FRAMES_PER_CHUNK - 1) * 2
+        assertEquals("the ramp starts at the old level", 0.2f, ramped[0], 1e-6f)
+        assertEquals("half way", 0.5f, ramped[FRAMES_PER_CHUNK], 1e-3f)
+        assertTrue("it ends near the new level, ${ramped[last]}", ramped[last] > 0.79f && ramped[last] < 0.8f)
+        assertEquals("then holds it", 0.8f, after[0], 1e-6f)
     }
 }

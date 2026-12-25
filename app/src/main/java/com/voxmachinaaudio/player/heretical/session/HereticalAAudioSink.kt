@@ -573,6 +573,8 @@ internal class HereticalAAudioSink(
      *
      * EXIT CLASSIFIER (enforced by the caller — [HereticalAAudioStreamingSession.start]):
      *   EOF (genuine source exhaustion, !stopRequested, !aborted)  → call drainToEmpty
+     *   cut stream ([StreamCutException][com.voxmachinaaudio.player.heretical.source.StreamCutException]) → call drainToEmpty
+     *   any other error                                            → skip (discard)
      *   user-stop ([stopRequested])                                → skip (discard)
      *   seek / reconnect                                           → skip (discard)
      *   ABORT (unexpected WriteResult.Closed)                      → skip (discard)

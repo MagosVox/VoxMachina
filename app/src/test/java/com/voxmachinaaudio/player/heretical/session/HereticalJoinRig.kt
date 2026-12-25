@@ -119,7 +119,13 @@ internal class SongSpec(
     /** The song record's DST mark. */
     var dst = false
     var onClose: (() -> Unit)? = null
+    /** Set for a stream that is cut: after [frames] the decoder is not exhausted, and its next read throws this. */
+    var cut: (() -> Throwable)? = null
 }
+
+/** The typed failure a network stream that ends short gives, and the sentence it carries. */
+internal fun cutFailure(): java.io.IOException = com.voxmachinaaudio.player.heretical.source.StreamCutException()
+internal const val CUT_SENTENCE = "Network error \u2014 connection lost or server unreachable."
 
 /** The one place the tests give a stage its answer to "does the track still hold enough to read ahead?". */
 internal fun HereticalCrossfadeSource.supplyRoom(answer: () -> Boolean) { trackHoldsEnough = answer }
@@ -134,8 +140,9 @@ internal class FakeDecoder(private val spec: SongSpec) : PcmFloatSource {
     override val sampleRateHz = spec.rate
     override val channelCount = 2
     override val sourceBitDepth = 24
-    override val isExhausted: Boolean get() = at >= spec.frames
+    override val isExhausted: Boolean get() = at >= spec.frames && spec.cut == null
     override fun readInterleaved(target: FloatArray, requestedFrames: Int): Int {
+        if (at >= spec.frames) spec.cut?.let { throw it() }
         if (stalled()) return 0
         if (zeros > 0) { zeros--; return 0 }
         val n = minOf(requestedFrames, spec.frames - at)

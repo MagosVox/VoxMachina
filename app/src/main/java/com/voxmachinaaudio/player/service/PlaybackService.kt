@@ -2427,8 +2427,8 @@ class PlaybackService : Service() {
                 get() = synchronized(ql) { qm.currentTrack()?.albumArtUri }
             override val currentTrackDurationMs: Long
                 // -1L by design: the display's last fallback reads it as unknown, and HereticalQueueWorker's content
-                // target is the UNKNOWN_DURATION_FRAMES ceiling whatever this returns. The library row's stored
-                // length reaches the display alone, through currentTrackStoredDurationMs below.
+                // target is the UNKNOWN_DURATION_FRAMES ceiling whatever this returns. The library length reaches the
+                // display alone; a stream's catalog length also reaches the cut test; neither reaches the content target.
                 get() = -1L
             // A local library row's stored length, display only.
             override val currentTrackStoredDurationMs: Long
@@ -7006,6 +7006,7 @@ class PlaybackService : Service() {
         uri = track?.uriString,
         mime = track?.mimeType,
         dsdWitness = probeActiveDsdWitness(track),
+        catalogDurationMs = (track?.scrobbleMetadata?.durationMs ?: track?.durationMs) ?: -1L,
     )
 
     // [observed] is the track the caller read once under queueLock (the request identity's single observation); the header parse runs on it, outside the lock.

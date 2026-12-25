@@ -3505,6 +3505,8 @@ internal class HereticalSessionFactory(
                 return BuildResult.Failed(RejectionReason.FORMAT_NOT_DECODABLE_ON_SHARED_PATH)
             }
             val resolvedSource = decodeResult.source
+            (resolvedSource as? com.voxmachinaaudio.player.heretical.source.MediaExtractorPcmSource)
+                ?.catalogDurationMs = request.catalogDurationMs
             // Apply seek-via-restart offset immediately after open, before the first read.
             // Convert output-domain seekFramePosition to source-domain frames
             // before passing to seekTo. The Iron Furnace resampler may be active when

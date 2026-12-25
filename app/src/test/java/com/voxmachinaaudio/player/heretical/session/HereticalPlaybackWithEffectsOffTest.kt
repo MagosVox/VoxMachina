@@ -276,16 +276,15 @@ class HereticalPlaybackWithEffectsOffTest {
 
     /**
      * TA1 (what tested): constant 0.25 input, a song born at level 0.5, 12,000 frames: frame t of the first 4,096 is
-     *   0.25 * (1 - t / 8192) (the stage's ramp from unity), every later frame 0.125.
-     * TA2 (user-observable): a levelled song starts and holds its level as it did: the same short slide at the start, then steady.
+     *   0.125, as is every later frame.
+     * TA2 (user-observable): a levelled song is at its level from its first frame: no slide down from full level.
      * TA3 (semantics): local contract of the gain stage, applied once (applied twice it would settle at 0.0625).
      */
     @Test
-    fun `a levelled song starts with the same ramp and holds the same level`() {
+    fun `a levelled song is at its level from the first frame`() {
         val r = stack(Signal(12_000) { 0.25f }, IN_RATE, 12_000L + IN_RATE, level = 0.5f)
         r.session.start()
-        val expected = FloatArray(12_000) { if (it < 4096) 0.25f * (1f - it / 8192f) else 0.125f }
-        assertArrayEquals(expected, r.out.left(), 0f)
+        assertArrayEquals(FloatArray(12_000) { 0.125f }, r.out.left(), 0f)
     }
 
     /**

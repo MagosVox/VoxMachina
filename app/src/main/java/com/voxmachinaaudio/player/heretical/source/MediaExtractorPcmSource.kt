@@ -28,8 +28,14 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.util.Log
+import com.voxmachinaaudio.player.common.NETWORK_CONNECTION_LOST_COPY
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
+
+/** A network stream stopped giving data well before the end its durations state. */
+internal class StreamCutException : IOException(NETWORK_CONNECTION_LOST_COPY)
 
 /**
  * Heretical PCM decode source using [MediaExtractor] + [MediaCodec].
@@ -138,7 +144,26 @@ internal class MediaExtractorPcmSource(
      * to populate [HereticalDiagnosticsSnapshot.sourceBitrateKbps] for lossy codecs.
      */
     val bitrateBps: Int = 0,
+    /** The address is `http` or `https`: the extractor's end of data may be a lost connection. */
+    private val networkStream: Boolean = false,
+    /** The first sample's time, which positions are measured from. */
+    private val firstSampleUs: Long = 0L,
+    /** The audio track's MIME type. */
+    private val mimeType: String = "",
 ) : SeekablePcmSource {
+
+    /** The catalog's duration of the track, in ms; ≤ 0 when unknown. Set before the first read. */
+    var catalogDurationMs: Long = -1L
+
+    /** The time of the last sample fed to the codec, from the first one; after a seek and before a sample, its target. */
+    private var lastSampleUs = 0L
+
+    /** The sample bytes fed since [byteBaseUs], the seek target (0 at open). */
+    private var bytesFed = 0L
+    private var byteBaseUs = 0L
+
+    /** The data ended short of the track: what was decoded is played out, then every read throws. */
+    private var cutShort = false
 
     /**
      * Track duration in milliseconds, probed at [open] time from [MediaFormat.KEY_DURATION].
@@ -175,7 +200,7 @@ internal class MediaExtractorPcmSource(
     private var resolvedEncoding: Int = AudioFormat.ENCODING_PCM_16BIT
 
     override val isExhausted: Boolean
-        get() = (outputEos || isClosed) && ringBuffer.availableFrames == 0
+        get() = (isClosed || outputEos && !cutShort) && ringBuffer.availableFrames == 0
 
     /**
      * Read up to [requestedFrames] interleaved float32 frames into [target].
@@ -185,11 +210,19 @@ internal class MediaExtractorPcmSource(
      *
      * Returns 0 when no data is currently available (starvation) or the source is
      * exhausted. Check [isExhausted] to distinguish the two cases.
+     *
+     * @throws StreamCutException on a cut stream, once every decoded frame has been returned, except those of a codec
+     *   that does not finish within the drain bound; never 0 before it.
      */
     override fun readInterleaved(target: FloatArray, requestedFrames: Int): Int {
         if (isClosed) return 0
 
         pumpCodec(requestedFrames)
+        if (cutShort) {
+            var passes = 0
+            while (ringBuffer.availableFrames == 0 && !outputEos && passes++ < MAX_CUT_DRAIN_PASSES) pumpCodec(requestedFrames)
+            if (ringBuffer.availableFrames == 0) throw StreamCutException()
+        }
 
         return when (val result = ringBuffer.read(target, 0, requestedFrames)) {
             is PcmIngressResult.Read -> result.frames
@@ -284,9 +317,18 @@ internal class MediaExtractorPcmSource(
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM,
                 )
                 inputExhausted = true
+                cutShort = networkStream &&
+                    endsShort(lastSampleUs, trackDurationUs, catalogDurationMs) &&
+                    !allBytesArrived(mimeType, bitrateBps, byteBaseUs, bytesFed, trackDurationUs)
+                if (cutShort) {
+                    Log.w(TAG, "feedInputToCodec: stream cut at ${lastSampleUs}µs of ${trackDurationUs}µs " +
+                        "(catalog ${catalogDurationMs}ms)")
+                }
                 Log.d(TAG, "feedInputToCodec: extractor exhausted — EOS queued to codec")
             } else {
                 val pts = extractor.sampleTime
+                lastSampleUs = pts - firstSampleUs
+                bytesFed += sampleSize
                 codec.queueInputBuffer(inputIndex, 0, sampleSize, pts, 0)
                 extractor.advance()
             }
@@ -406,6 +448,10 @@ internal class MediaExtractorPcmSource(
         ringBuffer.resetForSeek()
         inputExhausted = false
         outputEos = false
+        cutShort = false
+        lastSampleUs = seekTimeUs
+        byteBaseUs = seekTimeUs
+        bytesFed = 0L
     }
 
     /**
@@ -468,6 +514,46 @@ internal class MediaExtractorPcmSource(
         /** Ring-buffer capacity in frames. 8192 frames ≈ 170 ms at 48 kHz stereo. */
         private const val DECODE_BUFFER_FRAMES = 8192
 
+        /**
+         * The least a stream's data must end short of both durations to count as cut, and how near the extractor's duration
+         * MPEG bytes fed must reach to count as all arrived.
+         */
+        private const val CUT_MARGIN_US = 5_000_000L
+
+        /** A cut stream's codec is waited on for at most this many passes to give its remaining frames. */
+        private const val MAX_CUT_DRAIN_PASSES = 200
+
+        /**
+         * True when [lastUs] is short of both durations by more than the margin; false when either is unknown. The margin
+         * is [CUT_MARGIN_US] or 2% of the extractor's duration, the larger: an MP3's seek table gives positions in 1/256 of
+         * the file, so after a seek the sample times can be off by a fraction of the length.
+         */
+        internal fun endsShort(lastUs: Long, extractorDurationUs: Long, catalogDurationMs: Long): Boolean {
+            val margin = maxOf(CUT_MARGIN_US, extractorDurationUs / 50L)
+            return extractorDurationUs > 0L && catalogDurationMs > 0L &&
+                extractorDurationUs - lastUs > margin &&
+                catalogDurationMs * 1000L - lastUs > margin
+        }
+
+        /** The position [bytes] past [baseUs] at a constant [bitrateBps] (> 0); the product is split so it cannot overflow. */
+        internal fun bytePositionUs(baseUs: Long, bytes: Long, bitrateBps: Int): Long =
+            baseUs + bytes / bitrateBps * 8_000_000L + bytes % bitrateBps * 8_000_000L / bitrateBps
+
+        /**
+         * MPEG audio without a length header has its duration estimated from its byte count and one bitrate, so a whole
+         * file can end short of it in time. True when the bytes fed reach that duration within the margin, on either
+         * side: with a header the duration is exact and the byte position unrelated to it, so passing it proves nothing.
+         */
+        internal fun allBytesArrived(
+            mimeType: String,
+            bitrateBps: Int,
+            baseUs: Long,
+            bytes: Long,
+            extractorDurationUs: Long,
+        ): Boolean =
+            mimeType.startsWith("audio/mpeg", ignoreCase = true) && bitrateBps > 0 && extractorDurationUs > 0L &&
+                abs(bytePositionUs(baseUs, bytes, bitrateBps) - extractorDurationUs) <= CUT_MARGIN_US
+
         /** Codec dequeue timeout in microseconds (non-blocking output side). */
         private const val CODEC_TIMEOUT_US = 10_000L
 
@@ -513,6 +599,7 @@ internal class MediaExtractorPcmSource(
                 }
 
                 extractor.selectTrack(trackIndex)
+                val firstSampleUs = extractor.sampleTime.coerceAtLeast(0L)
                 val format = extractor.getTrackFormat(trackIndex)
 
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: run {
@@ -588,6 +675,9 @@ internal class MediaExtractorPcmSource(
                     trackDurationUs = trackDurationUs,
                     sourceCodecLabel = codecLabel,
                     bitrateBps = bitrateBps,
+                    networkStream = uri.startsWith("http", ignoreCase = true),
+                    firstSampleUs = firstSampleUs,
+                    mimeType = mime,
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "open: failed — uri=$uri", e)

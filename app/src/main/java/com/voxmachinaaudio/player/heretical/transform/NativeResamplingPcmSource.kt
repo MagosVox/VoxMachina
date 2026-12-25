@@ -20,7 +20,9 @@
 // HERETICAL DELTA: imports heretical.native.NativeResamplerBridge and heretical.source/transform types.
 // DECLARED DIVERGENCE (not re-mirrored): the process call is capped at maxOut (computeMaxOutputFrames) where the engine lane passes the
 //   output buffer's real capacity (native queues what does not fit), and the finite flush runs once per read, capped at maxFlush, where the
-//   engine lane sizes it by the buffer and loops until native answers 0.
+//   engine lane sizes it by the buffer and loops until native answers 0. An upstream read that throws after this call has produced
+//   frames is held back: the call returns those frames and the next one throws it (a reset drops it), where the engine lane lets it
+//   throw at once.
 package com.voxmachinaaudio.player.heretical.transform
 
 import android.util.Log
@@ -158,6 +160,8 @@ class NativeResamplingPcmSource(
     // The in-flight upstream read a retirement (see [drainTail]) cut off: read, never processed.
     private var strandedInput: FloatArray? = null
 
+    private var pendingReadFailure: Exception? = null
+
     private var inputBuf = FloatArray(INPUT_CHUNK_FRAMES * upstream.channelCount)
     private var outputBuf = FloatArray(computeMaxOutputFrames(INPUT_CHUNK_FRAMES) * upstream.channelCount)
 
@@ -173,6 +177,12 @@ class NativeResamplingPcmSource(
         if (upstreamExhausted && !upstream.isExhausted) {
             resetForSeek()
             Log.d(TAG, "Self-heal: upstream EOS cleared, native reset")
+        }
+
+        // A read failure held back behind frames already produced.
+        pendingReadFailure?.let {
+            pendingReadFailure = null
+            throw it
         }
 
         if (flushComplete) return 0
@@ -204,7 +214,13 @@ class NativeResamplingPcmSource(
                     if (pushbackFrames == 0) pushbackReadPos = 0
                     n
                 } else {
-                    upstream.readInterleaved(inputBuf, toRead)
+                    try {
+                        upstream.readInterleaved(inputBuf, toRead)
+                    } catch (e: Exception) {
+                        if (totalOut == 0) throw e
+                        pendingReadFailure = e
+                        break
+                    }
                 }
 
                 // Retired mid-read (the re-entrant drain-swap): the read in flight is the next source's first
@@ -299,6 +315,7 @@ class NativeResamplingPcmSource(
         pushbackFrames = 0
         pushbackReadPos = 0
         strandedInput = null
+        pendingReadFailure = null
         onReset?.invoke()
     }
 
