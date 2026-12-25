@@ -621,6 +621,8 @@ internal class PassageHost(
      * @param discardedFrames the buffered frames the cut discarded.
      * @param positionFrames the cut in frames from the outgoing track's start.
      * @param positionExact false when a seek has put the position in doubt and the source does not seek exactly.
+     * @param mixEndFrames where the last mix marked before this skip ends, in the session's frame count; -1 with none.
+     *   A cut before it still hears the earlier mix.
      */
     fun planSkip(
         match: SkipMatch,
@@ -629,6 +631,7 @@ internal class PassageHost(
         positionFrames: Long,
         positionExact: Boolean,
         withdrawnBytes: Int,
+        mixEndFrames: Long,
     ) {
         check(skipLoaded && mixIndex == 0 && segPos == 0) { "planSkip outside a fresh skip load: $state" }
         val withdrawn = (withdrawnBytes / skipBytesPerFrame).toLong()
@@ -637,6 +640,7 @@ internal class PassageHost(
         val beats = PassageBeats(PassageStretchPlan.beatAt(match.outgoing, timeSec), match.incoming)
         var wait = -1L
         val reason = when {
+            cutFrames < mixEndFrames -> "an earlier mix is still sounding at the cut"
             !positionExact -> "the position after a seek is not exact"
             chainBusy -> "a DSP stage is changing"
             chainSteadyFrames < discardedFrames -> "the chain's delay changed within the buffered audio"

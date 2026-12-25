@@ -73,7 +73,7 @@ class PassageHostSkipPlanTest {
     private fun plan(rig: PassageSeam.HostRig, discarded: Long = withdrawn.toLong(), exact: Boolean = true, tempo: BeatGrid = incoming) =
         rig.host.planSkip(
             SkipMatch(outgoing, tempo, exact) { published += it }, cutFrames = 0L, discardedFrames = discarded,
-            positionFrames = 0L, positionExact = exact, withdrawnBytes = withdrawn * 4,
+            positionFrames = 0L, positionExact = exact, withdrawnBytes = withdrawn * 4, mixEndFrames = -1L,
         )
 
     private fun steady(rig: PassageSeam.HostRig) {
@@ -196,6 +196,28 @@ class PassageHostSkipPlanTest {
             repeat(chunks) { rig.host.noteChain(64, false, chunk) }
             plan(rig, discarded = 16_000L)
             assertEquals("$chunks chunks (${chunks * chunk} frames) since the change", planned, rig.host.skipWaitPending)
+        }
+    }
+
+    /**
+     * TA1: the same plan with the last mix ending one frame after the cut, then exactly at it; asserts refused with the
+     *   unmatched skip's frames, then planned.
+     * TA2: a skip is matched again from the moment the earlier fade has been heard out.
+     * TA3: local contract: a cut before the mix's end is refused, a cut at it is not.
+     */
+    @Test
+    fun `a cut before the last mix's end is refused and a cut at it is planned`() {
+        val end = 5_000L
+        for ((cut, planned) in listOf(end - 1 to false, end to true)) {
+            val rig = loaded()
+            steady(rig)
+            rig.host.planSkip(
+                SkipMatch(outgoing, incoming, true) { published += it }, cutFrames = cut,
+                discardedFrames = withdrawn.toLong(), positionFrames = 0L, positionExact = true,
+                withdrawnBytes = withdrawn * 4, mixEndFrames = end,
+            )
+            assertEquals("cut $cut, mix end $end", planned, rig.host.skipWaitPending)
+            if (!planned) assertToday("cut $cut", rig, prefix(rig, 4), 4)
         }
     }
 }

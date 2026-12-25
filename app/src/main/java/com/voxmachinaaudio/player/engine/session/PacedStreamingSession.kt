@@ -377,8 +377,9 @@ class PacedStreamingSession(
 
     /**
      * The frames, in the session-continuous [framesEmitted] domain, at which an armed Passage mix's
-     * audible span begins (B's first frame, the cut) and ends (the cut plus h). -1 = no mix. The coordinator derives the
-     * snapshot's CROSSFADE label from these against the deployed position every pacing tick; the session's own disposal
+     * audible span begins (B's first frame, the cut) and ends (the cut plus the mix's span). -1 = no mix. The coordinator
+     * derives the snapshot's CROSSFADE label from these against the deployed position every pacing tick, and a skip's cut
+     * reads the end to refuse a beat match while the mix still sounds; the session's own disposal
      * of the Passage (T14, seek, flush) withdraws them, and the session's end withdraws the label at once (the coordinator,
      * on termination). Written on the pacing thread (arm, dispose); @Volatile for the tick.
      *
@@ -2192,6 +2193,8 @@ class PacedStreamingSession(
                 // The beat match's cut, in [framesEmitted]'s pre-cut domain; read only when the request carries a match.
                 val skipMatch = t14Pending.skipMatch
                 var matchCutFrames = 0L
+                // Read before the disposal below clears it: a cut before this end still hears the earlier mix.
+                val earlierMixEndFrames = passageMixEndFrames
                 // The pair in force at the cut (factor, ceiling), written by a successful withdrawal that holds; the
                 // level callback reads it as A's level at the mix's first byte.
                 val skipCutPair = FloatArray(2)
@@ -2410,6 +2413,7 @@ class PacedStreamingSession(
                                 skipMatch, matchCutFrames, framesEmitted - matchCutFrames, matchCutFrames - trackOffsetFramesProvider(),
                                 positionExact = skipMatch.exactSeek || seekedAtCommits != drainCommits.get(),
                                 withdrawnBytes = withdrawnBytes,
+                                mixEndFrames = earlierMixEndFrames,
                             )
                         }
                         markPassageMix(0L, span)
