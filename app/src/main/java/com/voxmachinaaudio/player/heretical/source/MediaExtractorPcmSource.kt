@@ -45,6 +45,7 @@ import java.nio.ByteOrder
  * ```
  * ContentURI → MediaExtractor → MediaCodec → short/float → float32 → this
  *           → HereticalDspChainBuilder → HotSwappableResamplerSource
+ *           → [HereticalDspChainBuilder's output-rate chain] → HereticalGainStage
  *           → HereticalPcmSource → HereticalAudioTrackSink
  * ```
  *

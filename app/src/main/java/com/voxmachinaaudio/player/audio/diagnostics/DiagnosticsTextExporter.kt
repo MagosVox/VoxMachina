@@ -112,6 +112,7 @@ internal class DiagnosticsTextExporter(
         useLiveClipCounts: Boolean = false,
         liveClipCounts: com.voxmachinaaudio.player.common.SessionClipCounts? = null,
         hereticalTemperedStage: String? = null,
+        hereticalRoom: String? = null,
     ): String = buildString {
         // The LIVE lane's counts: while the heretical lane plays, its own ledger is the truth (the engine's is not this session's).
         val clipCounts = if (useLiveClipCounts) liveClipCounts else diag.clipCounts
@@ -131,7 +132,7 @@ internal class DiagnosticsTextExporter(
         appendLine()
         appendClockSection(diag.pacing, diag.transport)
         appendLine()
-        appendPacingSection(diag.pacing, hereticalTemperedStage)
+        appendPacingSection(diag.pacing, hereticalTemperedStage, hereticalRoom)
         appendLine()
         appendIntegritySection(diag.pacing?.integrity)
         appendLine()
@@ -682,7 +683,7 @@ internal class DiagnosticsTextExporter(
     }
 
 
-    private fun StringBuilder.appendPacingSection(p: PacingDiagnostics?, hereticalTemperedStage: String? = null) {
+    private fun StringBuilder.appendPacingSection(p: PacingDiagnostics?, hereticalTemperedStage: String? = null, hereticalRoom: String? = null) {
         appendLine("[PACING]")
         if (p == null) {
             appendNullable("framesEmitted", null)
@@ -722,6 +723,7 @@ internal class DiagnosticsTextExporter(
             appendNullable("temperedDisplay", null)
             appendNullable("temperedSourceIsDsd", null)
             appendNullable("hereticalTemperedStage", hereticalTemperedStage)
+            appendNullable("hereticalRoom", hereticalRoom)
             return
         }
         appendNullable("framesEmitted", p.framesEmitted)
@@ -772,6 +774,7 @@ internal class DiagnosticsTextExporter(
         appendNullable("temperedDisplay", temperedDisplaySummary(p.temperedDisplay))
         appendNullable("temperedSourceIsDsd", p.temperedSourceIsDsd)
         appendNullable("hereticalTemperedStage", hereticalTemperedStage)
+        appendNullable("hereticalRoom", hereticalRoom)
     }
 
     /** One-line summary of a [TemperedDisplay] for the export: the resolution's kind and figures, and the stamped notch; null stays null. */

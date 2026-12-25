@@ -76,7 +76,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Resolves the target [BtRoute] only from the user's saved BT route selection,
  * captures codec configuration at
  * construction time (static-target rule), constructs the full audio pipeline
- * (DSP → resampler → [HereticalAudioTrackSink] on the AudioTrack path;
+ * (BassPrint → resampler → DSP → [HereticalAudioTrackSink] on the AudioTrack path;
  * DSP → resampler → [HereticalPcmPacker] (with TPDF dither) → AAudio on the PENITENT-GRANTED
  * path; native DSD → [HereticalDsdAudioTrackSink] via the pre-emptive DSD fork),
  * and returns a ready [HereticalStreamingSession] / [HereticalAAudioStreamingSession] /
@@ -612,12 +612,12 @@ internal class HereticalSessionFactory(
     /** Internal result of [buildAudioSource]. */
     private data class AudioSourceResult(
         /**
-         * The fully-assembled PCM source: resampler → gain stage → pcm-quantizer.
+         * The fully-assembled PCM source: resampler → effects chain → gain stage → pcm-quantizer.
          *
          * Null when [buildAudioSource] was called with `deferOutputChain=true` (Penitent early
          * build). On the deferred path the output chain does not exist
          * yet; it is built at COMMIT time by [buildOutputChain] once the realized HAL rate is known.
-         * Non-null on `deferOutputChain=false` (AudioTrack path — byte-identical to today).
+         * Non-null on `deferOutputChain=false` (AudioTrack path).
          */
         val audioSource: HereticalAudioSource?, // nullable: null on deferred Penitent early build
         val dspWarnings: List<String>,
@@ -1087,7 +1087,7 @@ internal class HereticalSessionFactory(
         // HereticalDspChainBuilder.build()'s processor-construction predicates BYTE-FOR-BYTE
         // so "DSP active" cannot front an empty chain (EXCEPT the stage's residue: a session the stage was wanted for that failed to build
         // still carries `dspActive` true, and keeps the float arm; and a SECOND residue:
-        // a convolver enabled with an IR loaded that builds no processor still carries `dspActive` true: the IR's re-fit to the source rate returned null (a refused
+        // a convolver enabled with an IR loaded that builds no processor still carries `dspActive` true: the IR's re-fit to the rate the room runs at returned null (a refused
         // or failed resample), or the ConvolverProcessor's construction threw; both are known only at build, after this read), and the SELECTING decision (SinkSelector)
         // and the actual processor construction (HereticalDspChainBuilder.build()) read the SAME
         // live lambdas — for the EQ, convolver, crossfeed and auditory-comp stages they are read here and
@@ -1103,7 +1103,7 @@ internal class HereticalSessionFactory(
         //            OR the BassPrint stage resolved (temperedWanted).
         // Mirrors:
         //   EqProcessor built iff eqConfig.enabled && !eqConfig.isFlat()  (HereticalDspChainBuilder.build)
-        //   ConvolverProcessor built iff convolverConfig.enabled && convolverIr != null AND the IR re-fits to the source rate and the processor constructs (the named residue above)
+        //   ConvolverProcessor built iff convolverConfig.enabled && convolverIr != null AND the IR re-fits to the rate the room runs at and the processor constructs (the named residue above)
         //   CrossfeedProcessor built iff crossfeedConfig.enabled
         //   AuditoryCompProcessor built iff auditoryCompConfig.enabled
         //   TemperedProcessor built iff the track resolved at the call's notch and policy (the snapshot of THIS create, resolved at the
@@ -1686,6 +1686,10 @@ internal class HereticalSessionFactory(
             auditoryCompReferenceLevelDb = dsp.auditoryCompReferenceLevelDb,
             convolverActive = dsp.convolverActive,
             convolverIrName = dsp.convolverIrName,
+            convolverIrTaps = dsp.convolverIrTaps,
+            convolverIrRateHz = dsp.convolverIrRateHz,
+            convolverIrFileFrames = dsp.convolverIrFileFrames,
+            convolverIrFileRateHz = dsp.convolverIrFileRateHz,
             headroomActive = dsp.headroomActive,
             // Realized output encoding fields
             outputBitDepth = outputBitDepth,
@@ -2404,6 +2408,10 @@ internal class HereticalSessionFactory(
             auditoryCompReferenceLevelDb = dsp.auditoryCompReferenceLevelDb,
             convolverActive = dsp.convolverActive,
             convolverIrName = dsp.convolverIrName,
+            convolverIrTaps = dsp.convolverIrTaps,
+            convolverIrRateHz = dsp.convolverIrRateHz,
+            convolverIrFileFrames = dsp.convolverIrFileFrames,
+            convolverIrFileRateHz = dsp.convolverIrFileRateHz,
             // The heretical path applies NO default headroom, so
             // dsp.headroomActive is always false.
             headroomActive = dsp.headroomActive,
@@ -3173,7 +3181,7 @@ internal class HereticalSessionFactory(
      *   Call [buildOutputChain] at COMMIT with the realized HAL rate to build the output chain.
      *
      *   When **false** (AudioTrack path `create()`, or any caller that needs the full chain
-     *   at the request rate): byte-identical to today — all output-chain fields populated.
+     *   at the request rate): all output-chain fields populated.
      */
     private fun buildAudioSource(
         format: HereticalAudioFormat,
@@ -3684,15 +3692,18 @@ internal class HereticalSessionFactory(
             deferReset = deferOutputChain,
         )
 
-        // ── DSP chain (audiophile convention: DSP at SOURCE rate) ────────────────
+        // ── DSP chain ahead of the resampler, at SOURCE rate ────────────────
+        // The BassPrint stage always runs here. EQ, crossfeed, compensation and room run here only on the deferred (AAudio) build; on the AudioTrack
+        // path they are built below, over the resampler's output.
+        fun <T> aheadOfResampler(get: () -> T?): () -> T? = if (deferOutputChain) get else ({ null })
         val (chainSource, dspWarnings, dspState) = HereticalDspChainBuilder.build(
             baseSource = conformedSource,
             sourceSampleRateHz = sourceSampleRateHz,
-            getEqConfiguration = getEqConfiguration,
-            getConvolverConfiguration = getConvolverConfiguration,
-            getLoadedConvolverIr = getLoadedConvolverIr,
-            getCrossfeedConfiguration = getCrossfeedConfiguration,
-            getAuditoryCompConfiguration = getAuditoryCompConfiguration,
+            getEqConfiguration = aheadOfResampler(getEqConfiguration),
+            getConvolverConfiguration = aheadOfResampler(getConvolverConfiguration),
+            getLoadedConvolverIr = aheadOfResampler(getLoadedConvolverIr),
+            getCrossfeedConfiguration = aheadOfResampler(getCrossfeedConfiguration),
+            getAuditoryCompConfiguration = aheadOfResampler(getAuditoryCompConfiguration),
             temperedBuild = temperedPlacement.build,
         )
         // The credit is the credit of the stage THIS session's chain actually holds, and of no other: 0 for identity and a stage that failed to build.
@@ -3757,8 +3768,8 @@ internal class HereticalSessionFactory(
         }
 
         // AudioTrack path (deferOutputChain=false): build full chain at request rate.
-        // SYNC-REF: parallel construction to [buildOutputChain] (Penitent COMMIT path). Any change
-        // to the wrapper-stack order (ironFurnace → gainStage → pcmSource) must be mirrored there.
+        // SYNC-REF: parallel construction to [buildOutputChain] (Penitent COMMIT path): ironFurnace → gainStage → pcmSource.
+        // The one deliberate difference is the effects chain between ironFurnace and gainStage here; there it runs ahead of the resampler.
         val filterMode = getResamplerFilterMode()
         // A resampler that cannot be built (memory ceiling, or no native handle) is a
         // typed rejection, never a source that plays silence. The decode chain opened above is released first.
@@ -3799,6 +3810,18 @@ internal class HereticalSessionFactory(
             }
         }
 
+        // EQ, crossfeed, compensation and room, at the OUTPUT rate (the engine lane's order: resample, then the chain). Closing this wrapper closes
+        // the resampler and destroys the processors.
+        val (effectsSource, effectsWarnings, effectsState) = HereticalDspChainBuilder.build(
+            baseSource = ironFurnace,
+            sourceSampleRateHz = format.sampleRateHz,
+            getEqConfiguration = getEqConfiguration,
+            getConvolverConfiguration = getConvolverConfiguration,
+            getLoadedConvolverIr = getLoadedConvolverIr,
+            getCrossfeedConfiguration = getCrossfeedConfiguration,
+            getAuditoryCompConfiguration = getAuditoryCompConfiguration,
+        )
+
         // Float-domain gain stage: the last float stage before quantization.
         // GainState is RG-only; DVC and balance are not on the heretical path.
         // Seeds the GainState from computeRg(src RG locals) — not engine state.
@@ -3808,7 +3831,7 @@ internal class HereticalSessionFactory(
             rgLinear = computeRg(srcRgTrackGainDb, srcRgTrackPeak, srcRgAlbumGainDb, srcRgAlbumPeak, srcIsOpus, temperedCreditDb, seedMeasured).linear,
         )
         val gainStage = HereticalGainStage(
-            upstream = ironFurnace,
+            upstream = effectsSource,
             initialGainState = initialGainState,
         )
 
@@ -3826,10 +3849,10 @@ internal class HereticalSessionFactory(
             if (sourceSampleRateHz != format.sampleRateHz) filterMode else null
         return BuildResult.Ok(AudioSourceResult(
             audioSource = pcmSource2,
-            dspWarnings = dspWarnings,
+            dspWarnings = dspWarnings + effectsWarnings,
             sourceSampleRateHz = sourceSampleRateHz,
             probedDurationMs = probedDurationMs,
-            dspState = dspState,
+            dspState = effectsState.copy(temperedActive = dspState.temperedActive, temperedBuildFailed = dspState.temperedBuildFailed),
             resamplerFilterMode = reportedFilterMode,
             gainStage = gainStage,
             sourceFormatLabel = sourceFormatLabel,

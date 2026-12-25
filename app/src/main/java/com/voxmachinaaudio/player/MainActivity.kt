@@ -2006,6 +2006,11 @@ class MainActivity : ComponentActivity() {
                                 com.voxmachinaaudio.player.ui.viewmodel.hereticalStageTruthOf(playbackVm.pipelineDiagnosticsFlow.value),
                             )
                         } else null,
+                        hereticalRoom = if (playbackVm.fidelityPolicy.value.isHeretical()) {
+                            com.voxmachinaaudio.player.ui.viewmodel.hereticalRoomExportSummary(
+                                com.voxmachinaaudio.player.ui.viewmodel.hereticalRoomOf(playbackVm.pipelineDiagnosticsFlow.value),
+                            )
+                        } else null,
                     )
                     val crashLog = readCrashLog(this@MainActivity)
                     val text = if (crashLog != null) {
@@ -5885,6 +5890,7 @@ private fun ConvolverContent(viewModel: PlaybackViewModel) {
     val configuration by viewModel.convolverConfiguration.collectAsStateWithLifecycle()
     val loadedIr by viewModel.loadedConvolverIr.collectAsStateWithLifecycle()
     val loadError by viewModel.convolverLoadError.collectAsStateWithLifecycle()
+    val pipelineDiag by viewModel.pipelineDiagnosticsFlow.collectAsStateWithLifecycle()
     val staticDiag by viewModel.staticDiagnostics.collectAsStateWithLifecycle()
     val dspMutationEnabled by viewModel.dspMutationEnabled.collectAsStateWithLifecycle()
 
@@ -5907,6 +5913,7 @@ private fun ConvolverContent(viewModel: PlaybackViewModel) {
         // The lockout's words follow the policy that holds it (LocalLockedByCreed, provided at the root).
         isBitPerfect = staticDiag.sessionPolicy?.refusesProcessorChain() == true,
         loadedIr = loadedIr,
+        playingRoom = com.voxmachinaaudio.player.ui.viewmodel.hereticalRoomOf(pipelineDiag),
         loadError = loadError,
         canApply = canApply,
         applyBlockedReason = applyBlockedReason,
@@ -8723,6 +8730,7 @@ internal fun buildDiagnosticsText(
     useLiveClipCounts: Boolean = false,
     liveClipCounts: com.voxmachinaaudio.player.common.SessionClipCounts? = null,
     hereticalTemperedStage: String? = null,
+    hereticalRoom: String? = null,
 ): String {
     // android.os.Build.VERSION.RELEASE / BRAND / MODEL are platform statics
     // that return null when the Android framework is not loaded (e.g. JVM
@@ -8740,7 +8748,7 @@ internal fun buildDiagnosticsText(
         model = android.os.Build.MODEL ?: "(unknown)",
     )
     return com.voxmachinaaudio.player.audio.diagnostics.DiagnosticsTextExporter(env)
-        .build(diag, postSetCurDelayOverrideMs, hvcSetCurLog, postSetInterfaceDelayOverrideMs, useLiveClipCounts, liveClipCounts, hereticalTemperedStage)
+        .build(diag, postSetCurDelayOverrideMs, hvcSetCurLog, postSetInterfaceDelayOverrideMs, useLiveClipCounts, liveClipCounts, hereticalTemperedStage, hereticalRoom)
 }
 
 /**

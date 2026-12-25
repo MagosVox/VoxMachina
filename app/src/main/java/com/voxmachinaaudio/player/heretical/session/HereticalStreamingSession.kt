@@ -564,7 +564,7 @@ internal class HereticalStreamingSession(
                 Log.w(TAG, "start: sink.close() threw — proceeding to source/wake-lock release", t)
             }
             // Close BOTH the top source AND the resampler-unowned base sub-chain.
-            // source.close() propagates pcmSource2 → gainStage → ironFurnace (HotSwappableResamplerSource),
+            // source.close() propagates pcmSource2 → gainStage → effects chain → ironFurnace (HotSwappableResamplerSource),
             // which by contract does NOT close its `inner`. sessionSource IS that inner (DSP chain →
             // channel-conform → native decoder). Without this second close the FlacDecoderWrapper /
             // FfmpegDecoderWrapper native handle and dup'd FD leak on every teardown. Each close is

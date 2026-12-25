@@ -47,7 +47,7 @@ internal data class GainState(
 
 /**
  * Float-domain gain stage — applies ONE scalar in-place on the interleaved stereo
- * [FloatArray] produced by the upstream resampler: ReplayGain, or, under the loudness source,
+ * [FloatArray] produced upstream: ReplayGain, or, under the loudness source,
  * the measured level (a LOUDNESS want plus the
  * credit the stage took is NOT ReplayGain; the stage is source-blind, it applies the scalar the
  * service boundary computed).
@@ -62,7 +62,7 @@ internal data class GainState(
  * ## Pipeline position
  *
  * ```
- * … → HotSwappableResamplerSource → [HereticalGainStage] → HereticalPcmSource → AudioTrack
+ * … → HotSwappableResamplerSource → [AudioTrack path: DSP chain] → [HereticalGainStage] → HereticalPcmSource → AudioTrack
  * ```
  *
  * Inserted as the LAST float stage before quantization so gain acts on the final

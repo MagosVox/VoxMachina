@@ -1277,7 +1277,7 @@ class PlaybackViewModel : ViewModel() {
         val chosen = parseResamplerFilterMode(_resampleFilterMode.value)
         val heretical = _fidelityPolicy.value.isHeretical()
         // An accepted offer that has not drained yet is a CHOICE in flight, not a divergence: the running mode is still the
-        // old one until the pacing thread drains it (at most one read), so nothing is declared meanwhile.
+        // old one until the pacing thread drains it (the next read; never, in this song, once its effects ring out), so nothing is declared meanwhile.
         val offerPending = if (heretical) playbackService?.hereticalResamplerOfferPending() == true else engine?.resamplerOfferPending() == true
         val running = if (heretical) playbackService?.hereticalRunningResamplerFilterMode() else engine?.runningResamplerFilterMode()
         val record = if (heretical) playbackService?.hereticalResamplerRefusal() else engine?.resamplerRefusal?.value

@@ -106,7 +106,7 @@ import com.voxmachinaaudio.player.ui.util.VoxOrientation
  * unaffected by the landscape split.
  */
 @Composable
-fun ConvolverSubSection(
+internal fun ConvolverSubSection(
     configuration: ConvolverConfiguration,
     isBitPerfect: Boolean,
     loadedIr: ConvolverIr?,
@@ -129,6 +129,8 @@ fun ConvolverSubSection(
      */
     dspMutationEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+    /** The room the playing or last-stopped heretical session was built with, else null (the engine's fit of [loadedIr] is described). */
+    playingRoom: com.voxmachinaaudio.player.ui.viewmodel.HereticalRoom? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -220,7 +222,7 @@ fun ConvolverSubSection(
             )
         } else {
             // ---- ACTIVE IR state ----
-            ActiveIrHeader(loadedIr)
+            ActiveIrHeader(loadedIr, playingRoom)
 
             Spacer(modifier = Modifier.height(paneDims.spacerSm))
 
@@ -561,7 +563,7 @@ private fun EmptyIrState(
 }
 
 @Composable
-private fun ActiveIrHeader(ir: ConvolverIr) {
+private fun ActiveIrHeader(ir: ConvolverIr, playingRoom: com.voxmachinaaudio.player.ui.viewmodel.HereticalRoom?) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -583,10 +585,14 @@ private fun ActiveIrHeader(ir: ConvolverIr) {
             )
             Spacer(modifier = Modifier.height(2.dp))
             val channelLabel = if (ir.channels == 1) "mono" else "stereo"
-            val rateLabel = if (ir.originalRateHz != ir.finalRateHz) {
-                "${ir.originalRateHz / 1000} kHz → ${ir.finalRateHz / 1000} kHz"
+            // A session still playing a previously loaded file does not describe this one.
+            val playing = playingRoom?.takeIf { it.fileRateHz == ir.originalRateHz && it.fileFrames == ir.rawSamples.size / ir.channels }
+            val taps = playing?.taps ?: ir.taps
+            val rateHz = playing?.rateHz ?: ir.finalRateHz
+            val rateLabel = if (ir.originalRateHz != rateHz) {
+                "${ir.originalRateHz / 1000} kHz → ${rateHz / 1000} kHz"
             } else {
-                "${ir.finalRateHz / 1000} kHz"
+                "${rateHz / 1000} kHz"
             }
             val peakLabel = if (ir.peakGainDb.isFinite()) {
                 // One locale for the whole sentence: the figures are Locale.ROOT, as the kept-room label's are.
@@ -596,9 +602,9 @@ private fun ActiveIrHeader(ir: ConvolverIr) {
                 "silent"
             }
             // The cut, stated: appended only where the kept room is shorter than its file.
-            val keptLabel = ir.keptRoom()?.takeIf { it.cut }?.let { " · ${it.keptOfFileLabel()} kept" }.orEmpty()
+            val keptLabel = (if (playing != null) playing.kept else ir.keptRoom())?.takeIf { it.cut }?.let { " · ${it.keptOfFileLabel()} kept" }.orEmpty()
             Text(
-                "${ir.taps} taps · $channelLabel · $rateLabel · $peakLabel$keptLabel",
+                "$taps taps · $channelLabel · $rateLabel · $peakLabel$keptLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = DimWhite,
             )

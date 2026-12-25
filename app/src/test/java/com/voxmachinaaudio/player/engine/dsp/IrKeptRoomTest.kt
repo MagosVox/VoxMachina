@@ -308,8 +308,8 @@ class IrKeptRoomTest {
         assertEquals(65_537L, irYieldFrames(60_212, 44_100, 48_000))
     }
 
-    // TA1: SOURCE PIN (the two composables cannot run on the JVM). In ui/components/RenderPipelineCard.kt the "Kept" PipelineRow is shown from `irKeptRoom(` and ONLY under a `.cut` check
-    //   (`if (room != null && room.cut)` precedes `PipelineRow("Kept", room.keptOfFileLabel())`); in ui/screens/dsp/ConvolverSubSection.kt the suffix is built from `keptRoom()?.takeIf { it.cut }`
+    // TA1: SOURCE PIN. In ui/components/RenderPipelineCard.kt the "Kept" PipelineRow is shown from `irKeptRoom(` and ONLY under a `.cut` check
+    //   (`if (room != null && room.cut)` precedes `PipelineRow("Kept", room.keptOfFileLabel())`); in ui/screens/dsp/ConvolverSubSection.kt the suffix is built under `.takeIf { it.cut }` from the playing room, else `ir.keptRoom()`,
     //   and reads " · <label> kept". POSITIVE CONTROLS: the same check fails on a planted body that shows the row without the `.cut` guard.
     // TA2: a room that is not cut never shows the line (the guard is what the predicate tests prove right); and the screen and the card state the same words from one function.
     // TA3: SR-I1-style single source (one function for the card, the screen and the export); SR-I5. Declared limit: a structural pin, not a render.
@@ -332,7 +332,7 @@ class IrKeptRoomTest {
         fun src(rel: String) = strip(java.io.File(root, "java/com/voxmachinaaudio/player/$rel").readText().replace("\r\n", "\n"))
         assertTrue("RenderPipelineCard: the Kept row sits under the cut check, after irKeptRoom(", cardGuarded(src("ui/components/RenderPipelineCard.kt")))
         val screen = src("ui/screens/dsp/ConvolverSubSection.kt")
-        assertTrue("ConvolverSubSection: suffix from keptRoom()?.takeIf { it.cut }", screen.contains("keptRoom()?.takeIf { it.cut }"))
+        assertTrue("ConvolverSubSection: suffix under the cut check", screen.contains("(if (playing != null) playing.kept else ir.keptRoom())?.takeIf { it.cut }"))
         assertTrue("ConvolverSubSection: suffix reads ' · <label> kept'", screen.contains("\" · \${it.keptOfFileLabel()} kept\""))
     }
 

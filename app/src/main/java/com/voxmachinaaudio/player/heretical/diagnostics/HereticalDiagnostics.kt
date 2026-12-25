@@ -312,6 +312,11 @@ public data class HereticalDiagnosticsSnapshot(
     val convolverActive: Boolean = false,
     /** Loaded impulse-response display name, or null when convolver inactive. */
     val convolverIrName: String? = null,
+    /** The built room's taps and rate, and its file's frames and rate. Null without one. */
+    val convolverIrTaps: Int? = null,
+    val convolverIrRateHz: Int? = null,
+    val convolverIrFileFrames: Int? = null,
+    val convolverIrFileRateHz: Int? = null,
 
     /**
      * Headroom stage active — **always `false` on the heretical/penitent path**: there is no default −2 dB headroom.
@@ -552,10 +557,10 @@ public data class HereticalDiagnosticsSnapshot(
      * emitPosture but this field retains its COMMIT-time value — a reconnect-staleness carry (see
      * [com.voxmachinaaudio.player.heretical.session.HereticalReconnectWorker]).
      *
-     * NOT RENDERED: the rendered tier surfaces (badge, AdvancedDiagnostics "Sharing Mode" row,
+     * NOT RENDERED AS A TIER: the rendered tier surfaces (badge, AdvancedDiagnostics "Sharing Mode" row,
      * SignalPathVerdict) all derive their label from the LIVE [posture], NOT this field, so they cannot diverge from the badge across a reconnect.
      * This field is retained as the raw COMMIT-time witness value (ABI-pinned by TruthfulTierSharingModeAbiTest);
-     * it currently has no UI read-site.
+     * the Pipeline Card reads only whether it is set (an AAudio session runs DSP ahead of the resampler).
      */
     val aaudioSharingMode: Int = -1, // (-1 = no AAudio session; 0 = EXCLUSIVE, 1 = SHARED)
 

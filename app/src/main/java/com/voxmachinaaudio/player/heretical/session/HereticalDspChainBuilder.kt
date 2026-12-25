@@ -63,6 +63,11 @@ internal data class HereticalDspChainState(
     val temperedActive: Boolean = false,
     /** The stage was wanted (a resolution was handed in) and its construction threw: the session plays without it, and says so. */
     val temperedBuildFailed: Boolean = false,
+    /** The room the convolver was built with: its taps and rate, and its file's frames and rate. Null without one. */
+    val convolverIrTaps: Int? = null,
+    val convolverIrRateHz: Int? = null,
+    val convolverIrFileFrames: Int? = null,
+    val convolverIrFileRateHz: Int? = null,
 ) {
     companion object {
         /** All stages inert — used when no DSP chain state is available. */
@@ -79,17 +84,17 @@ internal data class HereticalDspChainState(
 /**
  * DSP chain wrapper source for the heretical pipeline.
  *
- * Wraps an [upstream] [PcmFloatSource] (the decoded baseSource at SOURCE rate) and applies
- * the DSP processor chain in-place on each [readInterleaved] call.
+ * Wraps an [upstream] [PcmFloatSource] and applies the DSP processor chain in-place on each
+ * [readInterleaved] call, at [upstream]'s rate.
  *
- * ## Pipeline position (audiophile convention — DSP at source rate)
+ * ## Pipeline position
  *
+ * AudioTrack path, two instances:
  * ```
- * baseSource → [this class: DSP at source rate] → HotSwappableResamplerSource → HereticalPcmSource
+ * baseSource → [BassPrint stage, source rate] → HotSwappableResamplerSource
+ *            → [EQ, crossfeed, compensation, room, output rate] → HereticalGainStage → HereticalPcmSource
  * ```
- *
- * All processors are constructed with the SOURCE sample rate (not the output/codec rate) per
- * audiophile convention — process signal before rate conversion.
+ * AAudio path, one instance holding every stage, at source rate, ahead of the resampler.
  *
  * ## Headroom
  *
@@ -175,7 +180,8 @@ internal class HereticalDspChainSource(
      */
     override fun readInterleaved(target: FloatArray, requestedFrames: Int): Int {
         val actualFrames: Int
-        val readFrames = upstream.readInterleaved(target, requestedFrames)
+        // An ended upstream is not read again: a resampler swap landing on that read would restart an ended stream under the ring-out.
+        val readFrames = if (upstream.isExhausted) 0 else upstream.readInterleaved(target, requestedFrames)
         if (readFrames > 0) {
             tailRemaining = TAIL_UNARMED // real audio flowed (a seek or swap rejoined the stream): any armed tail is void
             actualFrames = readFrames
@@ -236,7 +242,7 @@ internal class HereticalDspChainSource(
 /**
  * Assembles the heretical DSP chain from injected configurations.
  *
- * Constructs DSP processors at SOURCE rate (audiophile convention) and wraps them in a
+ * Constructs DSP processors at the rate the chain runs and wraps them in a
  * [HereticalDspChainSource] over the given [baseSource].
  *
  * Returns the assembled [PcmFloatSource] and a list of any DSP construction warnings
@@ -249,8 +255,8 @@ internal object HereticalDspChainBuilder {
     /**
      * Build the DSP chain over [baseSource] using the provided configuration accessors.
      *
-     * All processors are constructed with [sourceSampleRateHz] (the SOURCE rate, not the
-     * output rate) per audiophile convention.
+     * All processors are constructed with [sourceSampleRateHz], which must be [baseSource]'s
+     * rate: the decoded rate ahead of the resampler, the output rate after it.
      *
      * @return Pair of (assembled PcmFloatSource, list of construction warnings).
      */
@@ -286,7 +292,7 @@ internal object HereticalDspChainBuilder {
             }
         }
 
-        // EQ processor — constructed at SOURCE rate.
+        // EQ processor.
         val eqConfig = getEqConfiguration()
         val eqProc: EqProcessor? = if (eqConfig != null && eqConfig.enabled && !eqConfig.isFlat()) {
             try {
@@ -307,14 +313,15 @@ internal object HereticalDspChainBuilder {
             }
         } else null
 
-        // Convolver processor — constructed at SOURCE rate.
+        // Convolver processor.
+        var builtIr: ConvolverIr? = null
         val convolverConfig = getConvolverConfiguration()
         val convolverIr = getLoadedConvolverIr()
         val convolverProc: ConvolverProcessor? = if (convolverConfig != null
             && convolverConfig.enabled && convolverIr != null
         ) {
             try {
-                // The engine's IR is fitted to the engine's last rate: re-fit it to this source rate.
+                // The engine's IR is fitted to the engine's last rate: re-fit it to this chain's rate.
                 val fitted = fitConvolverIrToRate(convolverIr, sourceSampleRateHz, irResampleDispatcher)
                 if (fitted == null) {
                     val warning = "ConvolverProcessor IR could not be fitted to ${sourceSampleRateHz}Hz"
@@ -326,7 +333,7 @@ internal object HereticalDspChainBuilder {
                     channelCount = 2,
                     blockSize = ConvolverProcessor.DEFAULT_BLOCK_SIZE,
                     ir = fitted,
-                )
+                ).also { builtIr = fitted }
             } catch (e: Throwable) {
                 val warning = "ConvolverProcessor construction failed at ${sourceSampleRateHz}Hz: " +
                     "${e.javaClass.simpleName}: ${e.message}"
@@ -336,7 +343,7 @@ internal object HereticalDspChainBuilder {
             }
         } else null
 
-        // Crossfeed processor — constructed at SOURCE rate.
+        // Crossfeed processor.
         val crossfeedConfig = getCrossfeedConfiguration()
         val crossfeedProc: CrossfeedProcessor? = if (crossfeedConfig != null && crossfeedConfig.enabled) {
             try {
@@ -352,7 +359,7 @@ internal object HereticalDspChainBuilder {
             }
         } else null
 
-        // Auditory Compensation processor — constructed at SOURCE rate.
+        // Auditory Compensation processor.
         val auditoryCompConfig = getAuditoryCompConfiguration()
         val auditoryCompProc: AuditoryCompProcessor? = if (auditoryCompConfig != null && auditoryCompConfig.enabled) {
             try {
@@ -398,6 +405,10 @@ internal object HereticalDspChainBuilder {
             // Deferred (Penitent) stage: its reset follows the applied seek, so it reads as live here.
             temperedActive = temperedStage != null && (temperedBuild?.deferReset == true || temperedStage.isActive),
             temperedBuildFailed = temperedBuildFailed,
+            convolverIrTaps = builtIr?.taps,
+            convolverIrRateHz = builtIr?.finalRateHz,
+            convolverIrFileFrames = builtIr?.let { it.rawSamples.size / it.channels },
+            convolverIrFileRateHz = builtIr?.originalRateHz,
         )
 
         return Triple(chainSource, dspWarnings, state)

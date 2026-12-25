@@ -476,8 +476,36 @@ fun HereticalPipelineCard(
                 }
             }
 
+            // ---- RESAMPLE stage — shown only when the Engine resampled ----
+            // sourceSampleRateHz != sampleRateHz means Iron Furnace ran before the hand-off. Placed below, on the side of DSP where this session's
+            // chain runs it.
+            val resampleStage: @Composable () -> Unit = {
+                if (snap.sourceSampleRateHz != snap.sampleRateHz) {
+                    PipelineStage("RESAMPLE") {
+                        PipelineRow(
+                            "Convert",
+                            // formatRate() mirrors engine RESAMPLE at RenderPipelineCard.kt:1598.
+                            "${formatRate(snap.sourceSampleRateHz)} → ${formatRate(snap.sampleRateHz)}",
+                        )
+                        // The real selected resampler mode (Mathematical / Minimum Phase /
+                        // Apodizing / Brickwall).
+                        PipelineRow("Filter", snap.resamplerFilterMode?.label ?: "—") // Sentence-case
+                        snap.resamplerFilterMode?.let { mode ->
+                            PipelineRow("Profile", mode.description)
+                        }
+                        snap.measuredFigures?.let { PipelineRow("Measured", it.readout) }
+                        clipCounts?.droppedInputText()?.let { PipelineRow("Dropped", it, valueColor = DimWhite) }
+                    }
+                    Spacer(modifier = Modifier.height(1.dp)) // Connector sentinel mirrors engine
+                }
+            }
+
+            // aaudioSharingMode is -1 except on a snapshot built for an AAudio session.
+            val dspRunsBeforeResampler = snap.aaudioSharingMode >= 0
+            if (!dspRunsBeforeResampler) resampleStage()
+
             // ---- DSP stage — heretical chain processors that went live ----
-            // DSP runs at SOURCE rate, before the Iron Furnace resample. Only USER-facing
+            // An AudioTrack session runs DSP after the resampler, an AAudio session before it. Only USER-facing
             // DSP stages live here (EQ / crossfeed / auditory-comp / convolver). The always-on
             // −2 dB headroom floor is its OWN stage below — mirroring the sacred card's standalone
             // HEADROOM stage — so it is confessed in the common no-DSP case instead of being hidden
@@ -504,38 +532,23 @@ fun HereticalPipelineCard(
                         }
                         if (snap.convolverActive) {
                             PipelineRow("Convolver", snap.convolverIrName ?: "IR loaded")
+                            // The cut, stated: shown only where the kept room is shorter than its file.
+                            com.voxmachinaaudio.player.ui.viewmodel.hereticalRoomOf(diag)?.kept?.takeIf { it.cut }?.let {
+                                PipelineRow("Kept", it.keptOfFileLabel())
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(1.dp)) // Connector sentinel mirrors engine
                 }
             }
 
+            if (dspRunsBeforeResampler) resampleStage()
+
             // ---- No HEADROOM stage ----
             // The heretical/penitent path applies NO default headroom (level is the phone's domain),
             // so snap.headroomActive is always false here and this stage can never render. The block
             // is removed rather than left dead. (The sacred card's standalone HEADROOM stage, Case B,
             // is independent and unaffected.)
-
-            // ---- RESAMPLE stage — shown only when the Engine resampled ----
-            // sourceSampleRateHz != sampleRateHz means Iron Furnace ran before AudioTrack hand-off.
-            if (snap.sourceSampleRateHz != snap.sampleRateHz) {
-                PipelineStage("RESAMPLE") {
-                    PipelineRow(
-                        "Convert",
-                        // formatRate() mirrors engine RESAMPLE at RenderPipelineCard.kt:1598.
-                        "${formatRate(snap.sourceSampleRateHz)} → ${formatRate(snap.sampleRateHz)}",
-                    )
-                    // The real selected resampler mode (Mathematical / Minimum Phase /
-                    // Apodizing / Brickwall).
-                    PipelineRow("Filter", snap.resamplerFilterMode?.label ?: "—") // Sentence-case
-                    snap.resamplerFilterMode?.let { mode ->
-                        PipelineRow("Profile", mode.description)
-                    }
-                    snap.measuredFigures?.let { PipelineRow("Measured", it.readout) }
-                    clipCounts?.droppedInputText()?.let { PipelineRow("Dropped", it, valueColor = DimWhite) }
-                }
-                Spacer(modifier = Modifier.height(1.dp)) // Connector sentinel mirrors engine
-            }
 
             // ---- NORMALIZATION stage — shown only when a source is active ----
             // Mirrors engine REPLAY GAIN shape at RenderPipelineCard.kt:1916.

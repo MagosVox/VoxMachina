@@ -62,7 +62,7 @@ internal enum class OutputEncoding(
 /**
  * Concrete [HereticalAudioSource] for the heretical pipeline.
  *
- * Reads float32 PCM from [upstream] (the assembled DSP → gain → resampler chain),
+ * Reads float32 PCM from [upstream] (the assembled resampler, DSP and gain chain),
  * and produces output according to [outputEncoding]:
  *
  * - **FLOAT** — float samples are passed through unchanged; the pacing loop writes
@@ -78,7 +78,7 @@ internal enum class OutputEncoding(
  *
  * ```
  * Decoder → [optional DsdToPcmSource] → DSP chain → HotSwappableResamplerSource
- *         → HereticalGainStage → [this class] → HereticalAudioTrackSink.write*()
+ *         → [AudioTrack path: DSP chain] → HereticalGainStage → [this class] → HereticalAudioTrackSink.write*()
  * ```
  *
  * ## Dither (16-bit path only)
