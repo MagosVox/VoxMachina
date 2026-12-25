@@ -158,7 +158,7 @@ internal class HereticalDspChainSource(
      * ([readInterleaved] does that after upstream ends). The session loops read this to keep going past the content bound.
      */
     override val isExhausted: Boolean
-        get() = upstream.isExhausted &&
+        get() = cut || upstream.isExhausted &&
             (endsAtContent || if (tailRemaining == TAIL_UNARMED) liveTailFrames() == 0 else tailRemaining == 0)
 
     /**
@@ -167,12 +167,23 @@ internal class HereticalDspChainSource(
      */
     @Volatile var endsAtContent = false
 
+    /** True once this song is cut short for a skip: it then gives no more and reads nothing upstream. Never cleared. */
+    @Volatile var cut = false
+
+    /** Clear the effects' own history, so the next song does not sound through the last one's. */
+    fun resetEffects() {
+        eqProcessor?.resetState()
+        convolverProcessor?.resetState()
+        crossfeedProcessor?.resetState()
+        auditoryCompProcessor?.resetState()
+    }
+
     /**
      * True once the chain's upstream content has ended (monotonic: it never turns false). The session loops read it to lift
      * their content bound: past it the loop runs to the outer source's own end (the chain's tail, and any resampler's overflow
      * and flush wrapped above it), never on [targetFrames] alone. While the upstream has not ended, the bound still holds.
      */
-    val contentEnded: Boolean get() = upstream.isExhausted
+    val contentEnded: Boolean get() = cut || upstream.isExhausted
 
     /** Tail frames still to flush: [TAIL_UNARMED] until upstream ends, then the live chain's delay, counting down. */
     private var tailRemaining: Int = TAIL_UNARMED
@@ -188,6 +199,7 @@ internal class HereticalDspChainSource(
      * Returns 0 on source exhaustion or starvation.
      */
     override fun readInterleaved(target: FloatArray, requestedFrames: Int): Int {
+        if (cut) return 0
         val actualFrames: Int
         // An ended upstream is not read again: a resampler swap landing on that read would restart an ended stream under the ring-out.
         val readFrames = if (upstream.isExhausted) 0 else upstream.readInterleaved(target, requestedFrames)

@@ -447,7 +447,8 @@ internal fun SettingsPlaybackSection(
         } else if (hereticalCrossfade) {
             PASSAGE_TRANSITION_BODY_HERETICAL
         } else if (currentPolicy == FidelityPolicy.HERETICAL) {
-            "The next track is decoded and staged before the current one ends. Native DSD requires a brief restart."
+            "The next track is decoded and staged before the current one ends. Native DSD requires a brief restart." +
+                if (skipSeconds > 0) PASSAGE_SKIP_CLAUSE else ""
         } else if (currentPolicy.isHeretical()) {
             "The Engine hands off one track at a time, and goes no further. " +
                 "The mechanisms of the sacred paths refuse the unwitnessed road."

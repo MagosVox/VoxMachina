@@ -2347,7 +2347,8 @@ class PlaybackEngine(
         private set
 
     /** The skip crossfade length S, whole seconds, 0-[PassageConfig.MAX_SKIP_SECONDS]. Default 0 (Seamless). */
-    @Volatile private var skipSecondsLive: Int = 0
+    @Volatile internal var skipSecondsLive: Int = 0
+        private set
 
     /** The Android path's side of a shuffle arranged by tempo. Assigned by [PlaybackService]. */
     @Volatile internal var laneShuffle: com.voxmachinaaudio.player.engine.queue.LaneShuffle? = null

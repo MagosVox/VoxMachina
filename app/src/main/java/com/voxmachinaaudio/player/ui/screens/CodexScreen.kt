@@ -1244,7 +1244,7 @@ private fun LazyListScope.codexEntryItems(
                 "fade, by however much of its own is still mixing when the next begins. A length changed " +
                 "while a fade is being prepared leaves that fade as it was; the new length serves the " +
                 "next.\n\n" +
-                "Under Heretical the Engine keeps little audio queued. It reads the closing moments of the outgoing track ahead of time, only as fast as the device can spare, so a short track, a heavy chain of processing, or a seek into a track’s last moments gives a shorter fade, or none.\n\n" +
+                "Under Heretical the Engine keeps little audio queued. It reads the closing moments of the outgoing track ahead of time, and with a skip length set keeps a few seconds ready throughout, only as fast as the device can spare, so a short track, a heavy chain of processing, or a seek into a track’s last moments gives a shorter fade, or none.\n\n" +
                 "Some boundaries receive no crossfade at all, and meet as Entry XI describes. A track whose " +
                 "length is not declared, as with some streams, cannot be faded, because the Engine cannot know " +
                 "when its ending begins. Under Wide, a pair of tracks beyond what the Engine has measured it can mix in " +
@@ -1286,20 +1286,20 @@ private fun LazyListScope.codexEntryItems(
                 "removal of the sounding track fades only while the queue keeps a track to follow and the " +
                 "next is not already committed; the removal of the only track ends playback, as before. " +
                 "The tap chooses its target and " +
-                "commits to it at once. The audio already queued behind the playing position cannot be held " +
+                "commits to it at once. Under Wide, the audio already queued behind the playing position cannot be held " +
                 "back, so the Engine withdraws the queued audio beyond a guard — a short margin of queued audio, kept to play out — and the outgoing tail " +
                 "fades out beneath the opening of the target.\n\n" +
-                "The fade begins a short while after the tap, not at it. The audio already on its way to the " +
+                "Under Wide, the fade begins a short while after the tap, not at it. The audio already on its way to the " +
                 "DAC, and the guard, play first, which is a fraction of a second; " +
                 "if the target is slow to start, the outgoing track continues to sound until it is ready. " +
                 "The fade lasts the skip length, shortened to the outgoing audio that remains and to half the " +
                 "declared length of either track; where a length is not declared, or little audio remains " +
                 "queued, the tap is a plain cut.\n\n" +
-                "The withdrawn audio had already been quantized once for the wire. Mixed with the target, it " +
+                "Under Wide, the withdrawn audio had already been quantized once for the wire. Mixed with the target, it " +
                 "is quantized again, so on any wire narrower than 32 bits the span of the fade, at most the " +
                 "skip length, is dithered twice (Entry XX), and at 16 bits carries up to about 3 dB more " +
                 "dither noise at the fade’s start, falling to none at its end, as the twice-dithered tail fades out. A natural crossfade, by contrast, is quantized once.\n\n" +
-                "No more than two tracks are ever blended. A tap during a crossfade, in the closing seconds " +
+                "No more than two tracks are ever blended. Under Wide, a tap during a crossfade, in the closing seconds " +
                 "of a track that is set to crossfade (about the fade’s length plus one second), while " +
                 "another transition is pending, or during a skip fade already sounding, is therefore a plain " +
                 "cut. Where the two tracks carry unequal gain adjustments, the outgoing audio takes the " +
@@ -1311,6 +1311,16 @@ private fun LazyListScope.codexEntryItems(
                 "again while it sounds, or a “previous” pressed where nothing precedes it, returns that " +
                 "track to its beginning, and the track fades into its own opening, for no longer than the " +
                 "skip length and no longer than half its declared length.\n\n" +
+                "Under Heretical nothing queued is withdrawn. While the skip length is above zero the Engine " +
+                "keeps a few seconds of the sounding track ready ahead of the output, and draws the fade from " +
+                "them. It begins once the target is ready, and may wait for a beat where both tracks’ beats " +
+                "match. It lasts the skip length, shortened to what is held and to half the declared length of " +
+                "either track. The tap starts its target after a short gap instead where too little is held, " +
+                "as just after a start or a seek, or close to the end of a track that will not itself be " +
+                "blended into the next; where a blend is sounding or the next track is already being written; " +
+                "where a length is not declared; where the chosen track cannot be opened, or is not ready before " +
+                "the sounding one ends; and where either track is native DSD, DST, or DSD above " +
+                "DSD128. A tap made while an earlier one is still being prepared takes its place.\n\n" +
                 "---\n\n" +
                 "## The Badge\n\n" +
                 "The fidelity badge does not change while two tracks are blended. The badge names what the " +

@@ -168,6 +168,8 @@ internal class HereticalPipeline(
      */
     private val getTemperedNotch: () -> Int = { 0 },
     private val readTemperedSnapshot: (suspend (songId: Long, notch: Int, policy: FidelityPolicy) -> HereticalTemperedSnapshot?)? = null,
+    /** The skip length set now, in seconds; 0 keeps nothing ready. */
+    private val getSkipSeconds: () -> Int = { 0 },
     /** The transition length set now, in seconds, and a track's beat grid: both threaded to the factory for the crossfade. */
     private val getTransitionSeconds: () -> Int = { 0 },
     private val readTempoGrid: (suspend (songId: Long) -> com.voxmachinaaudio.player.common.TempoGrid?)? = null,
@@ -331,6 +333,7 @@ internal class HereticalPipeline(
         readTemperedSnapshot = readTemperedSnapshot,
         abandonRoomRestore = abandonRoomRestore,
         getTransitionSeconds = getTransitionSeconds,
+        getSkipSeconds = getSkipSeconds,
         readTempoGrid = readTempoGrid,
     )
 
@@ -1003,15 +1006,55 @@ internal class HereticalPipeline(
         // double-advance the cursor between this stop() and this play(). See [skipMutex] KDoc.
         skipMutex.withLock {
             Log.d(TAG, "next()")
-            stop()
-            queueSource.advance()
-            // Call the parameterized play() explicitly to disambiguate from override suspend fun play().
-            play(
-                outputSampleRateHz = HereticalSessionFactory.CODEC_FALLBACK_SAMPLE_RATE_HZ,
-                seekFramePosition = 0L,
-            )
+            skipOr(queueSource::advance) {
+                stop()
+                queueSource.advance()
+                // Call the parameterized play() explicitly to disambiguate from override suspend fun play().
+                play(
+                    outputSampleRateHz = HereticalSessionFactory.CODEC_FALLBACK_SAMPLE_RATE_HZ,
+                    seekFramePosition = 0L,
+                )
+            }
         }
     }
+
+    /**
+     * Make the listener's queue change [move] and go to what the queue then names: blended in where the playing song can
+     * be cut over to it, else by the change, a stop and a start.
+     */
+    public suspend fun skip(move: () -> Unit) {
+        skipMutex.withLock {
+            skipOr(move) {
+                move()
+                stop()
+                if (queueSource.currentTrackUri != null) play()
+            }
+        }
+    }
+
+    /** Under [skipMutex]. [asBefore] runs when no blend is taken, with the queue not yet moved. */
+    private suspend fun skipOr(move: () -> Unit, asBefore: suspend () -> Unit) {
+        when (lifecycleManager.skip(move)) {
+            HereticalLifecycleManager.SkipTaken.NOT_TAKEN -> asBefore()
+            HereticalLifecycleManager.SkipTaken.BLENDING -> Unit
+            HereticalLifecycleManager.SkipTaken.NO_TARGET -> {
+                val paused = controller.state.value == HereticalControllerState.Paused
+                stop()
+                if (queueSource.currentTrackUri != null) {
+                    if (paused) armPauseAfterNextPlay(true)
+                    play()
+                }
+            }
+        }
+    }
+
+    /** True while a skip is being blended in: the queue names a song not yet heard. */
+    public val isSkipPending: Boolean get() = lifecycleManager.isSkipPending
+
+    /** Told when a skip stops being pending. */
+    public var onSkipSettled: (() -> Unit)?
+        get() = lifecycleManager.onSkipSettled
+        set(value) { lifecycleManager.onSkipSettled = value }
 
     /**
      * Skip to the previous track in the shared [HereticalQueueSource].
@@ -1027,10 +1070,12 @@ internal class HereticalPipeline(
         // next()/previous() would race the queue cursor. See [skipMutex] KDoc.
         skipMutex.withLock {
             Log.d(TAG, "previous()")
-            queueWorker.previous(
-                routeSelection = cachedSelectedRoute,
-                onEvent = { event -> handlePipelineEvent(event) },
-            )
+            skipOr(queueSource::previous) {
+                queueWorker.previous(
+                    routeSelection = cachedSelectedRoute,
+                    onEvent = { event -> handlePipelineEvent(event) },
+                )
+            }
         }
     }
 
@@ -1307,8 +1352,9 @@ internal class HereticalPipeline(
         val live = _diagnostics.value?.snapshot
         val heard = snapshot.copy(
             posture = live?.posture ?: snapshot.posture,
+            // The live name is the mode being heard; the running one can still be ahead of the output.
             resamplerFilterMode = snapshot.resamplerFilterMode?.let {
-                lifecycleManager.runningResamplerFilterMode() ?: it
+                live?.resamplerFilterMode ?: lifecycleManager.runningResamplerFilterMode() ?: it
             },
         )
         _diagnostics.value = HereticalDiagnostics(

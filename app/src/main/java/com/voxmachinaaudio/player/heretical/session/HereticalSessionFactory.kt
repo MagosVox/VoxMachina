@@ -30,6 +30,7 @@ import com.voxmachinaaudio.player.bt.BtCodec
 import com.voxmachinaaudio.player.bt.BtRoute
 import com.voxmachinaaudio.player.bt.BtRoutePreferences
 import com.voxmachinaaudio.player.bt.BtRouteRepository
+import com.voxmachinaaudio.player.common.WAV_MIME_TYPES
 import com.voxmachinaaudio.player.common.FidelityPolicy
 import com.voxmachinaaudio.player.common.PassageBeats
 import com.voxmachinaaudio.player.common.TempoGrid
@@ -249,6 +250,8 @@ internal class HereticalSessionFactory(
      * no create waits. The lane never imports `engine.*`: the host supplies it (required).
      */
     private val abandonRoomRestore: () -> Unit,
+    /** The skip length set now, in seconds; 0 keeps nothing ready. */
+    private val getSkipSeconds: () -> Int = { 0 },
     /** The transition length set now, in seconds; 0 joins without a blend. Read where it is used, never held. */
     private val getTransitionSeconds: () -> Int = { 0 },
     /** A track's measured beat grid, or null; a crossfade with both tracks' beats matches them. */
@@ -1394,6 +1397,7 @@ internal class HereticalSessionFactory(
         val (diagnostics, stamp) = songFacts(base, credited, notch, songId, snapshot, measured, warnings)
         return HereticalStagedSong(
             fade = fadeStore(outgoingSongId, songId, context),
+            skipBeats = if (getSkipSeconds() > 0) skipBeats(outgoingSongId, songId) else null,
             source = primed,
             record = HereticalSongRecord(
                 entryId = next.entryId,
@@ -1410,6 +1414,15 @@ internal class HereticalSessionFactory(
             sampleRateHz = result.sourceSampleRateHz,
             durationFrames = result.probedDurationMs.coerceAtLeast(0L) * result.sourceSampleRateHz / 1000L,
         )
+    }
+
+    // The sounding song's whole grid and the chosen song's opening beat, for a skip's cut.
+    private suspend fun skipBeats(outgoingId: Long?, songId: Long?): HereticalSkipBeats? {
+        val read = readTempoGrid ?: return null
+        if (outgoingId == null || songId == null || outgoingId == 0L || songId == 0L) return null
+        val outgoing = read(outgoingId) ?: return null
+        val head = read(songId)?.head ?: return null
+        return HereticalSkipBeats(outgoing, head)
     }
 
     // Read and allocated here, off the pacing thread: the beats of both songs, and the arrays the fade will need.
@@ -1863,7 +1876,9 @@ internal class HereticalSessionFactory(
         // forces REPLAYGAIN, a source with no credit arm.
         val sessionCreditDb = sourceResult.temperedCreditDb
         // The row's measured loudness serves the want with or without a credit, as a staged next song's does.
+        // With a skip length set the stamp also names its song: the queue may name the next one while this one is heard.
         val sessionMeasured = row?.measured
+            ?: if (getSkipSeconds() > 0) HereticalMeasuredLoudness(null, null, requestSongId) else null
         val (songDiag, songStamp) = songFacts(
             diagSnapshot, sourceResult, temperedNotch, requestSongId, temperedSnapshot, sessionMeasured, dspWarnings,
         )
@@ -2001,6 +2016,9 @@ internal class HereticalSessionFactory(
             deviceStillPresentFn = deviceStillPresentFn, // DEAD_OBJECT recovery device-gone guard
             decodeEndWitness = sourceResult.decodeEndWitness,
             isDst = sourceResult.isDst,
+            // Native FLAC, DSD and PCM in a WAV container seek to the exact frame.
+            exactSeek = sourceResult.isDsdSource || sourceResult.decoderLabel == "libFLAC" ||
+                (request.mime in WAV_MIME_TYPES && sourceResult.sourceTruthBitDepth != null),
         )
 
         val swappable = sourceResult.swappable
@@ -2016,6 +2034,8 @@ internal class HereticalSessionFactory(
                 stage = { next, outgoingSongId -> stageNextSong(next, outgoingSongId, context) },
                 crossfade = crossfade,
                 transitionSeconds = getTransitionSeconds,
+                skipSeconds = getSkipSeconds,
+                currentRequest = readRequestIdentity,
                 computeGain = { song ->
                     val t = song.rgStamp
                     computeRg(t.trackGainDb, t.trackPeak, t.albumGainDb, t.albumPeak, t.isOpus, t.creditDb, t.measured)

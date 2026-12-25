@@ -74,6 +74,7 @@ import com.voxmachinaaudio.player.service.scheduler.BoundMaledictionDaemon
 import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -765,6 +766,49 @@ class PlaybackService : Service() {
     private fun signalQueueView() {
         queueViewSignals.tryEmit(Unit)
     }
+
+    // While a skip is being blended in the queue names a song not yet heard. What was last published; the one publishing
+    // coroutine's alone.
+    private var queueViewShown: QueueSnapshot? = null
+
+    // The shown view while it is held whole, lagging the queue; null otherwise. Read by acts that name a row by index.
+    @Volatile private var queueViewHeld: QueueSnapshot? = null
+
+    /**
+     * The view to publish: [built] as it is, except while a skip is pending. Then a view that lists the same entries
+     * stays as shown, and another list is shown at once with the heard song still the current one. A list the heard
+     * song has left is not shown: the view stays whole until the chosen song is heard.
+     */
+    private fun heldWhileSkipping(built: QueueSnapshot): QueueSnapshot {
+        val shown = queueViewShown
+        if (!hereticalPipeline.isSkipPending || shown == null) {
+            queueViewHeld = null
+            return built.also { queueViewShown = it }
+        }
+        if (built.sameListAs(shown)) return shown
+        val heardEntry = shown.displayOrder.getOrNull(shown.currentDisplayIndex)?.entryId
+        val at = built.displayOrder.indexOfFirst { it.entryId == heardEntry }
+        if (at < 0) return shown.also { queueViewHeld = it }
+        queueViewHeld = null
+        return built.copy(
+            currentTrack = shown.currentTrack,
+            currentIndex = built.displayOrder[at].rawIndex,
+            currentDisplayIndex = at,
+        ).also { queueViewShown = it }
+    }
+
+    // A raw index as the view shows it, in the queue as it is now; null when that row's entry has left the queue.
+    private fun queueRawIndex(shownRawIndex: Int): Int? {
+        val held = queueViewHeld ?: return shownRawIndex
+        val entryId = held.displayOrder.firstOrNull { it.rawIndex == shownRawIndex }?.entryId ?: return null
+        return synchronized(engine.queueEventBridge.queueLock) {
+            engine.queueEventBridge.queueManager.rawIndexOfEntryId(entryId).takeIf { it >= 0 }
+        }
+    }
+
+    private fun QueueSnapshot.sameListAs(other: QueueSnapshot): Boolean =
+        repeatMode == other.repeatMode && shuffleMode == other.shuffleMode &&
+            displayOrder.map { it.entryId } == other.displayOrder.map { it.entryId }
 
     /**
      * Idempotency guard for [registerUsbReceivers] / [unregisterUsbReceivers].
@@ -2507,9 +2551,11 @@ class PlaybackService : Service() {
             // The lane never imports engine.*; the call is handed over here.
             abandonRoomRestore = { engine.abandonRoomRestore() },
             getTransitionSeconds = { engine.transitionSecondsLive },
+            getSkipSeconds = { engine.skipSecondsLive },
             readTempoGrid = { songId -> engine.tempoGridResolver?.invoke(songId) },
         )
         hereticalPipeline.onCrossfadeAudible = { signalQueueView() }
+        hereticalPipeline.onSkipSettled = { signalQueueView() }
         engine.laneShuffle = object : com.voxmachinaaudio.player.engine.queue.LaneShuffle {
             override val isLive: Boolean
                 get() = outputOwner == OutputOwner.Heretical && selectedPolicy.value == FidelityPolicy.HERETICAL
@@ -2518,7 +2564,7 @@ class PlaybackService : Service() {
         }
         // The published view is built off the main and pacing threads: it copies the whole queue under its lock.
         hereticalQueueView = publishQueueView(queueViewSignals, CoroutineScope(serviceScope.coroutineContext + Dispatchers.Default)) {
-            if (outputOwner == OutputOwner.Heretical) currentSharedQueueSnapshot() else null
+            if (outputOwner == OutputOwner.Heretical) currentSharedQueueSnapshot()?.let(::heldWhileSkipping) else null
         }
 
         // Seed activePipeline with the USB adapter (default). This is the correct
@@ -4530,11 +4576,18 @@ class PlaybackService : Service() {
             // _tracks/_shuffleOrder/_currentIndex/_entryIds; must be serialised under queueLock
             // against the IO-thread adapter advance()/reads. The subsequent serviceScope.launch
             // stays OUTSIDE the lock (it is async and contains no QueueManager access).
-            synchronized(engine.queueEventBridge.queueLock) {
-                engine.queueEventBridge.queueManager.loadTracks(tracks, startIndex)
+            val load = {
+                synchronized(engine.queueEventBridge.queueLock) {
+                    engine.queueEventBridge.queueManager.loadTracks(tracks, startIndex)
+                }
+                signalQueueView()
+                engine.queueEventBridge.askBeatOrderForLane(shuffled)
             }
-            signalQueueView()
-            engine.queueEventBridge.askBeatOrderForLane(shuffled)
+            if (engine.skipSecondsLive > 0) {
+                skipHeretical(load)
+                return
+            }
+            load()
             Log.d(TAG, "requestStartQueuePlayback[heretical]: queue loaded " +
                 "tracks=${tracks.size} startIndex=$startIndex uri=${tracks.getOrNull(startIndex)?.uriString}")
             // Stop current session then play via activePipeline.
@@ -4549,6 +4602,11 @@ class PlaybackService : Service() {
         }
         // USB path — unchanged (engine.startQueuePlayback handles coordinator/prewarm machinery).
         engine.startQueuePlayback(tracks, startIndex, shuffled)
+    }
+
+    // Started undispatched: with the pipeline's locks free, the queue moves before the caller returns.
+    private fun skipHeretical(move: () -> Unit) {
+        serviceScope.launch(start = CoroutineStart.UNDISPATCHED) { hereticalPipeline.skip(move) }
     }
 
     /**
@@ -4608,17 +4666,18 @@ class PlaybackService : Service() {
      */
     fun requestRemoveFromQueue(rawIndex: Int) {
         if (outputOwner == OutputOwner.Heretical) {
+            val index = queueRawIndex(rawIndex) ?: return
             val qm = engine.queueEventBridge.queueManager
             // Snapshot + removal in ONE block so the wasCurrentIndex
             // read and the removeTrack mutation are atomic together.
             val (wasCurrentIndex, newCurrentTrack) = synchronized(engine.queueEventBridge.queueLock) {
                 val was = qm.snapshot().currentIndex
-                qm.removeTrack(rawIndex)
+                qm.removeTrack(index)
                 was to qm.currentTrack()
             }
             signalQueueView()
             Log.d(TAG, "requestRemoveFromQueue[heretical]: removed rawIndex=$rawIndex wasCurrentIndex=$wasCurrentIndex")
-            if (rawIndex == wasCurrentIndex) {
+            if (index == wasCurrentIndex) {
                 // Removed the playing track — restart on the new current (or stop if queue empty).
                 // stop() is suspend — launch on serviceScope.
                 // Transport primitives go through activePipeline.value for
@@ -4658,6 +4717,18 @@ class PlaybackService : Service() {
             val rawIndex: Int
             val wasCurrentIndex: Int
             val newCurrentTrack: com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest?
+            if (engine.skipSecondsLive > 0 &&
+                synchronized(engine.queueEventBridge.queueLock) { qm.currentEntryId() } == entryId
+            ) {
+                skipHeretical {
+                    synchronized(engine.queueEventBridge.queueLock) {
+                        val at = qm.rawIndexOfEntryId(entryId)
+                        if (at >= 0) qm.removeTrack(at)
+                    }
+                    signalQueueView()
+                }
+                return
+            }
             synchronized(engine.queueEventBridge.queueLock) {
                 rawIndex = qm.rawIndexOfEntryId(entryId)
                 if (rawIndex < 0) {
@@ -4697,6 +4768,8 @@ class PlaybackService : Service() {
      */
     fun requestMoveQueueEntry(fromDisplay: Int, toDisplay: Int) {
         if (outputOwner == OutputOwner.Heretical) {
+            // While the shown list is held whole a drag does nothing: its moves would act on a list that does not change.
+            if (queueViewHeld != null) return
             // Serialise under queueLock — same race class as sibling mutations.
             synchronized(engine.queueEventBridge.queueLock) {
                 engine.queueEventBridge.queueManager.moveDisplayEntry(fromDisplay, toDisplay)
@@ -4746,11 +4819,21 @@ class PlaybackService : Service() {
      */
     fun requestJumpToQueueIndex(rawIndex: Int) {
         if (outputOwner == OutputOwner.Heretical) {
+            val index = queueRawIndex(rawIndex) ?: return
+            if (engine.skipSecondsLive > 0) {
+                skipHeretical {
+                    synchronized(engine.queueEventBridge.queueLock) {
+                        engine.queueEventBridge.queueManager.jumpTo(index)
+                    }
+                    signalQueueView()
+                }
+                return
+            }
             // jumpTo + currentTrack read in ONE block so the post-jump
             // current-track check is consistent with the index that was just set.
             val (currentUri, newCurrentTrack) = synchronized(engine.queueEventBridge.queueLock) {
                 val qm = engine.queueEventBridge.queueManager
-                qm.jumpTo(rawIndex)
+                qm.jumpTo(index)
                 qm.currentTrack()?.uriString to qm.currentTrack()
             }
             signalQueueView()

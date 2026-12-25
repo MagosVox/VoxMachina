@@ -293,7 +293,7 @@ class ResamplerTruthSourcePinsTest {
             .let { it.substring(0, it.indexOf("\n    }\n")) }
         val iStop = body.indexOf("stopActiveSession()")
         val iSet = body.indexOf("controller.setStopped()")
-        val iRestart = body.indexOf("restartFn(framePosition)")
+        val iRestart = body.indexOf("restartFn(if (skipping) 0L else framePosition)")
         assertTrue("stop, then stopped, then restart: $iStop $iSet $iRestart", iStop in 0 until iSet && iSet < iRestart)
         val heretical = kotlinFiles.filter { it.path.replace('\\', '/').contains("/heretical/") }
         assertFalse(heretical.any { f -> codeLines(f.readText()).any { it.contains("resetResamplerForSeek") && !it.contains("fun ") } && f.name != "HotSwappableResamplerSource.kt" })

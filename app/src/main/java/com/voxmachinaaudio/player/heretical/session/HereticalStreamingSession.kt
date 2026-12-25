@@ -218,6 +218,8 @@ internal class HereticalStreamingSession(
     songId: Long? = null,
     /** That song's decode chain, where it sits under [sessionSource]. */
     firstChain: HereticalDspChainSource? = sessionSource as? HereticalDspChainSource,
+    /** A seek in the first song lands on the exact frame. */
+    exactSeek: Boolean = false,
 ) {
 
     /** True when the session's decoder source ended where a decoded frame changed shape. */
@@ -288,6 +290,8 @@ internal class HereticalStreamingSession(
      * the seek target so seekbar truth is maintained across restart boundaries.
      */
     fun playbackHeadPositionFrames(): Long {
+        // The queue names a song this session never reached: it starts from its beginning.
+        if (skipDropped) return 0L
         val song = heard
         return (headFrames() - song.startFrame).coerceAtLeast(0L) + song.record.seekBaseFrames
     }
@@ -315,11 +319,48 @@ internal class HereticalStreamingSession(
         set(value) {
             field = value
             crossfade?.trackHoldsEnough = ::trackHoldsEnough
+            crossfade?.skipPending = { field?.isSkipPending == true }
         }
 
     // Frames written and not yet passed by the head, against two thirds of what the track can hold.
     private fun trackHoldsEnough(): Boolean =
         (writtenFrames - headFrames()) * 3L >= sink.bufferCapacityFrames * 2L
+
+    /** A skip is being blended in, or was when the loop ended. */
+    val isSkipPending: Boolean get() = join?.isSkipPending == true
+
+    /** Set where the output was lost: the AudioTrack write failed and could not be recovered. */
+    private var writeFailed = false
+
+    /** True when the output was lost with a skip pending: the skip is given up and nothing is started. */
+    @Volatile internal var skipDropped = false
+        private set
+
+    private fun failOutput(): Nothing {
+        writeFailed = true
+        throw IllegalStateException("The Engine lost the audio output while playing this track.")
+    }
+
+    /** Filter changes applied above held frames, each with the output frame at which it is first heard. */
+    private val filterModesDue = ArrayDeque<Pair<Long, () -> Unit>>()
+
+    // With frames held under the resampler's output, a changed mode is told when the head reaches it.
+    private fun nameFilterModesWhenHeard() {
+        val source = resampler ?: return
+        val publish = source.onFilterModeApplied ?: return
+        source.onFilterModeApplied = { mode, rateHz ->
+            val held = crossfade?.heldUnmixed ?: 0
+            if (held == 0 && filterModesDue.isEmpty()) {
+                publish(mode, rateHz)
+            } else {
+                filterModesDue.addLast(writtenFrames + held to { publish(mode, rateHz) })
+            }
+        }
+    }
+
+    private fun publishFilterModes(head: Long) {
+        while (filterModesDue.firstOrNull()?.let { it.first <= head } == true) filterModesDue.removeFirst().second()
+    }
 
     /** The crossfade stage under the gain stage, where the session has one. */
     private val crossfade: HereticalCrossfadeSource? get() = joinSeat?.crossfade
@@ -342,6 +383,7 @@ internal class HereticalStreamingSession(
             diagnostics = diagnosticSnapshot,
             decodeEndWitness = decodeEndWitness,
             isDst = isDst,
+            exactSeek = exactSeek,
         ),
         0L,
     )
@@ -437,6 +479,7 @@ internal class HereticalStreamingSession(
             }
 
             _state.value = SessionState.STREAMING
+            nameFilterModesWhenHeard()
 
             // An open() failure — e.g. AudioFlinger NO_MEMORY
             // making AudioTrack.Builder.build() throw — must abort cleanly with the TRUE cause,
@@ -529,14 +572,14 @@ internal class HereticalStreamingSession(
                                 continue
                             }
                             Log.e(TAG, "start: writeFloat DEAD_OBJECT recovery failed/declined — output lost")
-                            throw IllegalStateException("The Engine lost the audio output while playing this track.")
+                            failOutput()
                         }
                         if (written < 0) {
                             // Any OTHER negative (e.g. -3 INVALID_OPERATION) is a genuine,
                             // non-recoverable platform write error. Raw code to logcat; the user
                             // sees clean copy — never the dev-register "writeFloat() returned -3".
                             Log.e(TAG, "start: writeFloat() returned error $written — output lost mid-stream")
-                            throw IllegalStateException("The Engine lost the audio output while playing this track.")
+                            failOutput()
                         }
                         if (written == 0) {
                             LockSupport.parkNanos(1_000_000L) // 1 ms — busy-spin guard
@@ -572,13 +615,13 @@ internal class HereticalStreamingSession(
                                 continue
                             }
                             Log.e(TAG, "start: write DEAD_OBJECT recovery failed/declined — output lost")
-                            throw IllegalStateException("The Engine lost the audio output while playing this track.")
+                            failOutput()
                         }
                         if (written < 0) {
                             // Any OTHER negative is a real, non-recoverable mid-stream write error.
                             // Raw code to logcat; user sees clean copy, never "write() returned -3".
                             Log.e(TAG, "start: write() returned error $written — output lost mid-stream")
-                            throw IllegalStateException("The Engine lost the audio output while playing this track.")
+                            failOutput()
                         }
                         if (written == 0) {
                             LockSupport.parkNanos(1_000_000L) // 1 ms — busy-spin guard
@@ -596,6 +639,7 @@ internal class HereticalStreamingSession(
                 if (!stopRequested) {
                     join?.let {
                         val head = headFrames()
+                        publishFilterModes(head)
                         hearNext(it, head)
                         noteCrossfadeAudible(head >= it.mixStartFrame && head < it.mixEndFrame)
                     }
@@ -655,10 +699,21 @@ internal class HereticalStreamingSession(
             // (HereticalAAudioStreamingSession.start's finally).
             join?.let {
                 // A song that played to its end has been written whole and will be heard. A stopped one moves nothing.
-                if (!stopRequested && outcome == SessionOutcome.COMPLETED) hearNext(it, Long.MAX_VALUE)
+                if (!stopRequested && outcome == SessionOutcome.COMPLETED) {
+                    publishFilterModes(Long.MAX_VALUE)
+                    hearNext(it, Long.MAX_VALUE)
+                }
+                // A skip still pending is given up: the song the queue names starts from its beginning. A lost output
+                // starts nothing.
+                val lost = writeFailed && !stopRequested
+                val pending = it.closeSkips(takeExit = !lost)
+                skipDropped = lost && pending
+                val skipping = pending && !lost
                 it.end()
                 noteCrossfadeAudible(false)
-                if (it.restartHeard && !stopRequested) restartAtFrames = playbackHeadPositionFrames()
+                if ((skipping || it.restartHeard) && !stopRequested) {
+                    restartAtFrames = if (skipping) 0L else playbackHeadPositionFrames()
+                }
             }
 
             try { sink.close() } catch (t: Throwable) {

@@ -147,7 +147,10 @@ internal const val PASSAGE_TRANSITION_BODY_UNDER_WIDE =
 internal const val PASSAGE_TRANSITION_BODY_HERETICAL =
     "The closing seconds of each track are blended into the opening of the next, for up to the transition length set above. Native DSD requires a brief restart. Where DSD is converted to PCM, DST and rates above DSD128 are joined without a blend."
 
-/** The clause appended to the Seamless body while only a skip fade is set on Wide (sliders shown / hidden). */
+/**
+ * The clause appended to the Seamless body while a skip length is set and no transition length: on Wide (sliders shown /
+ * hidden), and the first also with Heretical selected.
+ */
 internal const val PASSAGE_SKIP_CLAUSE = " A skip is blended into the next track for up to the skip length set above."
 internal const val PASSAGE_SKIP_CLAUSE_UNDER_WIDE =
     " A skip is blended into the next track for up to the skip length set under Wide or Heretical."

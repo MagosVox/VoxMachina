@@ -43,6 +43,7 @@ import com.voxmachinaaudio.player.audio.source.SourceFormat
 import com.voxmachinaaudio.player.audio.source.SwappableByteSource
 import com.voxmachinaaudio.player.audio.source.SwappablePcmSource
 import com.voxmachinaaudio.player.engine.coordinator.CoordinatorEvent
+import com.voxmachinaaudio.player.common.WAV_MIME_TYPES
 import com.voxmachinaaudio.player.common.FidelityPolicy
 
 import com.voxmachinaaudio.player.engine.regime.RateSwitchMode
@@ -311,8 +312,6 @@ internal class QueueEventBridge(
 
     companion object {
         private const val TAG = "QueueEventBridge"
-
-        private val WAV_MIME_TYPES = setOf("audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/x-pn-wav")
 
         /** The bound on an edit's wait for a commit in flight (see [applyQueueEvent]). */
         private const val COMMIT_WAIT_MS = 1000L

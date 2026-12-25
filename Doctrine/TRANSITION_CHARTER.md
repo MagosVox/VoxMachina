@@ -16,7 +16,7 @@ Every track transition resolves to exactly one of:
 | **TRANSPORT_CYCLE**| REGIME_BREAK prewarm ready       | Full session teardown + rebuild. Audible gap.        |
 | **COLD_START**     | Loop, no prewarm, no live session, or a transition the queue charter's §T14 refuses or falls through | Direct StartTrack with null payload. |
 
-Under WIDE, SOURCE_MATCHING and BIT_PERFECT, a user skip, previous or jump with a live session takes the §T14 cut; under WIDE, so do a queue start and the removal of the current track. In a DSD Modulated session (PCM modulated to DSD), a skip, previous or jump takes the cold-start door instead (the queue charter's §T14 STOPGAP); a DSD file under MODULATED_DSD plays in a native session and takes the §T14 cut. The wayward pair (HERETICAL, PENITENT) never reaches the coordinator: its skip stops and restarts its own session.
+Under WIDE, SOURCE_MATCHING and BIT_PERFECT, a user skip, previous or jump with a live session takes the §T14 cut; under WIDE, so do a queue start and the removal of the current track. In a DSD Modulated session (PCM modulated to DSD), a skip, previous or jump takes the cold-start door instead (the queue charter's §T14 STOPGAP); a DSD file under MODULATED_DSD plays in a native session and takes the §T14 cut. The wayward pair (HERETICAL, PENITENT) never reaches the coordinator: its skip stops and restarts its own session, except that under HERETICAL with a skip length set the track skipped to may be mixed in within the running session.
 
 ## T2 — Prewarm Lifecycle
 

@@ -447,6 +447,9 @@ public class HotSwappableResamplerSource(
         return readBase + (total - activeDelivered - discardDebt + tailFrames()).coerceAtLeast(0L)
     }
 
+    /** The output frames the outgoing track is still owed beyond what has been returned. Pacing thread. */
+    internal fun owedFrames(): Long = outgoingEndIndex() - readBase
+
     /** Queue [frames] interleaved frames of [source] starting at frame [fromFrame] AHEAD of the tail. */
     private fun prependTail(source: FloatArray, fromFrame: Int, frames: Int) {
         if (frames <= 0) return

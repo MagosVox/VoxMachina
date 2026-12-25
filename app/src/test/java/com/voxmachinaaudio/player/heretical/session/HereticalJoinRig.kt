@@ -291,8 +291,12 @@ internal class JoinRig(
     private val float: Boolean = false,
     /** The transition length in seconds; 0 sets no crossfade. */
     @Volatile var fadeSeconds: Int = 0,
+    /** The skip length in seconds; 0 sets no skip fade. */
+    @Volatile var skipSeconds: Int = 0,
     /** Both songs' beats, handed to every staged song's fade. */
     private val beats: PassageBeats? = null,
+    /** The beats handed to every staged song's skip. */
+    private val skipBeats: HereticalSkipBeats? = null,
 ) {
     /** Runs at the start of every resampler build, on the building thread. */
     @Volatile var onKernelBuild: () -> Unit = {}
@@ -437,6 +441,7 @@ internal class JoinRig(
         stamp = {},
         crossfade = crossfade,
         transitionSeconds = { fadeSeconds },
+        skipSeconds = { skipSeconds },
     )
 
     val readNextTrack: () -> HereticalNextTrack? = {
@@ -475,7 +480,7 @@ internal class JoinRig(
         val built = chain(decoder(n), n)
         val primed = PrimedPcmFloatSource.prime(built, HereticalStreamingSession.CHUNK_FRAMES) ?: return null
         val fade = HereticalFadeStore.of((storeSeconds ?: fadeSeconds).toLong() * outRate, beats, outRate, crossfade.capacityFrames)
-        return HereticalStagedSong(primed, record(n, next.entryId, built).also { markDst(n, it) }, songs[n].rate, songs[n].declaredFrames.toLong(), fade)
+        return HereticalStagedSong(primed, record(n, next.entryId, built).also { markDst(n, it) }, songs[n].rate, songs[n].declaredFrames.toLong(), fade, skipBeats)
     }
 
     /** Wait for every build in flight. */

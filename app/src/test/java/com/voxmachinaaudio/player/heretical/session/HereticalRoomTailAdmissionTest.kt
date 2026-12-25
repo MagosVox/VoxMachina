@@ -197,7 +197,7 @@ class HereticalRoomTailAdmissionTest {
         assertTrue(t.contains("if (remainingFrames > 0) minOf(chunkFrames.toLong(), remainingFrames).toInt() else chunkFrames"))
         assertTrue(t.contains("(sessionSource as? HereticalDspChainSource)?.contentEnded == true"))
         val c = src("src/main/java/com/voxmachinaaudio/player/heretical/session/HereticalDspChainBuilder.kt")
-        assertTrue(c.contains("val contentEnded: Boolean get() = upstream.isExhausted"))
+        assertTrue(c.contains("val contentEnded: Boolean get() = cut || upstream.isExhausted"))
         val a = src("src/main/java/com/voxmachinaaudio/player/heretical/session/HereticalStreamingSession.kt")
         assertTrue(a.contains("while (!stopRequested && !source.isExhausted && (framesWritten < targetFrames || chainContentEnded()))"))
         assertTrue(a.contains("(join?.writing ?: heard.record).chain?.contentEnded == true"))

@@ -245,6 +245,28 @@ internal class PassageHold(
         state = PassageState.HOLD
     }
 
+    /**
+     * Change the length held in HOLD without dropping a frame, latching a matched plan of [frames] held when [beats] is
+     * given. A target above the length is the caller's to lower.
+     */
+    fun retarget(frames: Int, beats: PassageBeats? = null) {
+        check(state == PassageState.HOLD) { "retarget outside HOLD: $state" }
+        if (beats == null) plan.clear() else plan.latch(frames.toLong(), beats, outputRateHz, chainDelayFrames)
+        lfArmed = frames
+    }
+
+    /** Latch a skip's plan over the held frames: [wait] of them play on alone, then [span] output frames of mix. */
+    fun latchSkip(span: Long, beats: PassageBeats, positionFrames: Long, wait: Long) {
+        check(state == PassageState.HOLD) { "latchSkip outside HOLD: $state" }
+        plan.latchSkip(span, beats, outputRateHz, chainDelayFrames, positionFrames, wait)
+    }
+
+    /** Drop the newest held frames beyond the oldest [frames]; they are never passed on. */
+    fun keepOldest(frames: Int) {
+        check(state == PassageState.HOLD) { "keepOldest outside HOLD: $state" }
+        if (heldFrames > frames) heldFrames = max(0, frames)
+    }
+
     /** A ring for plans up to [longestFrames] and the stretcher. False on an OOM. */
     fun allocatePlan(longestFrames: Long): Boolean {
         return try {

@@ -430,6 +430,9 @@ internal class HereticalLifecycleManager(
                     return@launch
                 }
 
+                // The output was lost with a skip pending: what is shown follows the queue again.
+                if (session.skipDropped) onSkipSettled?.invoke()
+
                 val outcome = session.terminalOutcome()
                 val event = when {
                     session.state.value == com.voxmachinaaudio.player.heretical.session.SessionState.COMPLETED ->
@@ -497,7 +500,7 @@ internal class HereticalLifecycleManager(
                 while (!session.isTerminal) {
                     val snapshot = buildSnapshot(session)
                     // The heard song's duration: a session may run into the next one.
-                    mediaSyncProjection.update(snapshot, sampleRateHz, session.probedDurationMs)
+                    mediaSyncProjection.update(snapshot, sampleRateHz, session.probedDurationMs) { session.isSkipPending }
                     kotlinx.coroutines.delay(SNAPSHOT_POLL_MS)
                 }
             }
@@ -942,15 +945,18 @@ internal class HereticalLifecycleManager(
 
     /**
      * Restart [session]'s heard song at [framePosition], only while it is still the active session and the queue still
-     * names that song: otherwise a listener's act is under way and does its own restart.
+     * names that song: otherwise a listener's act is under way and does its own restart. With a skip pending the queue
+     * names the chosen song, and that one is started.
      */
     private suspend fun restartSession(session: HereticalStreamingSession, framePosition: Long) {
         sessionMutex.withLock {
             val restartFn = onSeekRestart ?: return
-            if (activeSession !== session || queueSource?.currentEntryId != session.join?.heardEntryId) return
+            if (activeSession !== session) return
+            val skipping = session.isSkipPending
+            if (!skipping && queueSource?.currentEntryId != session.join?.heardEntryId) return
             // A pause made since the loop ended is carried to the restarted session.
             if (controller.state.value == HereticalControllerState.Paused) pauseNextSession = true
-            skipNextJoin = session.join?.nextSongFailed == true
+            skipNextJoin = !skipping && session.join?.nextSongFailed == true
             stopActiveSession()
             controller.setStopped()
             restartFn(framePosition)
@@ -958,6 +964,30 @@ internal class HereticalLifecycleManager(
     }
 
     @Volatile private var skipNextJoin = false
+
+    /** Told when a skip stops being pending: what is shown may follow the queue again. */
+    @Volatile var onSkipSettled: (() -> Unit)? = null
+
+    val isSkipPending: Boolean get() = activeSession?.isSkipPending == true
+
+    /** What a press led to: nothing taken and nothing moved, a blend under way, or a queue that names nothing. */
+    enum class SkipTaken { NOT_TAKEN, BLENDING, NO_TARGET }
+
+    /**
+     * Blend into the song the queue names after [move], where the playing session can. Held under [sessionMutex], so no
+     * seek, rebuild or stop falls between the admission and the hand-over.
+     */
+    suspend fun skip(move: () -> Unit): SkipTaken = sessionMutex.withLock {
+        val session = activeSession
+        val join = session?.join
+        val paused = controller.state.value == HereticalControllerState.Paused
+        if (join == null || !join.admitsSkip(paused, session.crossfadeAudible) || !join.arrive()) {
+            SkipTaken.NOT_TAKEN
+        } else {
+            move()
+            if (join.handOver()) SkipTaken.BLENDING else SkipTaken.NO_TARGET
+        }
+    }
 
     /** True once, for the session that restarts a song whose next one failed. */
     fun takeSkipJoin(): Boolean = skipNextJoin.also { skipNextJoin = false }
@@ -1129,10 +1159,13 @@ internal class HereticalLifecycleManager(
                 return
             }
             Log.d(TAG, "seekTo: seek-via-restart at frame=$framePosition")
+            // With a skip pending the position asked for is the heard song's: the chosen one starts from its beginning.
+            val skipping = isSkipPending
+            if (skipping && controller.state.value == HereticalControllerState.Paused) pauseNextSession = true
             // Await full teardown before invoking the restart callback, which will open a new session.
             stopActiveSession()
             controller.setStopped()
-            restartFn(framePosition)
+            restartFn(if (skipping) 0L else framePosition)
         }
     }
 
@@ -1310,7 +1343,8 @@ internal class HereticalLifecycleManager(
      * captures the real output-domain position and restarts at ~frame N, not frame 0.
      */
     fun currentPlaybackHeadFrames(): Long =
-        activeAAudioSession?.playbackHeadPositionFrames
+        // With a skip pending, a restart takes the queue's song from its beginning.
+        if (isSkipPending) 0L else activeAAudioSession?.playbackHeadPositionFrames
             ?: activeDsdSession?.playbackHeadPositionFrames()
             ?: activeSession?.playbackHeadPositionFrames()
             ?: 0L
@@ -1351,6 +1385,7 @@ internal class HereticalLifecycleManager(
         activeSession = null
         activeAAudioSession = null
         activeDsdSession = null
+        if (session?.isSkipPending == true) onSkipSettled?.invoke()
         // Await the IO coroutine's finally block under NonCancellable so scope cancellation
         // cannot interrupt the teardown. The pacing-loop join (AudioTrack `job` / AAudio
         // `aaudioJob`) is what prevents concurrent AudioTrack instances and serialises sink
@@ -1583,10 +1618,11 @@ internal class HereticalLifecycleManager(
             if (credit == WaywardCredit.HERETICAL) {
                 val label = previous.diagnostics.sourceFormatLabel
                 if (startTs > 0L) emitter.recordHereticalListening(startTs, now, session.resolvedDeviceKey, label)
-                emitter.recordHereticalCompletion(now, previous.songId, session.resolvedDeviceKey)
+                if (!previous.skipped) emitter.recordHereticalCompletion(now, previous.songId, session.resolvedDeviceKey)
                 emitter.recordHereticalSessionStart(now, session.resolvedDeviceKey)
             }
         }
+        if (previous.skipped) onSkipSettled?.invoke()
         currentSessionStartTs = now
         // Through the session, so what it holds live (the codec history) is carried.
         onSongHeard?.invoke(session.currentDiagSnapshot().copy(sessionStartTs = now))

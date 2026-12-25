@@ -79,6 +79,8 @@ public class HereticalMediaSyncProjection(
         snapshot: HereticalSessionSnapshot?,
         sampleRateHz: Int,
         probedDurationMs: Long = -1L,
+        /** Keep the published song while the queue names one not yet heard; asked after the queue is read. */
+        holdSong: () -> Boolean = { false },
     ) {
         val isPlaying = snapshot?.state == HereticalSessionState.PLAYING
 
@@ -95,7 +97,7 @@ public class HereticalMediaSyncProjection(
         // The room's decay plays out past the last content frame: the published position never runs past the known duration.
         val positionMs = if (effectiveDurationMs > 0L) minOf(rawPositionMs, effectiveDurationMs) else rawPositionMs
 
-        _state.value = MediaSyncState(
+        val next = MediaSyncState(
             title = queueSource.currentTrackTitle,
             artist = queueSource.currentTrackArtist,
             albumArtUri = queueSource.currentTrackAlbumArtUri,
@@ -103,6 +105,12 @@ public class HereticalMediaSyncProjection(
             isPlaying = isPlaying,
             positionMs = positionMs,
             lastKnownTrackUri = queueSource.currentTrackUri,
+        )
+        _state.value = if (!holdSong()) next else _state.value.copy(
+            // The heard song's length, not the queue's.
+            durationMs = if (probedDurationMs > 0L) probedDurationMs else _state.value.durationMs,
+            isPlaying = isPlaying,
+            positionMs = if (probedDurationMs > 0L) minOf(rawPositionMs, probedDurationMs) else rawPositionMs,
         )
     }
 
