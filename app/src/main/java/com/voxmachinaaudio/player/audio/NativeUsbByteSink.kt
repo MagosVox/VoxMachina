@@ -368,6 +368,9 @@ class NativeUsbByteSink : UsbByteSink {
     /** Returns reservoir fill in bytes. 0 if strategy is INLINE. */
     fun reservoirFillBytes(): Int = if (isOpen) UsbIsoJniBridge.nativeGetReservoirFillBytes() else 0
 
+    /** Bytes that have entered the reservoir, less those a flush or a withdrawal discarded. 0 if closed. */
+    fun cumulativeWrittenBytes(): Long = if (isOpen) UsbIsoJniBridge.nativeGetCumulativeWrittenBytes() else 0L
+
     /** Returns the reservoir capacity in bytes as native holds it (sized once, at open). 0 if closed or no buffer. */
     fun reservoirCapacityBytes(): Int = if (isOpen) UsbIsoJniBridge.nativeGetReservoirCapacityBytes() else 0
 

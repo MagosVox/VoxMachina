@@ -136,6 +136,11 @@ internal data class T14Request(
      */
     val skipCommitSeq: Long = 0L,
     /**
+     * What the skip fade needs to match beats; null when either track's grid was not read by the enqueue, and on every
+     * other construction. Read only with [skipFadeFrames] > 0.
+     */
+    val skipMatch: SkipMatch? = null,
+    /**
      * Float domain only: the incoming track's tempered resolution, published
      * by the bridge before the cut. The cut resets the stage on it, unconditionally, after the flush; null
      * (an unwired publication) resets it to identity, so the outgoing track's stage never runs on the incoming one.
@@ -610,6 +615,8 @@ class PacedStreamingSession(
         skipFadeFrames: Long = 0L,
         /** [drainCommits] as the tap read it; the cut compares it before the withdrawal. */
         skipCommitSeq: Long = 0L,
+        /** The skip fade's beat match, null for none. */
+        skipMatch: SkipMatch? = null,
         /** The incoming track's tempered resolution, for the cut's reset. */
         temperedAtCut: com.voxmachinaaudio.player.data.loudness.TemperedResolution? = null,
         /** The incoming track's seed, run inside the cut on a skip-fade request. */
@@ -623,7 +630,7 @@ class PacedStreamingSession(
     ): CompletableDeferred<T14Result> {
         val ack = CompletableDeferred<T14Result>()
         val req = T14Request(swappable, newSource, newPipeline, newTargetFrames, ack,
-            resamplerRef, newSourceRateHz, skipFadeFrames = skipFadeFrames, skipCommitSeq = skipCommitSeq,
+            resamplerRef, newSourceRateHz, skipFadeFrames = skipFadeFrames, skipCommitSeq = skipCommitSeq, skipMatch = skipMatch,
             temperedAtCut = temperedAtCut, seedAtCut = seedAtCut, levelAtMix = levelAtMix,
             normalizationOnWire = normalizationOnWire, heardHardwareSnapshot = heardHardwareSnapshot)
         val prior = _t14Request.getAndSet(req)
@@ -1495,6 +1502,9 @@ class PacedStreamingSession(
         // Written back to _framesEmitted.set() on every increment.
         // Pause/seek read _framesEmitted directly (cross-thread).
         var framesEmitted = 0L
+        // The commit count at the last seek. While it still equals the live count the written track was reached by a seek,
+        // so the frame count is its position only as far as its source seeks exactly. Pacing thread.
+        var seekedAtCommits = -1L
         var latestDriftNs = 0L
         var peakDriftNs = 0L
         var peakPositiveDriftNs = 0L
@@ -2179,6 +2189,9 @@ class PacedStreamingSession(
                 val skipHost = if (skipSf > 0L) passageHost else null
                 val skipSink = sink as? NativeUsbByteSink
                 var withdrawnBytes = 0
+                // The beat match's cut, in [framesEmitted]'s pre-cut domain; read only when the request carries a match.
+                val skipMatch = t14Pending.skipMatch
+                var matchCutFrames = 0L
                 // The pair in force at the cut (factor, ceiling), written by a successful withdrawal that holds; the
                 // level callback reads it as A's level at the mix's first byte.
                 val skipCutPair = FloatArray(2)
@@ -2238,7 +2251,12 @@ class PacedStreamingSession(
                     } ?: Long.MAX_VALUE
                     val maxBytes = minOf(wantBytes, skipHost.skipSegmentCapacityBytes.toLong(), edgeCapBytes).toInt()
                     val minBytes = (skipHost.skipFloorFrames * bytesPerFrame).toInt()
+                    // The cut is exact from what the withdrawal itself discarded: only this thread writes or withdraws.
+                    val writtenBefore = if (skipMatch != null) skipSink.cumulativeWrittenBytes() else 0L
                     val withdrawn = skipSink.withdrawReservoir(guardBytes, maxBytes, minBytes, skipHost.skipSegmentBuffer!!, holdUnderDigitalDvc, skipCutPair)
+                    if (skipMatch != null) {
+                        matchCutFrames = framesEmitted - (writtenBefore - skipSink.cumulativeWrittenBytes()) / bytesPerFrame
+                    }
                     withdrawnBytes = maxOf(withdrawn, 0)
                     flushOk = withdrawn != NativeUsbByteSink.WITHDRAW_WEDGED
                 } else {
@@ -2387,6 +2405,13 @@ class PacedStreamingSession(
                     activeConvolverProcessor?.resetState()
                     val span = skipHost.loadSkip(withdrawnBytes, skipSf, skipLevelCallback)
                     if (span > 0) {
+                        if (skipMatch != null) {
+                            skipHost.planSkip(
+                                skipMatch, matchCutFrames, framesEmitted - matchCutFrames, matchCutFrames - trackOffsetFramesProvider(),
+                                positionExact = skipMatch.exactSeek || seekedAtCommits != drainCommits.get(),
+                                withdrawnBytes = withdrawnBytes,
+                            )
+                        }
                         markPassageMix(0L, span)
                         skipSpanEndFrames = span.toLong()
                     } else {
@@ -2441,6 +2466,7 @@ class PacedStreamingSession(
                 // 6. Frame / clock / counter reset.
                 framesEmitted = 0L
                 _framesEmitted.set(0L)
+                seekedAtCommits = -1L // the incoming track is written from its first frame
                 clockStartNs = System.nanoTime()
                 clearBoundaryMarkers()
                 _targetFrames.set(t14Pending.newTargetFrames)
@@ -2492,13 +2518,14 @@ class PacedStreamingSession(
                 return T14RiteOutcome.Success
             }
 
-            // "A alone, then fade". The skip is loaded and B is not ready: A's next withdrawn bytes go
-            // out RAW (no unpack, no chain, no second dither) while the ring holds at most G, so the listener hears A
-            // continue until B arrives. They advance the frame count and the target, and are credited to nobody. E0, their
+            // "A alone, then fade". The skip is loaded and A's next withdrawn bytes go out RAW (no unpack, no chain,
+            // no second dither): for a matched skip's wait, whatever the ring holds, before B is read; and when B is not
+            // ready, while the ring holds at most G, so the listener hears A continue until B arrives. They advance the frame count and the target, and are credited to nobody. E0, their
             // count, is B's offset: B's position is framesEmitted - E0, published with each chunk so the audible position
             // reads 0 (clamped) until B's first frame. Returns true when a chunk went out (the caller continues).
             fun appendSkipPrefix(host: PassageHost): Boolean {
-                if (!host.skipPrefixPending ||
+                if (!host.skipPrefixPending) return false
+                if (!host.skipWaitPending &&
                     !host.releaseDue(
                         (sink as? NativeUsbByteSink)?.reservoirFillBytes() ?: 0,
                         bytesPerFrame, PassageHost.SKIP_GUARD_MS,
@@ -2702,6 +2729,7 @@ class PacedStreamingSession(
 
                     framesEmitted = actualFrame
                     _framesEmitted.set(actualFrame)
+                    seekedAtCommits = drainCommits.get()
                     scrobbleListener?.onSeek()
                     // Async pipelines (float/integer) reset EOS here because
                     // the producer seek is fire-and-forget — buffer EOS from the
@@ -2877,6 +2905,10 @@ class PacedStreamingSession(
                         )
                     }
                 }
+
+                // A matched skip's wait: one chunk a pass before the source is read, so pause, seek, stop and T14 stay live.
+                val waitingHost = passageHost
+                if (waitingHost != null && waitingHost.skipWaitPending && appendSkipPrefix(waitingHost)) continue
 
                 val remaining = currentTargetFrames - framesEmitted
                 // Drain-swap continuation: if remaining is zero but we didn't break
@@ -3262,6 +3294,7 @@ class PacedStreamingSession(
                         ?: assembler?.seekTo(seekTarget)
                         ?: seekTarget
                     framesEmitted = actualFrame; _framesEmitted.set(framesEmitted)
+                    seekedAtCommits = drainCommits.get()
                     scrobbleListener?.onSeek()
                     emissionComplete = false
                     // Async pipelines (float/integer) reset EOS here because

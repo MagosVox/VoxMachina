@@ -118,7 +118,8 @@ data class PlaybackDiagnostics(
     // --- Beat-matched crossfade (diag.X1) ---
     /**
      * The stretch of the crossfade into the playing track, null when that transition was not beat-matched. Set at the
-     * audible boundary; cleared by a skip, a cold start, a stop and a session reset.
+     * audible boundary, or for a beat-matched skip when its mix starts with the match; cleared by a skip without a
+     * match, a cold start, a stop and a session reset.
      */
     val passageStretch: CrossfadeStretch? = null,
 

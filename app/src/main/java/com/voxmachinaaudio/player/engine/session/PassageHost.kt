@@ -72,6 +72,11 @@ internal enum class PassageState {
  * segment is allocated once per session by a background task OFF the pacing thread ([allocateSkipSegment]) and
  * adopted here ([adoptSkipSegment]); never at the cut, never mid-play.
  *
+ * **A matched skip** ([planSkip]) is planned at the cut: the segment's first frames go out raw as a counted wait, less
+ * than one outgoing beat, before B is read ([skipWaitPending]), and the mix then pulls its A side from the frames after
+ * them through the stretcher. A wait not served exactly, a changed or changing chain or a late B drops the plan, and
+ * the unmatched skip goes on.
+ *
  * **The stretch plan.** When the published config carries both tracks' beats, the engagement may latch a plan
  * ([LatchedStretchPlan]): h held frames stretched to a span so that the beats the two ends carry coincide in the mix.
  * The plan is decided a second before the longer of h and the unmatched length; a refusal there leaves the unmatched
@@ -118,7 +123,8 @@ internal class PassageHost(
         /**
          * The skip fade's guard G: 200 ms of the outgoing ring kept ahead of the cut, under A's factor. PROVISIONAL:
          * a figure pending the G8 measurement (the worst first chunk after the cut). Also the fill gate of the
-         * A-alone prefix: A's raw bytes are appended only while the ring holds at most this.
+         * A-alone prefix for a late B: A's raw bytes are appended only while the ring holds at most this (a matched
+         * skip's wait is appended whatever the ring holds).
          */
         const val SKIP_GUARD_MS = 200L
 
@@ -165,7 +171,7 @@ internal class PassageHost(
 
     /**
      * Frames held in the ring (in RELEASE: the lead plus any stashed B frames). In MIX the held frames not yet mixed;
-     * a stretched mix leaves h here until it ends, and a loaded skip counts its segment's.
+     * a stretched mix leaves its figure here until it ends (h; a matched skip's span), and a loaded skip counts its segment's.
      */
     var heldFrames: Int = 0
         private set
@@ -215,6 +221,20 @@ internal class PassageHost(
      */
     var chainBusy: Boolean = true
 
+    /**
+     * Frames the chain has produced since [chainDelayFrames] last changed or [chainBusy] was last true. A skip's cut
+     * discards buffered frames; only those this count covers are known to carry the current delay. The chain's reset at a
+     * cut or a seek keeps the delay, so neither resets the count. Pacing thread only.
+     */
+    var chainSteadyFrames: Long = 0L
+
+    /** The chain's figures for one chunk of [frames] frames, from the assembler. */
+    fun noteChain(delayFrames: Int, busy: Boolean, frames: Int) {
+        chainSteadyFrames = if (busy || delayFrames != chainDelayFrames) 0L else chainSteadyFrames + frames
+        chainDelayFrames = delayFrames
+        chainBusy = busy
+    }
+
     /** The held frames the current mix consumes: h under a plan, the span without one. Read after [armMix]. */
     val mixSourceFrames: Int get() = if (plan.active) plan.heldFrames else mixSpan
 
@@ -254,11 +274,15 @@ internal class PassageHost(
     private var skipSpec: StreamSpec? = null
     private var skipBytesPerFrame = 0
     private var skipPrefixBuf = ByteArray(0)
-    private var segPos = 0 // frames consumed from the segment: the raw prefix, then the mix
+    // Frames consumed from the segment: the raw prefix, then the mix. Under a matched skip's plan it stops at the wait
+    // (the stretcher reads the segment through [read]).
+    private var segPos = 0
     private var prefixBudget = 0 // frames the raw prefix may cover (whole chunks), fixed at the load
     private var skipLoaded = false // pacing thread only; the session publishes the cross-thread view
     // The skip's level callback held by [loadSkip]: taken and nulled by [mixIn] at the mix's first chunk, dropped by [dispose].
     private var mixLevelCallback: ((spanFrames: Int) -> PassageLaw)? = null
+    // A matched skip's publication, held by [planSkip] until the mix starts with the plan.
+    private var skipMatched: ((CrossfadeStretch) -> Unit)? = null
 
     /** The mix span in frames (the natural fade's span, the skip's Sf); fixed at the arm or the load. */
     val mixSpanFrames: Int get() = mixSpan
@@ -277,6 +301,9 @@ internal class PassageHost(
 
     /** True while the raw A-alone prefix may take another chunk: loaded, B not yet mixed, and the budget not spent. */
     val skipPrefixPending: Boolean get() = skipLoaded && mixIndex == 0 && segPos + framesPerChunk <= prefixBudget
+
+    /** True while a matched skip's wait has chunks left: they go out whatever the ring holds. */
+    val skipWaitPending: Boolean get() = skipLoaded && plan.active && mixIndex == 0 && segPos < plan.waitFrames
 
     /** True while a release is owed: held frames to serve, or a deferred placement not yet run. Gates Phase 1's exit. */
     val owesRelease: Boolean get() = state == PassageState.RELEASE && (heldFrames > 0 || deferredBody != null)
@@ -427,7 +454,7 @@ internal class PassageHost(
                 ring = NO_RING // nothing is held: the old array goes before the larger one is asked for
                 ring = FloatArray(needed)
             }
-            if (stretcher == null) stretcher = TempoStretch(channels, outputRateHz)
+            buildStretcher()
             true
         } catch (e: OutOfMemoryError) {
             planRefusedEntryId = config.nextEntryId
@@ -435,7 +462,25 @@ internal class PassageHost(
         }
     }
 
+    private fun buildStretcher() {
+        if (stretcher == null) stretcher = TempoStretch(channels, outputRateHz)
+    }
+
+    // A skip needs the stretcher alone: its source is the segment, not the ring.
+    private fun stretcherReady(): Boolean = try {
+        buildStretcher()
+        true
+    } catch (e: OutOfMemoryError) {
+        false
+    }
+
+    // The stretcher's source: the held ring, or a skip's withdrawn segment from the end of its wait.
     override fun read(fromFrame: Int, frames: Int, into: FloatArray) {
+        if (skipLoaded) {
+            val at = (plan.waitFrames + fromFrame) * skipBytesPerFrame
+            PcmUnpacker.unpackInto(skipSegment!!, at, frames, skipSpec!!, into)
+            return
+        }
         val ringFrames = ring.size / channels
         var start = head + fromFrame
         if (start >= ringFrames) start -= ringFrames
@@ -525,7 +570,8 @@ internal class PassageHost(
 
     // MIX: the first k frames of buf are B's; mix them with the k oldest held frames (under a plan, the next k stretched
     // frames), in place; the rest pass through.
-    // A skip-loaded host reads A's side from the withdrawn segment, unpacked into the FIFO scratch (the one seam).
+    // A skip-loaded host reads A's side from the withdrawn segment, unpacked into the FIFO scratch; under a matched skip's
+    // plan the stretcher reads it through [read] instead.
     private fun mixIn(buf: FloatArray, n: Int): Int {
         // The skip's level callback runs once, at the mix's first chunk and before any frame of it is mixed (the take-and-null of [runDeferred]);
         // a prefix chunk never reaches here, and [drainTail] enters through this function. It returns the heard law, from floats alone.
@@ -533,15 +579,16 @@ internal class PassageHost(
             val cb = mixLevelCallback
             mixLevelCallback = null
             if (cb != null) law = cb(mixSpan)
+            if (plan.active) startSkipStretch()
         }
         val k = min(n, mixOwed)
         if (k > 0) {
-            if (skipLoaded) {
+            if (plan.active) {
+                stretcher!!.render(scratch, k)
+                PassageMix.mix(scratch, 0, buf, 0, buf, 0, k, channels, mixIndex, mixSpan, law)
+            } else if (skipLoaded) {
                 PcmUnpacker.unpackInto(skipSegment!!, segPos * skipBytesPerFrame, k, skipSpec!!, scratch)
                 segPos += k
-                PassageMix.mix(scratch, 0, buf, 0, buf, 0, k, channels, mixIndex, mixSpan, law)
-            } else if (plan.active) {
-                stretcher!!.render(scratch, k)
                 PassageMix.mix(scratch, 0, buf, 0, buf, 0, k, channels, mixIndex, mixSpan, law)
             } else {
                 val ringFrames = ring.size / channels
@@ -563,6 +610,76 @@ internal class PassageHost(
         return n
     }
 
+
+    /**
+     * Plan the beat match of the skip just loaded (MIX, nothing served yet): the withdrawn frames play on alone until
+     * the beats coincide, and the mix then pulls them through the stretcher. A refusal leaves the unmatched skip.
+     * [chainDelayFrames] and [chainBusy] are read here as the last chunk before the cut wrote them, and the delay must
+     * have held over all the frames the cut discarded ([chainSteadyFrames]).
+     *
+     * @param cutFrames the cut in the session's frame count.
+     * @param discardedFrames the buffered frames the cut discarded.
+     * @param positionFrames the cut in frames from the outgoing track's start.
+     * @param positionExact false when a seek has put the position in doubt and the source does not seek exactly.
+     */
+    fun planSkip(
+        match: SkipMatch,
+        cutFrames: Long,
+        discardedFrames: Long,
+        positionFrames: Long,
+        positionExact: Boolean,
+        withdrawnBytes: Int,
+    ) {
+        check(skipLoaded && mixIndex == 0 && segPos == 0) { "planSkip outside a fresh skip load: $state" }
+        val withdrawn = (withdrawnBytes / skipBytesPerFrame).toLong()
+        val delay = chainDelayFrames
+        val timeSec = (positionFrames - delay).toDouble() / outputRateHz
+        val beats = PassageBeats(PassageStretchPlan.beatAt(match.outgoing, timeSec), match.incoming)
+        var wait = -1L
+        val reason = when {
+            !positionExact -> "the position after a seek is not exact"
+            chainBusy -> "a DSP stage is changing"
+            chainSteadyFrames < discardedFrames -> "the chain's delay changed within the buffered audio"
+            !PassageAdmission.admitsStretch(beats.outgoing.periodSec, beats.incoming.periodSec, outputRateHz) ->
+                "no beat at the cut, or tempo or output rate outside the limit"
+            else -> {
+                wait = PassageStretchPlan.skipWait(beats, outputRateHz, delay, positionFrames, mixSpan.toLong(), withdrawn, framesPerChunk)
+                when {
+                    wait < 0L -> "the wait and the mix do not fit the withdrawn frames"
+                    !stretcherReady() -> "allocation failed"
+                    else -> null
+                }
+            }
+        }
+        if (reason != null) {
+            Log.i(TAG, "skip beat plan refused: P=$positionFrames cut=$cutFrames withdrawn=$withdrawn $reason")
+            return
+        }
+        plan.latchSkip(mixSpan.toLong(), beats, outputRateHz, delay, positionFrames, wait)
+        skipMatched = match.onMatched
+        Log.i(TAG, "skip beat plan latched: P=$positionFrames cut=$cutFrames w=$wait h=${plan.heldFrames} " +
+            "span=${plan.spanFrames} s=${plan.stretch} D=$delay withdrawn=$withdrawn")
+    }
+
+    // The one check, at the mix's first chunk: exactly the wait went out alone and the chain is as planned.
+    private fun startSkipStretch() {
+        if (segPos != plan.waitFrames || chainDelayFrames != plan.chainDelayFrames || chainBusy) {
+            // More than the wait served: the incoming track was late, and the prefix went on past the wait.
+            val late = if (segPos > plan.waitFrames) " (served past w: the incoming track was late)" else ""
+            dropSkipPlan("served=$segPos w=${plan.waitFrames}$late D=$chainDelayFrames plannedD=${plan.chainDelayFrames} busy=$chainBusy")
+            return
+        }
+        stretcher!!.begin(this, plan.heldFrames, plan.spanFrames, plan.beatFrame, plan.beatPeriodFrames)
+        skipMatched?.invoke(CrossfadeStretch(plan.stretch, plan.heldFrames))
+        skipMatched = null
+    }
+
+    // The unmatched skip goes on from here: its mix reads the segment from the frames served.
+    private fun dropSkipPlan(why: String) {
+        Log.i(TAG, "skip beat plan dropped: $why")
+        plan.clear()
+        skipMatched = null
+    }
 
     /**
      * Adopt the skip segment the session's one-shot background task allocated ([allocateSkipSegment]); pacing thread,
@@ -719,6 +836,7 @@ internal class PassageHost(
         plan.clear()
         skipLoaded = false
         mixLevelCallback = null
+        skipMatched = null
         segPos = 0
         prefixBudget = 0
     }

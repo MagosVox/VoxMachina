@@ -17,6 +17,9 @@
 
 package com.voxmachinaaudio.player.engine.session
 
+import com.voxmachinaaudio.player.audio.assay.BeatGrid
+import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import kotlin.math.roundToLong
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -133,5 +136,72 @@ class PassageStretchPlanTest {
         assertEquals(0, plan.spanFrames)
         assertEquals(1.0, plan.stretch, 0.0)
         assertTrue(plan.holds(123, 4, chainBusy = true))
+    }
+
+    /**
+     * TA1: the skip's wait over incoming tempos 0.90..1.10 of the outgoing, cuts and chain delays; asserts the stretched incoming beat
+     *   meets an outgoing one within half a chunk, the wait is under one outgoing beat and in whole chunks.
+     * TA2: after a skip the two songs' beats sound together.
+     * TA3: local contract: beatA + D - P - w = (b + D) / s, modulo the outgoing period.
+     */
+    @Test
+    fun `a skip's wait brings the beats together at every admitted tempo`() {
+        val chunk = 441
+        val pA = 0.4615 * rate
+        for (step in -10..10) for (position in listOf(0L, 123_457L, 4_000_001L)) for (delay in listOf(0, 1_024)) {
+            val s = 1.0 / (1.0 + step / 100.0) // tempo B over A within a tenth
+            val beats = PassageBeats(BeatGrid(pA / rate, 0.21), BeatGrid(s * pA / rate, 0.33))
+            val wait = PassageStretchPlan.skipWait(beats, rate, delay, position, 2L * rate, 10L * rate, chunk)
+            val label = "s=$s P=$position D=$delay w=$wait"
+            assertTrue(label, wait >= 0 && wait < pA && wait % chunk == 0L)
+            val miss = (0.21 * rate + delay - position - wait - (0.33 * rate + delay) / s).mod(pA)
+            val off = minOf(miss, pA - miss)
+            // A wait rounded up to a whole period goes to 0: that far off at most one chunk.
+            assertTrue("$label off=$off", off <= (if (wait == 0L) chunk.toDouble() else chunk / 2.0) + 1e-6)
+        }
+    }
+
+    /**
+     * TA1: a wait that rounds to a whole period, the budget at exactly the wait plus the longer of mix and held and one
+     *   frame under, a held length under one frame, a tempo past the limit and no beat; asserts 0, the wait, or -1.
+     * TA2: a skip with too little buffered audio, or tempos too far apart, is the ordinary skip.
+     * TA3: local contract: w + max(h, span) <= withdrawn; -1 for no plan.
+     */
+    @Test
+    fun `a skip's wait wraps to zero and is refused beyond the withdrawn frames or the tempo limit`() {
+        val chunk = 480
+        val span = 2L * rate
+        fun wait(beats: PassageBeats, withdrawn: Long, mix: Long = span) =
+            PassageStretchPlan.skipWait(beats, rate, 0, 0L, mix, withdrawn, chunk)
+        val same = BeatGrid(0.5, 0.0)
+        assertEquals("a wait a hair under one period", 0L, wait(PassageBeats(BeatGrid(0.5, 0.4999), same), 10L * rate))
+        for (s in listOf(0.92, 1.08)) {
+            val beats = PassageBeats(BeatGrid(0.5, 0.25), BeatGrid(0.5 * s, 0.0))
+            val w = wait(beats, 10L * rate)
+            val need = w + maxOf((span / s).roundToLong(), span)
+            assertEquals("s=$s", w, wait(beats, need))
+            assertEquals("s=$s", -1L, wait(beats, need - 1))
+        }
+        assertEquals(-1L, wait(PassageBeats(same, same), 10L * rate, mix = 0L))
+        assertEquals(-1L, wait(PassageBeats(same, BeatGrid(0.56, 0.0)), 10L * rate))
+        assertEquals(-1L, wait(PassageBeats(same, BeatGrid.NONE), 10L * rate))
+        assertEquals(-1L, wait(PassageBeats(BeatGrid.NONE, same), 10L * rate))
+    }
+
+    /**
+     * TA1: a grid whose head and blocks differ, asked before the first block's end, at it, a step later and past the
+     *   last block; asserts head, first, second and last, and NONE where there are no blocks.
+     * TA2: a skip uses the beat the song has where it is.
+     * TA3: local contract: the head covers the first block's stretch.
+     */
+    @Test
+    fun `the beat at a time is the head's before the first block ends and the latest block's after`() {
+        val (head, one, two) = listOf(0.1, 0.2, 0.3).map { BeatGrid(0.5, it) }
+        val grid = TempoGrid(head = head, tail = head, firstBlockEndSec = 30.0, blockStepSec = 10.0, blocks = listOf(one, two))
+        for ((time, beat) in listOf(-1.0 to head, 29.9 to head, 30.0 to one, 40.0 to two, 500.0 to two)) {
+            assertEquals("$time", beat, PassageStretchPlan.beatAt(grid, time))
+        }
+        val bare = TempoGrid(head = head, tail = head, firstBlockEndSec = 30.0, blockStepSec = 10.0, blocks = emptyList())
+        assertEquals(BeatGrid.NONE, PassageStretchPlan.beatAt(bare, 31.0))
     }
 }

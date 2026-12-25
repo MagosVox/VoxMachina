@@ -5086,6 +5086,14 @@ Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeGetReservoirFillByte
     return g_reservoir.fill.load();
 }
 
+// Source bytes that have entered the reservoir, less those a flush or a withdrawal discarded. Read-only.
+JNIEXPORT jlong JNICALL
+Java_com_voxmachinaaudio_player_audio_UsbIsoJniBridge_nativeGetCumulativeWrittenBytes(
+        JNIEnv* /*env*/, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_reservoir.mutex);
+    return static_cast<jlong>(g_cumulative_written_bytes);
+}
+
 // The reservoir's capacity as native actually holds it
 // (0 when no buffer is open), so the Kotlin integrity ledger is sized from the ring itself.
 // Read under the reservoir mutex as every other reader of capacity_bytes does.

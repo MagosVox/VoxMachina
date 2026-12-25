@@ -252,18 +252,18 @@ class QueueEventBridgeUnbrokenChoiceTest {
     private fun slotOf(r: Rig): AtomicReference<*> = QueueEventBridge::class.java.getDeclaredField("pendingStagedDsdPipeline").also { it.isAccessible = true }.get(r.bridge) as AtomicReference<*>
     private fun epoch(r: Rig) = (QueueEventBridge::class.java.getDeclaredField("cancellationEpoch").also { it.isAccessible = true }.get(r.bridge) as AtomicInteger).get()
 
-    private fun decide(r: Rig): Triple<Long, String?, Long>? {
+    private fun decide(r: Rig): Any? {
         val m = QueueEventBridge::class.java.getDeclaredMethod("skipFadeAtTap", Function0::class.java).also { it.isAccessible = true }
         val next: () -> OneFilePlaybackRequest? = { r.manager.nextTrack() }
         @Suppress("UNCHECKED_CAST")
-        return m.invoke(r.bridge, next) as Triple<Long, String?, Long>?
+        return m.invoke(r.bridge, next)
     }
 
     /** Plants the stamp an earlier tap on the OLD queue (a skip to b) left behind. */
     private fun plantStaleStamp(r: Rig) {
         val d = decide(r)
         assertNotNull("fixture: the old-queue tap decides a fade", d)
-        QueueEventBridge::class.java.getDeclaredMethod("stampSkipFade", Triple::class.java).also { it.isAccessible = true }.invoke(r.bridge, d)
+        QueueEventBridge::class.java.declaredMethods.single { it.name == "stampSkipFade" }.also { it.isAccessible = true }.invoke(r.bridge, d)
     }
 
     private fun take(r: Rig, uri: String): Long =

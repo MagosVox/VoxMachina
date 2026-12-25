@@ -91,7 +91,7 @@ class QueueEventBridgeSkipFadeTapTest {
     }
 
     /** The decision (Sf, target URI) or null, from the real `skipFadeAtTap`; the session's per-chunk view is derived from the host first. */
-    private fun decide(r: Rig): Triple<Long, String?, Long>? {
+    private fun decide(r: Rig): Any? {
         val live = r.session.javaClass.getDeclaredField("passageHost").also { it.isAccessible = true }.get(r.session) as PassageHost?
         setField(r.session, "skipFadeReady", live?.skipReady == true)   // the session derives this each chunk (pinned in PassageSkipWiringPinTest)
         // fold 2: the session publishes the host's floor with the ready flag; the tap reads it (the host's max(20 ms, one chunk))
@@ -99,14 +99,18 @@ class QueueEventBridgeSkipFadeTapTest {
         val m = QueueEventBridge::class.java.getDeclaredMethod("skipFadeAtTap", Function0::class.java).also { it.isAccessible = true }
         val next: () -> OneFilePlaybackRequest? = { r.manager.nextTrack() }
         @Suppress("UNCHECKED_CAST")
-        return m.invoke(r.bridge, next) as Triple<Long, String?, Long>?
+        return m.invoke(r.bridge, next)
     }
 
-    private fun stamp(r: Rig, d: Triple<Long, String?, Long>?) {
-        QueueEventBridge::class.java.getDeclaredMethod("stampSkipFade", Triple::class.java).also { it.isAccessible = true }.invoke(r.bridge, d)
+    private fun stamp(r: Rig, d: Any?) {
+        QueueEventBridge::class.java.declaredMethods.single { it.name == "stampSkipFade" }.also { it.isAccessible = true }.invoke(r.bridge, d)
     }
 
-    private fun tap(r: Rig): Long = decide(r)?.first ?: 0L
+    /** The decided fade length of a tap's decision, whose class is private to the bridge. */
+    private fun frames(decision: Any?): Long? =
+        decision?.let { d -> d.javaClass.getDeclaredField("frames").also { it.isAccessible = true }.getLong(d) }
+
+    private fun tap(r: Rig): Long = frames(decide(r)) ?: 0L
 
     /** The commit count the bridge handed the T14 request for the cut it just read the stamp for (`cutSkipCommits`). */
     private fun cutCommits(r: Rig) = QueueEventBridge::class.java.getDeclaredField("cutSkipCommits").also { it.isAccessible = true }.getLong(r.bridge)
@@ -327,7 +331,7 @@ class QueueEventBridgeSkipFadeTapTest {
         val r = rig()
         val b = r.manager.nextTrack()!!
         val decided = decide(r)
-        assertEquals("the tap decided a fade", 24_000L, decided?.first)
+        assertEquals("the tap decided a fade", 24_000L, frames(decided))
         // a gapless commit lands before the tap's cancelSpeculation: count and pointer move, then the cancel zeroes the ledger
         r.session.drainCommits.incrementAndGet()
         r.count.set(0)
@@ -395,7 +399,7 @@ class QueueEventBridgeSkipFadeTapTest {
         val ab = after.manager.nextTrack()!!
         after.session.drainCommits.set(1L)                         // a commit whose boundary has passed: ledger 0 again
         val d2 = decide(after)
-        assertEquals("control: the tap decides a fade", 24_000L, d2?.first)
+        assertEquals("control: the tap decides a fade", 24_000L, frames(d2))
         epoch(after).incrementAndGet()
         stamp(after, d2)
         assertEquals(24_000L, take(after, SessionPayload.FloatPayload::class.java, ab))

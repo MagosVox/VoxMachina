@@ -240,6 +240,10 @@ internal object UsbIsoJniBridge {
     @JvmStatic
     external fun nativeGetReservoirFillBytes(): Int
 
+    /** Bytes that have entered the reservoir, less those a flush or a withdrawal discarded. */
+    @JvmStatic
+    external fun nativeGetCumulativeWrittenBytes(): Long
+
     /** Returns the reservoir's capacity in bytes as native holds it (sized once, at open). 0 if no buffer is open. */
     @JvmStatic
     external fun nativeGetReservoirCapacityBytes(): Int

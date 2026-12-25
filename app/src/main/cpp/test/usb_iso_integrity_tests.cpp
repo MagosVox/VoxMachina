@@ -3614,6 +3614,30 @@ TEST_F(WovenWithdrawTest, AShortLimitStillTruncatesAtTheCutAndRebasesTheWrittenC
     }
 }
 
+// TA1 (what tested): 200 bytes in a ring drained to 184, withdraw guard 40 with max 64: 64 bytes are copied,
+//   while the written cursor, read before and after, drops by 144 = fill - guard, and the cursor after the call
+//   is the cut: drained + guard.
+// TA2 (user-observable): A skip that takes over less than what it discards still knows where in the song the
+//   outgoing track was cut.
+// TA3 (semantics; native, ON-DEVICE gtest): the discarded count is the difference of the written cursor, never
+//   the copied count, and the fill it rests on is the one the withdrawal itself saw.
+TEST_F(WovenWithdrawTest, TheWrittenCursorDropsByTheBytesDiscardedNotTheBytesCopied) {
+    const std::vector<uint8_t> P = WdPattern(200, 5);
+    Append(P);
+    std::vector<uint8_t> chunk(16);
+    long long db = -1;
+    ASSERT_EQ(TestHarness_ReadFromReservoir(chunk.data(), 16, &db), 16);
+    const long long before = TestHarness_GetCumulativeWrittenBytes();
+    std::vector<uint8_t> out(kWdCap, 0xEE);
+    const int copied = Withdraw(40, 64, out);
+    const long long after = TestHarness_GetCumulativeWrittenBytes();
+    ASSERT_EQ(copied, 64);
+    EXPECT_EQ(before - after, 184 - 40) << "discarded = fill - guard";
+    EXPECT_GT(before - after, copied);
+    EXPECT_EQ(after, TestHarness_GetCumulativeDrainedBytes() + 40) << "the cursor after the call is the cut";
+    EXPECT_EQ(WdSlice(out, 0, 64), WdSlice(P, 56, 120));
+}
+
 // TA1 (what tested): (a) With g_seek_active set, the withdrawal returns -1 and changes nothing (cursors
 //   1200/1000; the pending FIFO unchanged). (b) The invalid calls -- negative guard, max_bytes 0, a null out,
 //   an out smaller than one frame -- each return -1 with the cursors untouched. (c) Two successive

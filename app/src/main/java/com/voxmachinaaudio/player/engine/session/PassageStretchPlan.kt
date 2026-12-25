@@ -18,7 +18,10 @@
 package com.voxmachinaaudio.player.engine.session
 
 import com.voxmachinaaudio.player.audio.assay.BeatGrid
+import com.voxmachinaaudio.player.audio.assay.TempoGrid
+import com.voxmachinaaudio.player.audio.diagnostics.CrossfadeStretch
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
 
@@ -27,6 +30,18 @@ import kotlin.math.roundToLong
  * decoded end) and the [incoming] track's head (its period and its first beat from its start).
  */
 internal data class PassageBeats(val outgoing: BeatGrid, val incoming: BeatGrid)
+
+/**
+ * What a skip fade needs to match beats, carried by the T14 request: the [outgoing] track's grid, the [incoming] track's
+ * head beat, whether the outgoing source seeks to the exact sample, and the publication of the figures of a mix that
+ * runs matched (called on the pacing thread at its first chunk).
+ */
+internal class SkipMatch(
+    val outgoing: TempoGrid,
+    val incoming: BeatGrid,
+    val exactSeek: Boolean,
+    val onMatched: (CrossfadeStretch) -> Unit,
+)
 
 /**
  * How many of the outgoing track's frames a beat-matched crossfade holds. Pure; allocates nothing.
@@ -38,6 +53,46 @@ internal data class PassageBeats(val outgoing: BeatGrid, val incoming: BeatGrid)
 internal object PassageStretchPlan {
     /** Output frames one held frame plays as: s = pB / pA. */
     fun stretchOf(beats: PassageBeats): Double = beats.incoming.periodSec / beats.outgoing.periodSec
+
+    /**
+     * The outgoing track's beat at [timeSec] from its start: the head beat before the first block ends (it covers the
+     * same stretch), else the latest block's.
+     */
+    fun beatAt(grid: TempoGrid, timeSec: Double): BeatGrid =
+        if (timeSec < grid.firstBlockEndSec) grid.head else grid.blockEndingBy(timeSec)
+
+    /** The source frames a skip's mix of [spanFrames] output frames consumes under [stretch]. */
+    fun skipHeldFrames(spanFrames: Long, stretch: Double): Long = (spanFrames / stretch).roundToLong()
+
+    /**
+     * The frames a skip's withdrawn audio plays on alone before the mix so that the beats coincide, in whole chunks and
+     * under one outgoing beat; -1 for no plan. All lengths are output frames. With the outgoing beat at beatA from its
+     * start, the cut at P and the incoming beat at b, the wait w solves beatA + D - P - w = (b + D) / s (mod pA).
+     *
+     * @param positionFrames the cut, in frames from the outgoing track's start, after the chain.
+     * @param spanFrames the mix's length.
+     * @param withdrawnFrames the frames the cut withdrew: the wait and the mix's source both come out of them.
+     */
+    fun skipWait(
+        beats: PassageBeats,
+        outputRateHz: Int,
+        chainDelayFrames: Int,
+        positionFrames: Long,
+        spanFrames: Long,
+        withdrawnFrames: Long,
+        chunkFrames: Int,
+    ): Long {
+        if (!PassageAdmission.admitsStretch(beats.outgoing.periodSec, beats.incoming.periodSec, outputRateHz)) return -1L
+        val s = stretchOf(beats)
+        val periodA = beats.outgoing.periodSec * outputRateHz
+        val beatA = beats.outgoing.beatSec * outputRateHz
+        val b = beats.incoming.beatSec * outputRateHz
+        val exact = (beatA + chainDelayFrames - positionFrames - (b + chainDelayFrames) / s).mod(periodA)
+        var wait = (exact / chunkFrames).roundToLong() * chunkFrames
+        if (wait >= periodA) wait = 0L
+        val held = skipHeldFrames(spanFrames, s)
+        return if (held < 1L || wait + max(held, spanFrames) > withdrawnFrames) -1L else wait
+    }
 
     /** The mix's length for [heldFrames] held frames. */
     fun spanFor(heldFrames: Long, stretch: Double): Long = (heldFrames * stretch).roundToLong()
@@ -77,7 +132,8 @@ internal object PassageStretchPlan {
 }
 
 /**
- * The plan one held tail runs under. One instance per host, filled at engagement and emptied by [clear]: nothing is
+ * The plan one held tail, or one skip's withdrawn frames, runs under. One instance per host, filled at engagement or at
+ * the cut and emptied by [clear]: nothing is
  * allocated per crossfade. Pacing thread only.
  *
  * A change to the DSP chain while the mix runs does not move the latched plan: at worst the beats part by the change in
@@ -109,6 +165,10 @@ internal class LatchedStretchPlan {
 
     val active: Boolean get() = heldFrames > 0
 
+    /** A skip's frames that play on alone before the mix; 0 for a natural fade. */
+    var waitFrames = 0
+        private set
+
     /** The chain's ring-out reached the hold: its end is no longer the outgoing track's end. */
     var ringOutHeld = false
         private set
@@ -120,12 +180,29 @@ internal class LatchedStretchPlan {
     /** Latch [held], a figure [PassageStretchPlan.heldFrames] returned for these arguments. */
     fun latch(held: Long, beats: PassageBeats, outputRateHz: Int, chainDelay: Int) {
         heldFrames = held.toInt()
+        waitFrames = 0
         ringOutHeld = false
         stretch = PassageStretchPlan.stretchOf(beats)
         spanFrames = PassageStretchPlan.spanFor(held, stretch).toInt()
         chainDelayFrames = chainDelay
         // Held frame 0 is mix frame 0, and the chain still holds the outgoing track's last D frames at the cut.
         beatFrame = held + chainDelay - beats.outgoing.beatSec * outputRateHz
+        beatPeriodFrames = beats.outgoing.periodSec * outputRateHz
+    }
+
+    /**
+     * Latch a skip's plan: [wait], a figure [PassageStretchPlan.skipWait] returned for these arguments, then [span]
+     * output frames of mix.
+     */
+    fun latchSkip(span: Long, beats: PassageBeats, outputRateHz: Int, chainDelay: Int, positionFrames: Long, wait: Long) {
+        stretch = PassageStretchPlan.stretchOf(beats)
+        heldFrames = PassageStretchPlan.skipHeldFrames(span, stretch).toInt()
+        spanFrames = span.toInt()
+        waitFrames = wait.toInt()
+        chainDelayFrames = chainDelay
+        ringOutHeld = false
+        // Source frame 0 is the first withdrawn frame after the wait; the chain delays the outgoing beat by D.
+        beatFrame = beats.outgoing.beatSec * outputRateHz + chainDelay - positionFrames - wait
         beatPeriodFrames = beats.outgoing.periodSec * outputRateHz
     }
 
@@ -137,6 +214,7 @@ internal class LatchedStretchPlan {
         heldFrames = 0
         spanFrames = 0
         chainDelayFrames = 0
+        waitFrames = 0
         ringOutHeld = false
         stretch = 1.0
         beatFrame = 0.0

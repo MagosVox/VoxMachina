@@ -275,8 +275,11 @@ class FloatPayloadAssembler(
         if (host != null) {
             // The chain's live delay, for a stretch plan: the graphic EQ's block and the room's block and peak.
             val room = convolverProcessorProvider()
-            host.chainDelayFrames = (eqProcessorSnapshot?.delayFrames ?: 0) + (room?.delayFrames ?: 0)
-            host.chainBusy = eqProcessorSnapshot?.isBusy == true || room?.isBusy == true
+            host.noteChain(
+                delayFrames = (eqProcessorSnapshot?.delayFrames ?: 0) + (room?.delayFrames ?: 0),
+                busy = eqProcessorSnapshot?.isBusy == true || room?.isBusy == true,
+                frames = actualFrames,
+            )
             packFrames = host.process(floatBuf, actualFrames)
             if (packFrames == 0) return AssembleResult.Held
         }

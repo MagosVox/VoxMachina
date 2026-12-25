@@ -58,6 +58,7 @@ import com.voxmachinaaudio.player.engine.regime.monoDupeFanOut
 import com.voxmachinaaudio.player.engine.session.PacedStreamingSession
 import com.voxmachinaaudio.player.engine.session.PassageBeats
 import com.voxmachinaaudio.player.engine.session.PassageConfig
+import com.voxmachinaaudio.player.engine.session.SkipMatch
 import com.voxmachinaaudio.player.engine.session.PassageEligibility
 import com.voxmachinaaudio.player.engine.session.PassageHost
 import com.voxmachinaaudio.player.engine.session.PassageLaw
@@ -304,6 +305,8 @@ internal class QueueEventBridge(
 
     companion object {
         private const val TAG = "QueueEventBridge"
+
+        private val WAV_MIME_TYPES = setOf("audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/x-pn-wav")
 
         /** The bound on an edit's wait for a commit in flight (see [applyQueueEvent]). */
         private const val COMMIT_WAIT_MS = 1000L
@@ -3588,7 +3591,7 @@ internal class QueueEventBridge(
                                             command.toTrack.libraryResolution,
                                         )
                                         // A matched boundary may have published between the entry's clear and this cut.
-                                        diagnosticsPublisher.updatePassageStretch(null)
+                                        if (skipFadeFrames == 0L) diagnosticsPublisher.updatePassageStretch(null)
 
                                         // 7 + 8: queue advance + transition event + snapshot.
                                         val commitCommands = synchronized(queueLock) {
@@ -3786,6 +3789,8 @@ internal class QueueEventBridge(
         // it back from [cutSkipFadeFrames] under the same guard hold for the offset step.
         val skipFade = takeTappedSkipFadeFrames(buildResult.payload, incomingUriString)
         cutSkipFadeFrames = skipFade
+        // Cleared ahead of the cut: a matched skip publishes its figures from inside the mix.
+        if (skipFade > 0L) diagnosticsPublisher.updatePassageStretch(null)
         when (val p = buildResult.payload) {
             is SessionPayload.FloatPayload -> {
                 val sw = getActiveSwappableSource()
@@ -3812,6 +3817,7 @@ internal class QueueEventBridge(
                     newSourceRateHz = p.pipeline.format.sampleRateHz,
                     skipFadeFrames = skipFade,
                     skipCommitSeq = cutSkipCommits,
+                    skipMatch = cutSkipMatch,
                     temperedAtCut = temperedAtCut,
                     seedAtCut = seedAtCut,
                     levelAtMix = levelAtMix,
@@ -3842,6 +3848,7 @@ internal class QueueEventBridge(
                     newSourceRateHz = p.format.sampleRateHz,
                     skipFadeFrames = skipFade,
                     skipCommitSeq = cutSkipCommits,
+                    skipMatch = cutSkipMatch,
                     temperedAtCut = temperedAtCut,
                     seedAtCut = seedAtCut,
                     levelAtMix = levelAtMix,
@@ -7805,7 +7812,9 @@ internal class QueueEventBridge(
      * enqueue that reads it consumes it (honoured only for the stamped target in the stamped epoch on a float payload),
      * and [startQueuePlayback] clears it on entry (a continuous pick then re-stamps its own decision), so a decision never carries past the cut it was made for.
      */
-    private class TappedSkip(val frames: Long, val targetUri: String?, val epoch: Int, val commits: Long)
+    private class TappedSkip(
+        val frames: Long, val targetUri: String?, val epoch: Int, val commits: Long, val beats: SkipBeatRead?,
+    )
 
     /** The stamp as read for the cut the enqueue just built; written and read under [commitGuardLock] in one hold, never carried across cuts. */
     private var cutSkipFadeFrames = 0L
@@ -7823,7 +7832,7 @@ internal class QueueEventBridge(
      * unknown duration, or an Sf under the 20 ms floor, gives 0. The pacing thread re-validates the rest when it applies the fade.
      * [target] names the track the tap selects; it is evaluated only when everything else passes.
      */
-    private fun skipFadeAtTap(target: () -> OneFilePlaybackRequest?): Triple<Long, String?, Long>? {
+    private fun skipFadeAtTap(target: () -> OneFilePlaybackRequest?): SkipDecision? {
         val session = getActiveSession() as? PacedStreamingSession ?: return null
         val config = session.passageConfig
         if (!config.skipEligible) return null
@@ -7832,20 +7841,62 @@ internal class QueueEventBridge(
         // The ledger and the commit count are read in the same hold as the queue (a drain-swap commit advances the pointer
         // and bumps the count under this lock), so the decision is one coherent view, and the pacing thread can
         // tell a commit that landed after it.
+        // An immediate cut not yet applied means the queue no longer names the track in the ring: no beat match then.
+        // Only a beat match asks, so with no grid resolver the coordinator is not read.
+        var cutPending = false
         val (from, to, pendingAndCommits) = synchronized(queueLock) {
+            cutPending = resolveTempoGridLive != null && queueCoordinator.isImmediateCutPending
             Triple(queueManager.currentTrack(), target(), pendingTransitionCount.get() to session.drainCommits.get())
         }
         if (pendingAndCommits.first != 0) return null
         val dA = from?.let { declaredFramesOf(it, rate) } ?: return null
         val dB = to?.let { declaredFramesOf(it, rate) } ?: return null
         val sf = minOf(config.skipSeconds.toLong() * rate, dA / 2, dB / 2)
-        return if (sf >= session.skipFadeFloorFrames) Triple(sf, to!!.uriString, pendingAndCommits.second) else null
+        if (sf < session.skipFadeFloorFrames) return null
+        val beats = if (cutPending) null else readSkipBeats(from!!, to!!)
+        return SkipDecision(sf, to!!.uriString, pendingAndCommits.second, beats)
+    }
+
+    // What one tap decided: the skip fade's length, the track it was decided for, the commit count read with the queue
+    // and the read of the two tracks' beats.
+    private class SkipDecision(val frames: Long, val targetUri: String?, val commits: Long, val beats: SkipBeatRead?)
+
+    // One tap's read of the two beat grids. [match] stays null until both are read, and for good if either is missing.
+    private class SkipBeatRead {
+        @Volatile var match: SkipMatch? = null
+        @Volatile var finished = false // set after [match]; a finished read with no match lacks a grid
+    }
+
+    /** The read of the honoured stamp, taken by [takeTappedSkipFadeFrames] as far as it had got; never awaited. */
+    private var cutSkipMatch: SkipMatch? = null
+
+    private fun readSkipBeats(from: OneFilePlaybackRequest, to: OneFilePlaybackRequest): SkipBeatRead? {
+        val resolve = resolveTempoGridLive ?: return null
+        if (!from.isLibrarySong() || !to.isLibrarySong()) return null
+        val source = prewarmSourceMetadata ?: diagnosticsPublisher.diagnostics.value.source
+        // Native FLAC, DSD, and PCM in a WAV container seek to the exact sample. The metadata names no container for
+        // PCM, so WAV is told by the track's MIME type.
+        val exactSeek = source != null && (
+            source.decoderPath == DecoderPath.SOFTWARE_FLAC || source.decoderPath == DecoderPath.DSD_DSF_PARSER ||
+                source.decoderPath == DecoderPath.DSD_DFF_PARSER ||
+                (from.mimeType in WAV_MIME_TYPES && source.codec == "PCM")
+            )
+        val read = SkipBeatRead()
+        scope.launch(Dispatchers.IO) {
+            val a = resolve(from.id)
+            val b = resolve(to.id)
+            if (a != null && b != null) {
+                read.match = SkipMatch(a, b.head, exactSeek) { diagnosticsPublisher.updatePassageStretch(it) }
+            }
+            read.finished = true
+        }
+        return read
     }
 
     /** Stamp the tap's decision after the tap's [cancelSpeculation], with the epoch that call left. Nothing is written for none. */
-    private fun stampSkipFade(decided: Triple<Long, String?, Long>?) {
+    private fun stampSkipFade(decided: SkipDecision?) {
         if (decided != null) {
-            tappedSkip.set(TappedSkip(decided.first, decided.second, cancellationEpoch.get(), decided.third))
+            tappedSkip.set(TappedSkip(decided.frames, decided.targetUri, cancellationEpoch.get(), decided.commits, decided.beats))
         }
     }
 
@@ -7855,11 +7906,17 @@ internal class QueueEventBridge(
      * cut to the same target in the same epoch cannot replay it.
      */
     private fun takeTappedSkipFadeFrames(payload: SessionPayload, toUri: String?): Long {
+        cutSkipMatch = null
         val t = tappedSkip.getAndSet(null) ?: return 0L
         if (t.targetUri != toUri || t.epoch != cancellationEpoch.get()) return 0L
         // A join form is never a cut payload (the cut lane builds none): it carries no skip fade.
         if (payload !is SessionPayload.FloatPayload && payload !is SessionPayload.DsdPcmFloatPayload) return 0L
         cutSkipCommits = t.commits
+        t.beats?.let { read ->
+            val finished = read.finished
+            cutSkipMatch = read.match
+            if (!finished && cutSkipMatch == null) Log.i(TAG, "skip beats not read by the cut")
+        }
         return t.frames
     }
 

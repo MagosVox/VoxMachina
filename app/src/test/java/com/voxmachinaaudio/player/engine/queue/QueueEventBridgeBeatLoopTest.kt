@@ -17,38 +17,17 @@
 
 package com.voxmachinaaudio.player.engine.queue
 
-import android.hardware.usb.UsbConstants
-import android.hardware.usb.UsbDevice
-import android.hardware.usb.UsbDeviceConnection
-import android.hardware.usb.UsbInterface
-import com.voxmachinaaudio.player.audio.DescriptorProfile
-import com.voxmachinaaudio.player.audio.NativeUsbByteSink
-import com.voxmachinaaudio.player.audio.PackedAudioBuffer
-import com.voxmachinaaudio.player.audio.PayloadFormat
 import com.voxmachinaaudio.player.audio.PcmFloatSource
-import com.voxmachinaaudio.player.audio.StreamSpec
-import com.voxmachinaaudio.player.audio.SyncType
-import com.voxmachinaaudio.player.audio.TransportDiagnostics
 import com.voxmachinaaudio.player.audio.assay.BeatGrid
 import com.voxmachinaaudio.player.audio.assay.TempoGrid
 import com.voxmachinaaudio.player.audio.diagnostics.CrossfadeStretch
-import com.voxmachinaaudio.player.audio.diagnostics.DecoderPath
 import com.voxmachinaaudio.player.audio.diagnostics.EngineDiagnosticsPublisher
-import com.voxmachinaaudio.player.audio.source.BufferedSourcePipeline
 import com.voxmachinaaudio.player.audio.source.HotSwappableResamplerSource
-import com.voxmachinaaudio.player.audio.source.PcmFloatBuffer
-import com.voxmachinaaudio.player.audio.source.SourceFormat
 import com.voxmachinaaudio.player.audio.source.SwappablePcmSource
-import com.voxmachinaaudio.player.audio.transform.ResamplerFilterMode
-import com.voxmachinaaudio.player.common.FidelityPolicy
 import com.voxmachinaaudio.player.engine.session.PacedStreamingSession
 import com.voxmachinaaudio.player.engine.session.PassageStretchPlan
 import com.voxmachinaaudio.player.engine.session.ScriptedUsbDeviceConnectionShadow
 import com.voxmachinaaudio.player.engine.session.SessionPayload
-import com.voxmachinaaudio.player.engine.session.fillUnstubbedSeams
-import com.voxmachinaaudio.player.engine.workflow.OneFilePlaybackRequest
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -61,96 +40,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
-import org.robolectric.shadow.api.Shadow
-import org.robolectric.util.ReflectionHelpers
-import org.robolectric.util.ReflectionHelpers.ClassParameter
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.ConcurrentLinkedDeque
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-
-/**
- * The native sink as a ring: it holds up to six seconds (the crossfade asks for its guard, its prewarm time and its
- * held frames to be buffered), what is written beyond that has been heard, and once
- * nothing has been written for a second the rest has been heard too. It keeps every byte written and the boundary
- * markers; all else on the sink stays closed and inert.
- */
-@Implements(className = "com.voxmachinaaudio.player.audio.NativeUsbByteSink", isInAndroidSdk = false)
-class RingTransportSinkShadow {
-    private val capacity = 6 * 44_100 * BYTES_PER_FRAME
-    private var written = 0L
-    private var lastWriteNs = System.nanoTime()
-    private val markers = ArrayList<Pair<Int, Long>>()
-
-    private fun depth(): Int =
-        if (System.nanoTime() - lastWriteNs > 1_000_000_000L) 0 else minOf(written, capacity.toLong()).toInt()
-
-    @Implementation
-    fun open(deviceFd: Int, endpointProfile: DescriptorProfile, streamSpec: StreamSpec) = Unit
-
-    @Implementation
-    fun notifySetCurResult(succeeded: Boolean) = Unit
-
-    @Implementation
-    fun write(buffer: PackedAudioBuffer) {
-        bytes.write(buffer.bytes, 0, buffer.frameCount * BYTES_PER_FRAME)
-        written += buffer.frameCount * BYTES_PER_FRAME
-        lastWriteNs = System.nanoTime()
-        // Back-pressure, about ten times faster than real time, so the loop's 100 ms polls see the ring.
-        Thread.sleep(1)
-    }
-
-    @Implementation
-    fun transportStrategy(): Int = 1
-
-    @Implementation
-    fun sourceDepthBytes(): Int = depth()
-
-    @Implementation
-    fun reservoirFillBytes(): Int = depth()
-
-    @Implementation
-    fun pipelineDepthBytes(): Int = depth()
-
-    @Implementation
-    fun reservoirCapacityBytes(): Int = capacity
-
-    @Implementation
-    fun setBoundaryMarker(epoch: Int) {
-        markers.add(epoch to written)
-    }
-
-    @Implementation
-    fun consumeBoundaryEvents(): IntArray? {
-        val heard = written - depth()
-        val due = markers.filter { it.second <= heard }
-        markers.removeAll(due)
-        return due.map { it.first }.toIntArray().takeIf { it.isNotEmpty() }
-    }
-
-    @Implementation
-    fun workerTid(): Int = -1
-
-    @Implementation
-    fun lastHandshakeWaitMs(): Long = 0L
-
-    @Implementation
-    fun diagnostics(): TransportDiagnostics = TransportDiagnostics()
-
-    @Implementation
-    fun close() = Unit
-
-    companion object {
-        const val BYTES_PER_FRAME = 6
-        @JvmStatic val bytes = ByteArrayOutputStream()
-    }
-}
 
 /**
  * The beat-matched crossfade through the running pacing loop.
@@ -180,6 +71,7 @@ class QueueEventBridgeBeatLoopTest {
     private val beatBackA = 0.25
     private val firstBeatB = 0.1
     private val scopeJob = Job()
+    private val loop = RunningLoopRig(scopeJob)
 
     @After
     fun tearDown() = runBlocking { scopeJob.cancelAndJoin() }
@@ -207,45 +99,6 @@ class QueueEventBridgeBeatLoopTest {
         override fun close() = Unit
     }
 
-    private fun session(source: PcmFloatSource): PacedStreamingSession {
-        val iface: UsbInterface = ReflectionHelpers.callConstructor(
-            UsbInterface::class.java,
-            ClassParameter.from(Int::class.javaPrimitiveType, 1),
-            ClassParameter.from(Int::class.javaPrimitiveType, 1),
-            ClassParameter.from(String::class.java, "AS"),
-            ClassParameter.from(Int::class.javaPrimitiveType, UsbConstants.USB_CLASS_AUDIO),
-            ClassParameter.from(Int::class.javaPrimitiveType, 0x02),
-            ClassParameter.from(Int::class.javaPrimitiveType, 0),
-        )
-        val device: UsbDevice = ReflectionHelpers.callConstructor(UsbDevice::class.java)
-        ReflectionHelpers.setField(device, "mInterfaces", arrayOf(iface))
-        val connection: UsbDeviceConnection = ReflectionHelpers.callConstructor(
-            UsbDeviceConnection::class.java, ClassParameter.from(UsbDevice::class.java, device),
-        )
-        val shadow = Shadow.extract<ScriptedUsbDeviceConnectionShadow>(connection)
-        shadow.events = CopyOnWriteArrayList()
-        shadow.getCurAnswers = listOf(rate)
-        val profile = DescriptorProfile(
-            interfaceNumber = 1, alternateSetting = 1, endpointAddress = 0x01, feedbackEndpointAddress = 0x81,
-            feedbackMaxPacketSize = 4, syncType = SyncType.ASYNCHRONOUS, channelCount = 2, subslotSize = 3,
-            bitResolution = 24, maxPacketSize = 294, sampleRates = setOf(rate), isUac1 = true,
-            endpointSamplingFreqControl = true,
-        )
-        val spec = StreamSpec(
-            sampleRateHz = rate, channelCount = 2, subslotSize = 3, bitResolution = 24,
-            payloadFormat = PayloadFormat.S24_3LE, endpointAddress = 0x01, feedbackEndpointAddress = 0x81,
-            syncType = SyncType.ASYNCHRONOUS, maxPacketSize = 294,
-        )
-        return PacedStreamingSession(
-            device = device, connection = connection, profile = profile, spec = spec,
-            source = source, sink = NativeUsbByteSink(), targetFrames = frames.toLong(),
-            wakeLock = null, postSetCurDelayOverrideMs = 0L,
-        ).also { it.policyClassifiedUnder = FidelityPolicy.WIDE }
-    }
-
-    private fun track(id: Long) =
-        OneFilePlaybackRequest(id = id, uriString = "file:///$id.flac", displayName = "$id", durationMs = 9_000L)
-
     private class Run(
         val error: String?,
         val written: Long,
@@ -262,88 +115,27 @@ class QueueEventBridgeBeatLoopTest {
     )
 
     private fun play(withBeats: Boolean): Run {
-        RingTransportSinkShadow.bytes.reset()
-        val a = track(1L)
-        val b = track(2L)
-        val queue = QueueManager(listOf(a, b, track(3L)))
-        val coordinator = PlaybackQueueCoordinator(queue)
         val clicksA = Clicks(frames, 0, (frames - beatBackA * rate) % (periodA * rate), periodA * rate)
-        val swappable = SwappablePcmSource(clicksA)
-        val hot = HotSwappableResamplerSource(
-            inner = swappable, inputRateHz = rate, outputRateHz = rate, filterMode = ResamplerFilterMode.MATHEMATICAL,
-        )
-        val session = session(hot)
-        val publisher = EngineDiagnosticsPublisher()
-        val bridge = ModulatedBuilderHarness.wideShell()
-        val meta = ModulatedBuilderHarness.meta().copy(sampleRateHz = rate, decoderPath = DecoderPath.SOFTWARE_FLAC)
-
-        fillUnstubbedSeams(bridge, QueueEventBridge::class.java)
-        fun set(name: String, value: Any?) =
-            QueueEventBridge::class.java.getDeclaredField(name).also { it.isAccessible = true }.set(bridge, value)
-        for (hook in listOf(
-            "onDrainSwapSourceAdvanced", "stageNormalizationAround", "onNormalizationBoundaryPushed", "onTemperedJoin",
-            "onNormalizationBoundaryReached", "onTemperedBoundaryReached", "onHardwareRgBoundary",
-            "onSwapSourceShapePublished", "onDrainSwapResamplerCommitted",
-        )) set(hook, null)
-        set("scope", CoroutineScope(Dispatchers.Default + scopeJob))
-        set("diagnosticsPublisher", publisher)
-        set("stagedDrainExtension", AtomicReference<Any?>(null))
-        set("queueSessionGeneration", AtomicLong(-1L))
-        set("queueManager", queue)
-        set("queueCoordinator", coordinator)
-        set("queueLock", Any())
-        set("cancellationEpoch", AtomicInteger(0))
-        set("pendingTransitionCount", AtomicInteger(0))
-        set("pendingTransitions", ConcurrentLinkedDeque<QueueEventBridge.PendingTransition>())
-        set("prewarmSourceMetadata", meta)
-        val ignore: (Any?) -> Unit = {}
-        for (name in listOf(
-            "setActiveTrackUriString", "setActiveTrackServerId", "setActiveTrackMimeType",
-            "setActiveTrackServerDeclaredTranscode", "setSessionDescription", "setActiveSessionPipeline",
-            "setTrackOffsetFrames", "setCurrentTrackDurationFrames", "setScrobbleEndedViaTransition",
-            "setActiveScrobbleMetadata",
-        )) set(name, ignore)
-        set("getTrackOffsetFrames", { 0L })
-        set("getScrobbleListener", { null })
-        set("getActiveSession", { session })
-        set("getActiveSwappableSource", { swappable })
-        set("getSessionResampler", { hot })
-        set("getActiveSessionPipeline", { null })
-        set("getActiveDsdPcmPipeline", { null })
-        set("getCurrentRegimeSelection", { null })
-        set("getActiveFidelityPolicy", { FidelityPolicy.WIDE })
-        set("getReplayGainDbForHvc", { 0f })
-        set("getPassageLevelLinear", { 1f })
-        set("underPassageNormLock", { body: () -> Unit -> body() })
-        set("getLeadingHardwareSnapshot", { null })
-        set("getTransitionSecondsLive", { 2 })
-        set("getSkipSecondsLive", { 0 })
-        val resolver: suspend (Long) -> TempoGrid? = { id ->
+        val rig = loop.rig(clicksA, frames.toLong(), 9_000L, transitionSeconds = 2, skipSeconds = 0) { id ->
             if (!withBeats) null else grid(if (id == 1L) BeatGrid(periodA, beatBackA) else BeatGrid(periodB, firstBeatB))
         }
-        set("resolveTempoGridLive", resolver)
+        val session = rig.session
+        val bridge = rig.bridge
+        val generation = rig.coordinator.currentGeneration.get()
 
         val clicksB = Clicks(frames, 1, firstBeatB * rate, periodB * rate)
-        val pipelineB = BufferedSourcePipeline.Pipeline(
-            source = clicksB, producerThread = Thread { }, format = SourceFormat(rate, 2, 24),
-            readyLatch = CountDownLatch(1), stopFlag = AtomicBoolean(false), upstream = clicksB,
-            buffer = PcmFloatBuffer(2, 1024),
-        )
-        val payload = SessionPayload.FloatPayload(pipelineB)
-        val generation = coordinator.currentGeneration.get()
+        val payload = SessionPayload.FloatPayload(loop.pipeline(clicksB))
 
-        fun method(name: String) =
-            QueueEventBridge::class.java.declaredMethods.single { it.name == name }.also { it.isAccessible = true }
         @Suppress("UNCHECKED_CAST")
-        val commit = method("buildDrainSwapCommit").invoke(
-            bridge, session, 0, false, a, null, b.displayName, b, generation, payload, meta, 9_000L, null, null,
+        val commit = loop.method("buildDrainSwapCommit").invoke(
+            bridge, session, 0, false, rig.a, null, rig.b.displayName, rig.b, generation, payload, rig.meta, 9_000L, null, null,
         ) as (Long) -> Unit
         val stageLocked: (() -> Unit) -> Boolean = { stage -> stage(); true }
-        method("stageFloatSwap").invoke(
+        loop.method("stageFloatSwap").invoke(
             bridge,
-            QueueCommand.SwapSource(fromTrack = a, request = b, payload = payload, generation = generation),
-            session, payload, frames.toLong(), generation, b.displayName, { coordinator.currentGeneration.get() },
-            false, commit, stageLocked,
+            QueueCommand.SwapSource(fromTrack = rig.a, request = rig.b, payload = payload, generation = generation),
+            session, payload, frames.toLong(), generation, rig.b.displayName,
+            { rig.coordinator.currentGeneration.get() }, false, commit, stageLocked,
         )
 
         var stretch: CrossfadeStretch? = null
@@ -351,13 +143,12 @@ class QueueEventBridgeBeatLoopTest {
         var boundaries = 0
         var mixStart = -1L
         var mixEnd = -1L
-        session.onTransportSettled = { bridge.publishPassageConfig("start") }
         session.onBoundaryReached = { epoch ->
-            before = publisher.diagnostics.value.passageStretch
+            before = rig.publisher.diagnostics.value.passageStretch
             mixStart = session.passageMixStartFrames
             mixEnd = session.passageMixEndFrames
             bridge.handleBoundaryEvent(epoch)
-            stretch = publisher.diagnostics.value.passageStretch
+            stretch = rig.publisher.diagnostics.value.passageStretch
             boundaries++
         }
 
@@ -374,13 +165,8 @@ class QueueEventBridgeBeatLoopTest {
         }
         failure.get()?.let { throw it }
 
-        val bytes = RingTransportSinkShadow.bytes.toByteArray()
-        val total = bytes.size / RingTransportSinkShadow.BYTES_PER_FRAME
-        fun channel(c: Int) = FloatArray(total) { f ->
-            val o = f * 6 + c * 3
-            ((bytes[o].toInt() and 0xFF) or ((bytes[o + 1].toInt() and 0xFF) shl 8) or (bytes[o + 2].toInt() shl 16)) /
-                8_388_608f
-        }
+        val (left, right) = loop.channels()
+        val total = left.size
         val emitted = session.framesEmitted
         return Run(
             error = session.lastError(),
@@ -394,8 +180,8 @@ class QueueEventBridgeBeatLoopTest {
             boundaries = boundaries,
             mixStart = mixStart,
             mixEnd = mixEnd,
-            left = channel(0),
-            right = channel(1),
+            left = left,
+            right = right,
         )
     }
 
@@ -475,5 +261,33 @@ class QueueEventBridgeBeatLoopTest {
         assertEquals(frames.toLong(), run.mixEnd)
         val gaps = gapsMs(run, run.mixStart, fade)
         assertTrue("an unmatched pair drifts apart: $gaps ms", gaps.any { it > 10.0 })
+    }
+
+    /**
+     * TA1: a 12 s click track skipped 10 s into the write, 3 s skip fade, no beats; asserts one withdrawal, the cut one
+     *   guard (200 ms) past what had been heard, the incoming track's first click at the cut plus its own first beat, the
+     *   outgoing clicks still at their own places through the fade and silent after it, and B played whole from the cut.
+     * TA2: a skip fades from where the listener is, and nothing of the next track is lost.
+     * TA3: regression guard for the unmatched skip through the running loop; control for the matched one.
+     */
+    @Test
+    fun `a skip without beats mixes from the cut`() {
+        val total = 12 * rate
+        val rig = loop.rig(Clicks(total, 0, 0.0, periodA * rate), total.toLong(), 12_000L, 0, 3) { null }
+        val result = loop.skip(rig, Clicks(total, 1, firstBeatB * rate, periodB * rate), total.toLong(), 10.0)
+        val preRoll = rate / 10
+        val cut = preRoll + result.cutFrame
+        val span = 3 * rate
+        assertTrue("the ring held more than was copied", result.withdrawal.discarded >= result.withdrawal.copied)
+        assertEquals("A untouched up to the cut and B whole after it", cut + total, result.left.size)
+        val b = onsets(result.right, 0, result.right.size)
+        assertTrue("B starts at the cut: ${b.first()} vs $cut", kotlin.math.abs(b.first() - cut - (firstBeatB * rate).toInt()) <= 8)
+        val a = onsets(result.left, cut, result.left.size)
+        assertTrue("A goes on through the fade: $a", a.size >= 3)
+        for (onset in a) {
+            val since = (onset - preRoll) % (periodA * rate).toInt()
+            assertTrue("A at its own place: $since", since <= 8)
+            assertTrue("A is gone after the fade", onset < cut + span)
+        }
     }
 }

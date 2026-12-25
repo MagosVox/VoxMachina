@@ -63,7 +63,7 @@ class EqRoomTailPathTest {
     )
 
     /** A sparse direct-form FIR over [taps] frames of per-channel history (two nonzero taps: 1.0 at 0 and 0.5 at taps - 1). */
-    private class SparseFir(val taps: Int, val channels: Int) {
+    internal class SparseFir(val taps: Int, val channels: Int) {
         val hist = Array(channels) { FloatArray(taps) }
         var pos = 0
         fun run(buffer: FloatArray, frames: Int) {
@@ -76,7 +76,7 @@ class EqRoomTailPathTest {
     }
 
     /** The graphic EQ model: one native block of pre-rolled delay, then the sparse FIR; parametric is a pass-through. */
-    private class EqFirOps(val block: Int, val taps: Int) : EqNativeOps {
+    internal class EqFirOps(val block: Int, val taps: Int) : EqNativeOps {
         inner class State { var live = false; val q = ArrayDeque<Float>(); val fir = SparseFir(taps, 2) }
         val states = HashMap<Long, State>()
         private var counter = 0L
@@ -106,7 +106,7 @@ class EqRoomTailPathTest {
         override fun warmFromHistory(handle: Long, interleaved: FloatArray, frames: Int, maxUnits: Int): Int = 0
     }
 
-    private class RoomFirOps : ConvolverNativeOps {
+    internal class RoomFirOps : ConvolverNativeOps {
         private val states = HashMap<Long, SparseFir>()
         private var counter = 0L
         override fun create(sampleRateHz: Int, channelCount: Int, blockSize: Int, irData: FloatArray, irTaps: Int, irChannels: Int): Long =
