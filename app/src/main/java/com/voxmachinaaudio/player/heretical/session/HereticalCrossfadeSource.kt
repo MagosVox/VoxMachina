@@ -323,8 +323,9 @@ internal class HereticalCrossfadeSource(
     }
 
     // One chunk is read, as a plain read does. While the target is short and the track, asked after that read, still
-    // holds two thirds of its capacity, the chunk is kept and a second one read. Nothing is passed on before the turn's
-    // last read: a next song committing in either finds nothing of this turn written.
+    // holds two thirds of its capacity, the target rises by what it lacks of the chunk; a chunk kept whole is followed
+    // by a second read. Nothing is passed on before the turn's last read: a next song committing in either finds nothing
+    // of this turn written.
     private fun holdTurn(h: PassageHold, target: FloatArray, requestedFrames: Int): Int {
         if (isCutting) return cutTurn(h, target, requestedFrames)
         if (chain.isExhausted) {
@@ -338,12 +339,13 @@ internal class HereticalCrossfadeSource(
             h.holdTarget -= min(requestedFrames, over)
             return h.process(target, 0)
         }
-        // A kept read raises the target, which never passes the length, so it is capped before it is made.
+        // The target never passes the length.
         val lack = h.lfArmed - h.holdTarget
-        var read = holdRead(h, target, if (lack > 0) min(requestedFrames, lack) else requestedFrames)
+        var read = holdRead(h, target, requestedFrames)
         if (lack > 0 && read > 0 && h.state == PassageState.HOLD && trackHoldsEnough()) {
-            h.holdTarget += read
-            h.process(target, read) // held, nothing passed on
+            h.holdTarget += min(read, lack)
+            val passed = h.process(target, read)
+            if (passed > 0) return passed
             read = holdRead(h, target, requestedFrames)
         }
         if (fault != null) {

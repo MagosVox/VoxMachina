@@ -122,7 +122,8 @@ class HereticalCrossfadeSessionTest {
      * TA1: two songs with a one-second crossfade, at equal levels, into a louder and into a quieter song: the output is
      *   the first song up to one second before its end, then PassageMix of its last second with the next song's first,
      *   times the louder level, then the next song at its own level. The hold grows by at most one chunk a turn, reaches
-     *   the whole second, and every turn writes one chunk while it fills.
+     *   the whole second, and every turn writes one chunk while it fills but the one that completes it, which writes a
+     *   chunk less the 2944 frames that were still lacking.
      * TA2: songs blend into each other over the chosen time with no jump in loudness, nothing lost and nothing doubled.
      * TA3: local contract: one mix, the law of the other output path, stepped levels only at the mix's ends.
      * Breaks caught: wrong mix weights or law, a fade of the wrong length or place, the level applied early, late or
@@ -136,17 +137,28 @@ class HereticalCrossfadeSessionTest {
             val r = rig(listOf(a, b))
             var held = 0
             var most = 0
+            // What the completing turn keeps back of its chunk: the hold's length past a whole number of chunks.
+            val kept = FADE % CHUNK
+            var completions = 0
+            var written = 0
             r.beforeRead = { read ->
                 val now = r.crossfade.heldFrames
+                val turn = r.frames - written
+                written = r.frames
                 if (r.crossfade.state == PassageState.HOLD) {
                     assertTrue("the hold grew by ${now - held} in one turn", now - held <= CHUNK)
-                    assertEquals("one chunk a turn", minOf(read * CHUNK, A - FADE), r.frames)
+                    if (now == FADE && held < FADE) {
+                        completions++
+                        assertEquals("the completing turn", CHUNK - 2944, turn)
+                    }
+                    assertEquals("one chunk a turn", minOf(read * CHUNK - completions * kept, A - FADE), r.frames)
                 }
                 held = now
                 most = maxOf(most, now)
             }
             r.session.start()
             assertEquals("levels $gA to $gB: the whole second was held", FADE, most)
+            assertEquals("levels $gA to $gB: one short turn", 1, completions)
             val expected = faded(samples(a), samples(b), gA = gA, gB = gB)
             // The session's very first chunk ramps from unity to the first song's level.
             val dry = samples(a)
@@ -813,6 +825,59 @@ class HereticalCrossfadeSessionTest {
             val label = "in the ${if (inSecond) "second" else "first"} read"
             assertArrayEquals(label, expected.copyOf(CHUNK), FloatArray(CHUNK) { t.out[it * 2] }, EPS)
         }
+    }
+
+    /**
+     * TA1: a hold length of four chunks and 40 frames, the track told to hold two thirds on alternate turns, then not at
+     *   all for 40 turns with 40 frames still lacking, then throughout: every chain read asks for a whole chunk, no chunk
+     *   passed on is short of one by more than that remainder, the length is reached, and what comes out is what was read.
+     * TA2: a track that stays somewhat low costs no run of tiny reads just before the fade is ready.
+     * TA3: local contract: a small remainder never shrinks a read. The chain numbers its frames.
+     * Breaks caught: the read cut to what the hold lacks; a frame lost or repeated.
+     */
+    @Test
+    fun `a small remainder never shrinks the chain reads`() {
+        val length = 4 * CHUNK + 40
+        val asked = ArrayList<Int>()
+        var given = 0
+        val chain = object : PcmFloatSource {
+            override val sampleRateHz = RATE
+            override val channelCount = 2
+            override val sourceBitDepth = 24
+            override val isExhausted = false
+            override fun readInterleaved(target: FloatArray, requestedFrames: Int): Int {
+                asked += requestedFrames
+                for (i in 0 until requestedFrames) { target[i * 2] = given.toFloat(); target[i * 2 + 1] = -given.toFloat(); given++ }
+                return requestedFrames
+            }
+            override fun close() {}
+        }
+        var enough = true
+        val fade = HereticalCrossfadeSource(chain)
+        fade.supplyRoom { enough }
+        assertTrue("fixture: engaged", fade.engage(HereticalFadeStore.of(length.toLong(), null, RATE, 0), length.toLong()))
+        val out = FloatArray(CHUNK * 2)
+        val heard = ArrayList<Float>()
+        val passed = ArrayList<Int>()
+        fun turn(answer: Boolean) {
+            enough = answer
+            val n = fade.readInterleaved(out, CHUNK)
+            passed += n
+            for (i in 0 until n) heard += out[i * 2]
+        }
+
+        repeat(8) { turn(it % 2 == 0) }
+        assertEquals("fixture: only the remainder is lacking", 4 * CHUNK, fade.heldFrames)
+        repeat(40) { turn(false) }
+        repeat(4) { turn(true) }
+        assertEquals("the length is reached", length, fade.heldFrames)
+
+        assertEquals("every read a whole chunk", List(asked.size) { CHUNK }, asked)
+        val short = passed.filter { it < CHUNK - 40 }
+        assertTrue("short chunks $short", short.isEmpty())
+        fade.release()
+        while (fade.heldFrames > 0) turn(true)
+        assertEquals("none lost or repeated", List(given) { it.toFloat() }, heard)
     }
 
     // ---------------------------------------------------------------------------------------- edits
